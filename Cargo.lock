@@ -146,6 +146,7 @@ dependencies = [
  "cvn-core",
  "getrandom 0.3.4",
  "netdev",
+ "num-bigint",
  "quick-xml",
  "serde_json",
  "sha2",

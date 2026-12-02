@@ -171,6 +171,45 @@ pub fn looks_like(header: [u8; 4]) -> &'static str {
 
 /// Reads until `into` is full. If the connection ends before the first
 /// byte, that is the end; if it ends later, the message was cut short.
+/// A connection read until one moment and no longer.
+///
+/// The Go program sets one moment by which a whole message must have come
+/// (`SetReadDeadline`): the wait for it to begin, its length, its signature
+/// and its payload together. The time limit a connection has of itself is
+/// for each read on its own, so a far end that sent a byte now and then
+/// would be waited on for as long as it liked. Here every read is given
+/// what is left until the moment, and none is made after it.
+pub struct ReadUntil<'a> {
+    connection: &'a TcpStream,
+    until: Instant,
+}
+
+impl<'a> ReadUntil<'a> {
+    pub fn new(connection: &'a TcpStream, until: Instant) -> Self {
+        ReadUntil { connection, until }
+    }
+
+    /// The same, the moment being so long from now.
+    pub fn within(connection: &'a TcpStream, limit: Duration) -> Self {
+        ReadUntil::new(connection, Instant::now() + limit)
+    }
+}
+
+impl Read for ReadUntil<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the time for this message is over",
+            ));
+        }
+        self.connection.set_read_timeout(Some(left))?;
+        let mut connection = self.connection;
+        connection.read(into)
+    }
+}
+
 fn read_full(reader: &mut impl Read, into: &mut [u8]) -> Result<(), FrameError> {
     let mut filled = 0;
     while filled < into.len() {

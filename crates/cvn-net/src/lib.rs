@@ -10,13 +10,19 @@
 //! messages say, taking blocks in and comparing chains come here as they
 //! are ported.
 
+pub mod asks;
+pub mod chain;
 pub mod hosts;
 pub mod known;
+pub mod line;
+pub mod mesh;
 pub mod moment;
 pub mod own;
 pub mod params;
 pub mod places;
+pub mod relay;
 pub mod room;
 pub mod router;
 pub mod standing;
+pub mod talk;
 pub mod wire;

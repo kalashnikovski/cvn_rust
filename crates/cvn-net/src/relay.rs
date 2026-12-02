@@ -1,0 +1,714 @@
+//! How a block travels: the blocks kept ready to hand over, the connections
+//! a block goes down, and the blocks that were announced and asked for.
+//!
+//! A node passes a new block to the nodes it is in touch with, and each of
+//! them passes it on. Connections that are already open are used. A large
+//! block is announced first, and sent only to those that ask for it: a node
+//! asks the first that told it, and asks another if nothing has come after
+//! a moment. A block is passed on once.
+//!
+//! None of this is a rule of the chain: it decides how a block reaches a
+//! node, not whether the block is valid. It is held to the Go program all
+//! the same (`block_relay.go`), because a network where some nodes ask and
+//! wait in one way and others in another behaves in ways nobody planned.
+//!
+//! The Go program keeps these tables as shared variables and reads the
+//! clock itself. Here they are one value a node owns, and the moment is
+//! handed in, so every limit can be tried at its very edge.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::chain::Chain;
+use crate::line::{Line, LineId};
+use crate::talk::{Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST};
+
+/// The size above which a block is announced and fetched. Below it the
+/// block itself is sent.
+pub const ANNOUNCE_BLOCKS_OVER_BYTES: usize = 16 * 1024;
+/// How long a node waits for a block it asked for before asking someone
+/// else who announced it.
+pub const BLOCK_FETCH_PATIENCE: Duration = Duration::from_secs(4);
+/// How many blocks last passed on are kept ready to hand to a node that
+/// asks.
+pub const RECENT_BLOCKS_KEPT: usize = 32;
+/// How many nodes with no open connection either way are called up for
+/// each block or transfer.
+pub const FRESH_CALLS_PER_MESSAGE: usize = 8;
+/// How long a node called up afresh is given to say that it understands
+/// announcements, before it is sent a large block whole.
+pub const FRESH_CALL_FEATURE_WAIT: Duration = Duration::from_secs(1);
+/// How many announced blocks are followed at once.
+pub const BLOCK_FETCHES_KEPT: usize = 256;
+/// How many of those one address may have begun.
+pub const BLOCK_FETCHES_PER_ADDRESS: usize = 8;
+/// How many nodes are remembered, for one block, as able to supply it.
+pub const BLOCK_ANNOUNCERS_KEPT: usize = 16;
+/// How long an announced block is followed.
+pub const BLOCK_FETCH_KEPT: Duration = Duration::from_secs(30);
+/// How far back in its own chain a node hands a block over when asked for
+/// it by its identifier.
+pub const MISSING_PARENT_REACH: i64 = 100;
+/// How far above its own newest block a node mends a gap by asking for
+/// parents one at a time.
+pub const MISSING_PARENT_WALK: i64 = 16;
+/// How many blocks are kept waiting for one parent to come.
+pub const CHILDREN_KEPT_PER_PARENT: usize = 2;
+/// How many are kept waiting at once, whatever their parents.
+pub const CHILDREN_KEPT_IN_ALL: usize = 64;
+/// How many connections may ask to have blocks pushed down them.
+pub const MAX_SUBSCRIBERS: usize = 256;
+/// The longest name a node may give itself.
+pub const LONGEST_IDENTITY: usize = 64;
+
+/// An open connection and the address at its other end.
+#[derive(Clone)]
+struct Open {
+    line: Arc<Line>,
+    host: String,
+}
+
+/// One node that announced a block, and the connection to ask it down.
+#[derive(Clone)]
+struct Announcer {
+    line: Arc<Line>,
+    from: String,
+}
+
+/// What is known about one block that was announced and asked for.
+struct Fetch {
+    /// When it was first asked for.
+    began: Instant,
+    last_asked: Instant,
+    /// When a copy of the block came in.
+    arrived: Option<Instant>,
+    /// The address whose announcement began it.
+    first: String,
+    /// The addresses that have announced it, each with the connection it
+    /// last announced it down.
+    heard: HashMap<String, LineId>,
+    /// The addresses that have been given their one further request, down
+    /// another connection.
+    again: HashSet<String>,
+    waiting: Vec<Announcer>,
+    /// Somebody is waiting to ask the next one.
+    following: bool,
+}
+
+#[derive(Default)]
+struct Tables {
+    /// Identifier -> the block as it is sent.
+    recent: HashMap<String, String>,
+    recent_order: Vec<String>,
+    /// Connections whose other end asked to have blocks pushed down them.
+    subscribers: BTreeMap<LineId, Open>,
+    /// Connections this node opened.
+    uplinks: BTreeMap<LineId, Open>,
+    /// Connections whose other end understands announcements.
+    announces: HashSet<LineId>,
+    /// The name the node at the other end gave itself.
+    identities: HashMap<LineId, Vec<u8>>,
+    fetching: HashMap<String, Fetch>,
+    /// How many blocks are waiting for each parent to come, and how many
+    /// in all.
+    kept: HashMap<String, usize>,
+    kept_in_all: usize,
+}
+
+/// What to do about a block that was announced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Follow {
+    /// Nothing: it is being asked for already, or this address has had its
+    /// share, or there is no room for it.
+    Nothing,
+    /// Ask for it now, down the connection it was announced on.
+    AskNow,
+    /// Somebody else has been asked. Wait out their time and then ask the
+    /// next in turn: the caller starts [`Relay::ask_the_next_in_turn`].
+    AskLater,
+}
+
+/// What the one who waits to ask the next node finds when the wait is over.
+pub enum Next {
+    /// The block is followed no longer.
+    Gone,
+    /// The block is here, or nobody is left to ask. The waiting ends.
+    Done,
+    /// Whoever was asked last still has time. Wait again.
+    NotYet,
+    /// Ask this node, at this address.
+    Ask(Arc<Line>, String),
+}
+
+/// What a node holds of one block that was announced: for tests, and for
+/// comparing with the Go program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    /// Whether a copy of the block has come.
+    pub arrived: bool,
+    /// The address whose announcement began it.
+    pub first: String,
+    /// Who is waiting to be asked, in their order, each with the connection
+    /// to ask down.
+    pub waiting: Vec<(String, LineId)>,
+    /// Who has announced it, each with the connection it last did so down.
+    pub heard: Vec<(String, LineId)>,
+    /// Who has been given a further request down another connection.
+    pub again: Vec<String>,
+    /// Whether somebody is waiting to ask the next one.
+    pub following: bool,
+}
+
+/// A message to go down a connection.
+pub struct ToSend {
+    pub line: Arc<Line>,
+    pub message: String,
+}
+
+/// The tables of one node.
+#[derive(Default)]
+pub struct Relay {
+    tables: Mutex<Tables>,
+}
+
+impl Relay {
+    pub fn new() -> Self {
+        Relay::default()
+    }
+
+    fn tables(&self) -> MutexGuard<'_, Tables> {
+        self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // ----------------------------------------------------------------------
+    // Blocks kept ready
+    // ----------------------------------------------------------------------
+
+    /// Keeps a block ready for nodes that ask for it, and says whether this
+    /// is the first time the block is being passed on.
+    pub fn remember_block_passed_on(&self, hash: &str, payload: &str) -> bool {
+        let mut tables = self.tables();
+        if tables.recent.contains_key(hash) {
+            return false;
+        }
+        tables.recent.insert(hash.to_string(), payload.to_string());
+        tables.recent_order.push(hash.to_string());
+        if tables.recent_order.len() > RECENT_BLOCKS_KEPT {
+            let oldest = tables.recent_order.remove(0);
+            tables.recent.remove(&oldest);
+        }
+        true
+    }
+
+    /// A block passed on lately, as it is sent.
+    pub fn recent_block_payload(&self, hash: &str) -> Option<String> {
+        self.tables().recent.get(hash).cloned()
+    }
+
+    // ----------------------------------------------------------------------
+    // Open connections
+    // ----------------------------------------------------------------------
+
+    /// Notes a connection whose other end asked to have blocks pushed down
+    /// it, and says whether that is news. When every place is taken a new
+    /// one is not noted.
+    pub fn register_subscriber(&self, line: &Arc<Line>, remote_ip: &str) -> bool {
+        let mut tables = self.tables();
+        let already = tables.subscribers.contains_key(&line.id());
+        if already || tables.subscribers.len() < MAX_SUBSCRIBERS {
+            tables.subscribers.insert(
+                line.id(),
+                Open {
+                    line: line.clone(),
+                    host: remote_ip.to_string(),
+                },
+            );
+        }
+        !already
+    }
+
+    pub fn unregister_subscriber(&self, line: LineId) {
+        self.tables().subscribers.remove(&line);
+    }
+
+    /// Notes a connection this node opened, and the address it is with.
+    pub fn register_uplink(&self, line: &Arc<Line>, host: &str) {
+        self.tables().uplinks.insert(
+            line.id(),
+            Open {
+                line: line.clone(),
+                host: host.to_string(),
+            },
+        );
+    }
+
+    /// Called when a connection of either kind closes. (The table of
+    /// questions is told separately, by its own `forget_connection`.)
+    pub fn forget_connection(&self, line: LineId) {
+        let mut tables = self.tables();
+        tables.uplinks.remove(&line);
+        tables.announces.remove(&line);
+        tables.identities.remove(&line);
+    }
+
+    /// Records that the other end of a connection said it understands
+    /// announcements, and says whether that is news.
+    pub fn note_connection_announces(&self, line: LineId) -> bool {
+        self.tables().announces.insert(line)
+    }
+
+    /// Records the name the node at the other end of a connection gave
+    /// itself: a random name each node makes up when it starts.
+    pub fn note_identity(&self, line: LineId, identity: &[u8]) {
+        if identity.is_empty() || identity.len() > LONGEST_IDENTITY {
+            return;
+        }
+        self.tables().identities.insert(line, identity.to_vec());
+    }
+
+    /// Works out what goes down every open connection for a block or a
+    /// transfer, once to each node. Where `announcement` is not empty, the
+    /// ends that understand announcements are sent that and the others the
+    /// payload. It returns the addresses reached and what is to be sent.
+    ///
+    /// Two connections are taken to be with one node only when they are
+    /// with the same address and the far end gave the same name on both:
+    /// that is this node and another having each opened a connection to
+    /// the other. The address alone is not enough, since two nodes in one
+    /// house look alike from outside.
+    ///
+    /// Nothing is sent to an address that is shut out, though it counts as
+    /// reached, as in the Go program.
+    pub fn over_open_connections(
+        &self,
+        payload: &str,
+        announcement: &str,
+        is_refused: impl Fn(&str) -> bool,
+    ) -> (HashSet<String>, Vec<ToSend>) {
+        let mut reached = HashSet::new();
+        let mut chosen: Vec<(Open, &str)> = Vec::new();
+        {
+            let tables = self.tables();
+            let mut sent: HashSet<(String, Vec<u8>)> = HashSet::new();
+            for open in tables.subscribers.values().chain(tables.uplinks.values()) {
+                if let Some(identity) = tables.identities.get(&open.line.id())
+                    && !sent.insert((open.host.clone(), identity.clone()))
+                {
+                    continue;
+                }
+                reached.insert(open.host.clone());
+                let understands = tables.announces.contains(&open.line.id());
+                let message = if !announcement.is_empty() && understands {
+                    announcement
+                } else {
+                    payload
+                };
+                chosen.push((open.clone(), message));
+            }
+        }
+        let to_send = chosen
+            .into_iter()
+            .filter(|(open, message)| !message.is_empty() && !is_refused(&open.host))
+            .map(|(open, message)| ToSend {
+                line: open.line,
+                message: message.to_string(),
+            })
+            .collect();
+        (reached, to_send)
+    }
+
+    // ----------------------------------------------------------------------
+    // Blocks that were announced
+    // ----------------------------------------------------------------------
+
+    /// Decides what to do about a block the other end of a connection says
+    /// it has, when this node does not hold it. (Whether it holds it is for
+    /// the caller to ask first.) `preferred` is for a seed, and for an
+    /// address that has delivered a block to this node in the last day:
+    /// they are asked before the others.
+    ///
+    /// Each address is asked once for a block, and those that announced it
+    /// are asked in the order they did.
+    pub fn follow_announced_block(
+        &self,
+        line: &Arc<Line>,
+        from: &str,
+        announced: &Announcement,
+        preferred: bool,
+        now: Instant,
+    ) -> Follow {
+        let mut tables = self.tables();
+        // Asked for long ago, and it never came: it is followed no longer,
+        // so this is a block nobody has announced.
+        if tables.fetching.get(&announced.hash).is_some_and(|fetch| {
+            fetch.arrived.is_none()
+                && now.saturating_duration_since(fetch.last_asked) > BLOCK_FETCH_KEPT
+        }) {
+            tables.fetching.remove(&announced.hash);
+        }
+        if let Some(fetch) = tables.fetching.get_mut(&announced.hash) {
+            if fetch.arrived.is_some() {
+                return Follow::Nothing;
+            }
+            let announcer = || Announcer {
+                line: line.clone(),
+                from: from.to_string(),
+            };
+            match fetch.heard.get(from).copied() {
+                // It goes to the front, and when the list is full the last
+                // one on it gives way.
+                None if preferred => {
+                    fetch.heard.insert(from.to_string(), line.id());
+                    fetch.waiting.insert(0, announcer());
+                    fetch.waiting.truncate(BLOCK_ANNOUNCERS_KEPT);
+                }
+                None if fetch.waiting.len() < BLOCK_ANNOUNCERS_KEPT => {
+                    fetch.heard.insert(from.to_string(), line.id());
+                    fetch.waiting.push(announcer());
+                }
+                // The same address, down another connection. The one it was
+                // asked on may be closed, so the address is asked once
+                // more, down the newer connection, when the wait for the
+                // first request has run out. Once, and no more.
+                Some(asked_on) if asked_on != line.id() && !fetch.again.contains(from) => {
+                    fetch.again.insert(from.to_string());
+                    fetch.heard.insert(from.to_string(), line.id());
+                    let mut placed = false;
+                    for waiting in fetch.waiting.iter_mut().filter(|w| w.from == from) {
+                        waiting.line = line.clone();
+                        placed = true;
+                    }
+                    if !placed && fetch.waiting.len() < BLOCK_ANNOUNCERS_KEPT {
+                        fetch.waiting.push(announcer());
+                    }
+                }
+                _ => {}
+            }
+            if !fetch.waiting.is_empty() && !fetch.following {
+                fetch.following = true;
+                return Follow::AskLater;
+            }
+            return Follow::Nothing;
+        }
+
+        // A block nobody has announced before. Old entries are cleared, and
+        // the announcement is let pass if this address has begun its share
+        // already. Only blocks that have not come count against an address.
+        tables
+            .fetching
+            .retain(|_, other| now.saturating_duration_since(other.last_asked) <= BLOCK_FETCH_KEPT);
+        let mut begun: HashMap<String, usize> = HashMap::new();
+        for other in tables.fetching.values().filter(|o| o.arrived.is_none()) {
+            *begun.entry(other.first.clone()).or_default() += 1;
+        }
+        let begun_by = |address: &str| begun.get(address).copied().unwrap_or(0);
+        if begun_by(from) >= BLOCK_FETCHES_PER_ADDRESS {
+            return Follow::Nothing;
+        }
+        if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
+            // The table is full. A block that has come needs its place no
+            // longer and gives it up first, the one that came longest ago.
+            // (Between two that came at the same moment the Go program
+            // takes whichever its table gives first; here it is the one
+            // whose identifier comes first.)
+            let done = tables
+                .fetching
+                .iter()
+                .filter_map(|(hash, other)| other.arrived.map(|at| (at, hash.clone())))
+                .min();
+            if let Some((_, hash)) = done {
+                tables.fetching.remove(&hash);
+            }
+        }
+        if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
+            // Still full. Room is made at the cost of whoever holds the
+            // most places: the oldest block begun by the address with the
+            // most gives way, and between two with as many, the address
+            // that comes first.
+            let most = begun
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .map(|(address, _)| address.clone())
+                .unwrap_or_default();
+            // The address that gives way must still hold at least as many
+            // places afterwards as the one announcing now.
+            if begun_by(&most) < begun_by(from) + 2 {
+                return Follow::Nothing;
+            }
+            let oldest = tables
+                .fetching
+                .iter()
+                .filter(|(_, other)| other.first == most)
+                .map(|(hash, other)| (other.began, hash.clone()))
+                .min();
+            if let Some((_, hash)) = oldest {
+                tables.fetching.remove(&hash);
+            }
+        }
+        tables.fetching.insert(
+            announced.hash.clone(),
+            Fetch {
+                began: now,
+                last_asked: now,
+                arrived: None,
+                first: from.to_string(),
+                heard: HashMap::from([(from.to_string(), line.id())]),
+                again: HashSet::new(),
+                waiting: Vec::new(),
+                following: false,
+            },
+        );
+        Follow::AskNow
+    }
+
+    /// Records that a copy of a block has come in. If the block is one this
+    /// node asked for after an announcement, it returns how long ago it was
+    /// first asked for. From then on nobody else is asked for it.
+    pub fn note_announced_block_arrived(&self, hash: &str, now: Instant) -> Option<Duration> {
+        let mut tables = self.tables();
+        let fetch = tables.fetching.get_mut(hash)?;
+        if fetch.arrived.is_some() {
+            return None;
+        }
+        fetch.arrived = Some(now);
+        fetch.waiting.clear();
+        Some(now.saturating_duration_since(fetch.began))
+    }
+
+    /// How much of its time whoever was asked last for a block still has.
+    /// Nothing if the block is followed no longer.
+    pub fn patience_left(&self, hash: &str, now: Instant) -> Option<Duration> {
+        let tables = self.tables();
+        let fetch = tables.fetching.get(hash)?;
+        Some(BLOCK_FETCH_PATIENCE.saturating_sub(now.saturating_duration_since(fetch.last_asked)))
+    }
+
+    /// What the one who waits finds when the time of whoever was asked last
+    /// is over. `held` says whether this node holds the block by now.
+    pub fn next_to_ask(&self, hash: &str, held: bool, now: Instant) -> Next {
+        let mut tables = self.tables();
+        let Some(fetch) = tables.fetching.get_mut(hash) else {
+            return Next::Gone;
+        };
+        // A copy that has come in and is being checked is enough: asking
+        // another node now would only bring a second copy of the same block.
+        if held || fetch.arrived.is_some() || fetch.waiting.is_empty() {
+            fetch.following = false;
+            fetch.waiting.clear();
+            return Next::Done;
+        }
+        if now.saturating_duration_since(fetch.last_asked) < BLOCK_FETCH_PATIENCE {
+            return Next::NotYet;
+        }
+        let next = fetch.waiting.remove(0);
+        fetch.last_asked = now;
+        Next::Ask(next.line, next.from)
+    }
+
+    /// Waits out the patience allowed to whoever was asked last and, if the
+    /// block has still not come, asks the next node that announced it. It
+    /// ends when the block is here or nobody is left to ask. This is the
+    /// work [`Follow::AskLater`] asks the caller to start, on a thread of
+    /// its own; it reads the clock itself.
+    pub fn ask_the_next_in_turn(
+        &self,
+        announced: &Announcement,
+        have_block: impl Fn(&Announcement) -> bool,
+    ) {
+        loop {
+            let Some(wait) = self.patience_left(&announced.hash, Instant::now()) else {
+                return;
+            };
+            if !wait.is_zero() {
+                std::thread::sleep(wait);
+            }
+            let held = have_block(announced);
+            match self.next_to_ask(&announced.hash, held, Instant::now()) {
+                Next::Gone | Next::Done => return,
+                Next::NotYet => continue,
+                Next::Ask(line, _) => {
+                    ask_for_block(&line, announced);
+                }
+            }
+        }
+    }
+
+    /// Decides whether a block that has overtaken its parent is kept until
+    /// the parent is in place. It is kept only if the parent is one this
+    /// node asked for a moment ago and does not hold yet, and only so many
+    /// are kept: two for one parent, and a fixed number in all. If it is
+    /// kept, this returns the moment the wait for the parent runs out, and
+    /// the caller says [`Relay::done_keeping`] when it has placed the block.
+    pub fn keep_until_parent(
+        &self,
+        parent: &str,
+        parent_is_held: impl Fn() -> bool,
+        now: Instant,
+    ) -> Option<Instant> {
+        let asked = self.tables().fetching.get(parent).map(|f| f.last_asked)?;
+        let until = asked + 2 * BLOCK_FETCH_PATIENCE;
+        if now > until || parent_is_held() {
+            return None;
+        }
+        let mut tables = self.tables();
+        if tables.kept.get(parent).copied().unwrap_or(0) >= CHILDREN_KEPT_PER_PARENT
+            || tables.kept_in_all >= CHILDREN_KEPT_IN_ALL
+        {
+            return None;
+        }
+        *tables.kept.entry(parent.to_string()).or_default() += 1;
+        tables.kept_in_all += 1;
+        Some(until)
+    }
+
+    /// Gives back the place of a block that was kept for its parent.
+    pub fn done_keeping(&self, parent: &str) {
+        let mut tables = self.tables();
+        match tables.kept.get_mut(parent) {
+            Some(count) if *count > 1 => *count -= 1,
+            _ => {
+                tables.kept.remove(parent);
+            }
+        }
+        tables.kept_in_all = tables.kept_in_all.saturating_sub(1);
+    }
+
+    // ----------------------------------------------------------------------
+    // For tests and for the answer files
+    // ----------------------------------------------------------------------
+
+    /// How many announced blocks are followed.
+    pub fn fetches(&self) -> usize {
+        self.tables().fetching.len()
+    }
+
+    /// The identifiers of the blocks that are followed, in order.
+    pub fn followed_blocks(&self) -> Vec<String> {
+        let mut hashes: Vec<String> = self.tables().fetching.keys().cloned().collect();
+        hashes.sort();
+        hashes
+    }
+
+    /// What is held of one block that was announced, if it is followed.
+    pub fn followed(&self, hash: &str) -> Option<Followed> {
+        let tables = self.tables();
+        let fetch = tables.fetching.get(hash)?;
+        let mut heard: Vec<(String, LineId)> = fetch
+            .heard
+            .iter()
+            .map(|(from, line)| (from.clone(), *line))
+            .collect();
+        heard.sort();
+        let mut again: Vec<String> = fetch.again.iter().cloned().collect();
+        again.sort();
+        Some(Followed {
+            arrived: fetch.arrived.is_some(),
+            first: fetch.first.clone(),
+            waiting: fetch
+                .waiting
+                .iter()
+                .map(|w| (w.from.clone(), w.line.id()))
+                .collect(),
+            heard,
+            again,
+            following: fetch.following,
+        })
+    }
+
+    /// What is noted of one connection: whether its other end asked to have
+    /// blocks pushed down it, the name it gave itself, and whether it
+    /// understands announcements.
+    pub fn noted_of(&self, line: LineId) -> (bool, Vec<u8>, bool) {
+        let tables = self.tables();
+        (
+            tables.subscribers.contains_key(&line),
+            tables.identities.get(&line).cloned().unwrap_or_default(),
+            tables.announces.contains(&line),
+        )
+    }
+
+    /// How many blocks are kept waiting for their parents.
+    pub fn kept_in_all(&self) -> usize {
+        self.tables().kept_in_all
+    }
+}
+
+impl Relay {
+    /// Whether this node already holds the block announced: it passed it on
+    /// lately, or it is the block of its own chain at that height.
+    pub fn have_block(&self, announced: &Announcement, chain: &dyn Chain) -> bool {
+        self.recent_block_payload(&announced.hash).is_some()
+            || chain
+                .block_at(announced.height)
+                .map(|block| block.hash)
+                .unwrap_or_default()
+                == announced.hash
+    }
+
+    /// Answers "send me block H": the block as it is sent, if it is one of
+    /// those this node passed on lately, or one of the newest blocks of its
+    /// own chain. The second is for a node that missed a block and has no
+    /// other way to get it. What is handed over is one block of the chain
+    /// for each request, named by both its height and its identifier.
+    ///
+    /// Not while this node is changing its own chain: what it holds at that
+    /// moment is half one chain and half another. The chain is held still
+    /// for the read.
+    pub fn block_to_hand_over(&self, body: &[u8], chain: &dyn Chain) -> Option<String> {
+        let wanted = Announcement::read(body).filter(Announcement::names_a_block)?;
+        if let Some(payload) = self.recent_block_payload(&wanted.hash) {
+            return Some(payload);
+        }
+        if chain.is_changing() {
+            return None;
+        }
+        let mut block = None;
+        chain.held_still(&mut || {
+            let (height, _) = chain.tip();
+            if !chain.is_changing()
+                && wanted.height >= 1
+                && wanted.height <= height
+                && wanted.height >= height.wrapping_sub(MISSING_PARENT_REACH)
+            {
+                block = chain.block_at(wanted.height);
+            }
+        });
+        let block = block.filter(|block| !block.hash.is_empty() && block.hash == wanted.hash)?;
+        Some(format!("{BLOCK_BROADCAST}{}", block.to_json()))
+    }
+}
+
+/// What tells the other end of a connection which block this node has on
+/// top, or nothing if it has none to tell of.
+pub fn tip_announcement(chain: &dyn Chain) -> Option<String> {
+    let (height, hash) = chain.tip();
+    let tip = Announcement { height, hash };
+    (height > 0 && tip.names_a_block()).then(|| format!("{BLOCK_ANNOUNCE}{}", tip.to_json()))
+}
+
+/// Asks for a block down a connection.
+pub fn ask_for_block(line: &Line, announced: &Announcement) -> bool {
+    line.send(&format!("{BLOCK_REQUEST}{}", announced.to_json()))
+}
+
+/// The parent to ask for when a block came down a connection and this node
+/// does not hold the block it stands on. Whoever sent the child has the
+/// parent, so the parent is asked for down the same connection, as if it
+/// had been announced there.
+///
+/// Only a parent above this node's own newest block and within
+/// `MISSING_PARENT_WALK` of it is asked for. A block from another branch,
+/// or from further ahead, is left to the comparison of chains.
+pub fn parent_to_ask_for(height: i64, prev_hash: &str, tip_height: i64) -> Option<Announcement> {
+    if height < tip_height.wrapping_add(2)
+        || height > tip_height.wrapping_add(1 + MISSING_PARENT_WALK)
+        || !cvn_core::hash::is_lower_hex(prev_hash, 64)
+    {
+        return None;
+    }
+    Some(Announcement {
+        height: height.wrapping_sub(1),
+        hash: prev_hash.to_string(),
+    })
+}

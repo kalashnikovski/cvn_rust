@@ -242,8 +242,8 @@ The same as the Go program, answer for answer:
 
 May differ: how the program waits for bytes. The Go program has a
 goroutine for each connection. The Rust code reads from anything that can
-be read, and what waits on a connection is decided with the piece that
-opens connections.
+be read, and the piece that opens connections gives each connection a
+thread of its own (see "What nodes say to each other must match").
 
 ## What a node remembers of addresses must match
 
@@ -297,8 +297,149 @@ Not the same, and why:
   built today. Only addresses the owner types are read this way.
 
 Not here yet: starting the work that writes the files every few seconds,
-reading the owner's own list of nodes from `miner_config.json`, and
-everything that uses a connection.
+and reading the owner's own list of nodes from `miner_config.json`.
+
+## What nodes say to each other must match
+
+This is where a Rust node and a Go node meet. Each reads what the other
+says, answers it, and decides from it whom to ask for a block. None of it
+is a rule of the chain: it decides how a block reaches a node, never
+whether the block is valid. But a node that answers a word differently is
+not understood, and one that asks or waits differently makes the network
+behave in ways nobody planned.
+
+The same as the Go program, to the byte:
+
+- **The names of the eleven messages**: `PEER_PING:`, `PEER_LIST:`,
+  `TX_BROADCAST:`, `BLOCK_BROADCAST:`, `BLOCK_ANNOUNCE:`, `BLOCK_REQUEST:`,
+  `RELAY_FEATURES:`, `RELAY_SUBSCRIBE:`, `RELAY_ACK:`, `CHAIN_ASK:` and
+  `CHAIN_ANSWER:`.
+- **The hello**, `PEER_PING:DISCOVERY_REQUEST`, with `:PRIVATE` at its end
+  from a node that asks not to be listed, and the mark `do-not-list` that
+  begins such a node's own list.
+- **What a node says it understands**: `announce` and `ask`, each read as
+  a whole word between commas.
+- **The announcement of a block and the request for one**: the height and
+  the identifier, written as the Go program writes them. One is acted on
+  only if the height is above nought and the identifier is 64 small hex
+  digits.
+- **The three questions down a connection and their answers**: how high a
+  chain is and how much work it holds, which block is held at a height
+  (or `none`), and the blocks from a height on; `busy` from a node that
+  is changing its chain or has two such answers in hand already.
+- **A message is bytes.** It may hold anything, text or not, and nothing
+  is turned into text before it is read.
+
+The same as the Go program, answer for answer:
+
+- **Who is let in.** Not an address that is shut out. Two connections
+  from one address and no third. A seed always; everyone else into one of
+  the 600 places.
+- **What is made of each message on a connection another node opened**,
+  in the Go program's order: a first four bytes that are no length (a
+  point, and the connection closed), a message not signed for this
+  network (the same), an address shut out since the connection opened
+  (heard no further), an empty message (passed over), the allowance of
+  messages, with one of their own for transfers, and then the message
+  itself.
+- **A whole message must have come by one moment**: thirty seconds on a
+  connection another node opened, the wait for the message to begin
+  included; one second for the word that a node called up understands
+  announcements; four seconds for the list a hello is answered with; and
+  the moment a call is kept until. A far end that sends a byte now and
+  then gains no time by it.
+- **Eight large messages in a row that found no room close a connection**,
+  and the count starts again at every message that came whole.
+- **How a block is passed on.** Once. Down every open connection, except
+  that two connections with one address whose far end gave the same name
+  on both are one node, which is sent it once. Nothing is sent to an
+  address that is shut out. A block of more than 16,384
+  bytes is announced to the nodes that understand announcements and sent
+  whole to the others. Eight nodes with no open connection are called up
+  afresh; one that says within a second that it understands is sent the
+  announcement, one that says nothing is sent the block.
+- **How an announced block is asked for.** The first to announce it is
+  asked at once. If it has not come after four seconds the next is asked,
+  a seed or an address with a good record before the others. Sixteen
+  announcers are remembered for one block, one address counts once
+  however many connections it has, and a block is followed for thirty
+  seconds. 256 blocks are followed at once, of which one address may have
+  begun eight that have not come, and who gives way when the table is
+  full.
+- **A block that comes without the block it stands on.** Its parent is
+  asked for down the same connection, when the block is from two to
+  seventeen above this node's newest. Two such blocks are kept for one
+  parent and 64 in all, until eight seconds after the parent was asked
+  for.
+- **Which block a node hands over when asked.** One of the 32 it passed
+  on last, or one of the newest hundred of its own chain, by height and
+  identifier together. Never the first block, and none of its chain while
+  it is changing its chain.
+- **A call made to hand over a block.** It is kept for four seconds, or
+  twelve after an announcement. Each request that is answered earns four
+  seconds more, nothing else earns any, seventeen blocks at most are
+  handed over, none twice, and a request that is not answered ends the
+  call. A call with a transfer ends at once.
+- **Questions down a connection.** Answered only down a connection the
+  node opened itself. A question of more than 64 bytes, or with a number
+  of more than twenty digits, is not read. An answer full of blocks holds
+  at most 512 blocks and about 512 KiB, and always at least one block.
+  Two such answers may be in hand at once, and down one connection they
+  are a quarter of a second apart.
+- **Who may be asked down a connection.** A node that said it answers and
+  sent a block this node did not hold, but not a seed. Eight are
+  remembered, they take turns, and one that does not answer within four
+  seconds is asked no more.
+- **The nodes heard from.** 200 at most, a seed never gives way, and one
+  not heard from for 90 seconds is forgotten. Every fifteen seconds the
+  seeds and the remembered nodes are asked whom they know, and sixteen of
+  each list are greeted.
+- **Transfers that arrive** wait in a queue of 1,024 for two checkers,
+  away from the connection they came on. One that finds the queue full
+  is let go.
+
+Not the same, and why:
+
+- **The moment is handed in** to the tables, where the Go program reads
+  the clock. The connections themselves wait in real time in both.
+- **Which of two gives way when both are of the very same moment**: two
+  blocks that came at one moment in a full table, two nodes heard from at
+  one moment on a full list. The Go program lets go of whichever its
+  table gives first, which changes from run to run. The Rust code lets go
+  of the one whose name comes first.
+- **A thread for each connection**, where the Go program has a goroutine.
+  What goes down the connection, and in what order, is the same.
+- **Which eight nodes are called up afresh** is drawn at random in both
+  programs, so no two runs of either agree.
+- **The count of large messages not kept** since the node started, which
+  the Go program tells its owner, is not kept.
+- **The allowance of messages is looked up for each message**, by the
+  name of the address. The Go program looks it up once, when the
+  connection opens, and keeps what it found. The two agree unless the
+  table of 16,384 addresses is full: a connection that opened while it
+  was full shares one allowance with every other latecomer for as long
+  as it lasts in the Go program, and only until there is room in the
+  Rust code. And two connections from one address always share one
+  allowance here, where in the Go program the second may be given a
+  fresh one after the table was gone through.
+- **A node on the same local network that calls from an IPv6 link-local
+  address** (one beginning `fe80`) is known in the Go program by that
+  address with the name of the network interface after it, so each such
+  node has limits of its own. The Rust code knows it by the address
+  alone, so all such nodes on one network share one set of limits. No
+  node on the internet calls from such an address.
+- **A call to a name that stands for several addresses** tries each in
+  turn in both programs. The Go program's library shares the time out
+  among them; the Rust code gives each what is left.
+
+Not here yet: what a node does with a block or a transfer once it has
+passed the first look, the rules of a private node, the connections a
+node opens and keeps to the seeds, and catching up with the network. The
+code asks the rest of the node for each of these through one small list
+of questions, and each comes with its own piece. Three sentences the Go
+program tells its owner are with them: that a block was announced and is
+asked for, that a large message was not kept, and that nothing was heard
+from a node for 90 seconds.
 
 ## What the public pages promise
 
@@ -642,6 +783,29 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     fewer before its point, is read rightly. In the same library, and
     in `long_numbers.json`.
 
+48. A source that is asked how high its chain is, and whose answer is
+    lost on the way or is the word `busy`, is forgotten as a source. For
+    the other two questions the same two answers count as no answer and
+    nothing is forgotten. The answer to the first question is read as a
+    record, and neither word is one.
+49. An announcer that is pushed off a full list of sixteen by a seed or
+    an address with a good record is never put back on it, however often
+    it announces the block again down the same connection. It is still
+    noted as having announced, so its later announcements match nothing.
+50. A node holds an announced block if the block of its own chain at the
+    announced height has the announced identifier. A block it holds,
+    announced with the right identifier and another height, counts as
+    not held once it is no longer among the 32 passed on last, and is
+    asked for again.
+51. On one call seventeen blocks are handed over, not sixteen: the count
+    is compared with "at most 16" before each block and not after.
+
+Numbers 48 to 51 were found by the reviewer of how a block and a transfer
+travel, by reading. The Rust program does as the Go program does in all
+four. Number 51 is held by a test worked out by hand. The other three
+have no test of their own: the code is the Go program's, line for line,
+and no test would fail if one of them were mended by mistake.
+
 Numbers 42 to 47 were found by reviewers (reviews R1, R2 and R3, and
 the review of the mends). The Rust program does as the Go program does
 in all six. For numbers 46 and 47 it did not until each was found: it
@@ -692,6 +856,8 @@ where it came from, and `answers` holds the cases.
 | `randomx_reference.json` | The same with RandomX's published settings; five of its ten hashes are RandomX's official test values | the same |
 | `wire.json` | A message between nodes: the two networks' keys and ports, the limits, frames as they are written, signatures checked, what the reader makes of 74 streams, guesses at what sent four bytes, five scripts of taking and giving room, and the names of 25 addresses | 709 answers |
 | `standing.json` | What a node remembers of the addresses it deals with: names of addresses, addresses with a port, lists of nodes, who is never refused, runs of faults, refusals and good records, the three files, known nodes, a node's own addresses, and places for nodes that connect | 4,023 answers |
+| `relay.json` | How a block travels and how one node asks another about its chain: the figures and the words, announcements and messages as they are read, answers to questions about a chain of six blocks, which block is handed over, what is held of announced blocks after each of 877 events, which open connections a block goes down, who may be asked down a connection, and what is made of answers that come back | 9,448 answers |
+| `mesh.json` | Whole conversations with a Go node on real connections: what it answers to each message down a connection another node opened and what it holds afterwards, what it says when it calls with a block or a transfer and how long it keeps the call, and what it makes of the list a hello is answered with | 17 conversations, 11 calls, 13 hellos; 863 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
 | `edges.json` | Edges of the reader of messages and of the signature check that no test tried until a reviewer put faults into the Rust rules and found them unnoticed: a list given again after an empty one, bytes that are not letters inside a text, a character written in two halves that do not go together, one list item more than a message of its length or a block of the largest size may hold, and a signature whose key has a number written below nought | 45 messages, 13 signatures |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
@@ -835,6 +1001,21 @@ clock while it answers, so the tool gives every moment as so many seconds
 from "now" and rounds what comes back to the second. Run twice it writes
 the same file, byte for byte.
 
+The answers about how a block travels (about 35 seconds), and then the
+whole conversations (about a minute and a half, since the Go program
+waits in real time):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheRelayAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteTheMeshAnswers$' -count=1 ./node/
+
+Those tools are `node\answer_key_relay_test.go` and
+`node\answer_key_mesh_test.go`. Each is run by itself, as written here.
+Run in one go with another tool, the made-up blocks of the second get
+other names, because the Go test helpers number the rewards they make
+from the start of the program. The answers are then as true, but the
+file is not the same file.
+
 The answers about numbers written at great length (a second or two):
 
     CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
@@ -890,16 +1071,17 @@ Each needs cases before the part of the Rust program that does it is trusted.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
 - The wallet: recovery words, the saved key, backups.
-- Everything between nodes beyond the frame itself and what a node
-  remembers of addresses: what the messages say, how a block travels.
+- What a node does between nodes beyond what `relay.json` and
+  `mesh.json` hold: the connections it opens and keeps to the seeds, the
+  rules of a private node, and catching up with the network.
 - What happens exactly at a limit of time (a refusal at the moment it
   ends, a good record a day old to the second). The Go program reads its
   own clock and cannot be asked. These are tried by tests worked out by
   hand from the Go code. Also the HTTP answers, the work
   server for mining software, and the pool.
 - A connection closed after eight large messages in a row found no room.
-  The figure is ported; the place that counts is the part that serves a
-  connection, which is not.
+  No answer file tries it. It is tried by two of the Go program's own
+  tests, translated (`crates\cvn-net\tests\go_relay`).
 - Anything that depends on several things happening at once.
 
 ## Checked so far
@@ -918,6 +1100,11 @@ against them is in `PORTING.md`.
 - `standing.json` was written twice from the same code, at the Go commit
   `9d14634`, and came out the same, byte for byte, each of the five times
   cases were added to it.
+- `relay.json` and `mesh.json` were each written three times from the
+  same code, at the Go commit `9d14634`, each tool run by itself, and
+  came out the same, byte for byte. At first a few outcomes in
+  `relay.json` changed from run to run. The tool now gives each event a
+  fixed moment, and they no longer do.
 - `long_numbers.json` was written twice from the same code, at the Go
   commit `9d14634`, and came out the same, byte for byte, both times
   cases were added to it: 205 numbers after review R1, 860 after the

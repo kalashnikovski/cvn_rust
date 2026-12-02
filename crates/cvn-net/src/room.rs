@@ -208,6 +208,16 @@ impl FrameRoom {
     }
 }
 
+impl RoomTaker for std::sync::Arc<FrameRoom> {
+    fn take(&mut self, bytes: i64) -> bool {
+        FrameRoom::take(self, bytes)
+    }
+
+    fn give(&mut self, bytes: i64) {
+        FrameRoom::give(self, bytes);
+    }
+}
+
 impl RoomTaker for &FrameRoom {
     fn take(&mut self, bytes: i64) -> bool {
         FrameRoom::take(self, bytes)

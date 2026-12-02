@@ -1021,6 +1021,31 @@ pub fn read_text_and_number_records(
     Ok(list.to_vec())
 }
 
+/// Reads one record that holds a whole number and a text under the two
+/// names given, as the Go program reads one: a block's height and
+/// identifier in a few words between nodes, or a chain's height and work.
+/// The Go reader's habits hold here too: a name is matched whatever its
+/// capitals, a field given twice is read twice, a field not known is passed
+/// over, and `null` in place of the record gives nought and an empty text.
+pub fn read_number_and_text(
+    data: &[u8],
+    number_name: &'static str,
+    text_name: &'static str,
+) -> Result<(i64, String), JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut record = (0i64, String::new());
+    read_object(&mut reader, "record", |reader, name| {
+        if names_field(name, number_name) {
+            read_i64(reader, &mut record.0, number_name)
+        } else if names_field(name, text_name) {
+            read_text(reader, &mut record.1, text_name)
+        } else {
+            Ok(())
+        }
+    })?;
+    Ok(record)
+}
+
 /// A text in quotes, with the escapes the Go program writes.
 pub fn quoted(text: &str) -> String {
     let mut out = String::new();
