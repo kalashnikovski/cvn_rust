@@ -7,7 +7,7 @@ part by part, and is not finished.
 
 **It is not a node yet.** There is no program here to run, mine with or hold
 coins with. What is here is the rules of the chain, the proof-of-work check,
-the chain kept in a file, and the first two parts of networking, each with the
+the chain kept in a file, and the first three parts of networking, each with the
 tests that hold it to the Go program.
 
 ## Why it can be trusted to match
@@ -33,7 +33,7 @@ checks do not show. Read those two before relying on anything here.
 | `crates/cvn-core` | The rules: what a valid block and a valid transfer are, difficulty, rewards, the vault, the sweep, replacing blocks |
 | `crates/cvn-randomx` | RandomX in the form a node checks blocks with. It is right and slow |
 | `crates/cvn-store` | A node's chain kept in one file, and what a node does when that file is damaged |
-| `crates/cvn-net` | How a node reaches the network. So far: asking the home router to open ports, and a message on the wire (writing, signing and reading one, and the limits on what a stranger may send). Nothing opens a connection yet |
+| `crates/cvn-net` | How a node reaches the network. So far: asking the home router to open ports, a message on the wire (writing, signing and reading one, and the limits on what a stranger may send), and what a node remembers of the addresses it deals with (whom it refuses, who has a good record, which nodes it knows of). Nothing opens a connection yet |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node |
 

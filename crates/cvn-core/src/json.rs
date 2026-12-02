@@ -869,6 +869,55 @@ pub(crate) fn write_base64(out: &mut String, bytes: &[u8]) {
     out.push('"');
 }
 
+// ---------------------------------------------------------------------------
+// Small lists a node keeps in files of its own, or is sent by another node
+// ---------------------------------------------------------------------------
+
+/// Reads a list of texts, as the Go program reads one. `null` gives an empty
+/// list, and a `null` in the list gives an empty text. Anything else that is
+/// not a text refuses the whole list.
+pub fn read_text_list(data: &[u8]) -> Result<Vec<String>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut list: GoList<String> = GoList::default();
+    read_list(&mut reader, &mut list, "list", |reader, into| {
+        read_text(reader, into, "list")
+    })?;
+    Ok(list.to_vec())
+}
+
+/// Reads a list of records, each a text and a whole number under the two
+/// names given, as the Go program reads one. The Go reader's habits hold
+/// here too: a name is matched whatever its capitals, a field given twice
+/// is read twice, a field not known is passed over, and `null` in place of
+/// a record gives an empty text and nought.
+pub fn read_text_and_number_records(
+    data: &[u8],
+    text_name: &'static str,
+    number_name: &'static str,
+) -> Result<Vec<(String, i64)>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut list: GoList<(String, i64)> = GoList::default();
+    read_list(&mut reader, &mut list, "list", |reader, into| {
+        read_object(reader, "list", |reader, name| {
+            if names_field(name, text_name) {
+                read_text(reader, &mut into.0, text_name)
+            } else if names_field(name, number_name) {
+                read_i64(reader, &mut into.1, number_name)
+            } else {
+                Ok(())
+            }
+        })
+    })?;
+    Ok(list.to_vec())
+}
+
+/// A text in quotes, with the escapes the Go program writes.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    write_text(&mut out, text);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+cvn-core = { path = "../cvn-core" }
 getrandom = "0.3"
 netdev = { version = "0.48.1", default-features = false, features = ["gateway"] }
 quick-xml = "0.42.0"

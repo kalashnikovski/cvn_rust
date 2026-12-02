@@ -143,6 +143,7 @@ dependencies = [
 name = "cvn-net"
 version = "0.1.0"
 dependencies = [
+ "cvn-core",
  "getrandom 0.3.4",
  "netdev",
  "quick-xml",

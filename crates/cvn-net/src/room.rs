@@ -371,6 +371,10 @@ impl TokenBucket {
 /// addresses could make the table as large as they liked.
 pub const LIMITERS_KEPT: usize = 16384;
 
+/// How long an allowance may go unused before it is let go of when the
+/// tables are gone through.
+pub const LIMITER_FORGOTTEN_AFTER: Duration = Duration::from_secs(30 * 60);
+
 /// The allowances of every address a node hears from.
 #[derive(Debug)]
 pub struct RateLimiters {
@@ -436,6 +440,14 @@ impl RateLimiters {
             });
         }
         self.by_address.len() < self.kept_at_most
+    }
+
+    /// Lets go of the allowances not used for half an hour. A node does this
+    /// every ten minutes, with the other tables it keeps about addresses.
+    pub fn forget_idle(&mut self, now: Instant) {
+        self.by_address.retain(|_, kept| {
+            now.saturating_duration_since(kept.last_refill) <= LIMITER_FORGOTTEN_AFTER
+        });
     }
 
     /// Whether one more message from this address is within its allowance,

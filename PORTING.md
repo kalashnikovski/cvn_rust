@@ -27,12 +27,15 @@ checks blocks with. It is the slow form, with 256 MiB of memory for a key
 and about a third of a second for a hash. The fast form a miner uses is not
 ported.
 
-`crates\cvn-net`: how a node reaches the network. So far it holds two
+`crates\cvn-net`: how a node reaches the network. So far it holds three
 parts. One asks the home router to let other nodes in, and is the first
 place where the Rust program does something the Go program does not. The
-other is a message on the wire: writing and reading one, signing it, and
-the limits that keep a stranger from filling a node's memory or its ears
-(see "Networking" below). Nothing opens a connection yet.
+second is a message on the wire: writing and reading one, signing it, and
+the limits that keep a stranger from filling a node's memory or its ears.
+The third is what a node remembers of the addresses it deals with: whom
+it refuses and for how long, who has earned a good record, which nodes it
+knows of, and which addresses are its own (see "Networking" below).
+Nothing opens a connection yet.
 
 There is no node, no miner, no wallet and no pool yet. Nothing takes blocks
 from another node, so nothing yet uses the chain file but its tests.
@@ -65,6 +68,12 @@ from another node, so nothing yet uses the chain file but its tests.
 | `security_harness.go` | `wire.rs` of `cvn-net` | Signing a message and checking a signature, with the network's key or the one in `CVN_NETWORK_AUTH_TOKEN` |
 | `stratum.go` (`minerAddressKey`) | `room.rs` of `cvn-net` | The name the limits keep for an address. The rest of the file is the work server, not ported |
 | `chain_params.go` (the networking settings) | `params.rs` of `cvn-net` | Each network's message key, its two ports and its seeds |
+| `peer_standing.go` | `standing.rs`, `places.rs` of `cvn-net` | Points for faults, refusals, good records, who is never refused, the files of refusals and of good records, and places for nodes that connect. Not starting the work that writes the files every five seconds, and not closing the connection that makes way: those are the node's |
+| `security_harness.go` (`banPeer`, `peerIsBanned`, `pruneNetworkTables`) | `standing.rs`, `room.rs` of `cvn-net` | Refusing an address, asking whether one is refused, and going through the tables. Not the part of going through them that is about the places blocks are downloaded from, and not `blockCarriesBadWork`, which needs the chain |
+| `peer_cache.go` | `known.rs` of `cvn-net` | All of it but starting the work that writes the file every thirty seconds. Whether a node may call an address, and which addresses are its own, are handed in |
+| `own_address.go` | `own.rs` of `cvn-net` | All of it. The interfaces are read when the node asks, where the Go program reads them the first time it needs them |
+| `decode_limits.go` (the list of peers) | `known.rs`, `hosts.rs` of `cvn-net` | Reading a list of nodes another node sent, and one entry of it |
+| `gossip_mesh.go` (`limitKey`), `private_node.go` (`hostOfAddress`) | `hosts.rs` of `cvn-net` | The name an address is kept under, and the host out of an address however it is written. With them, the parts of Go's own library the Go program leans on for addresses and for web addresses. Not `isTrustedAddress` and not whom a private node may call |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
 | `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
 
@@ -158,6 +167,28 @@ None of these changes what a block or a transfer is judged to be.
   sweeps, which every network does. On a network that did not sweep it would
   remove the first block too. The Rust chain takes nothing off in both cases.
 
+- **What a node remembers of addresses is one value, not shared
+  variables.** The Go program keeps its tables in variables every part
+  reads, each behind its own lock. The Rust tables are values the node
+  owns, used by one caller at a time, so that a test has its own and
+  nothing has to be cleared between tests. How a node shares them between
+  its connections is settled with the piece that opens connections.
+- **Those tables are told the moment too**, and the moment is counted as
+  Go counts one (`moment.rs`), because a number from a file at the far end
+  of what a number can be must come out as it does in Go.
+- **What the Go program prints is handed back as a value** whose text is
+  the Go sentence, for the node to print. So a test reads what would have
+  been said.
+- **A place is given by whatever names a connection.** The Go function is
+  handed the connection, closes the one that makes way, and draws the lot
+  itself. The Rust one is handed a name and the lot, and says which
+  connection is to be closed.
+- **Which of several equal entries gives way when a table is full** is
+  the first by name. The Go program lets go of whichever its table gives
+  first, which changes from run to run.
+- **Points are counted in 64 bits, as in Go**, after a reviewer saw they
+  were counted in 32. A node gives one or two points at a time, so
+  nothing a node does differed.
 - **The allowance of messages is told the time.** The Go program's reads
   the machine's clock. The Rust one is handed the moment, so that a test
   can try a tenth of a second or an hour without waiting. A node hands it
@@ -262,10 +293,11 @@ stopped.
 The Go program has 644 tests and 5 fuzz functions, by a plain count at
 commit `4c47f2e`. (It had 633 tests at `beae5f9`, where the port began.
 The 629 written here before came from a script that read one of the two
-folders of tests.) **157 of the tests are translated**, and one of the
+folders of tests.) **176 of the tests are translated**, and one of the
 fuzz functions: 94 in five folders under `crates\cvn-core\tests\`, 38 in
 `crates\cvn-store\tests\go_storage\`, 17 and the fuzz function in
-`crates\cvn-net\tests\go_wire\`, and 8 that hold public pages to the
+`crates\cvn-net\tests\go_wire\`, 19 more in
+`crates\cvn-net\tests\go_standing\`, and 8 that hold public pages to the
 program (see "The tests of the public pages" below). How a test is carried
 over is written in
 `tests\TRANSLATING.md`: it is the same test, with every check kept and the
@@ -348,9 +380,36 @@ test runs the same checks on the seven inputs the Go test starts from and
 on 30,000 more from a small generator with a fixed starting number. It
 finds less than a fuzzer left running would.
 
-The other 487 tests are not translated, for these reasons:
+The 20 that came with what a node remembers of addresses (one of them,
+about the limits on the tables, was already counted with the wire):
 
-- **471 use a part that is not ported**: the network between nodes, the
+| File in `go_standing\` | Go file | Tests |
+|---|---|---|
+| `peer_standing.rs` | `peer_standing_test.go` | 7 of 11, one in part |
+| `own_address.rs` | `own_address_test.go` | 2 of 2, one in part |
+| `round12_fixes.rs` | `round12_fixes_test.go` | 2, one in part |
+| `round13_fixes.rs` | `round13_fixes_test.go` | 7, four in part |
+| `audit_round2.rs` | `audit_round2_test.go` | 1 |
+| `peer_rules.rs` | `peer_rules_test.go` | 1, in part |
+
+Four of `peer_standing_test.go` are left out: two build a chain and have
+the node place a block, and two serve a real connection. Each test carried
+over in part says in its own comment which checks are not made and what
+they need. The commonest reasons: placing a block on a chain, serving a
+connection, the list of nodes heard from, and what a private node may
+call. Two things the Rust code cannot show because of how it is shaped:
+
+- **Two changes to the places at once.** The Go test runs four goroutines
+  against the count of places and the list of holders. The Rust places
+  are changed by one caller at a time, so the two can never be seen
+  apart. What is kept is the comparison after every single change.
+- **The lot itself.** The Go test draws the lot 200 times to see that it
+  falls on more than one holder. The Rust places are handed the lot, so
+  the drawing is the caller's.
+
+The other 468 tests are not translated, for these reasons:
+
+- **452 use a part that is not ported**: the network between nodes, the
   pool, waiting transfers, backups and the full check of a file, the miner,
   recovery words. They were sorted by a script that follows what each test
   calls; the count is the script's, less those translated since.
@@ -757,8 +816,8 @@ It is being ported in pieces, each checked before the next is begun.
 |---|---|---|---|
 | Asking the router to open ports | `nat_traversal.go` | 346 | Ported, with a fallback added |
 | A message on the wire: frames, the message key, the room large messages share, the allowance of messages | `gossip_mesh.go` (part), `security_harness.go` | about 500 | Ported |
-| What a node remembers of the addresses it deals with: points, refusals, who delivered a block | `peer_standing.go`, `peer_cache.go`, `own_address.go`, and the list of peers in `decode_limits.go` | about 900 | Next |
-| How a block and a transfer travel, and questions down an open connection | `block_relay.go`, `chain_ask.go`, `gossip_mesh.go` (rest) | about 2,100 | Not begun |
+| What a node remembers of the addresses it deals with: points, refusals, who delivered a block | `peer_standing.go`, `peer_cache.go`, `own_address.go`, and the list of peers in `decode_limits.go` | about 1,100 | Ported |
+| How a block and a transfer travel, and questions down an open connection | `block_relay.go`, `chain_ask.go`, `gossip_mesh.go` (rest) | about 2,100 | Next |
 | Private and public nodes, and the outbound relay | `private_node.go`, `relay_uplink.go` | about 870 | Not begun |
 | Catching up with the network, and checking downloaded blocks on several cores | `sync_pass.go`, `proof_ahead.go` | about 1,600 | Not begun |
 | What a node answers over HTTP | `http_api.go` | 363 | With the miner and the HTTP API, the part after this one |
@@ -880,6 +939,95 @@ Rust code stop on, and for memory a stranger could make a node hold.
   the name of an address line by line. It said it did not compare the two
   programs' readers of IPv6 addresses on every odd placing of `::`.
 
+### What a node remembers of addresses: what was ported
+
+Six files of `cvn-net`. None of it is a rule of the chain: it decides whom
+a node listens to, never which block is valid.
+
+- **`standing.rs`**: points for what no honest node sends, refusals for
+  five and for ten minutes, good records for a day, the seeds and the
+  owner's own nodes that are never refused, what the owner is told, and
+  the two files that carry refusals and good records over a restart.
+- **`places.rs`**: the 600 places for nodes that connect, and who is given
+  another's place when all are taken.
+- **`known.rs`**: the nodes this node has reached, kept in a file; whom it
+  asks for blocks and whom it calls first; and reading a list of nodes
+  another node sent.
+- **`own.rs`**: which addresses are this machine's own.
+- **`hosts.rs`**: reading and writing addresses the way the Go program
+  does. The Go program leans on Go's own library for this. So the parts of
+  that library it uses are followed here, by hand: parting a host from its
+  port, writing an IPv6 address the short way, and reading a web address.
+- **`moment.rs`**: a moment counted as Go counts one.
+
+The files a node keeps are written byte for byte as the Go program writes
+them, so that either program can read what the other wrote.
+
+Not ported with it: the work that writes the files every few seconds,
+reading the owner's list of nodes from `miner_config.json`, the list of
+nodes heard from, whom a private node may call, and holding a block with
+false proof of work against its sender. Each needs a connection, the
+chain or the node's settings, and comes with the piece that has them.
+
+### What a node remembers of addresses, and how it was checked
+
+- **4,023 answers of the Go program, none differing.** A Go tool
+  (`node\answer_key_standing_test.go`, built only when asked for) wrote
+  down what the Go program itself does: the names of 66 hosts, 158
+  addresses read four ways each, 28 lists of nodes, eleven runs of faults,
+  refusals and good records step by step with the tables and every
+  sentence after each step, 23 files of refusals, 11 of good records and
+  8 of known nodes as read and as written again, three runs of taking and
+  giving places, six cases of a node's own addresses with 49 questions
+  each, and the figures. Twelve tests put the same questions to the Rust
+  code (`tests\standing.rs`).
+- **The Go program reads its own clock**, so it cannot be asked anything
+  at an exact moment. Its answers are about moments "so many seconds from
+  now", five seconds clear of every limit. What happens exactly at each
+  limit is tried by ten tests written for it
+  (`tests\standing_at_the_limits.rs`), to the nanosecond, with every
+  figure worked out by hand from the Go code named beside it.
+- **20 of the Go program's own tests, translated** (`tests\go_standing`)
+  by a helper. Every line was then read against the Go file it came from.
+  The helper also changed one figure in each test to see it fail.
+- **200 faults were put in on purpose**, one at a time. 192 were caught at
+  once. Six showed gaps, and each was closed: five by asking the Go
+  program more (shared addresses other than the first range, a carriage
+  return in the middle of an address, control characters in a web
+  address, a bracket late in a host, whether the list is still marked
+  after it is written) and one by a test written for it. All six are
+  caught now. **Two cannot be seen from outside**: a block or a transfer
+  that came from nobody is stopped by one check, and if that check is
+  taken away the next function stops it the same way.
+- **Seven odd things the Go program does were found and kept** (numbers
+  35 to 41 in `PARITY.md`). One of them is a fault in the Go program worth
+  mending there: a node the owner named by name, not by number, is not
+  kept from being refused.
+
+### What a node remembers of addresses, read by a reviewer
+
+One reviewer read the six files beside the Go originals and beside the
+source of Go's own library (version 1.27.4, which the Go program is built
+with), function by function, without running anything.
+
+- **No difference found.** It compared the counting of moments, the
+  reading and writing of addresses and of web addresses, every function
+  of standing, the three files, the places, the known nodes and the own
+  addresses.
+- **Acted on:** points were counted in 32 bits where Go counts in 64. They
+  are 64 now.
+- **Noted and left:** reading the file of refusals asks "is this one never
+  refused?" for each entry, where Go works the list out once. The answers
+  are the same unless the owner's list changes in that instant. And a web
+  address with an escape that is not valid text comes out with a mark in
+  place of the bytes Go keeps; such a host names no address either way.
+- **Left to the node:** saying "so many addresses are still shut out"
+  after the file is read is the starting node's to do. The sentence is
+  here; the saying is not.
+- **Not compared by it:** what the library that lists this machine's
+  network interfaces gives against what Go's gives, and the two programs'
+  readers of addresses on a large body of made-up text.
+
 ### The router: what was ported and what was added
 
 The Go program asks a home router one way, UPnP. The roadmap of the Go
@@ -958,6 +1106,10 @@ after the last fault was taken out again: 252 tests
 pass in both builds, 3 more run only when asked for; `cargo clippy
 --all-targets` has nothing to say; `cargo fmt --check` is clean.
 
+After what a node remembers of addresses, run once more after the last
+fault was taken out again: 301 tests pass in both builds, 3 more run only
+when asked for; lint and format are clean.
+
 ## What the checks do not show
 
 - **No real router was asked for anything.** Every router in the tests is a
@@ -967,6 +1119,20 @@ pass in both builds, 3 more run only when asked for; `cargo clippy
   standards; only real ones show that.
 - **Finding the router's address was seen on this machine only** (Windows).
   It is the library's doing on Linux and macOS and was not run there.
+
+- **Nothing uses what a node remembers of addresses yet.** The tables are
+  right by the Go program's answers, and no connection asks them
+  anything. Whether a node asks them at the right moments comes with the
+  pieces that serve connections.
+- **The machine's own interfaces were read on this machine only**
+  (Windows). Which addresses the library gives on Linux, and whether it
+  lists the same ones Go lists, was not compared.
+- **Reading a web address follows Go 1.27.4.** If the Go program is built
+  with another version of Go, what it does with an odd web address may
+  change, and the Rust code will not follow by itself. Only addresses the
+  owner types are read this way.
+- **The exact limits rest on reading the Go code**, not on asking the Go
+  program, which cannot be asked at an exact moment.
 
 - **No Rust node has spoken to a Go node.** Nothing opens a connection
   yet. What is shown is that the Rust code writes the bytes the Go program
@@ -1037,8 +1203,9 @@ pass in both builds, 3 more run only when asked for; `cargo clippy
   thought of is not among them. Running the two readers side by side on
   millions of made-up messages would find such a habit, and has not been done.
 - The breaks are a sample: thirteen for the rules, thirty for replacing
-  blocks, forty-one for storage, twenty-four for the router and
-  eighty-three for a message on the wire. A rule none of them touched may still be
+  blocks, forty-one for storage, twenty-four for the router,
+  eighty-three for a message on the wire and two hundred for what a node
+  remembers of addresses. A rule none of them touched may still be
   one no test would catch.
 - Nothing here has been read by an outside reviewer.
 
@@ -1055,9 +1222,10 @@ answer file tries it yet.
 In the order they are meant to be done.
 
 1. Networking between nodes, begun on 3 December 2026 with the router (see
-   "Networking" for the pieces and their order). A message on the wire is
-   done. The next piece is what a node remembers of the addresses it deals
-   with. With the later pieces
+   "Networking" for the pieces and their order). A message on the wire
+   and what a node remembers of addresses are done. The next piece is how
+   a block and a transfer travel, the first that opens a connection. With
+   the later pieces
    come the things storage left for the node: telling the owner of a
    damaged file and waiting before trying again, the pass that compares
    chains, and the transfers of removed blocks going back to waiting.
@@ -1080,6 +1248,11 @@ In the order they are meant to be done.
 7. When the work server is ported, translate the two Go tests that hold
    `MINING_SOFTWARE.md` to it, and hold what the page says in words
    (`PARITY.md`, "What the public pages promise").
+
+8. A fault of the Go program, found while porting, for Nikola to decide
+   where it is mended: a node the owner named by name, and not by number,
+   is not kept from being refused (number 37 in `PARITY.md`). The seeds
+   are written as numbers and are not touched by it.
 
 ### After the change-over, and not before
 

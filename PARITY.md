@@ -187,6 +187,61 @@ goroutine for each connection. The Rust code reads from anything that can
 be read, and what waits on a connection is decided with the piece that
 opens connections.
 
+## What a node remembers of addresses must match
+
+None of this is a rule of the chain. It decides whom a node listens to,
+never which block is valid. Two nodes that differ here still agree about
+every block. But a network where some nodes shut out an address and others
+do not, or count one machine as two, behaves in ways nobody planned, and
+the files a node keeps are read again by whichever program runs next. So it
+is held to the Go program all the same.
+
+The same as the Go program, answer for answer:
+
+- **The name an address is kept under**, and the one way an address is
+  written: an IPv4 address as itself however it was read, an IPv6 address
+  in the short form, small letters, with square brackets before a port.
+- **Which entries of another node's list are acted on**: only those on the
+  network's own port, never the address that means none or one that many
+  machines share, and a name only if it is a seed's.
+- **Points, refusals and good records**: one point for a malformed
+  message, two for a transfer that is not sound in itself, refused for
+  five minutes at ten; refused for ten minutes for a block that breaks a
+  rule; a good record for a day; at most 4,096 refusals, 4,096 good
+  records and 8,192 counts of points, and which one gives way when a table
+  is full.
+- **Who is never refused**: the seeds and the nodes the owner named, and
+  what the owner is told instead, at most once in ten minutes.
+- **The three files**, byte for byte as they are written, and entry by
+  entry as they are read: `peers_<network>.json`, and beside it the files
+  ending `_refused.json` and `_good.json`. A file written by one program
+  is read by the other.
+- **Places for nodes that connect**: 600 of them, who is given another's
+  place and who makes way, and no more than once in two minutes.
+- **Which addresses are a node's own.**
+- **Every sentence the owner reads**, to the character.
+
+Not the same, and why:
+
+- **The moment is handed in.** The Go program reads the machine's clock,
+  and between two readings it goes by a clock that never runs backwards.
+  The Rust code is told what moment it is. The two differ only while the
+  machine's clock is being set.
+- **Which of several refusals that end at the very same moment gives way**
+  when the table is full. The Go program lets go of whichever its table
+  gives first, which changes from run to run. The Rust code lets go of the
+  one whose name comes first. The same holds for good records of the very
+  same age.
+- **Reading a web address follows Go 1.27.4**, the version the Go program
+  is built with. Go's own reading of web addresses has changed between
+  versions (which hosts may stand in square brackets, how many colons a
+  host may have). The Rust code follows what the program does as it is
+  built today. Only addresses the owner types are read this way.
+
+Not here yet: starting the work that writes the files every few seconds,
+reading the owner's own list of nodes from `miner_config.json`, and
+everything that uses a connection.
+
 ## What the public pages promise
 
 The Go project publishes pages that state, as fact, what the program does.
@@ -442,6 +497,40 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     given as if the room were empty. Nothing a node reads comes near: it
     takes room 32 KiB at a time, and no message is over 2 MiB.
 
+35. A moment in one of a node's files that is too large a number to count
+    from the year 1 wraps round into the far past. A refusal ending at
+    9,223,371,974,719,179,007 seconds is cut down to ten minutes like any
+    other dated far ahead; one ending a second later is passed over as
+    long ended. Such a number is in a file only if somebody wrote it
+    there.
+36. Reading the file of refusals counts every entry it accepts, also a
+    second entry for the same address and one that changes nothing because
+    the address is already refused for longer. So "so many addresses are
+    still shut out" can say more than there are.
+37. A node the owner named by name, and not by number, is not kept from
+    being refused. Refusals go by the number of an address, and the list
+    of who is never refused then holds the name, which no number matches.
+    The seeds are written as numbers, so they are not touched by this.
+    Found while porting; it is the Go program's to mend, and kept here.
+38. Asking remembered nodes for blocks leaves out a host that is already
+    on the list, by looking for `//host:` in each listed address. An IPv6
+    host stands in square brackets there, so it is never found and is
+    asked again. And a node remembered under two ports is asked twice.
+39. When the file of known nodes names one node more than once, written
+    different ways, the last entry in the file is the one kept, also when
+    it is the older.
+40. An entry of another node's list that names this machine's own loopback
+    address is acted on, though the same address is never remembered as a
+    known node. And a zone written after an IPv4 address in its IPv6 form
+    is dropped, where a zone after any other IPv6 address refuses the
+    entry.
+41. The names `0.0.0.0`, `127.0.0.1` and `::/64` count as names the limits
+    keep, so the file of refusals can refuse them.
+
+Numbers 35 to 41 were found while porting what a node remembers of
+addresses, by asking the Go program, and are in `standing.json`; number 37
+was found by reading and follows from the answers there.
+
 Numbers 27 to 30 were found while porting storage, by reading the Go code,
 and are kept. Each is held by a translated Go test or one added beside
 them, not by an answer file. Numbers 31 to 34 were found while porting a
@@ -479,6 +568,7 @@ where it came from, and `answers` holds the cases.
 | `randomx_cvn.json` | The RandomX engine stage by stage, with CVN's settings: the memory and programs made from four keys, items of the dataset, nine hashes with the registers after each of their eight programs, the AES routines, and arithmetic in the four rounding modes | 5 keys, 10 hashes, 19,248 sums |
 | `randomx_reference.json` | The same with RandomX's published settings; five of its ten hashes are RandomX's official test values | the same |
 | `wire.json` | A message between nodes: the two networks' keys and ports, the limits, frames as they are written, signatures checked, what the reader makes of 74 streams, guesses at what sent four bytes, five scripts of taking and giving room, and the names of 25 addresses | 709 answers |
+| `standing.json` | What a node remembers of the addresses it deals with: names of addresses, addresses with a port, lists of nodes, who is never refused, runs of faults, refusals and good records, the three files, known nodes, a node's own addresses, and places for nodes that connect | 4,023 answers |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
@@ -610,6 +700,16 @@ The answers about a message on the wire (a few seconds):
 That tool is `node\answer_key_wire_test.go`, built only when asked for by
 the same tag.
 
+The answers about what a node remembers of addresses (a second or two):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheStandingAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_standing_test.go`. The Go program reads the
+clock while it answers, so the tool gives every moment as so many seconds
+from "now" and rounds what comes back to the second. Run twice it writes
+the same file, byte for byte.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -649,8 +749,12 @@ Each needs cases before the part of the Rust program that does it is trusted.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
 - The wallet: recovery words, the saved key, backups.
-- Everything between nodes beyond the frame itself: what the messages say,
-  who is refused, how a block travels. Also the HTTP answers, the work
+- Everything between nodes beyond the frame itself and what a node
+  remembers of addresses: what the messages say, how a block travels.
+- What happens exactly at a limit of time (a refusal at the moment it
+  ends, a good record a day old to the second). The Go program reads its
+  own clock and cannot be asked. These are tried by tests worked out by
+  hand from the Go code. Also the HTTP answers, the work
   server for mining software, and the pool.
 - A connection closed after eight large messages in a row found no room.
   The figure is ported; the place that counts is the part that serves a
@@ -670,6 +774,9 @@ against them is in `PORTING.md`.
   `4c47f2e`. Eight cases were added after faults put into the Rust code on
   purpose went unseen, and a script of counts that wrap after a reviewer's
   pass; every earlier answer is in the new file unchanged.
+- `standing.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte, each of the five times
+  cases were added to it.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken
   off and put back, the script checks that the coins are what they were
