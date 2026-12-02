@@ -96,7 +96,10 @@ fn vault_after_block_in_file(
         })?;
     }
     let account = network.account_for_block(height, fees, vault_before);
-    let unclaimed = account.miner_allowance_units() - claimed;
+    // The difference wraps round, as the allowance itself does and as the
+    // Go program's does. Only a damaged record of the vault on made-up
+    // settings gets there; the sum below then refuses the block.
+    let unclaimed = account.miner_allowance_units().wrapping_sub(claimed);
     if unclaimed < 0 {
         return Err(format!("block #{height} pays more than it is allowed"));
     }

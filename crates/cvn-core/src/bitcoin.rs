@@ -6,7 +6,7 @@
 
 use num_bigint::BigUint;
 
-use crate::hash::{decode_hex, double_sha256, hex_lower, reversed};
+use crate::hash::{decode_hex, double_sha256, hex_lower, lowercase_as_go, reversed};
 
 /// A target: the largest number a block's hash may be.
 pub type Target = BigUint;
@@ -161,7 +161,7 @@ pub fn parse_bitcoin_header_with_limit(
     header_hex: &str,
     easiest_bits: u32,
 ) -> Result<(String, i64), BitcoinHeaderError> {
-    let header_hex = header_hex.trim().to_lowercase();
+    let header_hex = lowercase_as_go(header_hex.trim());
     if header_hex.len() != 160 {
         return Err(BitcoinHeaderError::WrongLength(header_hex.len()));
     }
@@ -177,4 +177,32 @@ pub fn parse_bitcoin_header_with_limit(
         return Err(BitcoinHeaderError::TooLittleWork(header.hash_hex()));
     }
     Ok((header.hash_hex(), header.time))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Found by an outside review (R1, finding 3). A header is counted after
+    // it has been put in small letters. Go turns a capital I with a dot
+    // into a plain i, one byte. Rust's own way turns it into an i and a
+    // separate dot, three bytes, and the sentence the owner reads then gave
+    // 161 where the Go program gives 159. The figures are the Go program's,
+    // as the reviewer ran it.
+    #[test]
+    fn a_header_is_counted_as_the_go_program_counts_it() {
+        let header = format!("{}\u{130}", "0".repeat(158));
+        assert_eq!(header.len(), 160);
+        let refused =
+            parse_bitcoin_header_with_limit(&header, 0x1d00ffff).expect_err("not a header");
+        assert_eq!(
+            refused.to_string(),
+            "a Bitcoin block header is 160 hex digits; this has 159"
+        );
+        assert_eq!(lowercase_as_go("AbC\u{130}\u{3a3}\u{212a}"), "abci\u{3c3}k");
+        // A capital sigma at the end of a word: Go gives the plain small
+        // sigma, where Rust's own way gives the final form.
+        assert_eq!(lowercase_as_go("A\u{3a3}"), "a\u{3c3}");
+        assert_eq!("A\u{3a3}".to_lowercase(), "a\u{3c2}");
+    }
 }

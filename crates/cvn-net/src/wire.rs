@@ -18,7 +18,7 @@
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -332,16 +332,61 @@ pub fn write_frame(
 /// fails the connection is closed: part of the frame may have gone, and
 /// whatever was written next would be read as the rest of it, as nonsense
 /// counted against this node. Whoever holds the connection opens another.
-pub fn send_frame(mut connection: &TcpStream, key: &MessageKey, payload: &[u8]) -> bool {
+pub fn send_frame(connection: &TcpStream, key: &MessageKey, payload: &[u8]) -> bool {
+    send_frame_within(connection, key, payload, WRITE_TIMEOUT)
+}
+
+/// The same, with the time a whole frame is allowed given by the caller.
+/// Every node allows `WRITE_TIMEOUT`; another figure is for tests.
+fn send_frame_within(
+    mut connection: &TcpStream,
+    key: &MessageKey,
+    payload: &[u8],
+    limit: Duration,
+) -> bool {
     let Some(frame) = frame(key, payload) else {
         return false;
     };
-    let _ = connection.set_write_timeout(Some(WRITE_TIMEOUT));
-    if connection.write_all(&frame).is_err() {
+    let sent = write_within(
+        |bytes, left| {
+            connection.set_write_timeout(Some(left))?;
+            connection.write(bytes)
+        },
+        &frame,
+        limit,
+        Instant::now,
+    );
+    if sent.is_err() {
         let _ = connection.shutdown(Shutdown::Both);
         return false;
     }
     true
+}
+
+/// Writes all of `bytes`, allowing `limit` for the whole of them and not
+/// for each write, as the Go program sets one moment by which a frame must
+/// be gone. `write_some` is handed what is still to go and how long is
+/// left, and says how much it took.
+fn write_within(
+    mut write_some: impl FnMut(&[u8], Duration) -> std::io::Result<usize>,
+    mut bytes: &[u8],
+    limit: Duration,
+    now: impl Fn() -> Instant,
+) -> std::io::Result<()> {
+    let until = now() + limit;
+    while !bytes.is_empty() {
+        let left = until.saturating_duration_since(now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        match write_some(bytes, left) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(written) => bytes = &bytes[written..],
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -371,6 +416,82 @@ mod tests {
                 .sign(b"Test Using Larger Than Block-Size Key - Hash Key First")),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
+    }
+
+    // Found by a second reviewer: the test below this one tries the
+    // counting of time with a writer of its own, and would pass if a frame
+    // sent to another node paid no heed to the time that is left. Here a
+    // real connection is filled until the other end, which reads nothing,
+    // can take no more. The frame that does not go must be given up within
+    // the time allowed for a whole frame, and the connection closed.
+    #[test]
+    fn a_frame_to_an_end_that_reads_nothing_is_given_up_in_the_time_allowed() {
+        let key = MessageKey::new(b"a key for this test");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let ours = TcpStream::connect(listener.local_addr().expect("its address"))
+            .expect("a connection to this machine");
+        let (_theirs, _) = listener.accept().expect("the other end");
+        let allowed = Duration::from_millis(400);
+        let payload = vec![0u8; MAX_PAYLOAD_FRAME_SIZE];
+
+        let mut gone = 0;
+        let took = loop {
+            let began = Instant::now();
+            if !send_frame_within(&ours, &key, &payload, allowed) {
+                break began.elapsed();
+            }
+            gone += 1;
+            assert!(
+                gone < 2000,
+                "2,000 frames of two megabytes went to an end that reads nothing"
+            );
+        };
+        assert!(
+            took >= allowed / 2 && took < allowed * 4,
+            "the frame was given up after {took:?}, where a whole frame is allowed {allowed:?}"
+        );
+        // The connection is closed: nothing more goes down it.
+        assert!(
+            !send_frame_within(&ours, &key, b"PEER_PING", allowed),
+            "a frame went down a connection that was closed after a frame failed"
+        );
+    }
+
+    // Found by a reviewer (review R3, finding 7). The Go program sets one
+    // moment, five seconds on, by which a whole frame must be gone. Allowing
+    // five seconds for each write let an end that takes a little every few
+    // seconds hold the sender for as long as it liked.
+    #[test]
+    fn a_frame_has_five_seconds_in_all_and_not_for_each_write() {
+        use std::cell::{Cell, RefCell};
+        let start = Instant::now();
+        let clock = Cell::new(start);
+        let allowed = RefCell::new(Vec::new());
+        // An end that takes one byte every two seconds.
+        let slow = |bytes: &[u8], left: Duration| {
+            allowed.borrow_mut().push(left);
+            clock.set(clock.get() + Duration::from_secs(2));
+            Ok(bytes.len().min(1))
+        };
+        let sent = write_within(slow, &[7u8; 10], Duration::from_secs(5), || clock.get());
+        assert_eq!(
+            sent.map_err(|error| error.kind()),
+            Err(std::io::ErrorKind::TimedOut)
+        );
+        assert_eq!(
+            *allowed.borrow(),
+            [5, 3, 1].map(Duration::from_secs),
+            "each write was allowed what was left of the five seconds"
+        );
+
+        // An end that takes what it is given is written to in one go.
+        let written = RefCell::new(Vec::new());
+        let quick = |bytes: &[u8], _: Duration| {
+            written.borrow_mut().extend_from_slice(bytes);
+            Ok(bytes.len())
+        };
+        assert!(write_within(quick, &[7u8; 10], Duration::from_secs(5), Instant::now).is_ok());
+        assert_eq!(*written.borrow(), [7u8; 10]);
     }
 
     #[test]

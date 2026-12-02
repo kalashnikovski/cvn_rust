@@ -175,7 +175,7 @@ impl Network {
     /// The network of this name, as a person or a settings file gives it.
     /// With no name given it is the CVN Testnet.
     pub fn named(name: &str) -> Result<Self, UnknownNetwork> {
-        match name.trim().to_lowercase().as_str() {
+        match crate::hash::lowercase_as_go(name.trim()).as_str() {
             "" | "cvn_testnet" | "cvn-testnet" | "cvn testnet" | "cvntestnet" => {
                 Ok(Network::cvn_testnet())
             }

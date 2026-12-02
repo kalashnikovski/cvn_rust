@@ -86,12 +86,12 @@ impl BlockAccounting {
     /// What the block pays apart from fees: the new reward plus the vault's
     /// payout.
     pub fn subsidy_units(&self) -> i64 {
-        self.reward_units + self.vault_payout_units
+        self.reward_units.wrapping_add(self.vault_payout_units)
     }
 
     /// The most the block's reward outputs may add up to.
     pub fn miner_allowance_units(&self) -> i64 {
-        self.subsidy_units() + self.miner_fee_units
+        self.subsidy_units().wrapping_add(self.miner_fee_units)
     }
 }
 

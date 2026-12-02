@@ -580,7 +580,7 @@ pub fn plan_store<R: Records + ?Sized>(
     if height < tip {
         return Err(StoreError::BelowTheTip { height, tip });
     }
-    if height > tip + 1 {
+    if height > tip.wrapping_add(1) {
         return Err(StoreError::DoesNotFollowTheTip { height, tip });
     }
 

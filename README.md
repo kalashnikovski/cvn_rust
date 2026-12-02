@@ -58,7 +58,9 @@ and how it is kept apart from the port.
 ## How it was written
 
 Like the Go program, this code was designed by the maintainer and written
-with AI. No outside reviewer has read it yet.
+with AI. It has been read once by three AI reviewers that wrote none of it
+(`PORTING.md` says what they found and what was done). No independent
+person or firm has audited it.
 
 ## Licence
 

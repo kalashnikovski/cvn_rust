@@ -17,6 +17,28 @@ pub fn double_sha256(data: &[u8]) -> [u8; 32] {
     sha256(&sha256(data))
 }
 
+/// A text in small letters as the Go program makes one (`strings.ToLower`):
+/// each letter by itself, to its one small letter. Rust's own way differs
+/// for a few letters. It writes a capital I with a dot as an i and a
+/// separate dot, which is a byte longer, and a capital sigma at the end of a
+/// word in its final form. Where a text is counted or compared after this,
+/// the two ways must not differ (found by an outside review, R1 finding 3).
+///
+/// One difference is left. Which letters have a small form is a table in
+/// each language's library, and the two tables are of different years:
+/// Go 1.27.4 follows Unicode 17 and Rust 1.100 follows Unicode 18, which
+/// gave twenty more letters a small form. For those twenty the two programs
+/// differ, and will until both libraries are of one year. No rule reads
+/// such a letter: see "What may differ" in `PARITY.md`.
+pub fn lowercase_as_go(text: &str) -> String {
+    text.chars()
+        .map(|letter| match letter {
+            '\u{130}' => 'i',
+            letter => letter.to_lowercase().next().unwrap_or(letter),
+        })
+        .collect()
+}
+
 /// Bytes written as lower-case hex.
 pub fn hex_lower(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";

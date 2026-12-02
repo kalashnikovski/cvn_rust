@@ -619,6 +619,19 @@ mod tests {
         assert_eq!(vault_from_json(br#"{"h":"ab","v":-1}"#, "ab"), None);
         assert_eq!(vault_from_json(b"{", "ab"), None);
         assert_eq!(work_from_json(br#"{"h":"ab","w":"12x"}"#), None);
+        // Found by a reviewer (review R3, finding 4). The Go program holds a
+        // total of any size and of either sign. A total below nought, or one
+        // that needs more than 128 bits, cannot be held here: the record is
+        // taken for missing, and the blocks are added up again.
+        assert_eq!(work_from_json(br#"{"h":"ab","w":"-5"}"#), None);
+        assert_eq!(
+            work_from_json(br#"{"h":"ab","w":"340282366920938463463374607431768211456"}"#),
+            None
+        );
+        assert_eq!(
+            work_from_json(br#"{"h":"ab","w":"+7"}"#),
+            Some(("ab".to_string(), 7))
+        );
         assert_eq!(work_from_json(br#"{"h":"ab","w":""}"#), None);
         assert_eq!(coin_from_json(b"{corrupt"), Err(Unreadable));
         assert_eq!(spent_from_json(b"{}"), Err(Unreadable));

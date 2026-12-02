@@ -4,7 +4,11 @@ The Rust program in this folder is a second writing of Covenant Standard (CVN).
 The first is the Go program in `E:\cvn_node`. This file says what "the same"
 means, where the answers come from, and what has not been checked yet.
 
-The answer files were written by the Go program at commit `beae5f9`. Its
+The answer files were written by the Go program at commit `beae5f9`, but
+for the two RandomX files (`acfea4c`), `wire.json` (`d8f13c2`), and
+`standing.json` and `long_numbers.json` (`9d14634`), which were written
+later. No program code
+changed in the Go repository between any of those commits. Its
 account of the copied development chain (`devnet_chain\state.json`) was
 written one commit earlier, at `0958250`. The one commit between the two adds
 a test file and changes no rule.
@@ -40,6 +44,27 @@ below. Mending it is a later change, made in one place, on purpose.
 - How the database file is laid out. A Rust node downloads the chain itself.
 - A wallet's signature. A signature differs every time it is made; only the
   check of one must agree.
+- How a refused amount is quoted back to the person who typed it, when it
+  holds a character that cannot be shown and is not a plain control
+  character: a wide space, a space of no width, a no-break space and
+  their like. The Go program writes such a character as an escape
+  (`"1\u30002" is not a number`). The Rust program writes the
+  character itself. Both refuse the amount. To follow Go to the letter
+  the Rust program would have to carry Go's own table of which characters
+  can be shown. Found by a reviewer (review R1), in 16,683 of 328,450
+  made-up amounts.
+- The sentence that refuses a Bitcoin header for its length or its
+  characters, when the header holds one of twenty letters. A header is
+  put in small letters before it is counted. Which letters have a small
+  form is a table in each language's library. Go 1.27.4 follows Unicode
+  17 and Rust 1.100 follows Unicode 18, which gave twenty more letters a
+  small form (U+A7DD, U+A7E2, U+AB6C, U+AB6D and sixteen from U+1DF40 to
+  U+1DF7E). For a header with one of them the Go program says "this
+  contains other characters" and the Rust program "this has 159". Both
+  refuse the header: none of the twenty becomes a hex digit. The
+  difference moves when either library moves to another year of Unicode;
+  nothing in this repository says which Rust is to build it. Found by a
+  reviewer of the mends.
 
 Not decided yet: the wording of the reason a transfer or block is refused.
 The Go program's wording is in the answer files. Where a wallet or another
@@ -108,9 +133,16 @@ Not kept the same, on purpose:
   it is kept under. The Go program goes by the height the block says, and
   on such a file (one made by hand) may refuse or go on depending on what
   else is there.
-- A record of total work too large to add the next block's work to (above
-  what 128 bits hold) is damage in the Rust program. The Go program adds
-  numbers of any size.
+- A record of total work that fits in 128 bits and is too large to add
+  the next block's work to is damage in the Rust program. The Go program
+  adds numbers of any size.
+- A record of total work below nought, or one that needs more than 128
+  bits, is read by the Go program as it stands, and the Go program then
+  builds on that figure. The Rust program cannot hold either. It takes the
+  record for missing and adds the blocks up again, which gives the true
+  total. Such a record is in a file only if somebody wrote it there. (A
+  reviewer found that these notes said "damage" for this case too, which
+  the code did not do.)
 - A coin whose name is empty or longer than 32,768 bytes is refused when it
   is to be written. In the Go program that is the database's own doing.
 - The Go program rebuilds its coins from its blocks once, on a file that
@@ -126,13 +158,35 @@ nodes; what must match is what the router is sent and what the owner reads.
 
 The same as the Go program, character for character:
 
-- the search for a router by UPnP, the two requests made of it, and the
-  renewal every twenty minutes, or the retry every thirty;
+- the search for a router by UPnP; of each of the two requests made of it
+  the first line, the whole body, and the values of `Content-Type` and
+  `SOAPAction`; and the renewal every twenty minutes, or the retry every
+  thirty;
 - that only a device on the home network, serving its own description, is
   believed to be the router;
 - that a private node asks nothing, and that `CVN_DISABLE_UPNP` switches the
   asking off;
 - the five sentences the owner reads.
+
+Not the same, found by a reviewer, and not settled yet. Both come from the
+Rust program speaking HTTP and reading XML with other libraries than Go's
+own. Whether to make them the same is Nikola's to decide:
+
+- **How the two requests are dressed.** The Go program writes the names of
+  the HTTP headers with capitals (`Host`, `Content-Length`, `Soapaction`),
+  in its own order, with `User-Agent: Go-http-client/1.1` and
+  `Accept-Encoding: gzip`. The Rust program writes them in small letters,
+  in another order, with another `User-Agent`, with `accept: */*` and
+  without `Accept-Encoding`. A router that keeps to the standard for HTTP
+  sees no difference. Whether any router in use does not keep to it is not
+  known: no real router was asked.
+- **Which descriptions of a router are read.** Of 30,000 made-up
+  descriptions about half are read alike. The cases a real router could
+  meet: a description that says it is written in an encoding other than
+  UTF-8 is refused whole by the Go program and read by the Rust program;
+  and a control address with a space or a letter outside plain ASCII in it
+  is escaped by the Go program and sent as written, or not at all, by the
+  Rust program.
 
 Not the same, on purpose, and on Nikola's word:
 
@@ -447,11 +501,20 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     does, and gives an error where the Go program stops. This was found by
     reading both: the Go engine, and the source of RandomX's reference
     program (`src/superscalar.cpp`, which draws again
-    `while (isZeroOrPowerOf2(imm32_))`). Published RandomX was not run on
-    such a key. One such key was then found by searching four million
-    (nine of them draw such a divisor), and is in the answer files: with it
-    the Go engine does make a program that multiplies by the reciprocal of
-    2, which the reference program, as written, never would.
+    `while (isZeroOrPowerOf2(imm32_))`). One such key was then found by
+    searching four million (nine of them draw such a divisor), and is in
+    the answer files: with it the Go engine does make a program that
+    multiplies by the reciprocal of 2, which the reference program, as
+    written, never would. **A reviewer has since run published RandomX
+    itself** (review R2, 3 December 2026): for that key it gives other
+    hashes than the Go and Rust engines do, and over 1,048,576 keys it made
+    other programs for exactly the two that draw a power of two. What this
+    means for a network: when a key block's identifier happens to be such a
+    key, every node checks work with one hash and mining software built
+    from published RandomX works with another, so miners using it find
+    nothing a node accepts until the key changes, 1,920 blocks later. A
+    miner cannot choose the key cheaply, since each try at an identifier
+    costs the work of a block.
 26. In the same place, published RandomX ends a program when it reaches 512
     instructions. The Go program's count of them is never raised, so that
     limit never applies there. Among the programs of four million keys
@@ -527,6 +590,62 @@ opposite, so the Rust reader of messages has to be written to behave this way.
 41. The names `0.0.0.0`, `127.0.0.1` and `::/64` count as names the limits
     keep, so the file of refusals can refuse them.
 
+42. By UPnP both programs believe any device with a home address that
+    answers the search and serves its own description, and then send their
+    requests wherever that description says, on any machine. So anybody on
+    the home network can pass for the router.
+43. By UPnP whatever stands between the tags of the router's answer is
+    taken for the node's outside address without a look at it, and shown
+    to the owner. (By PCP and NAT-PMP, which only the Rust program has, an
+    address that can be nobody's is not taken.)
+44. In making the small programs a key is turned into, published RandomX
+    stops a program when an operation cannot be scheduled the second time
+    it is tried. The Go generator has no such check and keeps the
+    instruction. By a reviewer's reading of all three; among 8,388,608
+    programs none reached it.
+45. In the same place, when 256 instructions in a row have been thrown
+    away, published RandomX drops the instruction in hand. The Go
+    generator keeps it for the next group. By the same reading; the
+    longest run of throw-aways seen was 3.
+46. The exponent of a number is counted digit by digit only until the
+    count has reached 10,000. Digits of it after that are dropped. So an
+    exponent of five digits is counted whole, and one of six digits is
+    cut to its first five (noughts in front of an exponent do not
+    count as digits of it). A number written with a hundred thousand
+    digits, and an exponent to match, is then read as another number.
+    The number one, written as nought, a point, 99,999 noughts, a one
+    and `e100000`, is read as nought, and the Go program takes a
+    transfer that gives it as its size. A number as good as nought,
+    written as a one, 99,600 noughts and `e-100000`, is refused as too
+    large, and the message with it. This is the reading of numbers in
+    Go's own library (`strconv.ParseFloat`; in Go 1.27.4 the code is in
+    `internal/strconv/atof.go`). It is in `long_numbers.json`.
+47. A whole number of more than 800 digits that lies beside a half-way
+    mark is read as a number many times ten smaller. Go's library looks
+    first at a number's first 19 digits. If the number they make and the
+    number one above it come to the same answer, that is the answer, and
+    it is the right one. If they do not, because the number lies beside
+    the mark half-way between two numbers the machine can hold, the
+    library reads the text again into a store of 800 digits, and takes
+    the point to stand after the last digit it stored, however many
+    digits came before the point. So the half-way mark just above 0.92,
+    written as a whole number of 5,000 digits with `e-5000` after it, is
+    read as nought, and the Go program takes a transfer that gives it as
+    its size. With 801 digits before the point the answer is ten times
+    too small (0.092), with 1,000 it is 10^200 times too small. A number
+    of any length that
+    does not lie beside such a mark, and any number with 800 digits or
+    fewer before its point, is read rightly. In the same library, and
+    in `long_numbers.json`.
+
+Numbers 42 to 47 were found by reviewers (reviews R1, R2 and R3, and
+the review of the mends). The Rust program does as the Go program does
+in all six. For numbers 46 and 47 it did not until each was found: it
+read such numbers truly, and so took a transfer the Go program refuses
+and refused one it takes. Both rest on the Go library of the version the
+Go program is built with. A later Go that read numbers otherwise would
+change which transfers are valid.
+
 Numbers 35 to 41 were found while porting what a node remembers of
 addresses, by asking the Go program, and are in `standing.json`; number 37
 was found by reading and follows from the answers there.
@@ -569,6 +688,7 @@ where it came from, and `answers` holds the cases.
 | `randomx_reference.json` | The same with RandomX's published settings; five of its ten hashes are RandomX's official test values | the same |
 | `wire.json` | A message between nodes: the two networks' keys and ports, the limits, frames as they are written, signatures checked, what the reader makes of 74 streams, guesses at what sent four bytes, five scripts of taking and giving room, and the names of 25 addresses | 709 answers |
 | `standing.json` | What a node remembers of the addresses it deals with: names of addresses, addresses with a port, lists of nodes, who is never refused, runs of faults, refusals and good records, the three files, known nodes, a node's own addresses, and places for nodes that connect | 4,023 answers |
+| `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
@@ -710,6 +830,13 @@ clock while it answers, so the tool gives every moment as so many seconds
 from "now" and rounds what comes back to the second. Run twice it writes
 the same file, byte for byte.
 
+The answers about numbers written at great length (a second or two):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheLongNumberAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_numbers_test.go`.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -731,7 +858,9 @@ These are rules or behaviour the Go program has and no answer file tries.
 Each needs cases before the part of the Rust program that does it is trusted.
 
 - A block dated more than 120 seconds ahead of the node's clock. It reads the
-  clock, so it cannot be a fixed case as the tool stands.
+  clock, so it cannot be a fixed case as the tool stands. The Rust rule is
+  handed the time, and a test holds it at 120 seconds and at 121
+  (`tests\at_the_limits`).
 - A block over the size limit. (A block with more fee-paying transfers than
   it may hold is not in the answer files either, but is now tried by the
   tests translated from Go, in `tests\go_sweep\paid_share.rs`.)
@@ -777,6 +906,10 @@ against them is in `PORTING.md`.
 - `standing.json` was written twice from the same code, at the Go commit
   `9d14634`, and came out the same, byte for byte, each of the five times
   cases were added to it.
+- `long_numbers.json` was written twice from the same code, at the Go
+  commit `9d14634`, and came out the same, byte for byte, both times
+  cases were added to it: 205 numbers after review R1, 860 after the
+  review of the mends.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken
   off and put back, the script checks that the coins are what they were

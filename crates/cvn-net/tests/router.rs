@@ -44,6 +44,8 @@ enum Mood {
     OnlyWithoutExpiry,
     /// Refuses with "ConflictInMappingEntry" (error 718).
     Refuses,
+    /// Refuses with error 718 and no words at all.
+    RefusesWithoutWords,
     /// Grants, and will not say its outside address.
     GrantsWithoutSayingItsAddress,
     /// Grants, and says its outside address is one of an internet provider's
@@ -193,6 +195,9 @@ impl UpnpRouter {
                             "500 Internal Server Error",
                             &error(718, "ConflictInMappingEntry"),
                         ),
+                        Mood::RefusesWithoutWords => {
+                            answer(&mut stream, "500 Internal Server Error", &error(718, ""))
+                        }
                         Mood::OnlyWithoutExpiry if expires => answer(
                             &mut stream,
                             "500 Internal Server Error",
@@ -543,6 +548,34 @@ fn a_refusal_by_upnp_is_told_in_the_routers_own_words_and_the_other_ways_are_tri
     );
 }
 
+// Found by a reviewer (review R3, finding 5). A router may refuse with a
+// code and no words. The Go program then tells the owner the refusal with
+// nothing after the colon, and so must this one: the sentence is the Go
+// program's to the character. It used to say "HTTP 500" there.
+// Go: `upnpAddPortMapping`, which returns whatever stands between the tags.
+#[test]
+fn a_refusal_by_upnp_with_no_words_is_told_with_none() {
+    let router = UpnpRouter::start(Mood::RefusesWithoutWords);
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("the router refuses");
+    assert_eq!(
+        refused.upnp,
+        UpnpError::Refused {
+            port: 18080,
+            reason: String::new()
+        }
+    );
+    assert_eq!(
+        refused.to_string(),
+        "router refused port 18080: ; the router answers neither PCP nor NAT-PMP"
+    );
+}
+
 #[test]
 fn only_a_device_on_the_home_network_is_believed_to_be_the_router() {
     // The pretend router answers from the loopback address, which is not an
@@ -854,6 +887,194 @@ fn an_answer_that_does_not_come_from_the_router_is_passed_over() {
     );
     let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
         .expect_err("a stranger's answer is not the router's");
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+}
+
+// Found by a second reviewer. The standards have a router answer from the
+// port it was asked on. Any program on the router's address could answer
+// from another port, and used to be believed.
+#[test]
+fn an_answer_from_another_port_of_the_routers_address_is_passed_over() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start_answering_from(
+        |request| match request[0] {
+            2 => pcp_grants(request),
+            _ => natpmp_answer(request, |port| port, 3600),
+        },
+        Some(LOCAL),
+    );
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("an answer from another port is not the router's");
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+}
+
+// Found by a second reviewer. A PCP answer is at most 1,100 bytes and a
+// whole number of four bytes (RFC 6887). Since a datagram is read whole,
+// whatever its size, one that is neither used to be believed.
+#[test]
+fn a_pcp_answer_of_a_length_the_standard_does_not_allow_is_passed_over() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    for length in [61, 62, 63, 1104] {
+        let router = MappingRouter::start(move |request| {
+            pcp_grants(request).map(|mut answer| {
+                answer.resize(length, 0);
+                answer
+            })
+        });
+        let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+            .expect_err("an answer of that length is no answer");
+        assert_eq!(
+            refused.fallback,
+            FallbackError::NotSpoken,
+            "an answer of {length} bytes was believed"
+        );
+    }
+    // Sixty-four bytes and 1,100 are allowed: the answer with room after it
+    // for what a router may add.
+    for length in [64, 1100] {
+        let router = MappingRouter::start(move |request| {
+            pcp_grants(request).map(|mut answer| {
+                answer.resize(length, 0);
+                answer
+            })
+        });
+        let mapped = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+            .unwrap_or_else(|refused| panic!("an answer of {length} bytes: {refused}"));
+        assert_eq!(mapped.way, Way::Pcp);
+    }
+}
+
+// Found by a reviewer (review R3, finding 3). On Windows a datagram larger
+// than the space it is read into is an error, not a datagram cut to fit.
+// One such datagram from anybody on the home network used to end the asking,
+// before the check of who sent it was reached.
+#[test]
+fn a_large_datagram_from_a_stranger_does_not_end_the_asking() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let gateway = UdpSocket::bind((LOCAL, 0)).expect("a socket for the router");
+    let address = gateway.local_addr().expect("an address");
+    let stranger =
+        UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), 0)).expect("a socket for the stranger");
+    std::thread::spawn(move || {
+        let mut buffer = [0u8; 2048];
+        while let Ok((length, sender)) = gateway.recv_from(&mut buffer) {
+            // The stranger gets in first, with more than any answer holds.
+            let _ = stranger.send_to(&[0x55; 1200], sender);
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(reply) = pcp_grants(&buffer[..length]) {
+                let _ = gateway.send_to(&reply, sender);
+            }
+        }
+    });
+    let mapped = map_ports(&settings(search_address, address), LOCAL, &PORTS)
+        .expect("the router's own answer is still heard");
+    assert_eq!(mapped.way, Way::Pcp);
+    assert_eq!(mapped.external_ip, OUTSIDE.to_string());
+}
+
+// Found by a reviewer (review R3, finding 6). By both standards a mapping
+// granted for no time is a mapping that does not exist. The owner used to be
+// told the ports were forwarded, and the router asked again every thirty
+// seconds.
+#[test]
+fn a_grant_for_no_time_is_no_grant() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let by_pcp = MappingRouter::start(|request| {
+        (request[0] == 2).then(|| pcp_answer(request, 0, inside_port_of_pcp(request), OUTSIDE, 0))
+    });
+    let refused = map_ports(&settings(search_address, by_pcp.address), LOCAL, &PORTS)
+        .expect_err("a grant for no time");
+    assert_eq!(
+        refused.fallback,
+        FallbackError::Refused {
+            way: Way::Pcp,
+            reason: "the router granted the mapping for no time".to_string()
+        }
+    );
+
+    let by_nat_pmp = MappingRouter::start(|request| natpmp_answer(request, |port| port, 0));
+    let refused = map_ports(&settings(search_address, by_nat_pmp.address), LOCAL, &PORTS)
+        .expect_err("a grant for no time");
+    assert_eq!(
+        refused.fallback,
+        FallbackError::Refused {
+            way: Way::NatPmp,
+            reason: "the router granted the mapping for no time".to_string()
+        }
+    );
+}
+
+// Found by the same reviewer. An outside address that can be nobody's
+// address on the internet used to be shown to the owner as the node's
+// public address, and kept as the node's own.
+#[test]
+fn an_outside_address_that_is_no_address_is_not_believed() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    for outside in [
+        Ipv4Addr::UNSPECIFIED,
+        Ipv4Addr::LOCALHOST,
+        Ipv4Addr::BROADCAST,
+        Ipv4Addr::new(224, 0, 0, 1),
+        // Found by a second reviewer: an address of the network that means
+        // "this one", one of the range nobody is given, and one a machine
+        // gives itself when nobody gives it one.
+        Ipv4Addr::new(0, 1, 2, 3),
+        Ipv4Addr::new(240, 0, 0, 1),
+        Ipv4Addr::new(169, 254, 7, 7),
+    ] {
+        let router = MappingRouter::start(move |request| {
+            (request[0] == 2)
+                .then(|| pcp_answer(request, 0, inside_port_of_pcp(request), outside, 3600))
+        });
+        let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+            .expect_err("no address");
+        assert_eq!(
+            refused.fallback,
+            FallbackError::Refused {
+                way: Way::Pcp,
+                reason: format!(
+                    "the router gave an outside address that is no address ({outside})"
+                )
+            }
+        );
+        // The router did open the port. It is given back, as a port of
+        // another number is: the same nonce and port, and no time.
+        let heard = router.heard();
+        assert_eq!(heard.len(), 2, "{outside}: {heard:?}");
+        assert_eq!(heard[1][4..8], [0, 0, 0, 0], "{outside}: the lifetime");
+        assert_eq!(
+            heard[1][24..42],
+            heard[0][24..42],
+            "{outside}: the nonce, the protocol and the inside port"
+        );
+
+        // By NAT-PMP the address is asked for apart from the mapping. The
+        // ports are forwarded all the same, and the address is taken as not
+        // said.
+        let router = MappingRouter::start(move |request| match (request[0], request[1]) {
+            (0, 0) => Some([&[0, 128, 0, 0, 0, 0, 0, 77][..], &outside.octets()].concat()),
+            _ => natpmp_answer(request, |port| port, 3600),
+        });
+        let mapped = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+            .expect("the ports are forwarded");
+        assert_eq!(mapped.way, Way::NatPmp);
+        assert_eq!(
+            mapped.external_ip, "",
+            "{outside} was taken for the node's address"
+        );
+    }
+}
+
+// Found by the same reviewer. A PCP answer is the request sent back with the
+// router's word in it, at its full length, the random number included. A
+// refusal of four bytes carries no random number, so anybody could have sent
+// it. It used to be believed.
+#[test]
+fn a_pcp_answer_too_short_to_carry_the_nonce_is_passed_over() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| (request[0] == 2).then(|| vec![2, 0x81, 0, 2]));
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("nobody answered as a router answers");
     assert_eq!(refused.fallback, FallbackError::NotSpoken);
 }
 

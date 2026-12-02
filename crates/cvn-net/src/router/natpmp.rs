@@ -7,7 +7,10 @@
 
 use std::net::Ipv4Addr;
 
-use super::{FallbackError, LEASE_SECONDS, Settings, Way, ask_gateway};
+use super::{
+    FallbackError, GRANTED_FOR_NO_TIME, LEASE_SECONDS, Settings, Way, ask_gateway,
+    can_be_an_outside_address,
+};
 
 /// The version byte of every NAT-PMP message.
 const VERSION: u8 = 0;
@@ -106,10 +109,18 @@ fn map_tcp(
         return Err(FallbackError::NotSpoken);
     };
     match result_of(&answer) {
-        0 if answer.len() >= 16 => Ok((
-            u16::from_be_bytes([answer[10], answer[11]]),
-            u32::from_be_bytes([answer[12], answer[13], answer[14], answer[15]]),
-        )),
+        0 if answer.len() >= 16 => {
+            let granted = u32::from_be_bytes([answer[12], answer[13], answer[14], answer[15]]);
+            // A mapping granted for no time does not exist. (Asking for no
+            // time is how a mapping is given back, and is answered so.)
+            if lifetime != 0 && granted == 0 {
+                return Err(FallbackError::Refused {
+                    way: Way::NatPmp,
+                    reason: GRANTED_FOR_NO_TIME.to_string(),
+                });
+            }
+            Ok((u16::from_be_bytes([answer[10], answer[11]]), granted))
+        }
         code => Err(refused(code)),
     }
 }
@@ -127,7 +138,16 @@ fn external_address(
     };
     match result_of(&answer) {
         0 if answer.len() >= 12 && answer[1] == ANSWER + OP_EXTERNAL_ADDRESS => {
-            Ok(Ipv4Addr::new(answer[8], answer[9], answer[10], answer[11]))
+            let address = Ipv4Addr::new(answer[8], answer[9], answer[10], answer[11]);
+            if !can_be_an_outside_address(address) {
+                return Err(FallbackError::Refused {
+                    way: Way::NatPmp,
+                    reason: format!(
+                        "the router gave an outside address that is no address ({address})"
+                    ),
+                });
+            }
+            Ok(address)
         }
         code => Err(refused(code)),
     }

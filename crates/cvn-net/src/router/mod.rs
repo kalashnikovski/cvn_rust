@@ -202,6 +202,22 @@ fn renew_after(lifetime: u32) -> Duration {
     Duration::from_secs(u64::from(lifetime / 2)).clamp(Duration::from_secs(30), RENEW_INTERVAL)
 }
 
+/// Whether an address the router gave as its outside address can be an
+/// address a router has at all: not one of the network that means "this
+/// one" (0.x.x.x, the address that means none among them), not this machine
+/// speaking to itself, not one a machine gives itself when nobody gives it
+/// one (169.254.x.x), not one that many machines share, and not one of the
+/// range nobody is given (240.x.x.x and above). An address of a home
+/// network or of an internet provider's own translation can be one: a
+/// router behind another router has such an address.
+pub(crate) fn can_be_an_outside_address(ip: Ipv4Addr) -> bool {
+    let first = ip.octets()[0];
+    !(first == 0 || first >= 240 || ip.is_loopback() || ip.is_link_local() || ip.is_multicast())
+}
+
+/// What the owner is told when a router grants a mapping for no time.
+pub(crate) const GRANTED_FOR_NO_TIME: &str = "the router granted the mapping for no time";
+
 /// Sends a request to the router over UDP and waits for its answer, sending
 /// again with twice the wait each time, as RFC 6886 and RFC 6887 say.
 /// Datagrams from any other address are passed over, and so are those
@@ -219,7 +235,11 @@ fn ask_gateway(
     let socket = UdpSocket::bind((local_ip, 0)).map_err(|_| FallbackError::NoLanSocket)?;
     let router = SocketAddr::from((gateway, settings.port_mapping_port));
     let mut wait = settings.first_wait;
-    let mut buffer = [0u8; 1100];
+    // Room for the largest datagram there can be. On Windows a datagram
+    // larger than the space it is read into is an error, and one from
+    // anybody would then have ended the asking before the check of who sent
+    // it.
+    let mut buffer = vec![0u8; 65_535];
     for _ in 0..settings.tries {
         if socket.send_to(request, router).is_err() {
             return Ok(None);
@@ -232,7 +252,10 @@ fn ask_gateway(
             }
             match socket.recv_from(&mut buffer) {
                 Ok((length, sender)) => {
-                    if sender.ip() == IpAddr::V4(gateway) && answers(&buffer[..length]) {
+                    // The router answers from the address and the port it
+                    // was asked on. Another port of the same address is
+                    // another program.
+                    if sender == router && answers(&buffer[..length]) {
                         return Ok(Some(buffer[..length].to_vec()));
                     }
                 }

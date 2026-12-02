@@ -484,7 +484,7 @@ pub fn validate_block_transactions(
             })?;
         if fee_units > 0 {
             paid_count += 1;
-            paid_bytes = paid_bytes.saturating_add(
+            paid_bytes = paid_bytes.wrapping_add(
                 i64::try_from(transaction_size_bytes(network, tx)).unwrap_or(i64::MAX),
             );
             if paid_count > paid_limit {

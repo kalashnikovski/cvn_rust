@@ -417,7 +417,6 @@ fn add_port_mapping(
                 after
                     .split_once("</errorDescription>")
                     .map(|(description, _)| description)
-                    .filter(|description| !description.is_empty())
             });
         return Err(match described {
             Some(description) => description.to_string(),

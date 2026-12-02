@@ -126,7 +126,9 @@ None of these changes what a block or a transfer is judged to be.
   in `PARITY.md`.
 - **Reasons for refusal are values.** Each rule's refusals are an enum, and
   its text is the Go program's text, letter for letter. The answer files
-  compare the text.
+  compare the text. One text is not: a refused amount is quoted back
+  differently when it holds a character that cannot be shown (see "What
+  may differ" in `PARITY.md`). A reviewer found it.
 - **Arithmetic says what it does on overflow.** Go's whole numbers wrap round
   silently. Rust stops in a test build and wraps in a release build. Where a
   number comes from a block, the Rust code wraps explicitly, as Go does.
@@ -360,7 +362,7 @@ The 18 that came with a message on the wire:
 | `room_share.rs` | `room_share_test.go` | 5 of 5, one in part |
 | `fuzz_frame.rs` | `fuzz_frame_test.go` | The fuzz function, as one test |
 | `decode_limits.rs` | `decode_limits_test.go` | 1: a frame that never arrives holds little |
-| `limiters.rs` | `limiters_test.go` | 1: the table of allowances has a limit |
+| `limiters.rs` | `round13_fixes_test.go` | 1: the table of allowances has a limit |
 
 The one left out of `frame_room.rs` is that a connection whose large
 messages keep finding no room is closed. It needs the part that serves a
@@ -474,7 +476,15 @@ One check is kept in form and is weaker than in Go. In
 `TestCoinsAreNeverCreatedOrLost` the Go test reads the balances and the total
 set aside "as the node left them", from figures the node keeps as it goes.
 The Rust chain keeps no such figures and counts both afresh from the coins,
-so there the check cannot find a figure that was left stale.
+so there the check cannot find a figure that was left stale. A reviewer
+(review R1) found the same weaker check in three more places, which these
+notes had not named: in `tests\go_sweep\held_fifth.rs`, in
+`TestRemovingABlockThatSpentTheCoinPutsItsFifthBack` and in `check_place`
+(used four times by `TestRivalBlocksAtACoinsDate`), and in
+`tests\go_sweep\small_coin_review.rs`, in
+`TestRivalBlocksAtTheSecondDateOfASmallCoin`. The reason is the same in
+all four, and none can be made as strong as in Go while the chain keeps
+no running figure.
 
 The translation was done by helpers working from `TRANSLATING.md`: four for
 the first 67, two for the sixteen that came with replacing blocks, and
@@ -1085,8 +1095,10 @@ work out where a router's service lives are written by hand and tested.
   offers another port, speaks only NAT-PMP, passes PCP over in silence,
   grants for a short time, or says nothing.
 - **What the node sends by UPnP is held to the Go program's text**, copied
-  from `nat_traversal.go` into the tests: the four searches, both requests
-  in full, and the five sentences the owner reads. The Go program has no
+  from `nat_traversal.go` into the tests: the four searches, the first
+  line and the body of both requests, and the five sentences the owner
+  reads. The headers of the requests are not the Go program's: see "The
+  first round of outside review". The Go program has no
   tests of this file, so there was nothing to translate.
 - **What it sends by PCP and NAT-PMP is held to the standards**: the tests
   write out every byte of each request by hand from the standards'
@@ -1109,6 +1121,97 @@ pass in both builds, 3 more run only when asked for; `cargo clippy
 After what a node remembers of addresses, run once more after the last
 fault was taken out again: 301 tests pass in both builds, 3 more run only
 when asked for; lint and format are clean.
+
+## The first round of outside review
+
+On 3 December 2026 three reviews were started, each by Claude Fable 5.2 in
+a session that wrote none of the code, with both repositories and a shell
+(what each was asked is not in this repository yet). They reviewed cvn_rust at `ebced2e` against
+cvn_node at `9d14634`. These are reviews by an AI. None is an audit by an
+independent person or firm.
+
+**R2, RandomX.** No key, input, program or sum on which the two engines
+differ: 22,156 hashes under 1,040 keys, 8,388,608 programs, 209,715,200
+sums in four rounding modes, 24,000 chosen programs run in the virtual
+machine. Published RandomX was built and run for the first time. Three
+findings, all about these notes:
+
+| | What it said | What was done |
+|---|---|---|
+| 1 | The Go generator leaves published RandomX in two more places than the notes list | True by its reading; no key reaches either. Written down as numbers 44 and 45 in `PARITY.md` |
+| 2 | The engine's arithmetic differs from the processor for numbers no program can hold, and the notes do not say where the line is | True. The line is now in "What the checks do not show" |
+| 3 | `PARITY.md` names one Go commit for the answer files and the RandomX files name another | True. Corrected |
+
+**R3, the chain file and networking.** No difference in 3,082,710 streams
+of frames, 1,388,118 steps of the room, 1,000,000 names of addresses,
+6,432 signatures, 999,488 of 1,000,000 records, and 1,078 of 1,080 answers
+about 120 damaged files. A node killed 200 times in mid-write started
+again every time. Eight findings, all low, none touching the chain:
+
+| | What it said | What was done |
+|---|---|---|
+| 1 | The headers of the two UPnP requests are not the Go program's | True. **Open, for Nikola to decide.** The notes now say what is and is not the same |
+| 2 | The two programs do not accept the same router descriptions | True. **Open, for Nikola to decide**, with the first |
+| 3 | On Windows one large datagram from anybody ended the asking by PCP and NAT-PMP | True. Mended: a datagram is read whole, whatever its size. A test failed before the mend |
+| 4 | A record of total work below nought, or too large for 128 bits, is read by Go and taken for missing by Rust, and the notes said otherwise | True. The code is left as it is, which gives the true total; the notes are corrected and two cases added to a test |
+| 5 | A router's refusal with no words was told to the owner as "HTTP 500" | True. Mended: it is told with no words, as the Go program tells it. A test failed before the mend |
+| 6 | By PCP and NAT-PMP a grant for no time, and any outside address, were believed | True. Mended: a grant for no time is a refusal, an address that can be nobody's is not taken, and a PCP answer too short to carry the random number is passed over. Three tests failed before the mend. This part is not in the Go program |
+| 7 | A frame was allowed five seconds for each write, where Go allows five for the whole frame | Not shown by the reviewer; true by reading. Mended: five seconds in all. A test with its own clock holds it |
+| 8 | These notes named a Go test file that is not there | True. Corrected |
+
+It also saw two things both programs do alike, now numbers 42 and 43 in
+`PARITY.md`.
+
+**R1, the rules.** No message, amount, signature, address, difficulty or
+run of events on a chain on which the two programs differ, but for the
+one kind of number in finding 1: 3,200,000 made-up messages and 12,926
+made by hand; 232 made-up scripts of events on a chain (83,016 events,
+1,997,636 answers, in each build); 328,450 typed amounts; 248,030
+signatures; 495,378 steps of the difficulty rule; 82,326 first blocks.
+Five findings, one medium and four low:
+
+| | What it said | What was done |
+|---|---|---|
+| 1 | A size field written as a very long number is read differently, so one program takes a block or transfer the other refuses (68 of the 12,926 messages made by hand) | True, and the one finding of the round that touches the chain. The cause is in Go's own reading of numbers: an exponent is counted only up to 10,000 (number 46 in `PARITY.md`). Mended: the Rust reader counts an exponent as Go does. The Go program was asked 205 such numbers (`long_numbers.json`); 24 differed before the mend, none after. A second such habit was found after this one (see "The mends, read by a reviewer") |
+| 2 | A refused amount is quoted back differently when it holds a character that cannot be shown | True. Both refuse the amount; only the sentence differs. Left as it is and written down under "What may differ" in `PARITY.md`, and the claim in these notes corrected |
+| 3 | A Bitcoin header with a capital letter from outside the English alphabet is counted differently ("this has 161" for Go's 159) | True. Mended: text is put in small letters one letter at a time, as Go does it, in the three places the rules do so. A test failed before the mend. Twenty letters still differ, for another reason (see "The mends, read by a reviewer") |
+| 4 | Two checks in translated tests are weaker than in Go, and these notes did not say so | True. The first cannot be made stronger and is now named in all four places it stands ("Checks left out of translated tests"). The second is mended: the amount is written with the program's own writer, as the Go test does |
+| 5 | Four limits had no test at the very figure, so a rule off by one would have passed every test | True; the rules themselves were right. Four tests added (`tests\at_the_limits`): a block dated 120 and 121 seconds ahead of the clock, a block of 500 and of 501 transactions, a reward output of exactly the smallest coin and of one unit less, a transfer whose size is -1. Each failed when its rule was put off by one |
+
+It also read four sums that would stop a test build where Go wraps
+round, none of which a block or a transfer can reach. All four now wrap
+as Go does (`subsidy_units`, `miner_allowance_units`, `next_sweep_height`,
+and the newest height plus one in `plan_store`; the bytes of paying
+transfers are added with a sum that wraps where it stopped at the top).
+
+What R1 did not finish or look at, in its own words: of 107 small faults
+it wrote to put into the rules, 49 were tried and 58 were not (none in
+`block.rs`, `economics.rs`, `amount.rs`, the reader or the signatures);
+the wallet was read in part and run against nothing; 64 of the 94
+translated tests were counted and not read; nothing ran on Linux. It
+saw, and did not show, that Go sorts a wallet's coins with a sort that
+does not keep equal coins in order and Rust with one that does, so the
+two wallets may spend equal coins in another order. No node is touched
+by that. It is to be settled when the wallet is ported (follow-up 10).
+
+### The mends, read by a reviewer
+
+Everything changed after the three reviews was read once more, by a
+fourth session of the same model that wrote none of it, beside the Go
+code and Go's own library. It ran small Go programs and no Rust tests.
+Seven findings:
+
+| | What it said | What was done |
+|---|---|---|
+| 1 | Medium, and touches the chain: a whole number of more than 800 digits beside a half-way mark is still read differently. Go's library drops the size of such a number; the mend for R1's finding did not reach it | True, shown by the Go program itself. Now number 47 in `PARITY.md`. Mended: the Rust reader follows Go's reader step by step (`float_as_go_reads_it` in `json.rs`). The Go program was asked 655 more numbers; 333 of the 860 differed before the mend, none after. Ten faults were then put into the new reader on purpose: eight were caught, and two cannot change an answer (the two figures at which Go answers without working the number out) |
+| 2 | Low: text put in small letters still differs from Go for twenty letters, because Go's library follows Unicode 17 and Rust's Unicode 18 | True. Both refuse such a header; only the sentence differs. Left, and written down under "What may differ" in `PARITY.md` |
+| 3 | Low: the check of a chain file takes the claimed reward from the allowance with a plain difference, which stops a test build where Go wraps round | True by reading. Only a damaged record of the vault on made-up settings gets there. Mended to wrap as Go does. No test: nothing in the tests makes such a file |
+| 4 | Low, in the part that is not in the Go program: by PCP and NAT-PMP some wrong answers were still believed (an address of 0.x.x.x, 240.x.x.x or 169.254.x.x; an answer from another port of the router's address; a PCP answer longer than 1,100 bytes or of an odd length), and a mapping the router granted was not given back when its address was refused | True. Mended, each with a test that failed first. Left as it is: a grant of under 30 seconds is asked again only after 30 seconds; and a router that refuses with fewer bytes than the standard asks is taken for one that does not answer |
+| 5 | Low: the test of "five seconds for a whole frame" used a writer of its own and would pass if a real frame paid no heed to the time left | True. A test now fills a real connection whose other end reads nothing; with that fault put in it failed (5.0 seconds where 0.4 were allowed). It also noted that two senders on one connection could mix their frames: nothing sends yet, and it comes with the piece that does |
+| 6 | Breaks the new tests would miss: five numbers could go missing from the answer file unseen; the smallest coin was read from the settings and held to no figure; the size test tried no size smaller than a half | True. The count is now exact (860), the figure is held (10,000), and the size test tries the smallest sizes there are and the three that are not numbers |
+| 7 | Five statements in these notes and in comments that were not true of the code | True. Corrected |
+
+What was mended after this pass has itself been read by nobody else. On the finished code 316 tests pass in both builds and 3 more run only when asked for; `cargo clippy --all-targets` has nothing to say and `cargo fmt --check` is clean.
 
 ## What the checks do not show
 
@@ -1161,10 +1264,19 @@ when asked for; lint and format are clean.
   `PARITY.md`: a program is never stopped at 512 instructions). The Rust
   engine was written to do the same, by reading. Among four million keys no
   program was longer than 494.
-- **Published RandomX itself was not run.** That the Go engine differs from
-  it for some keys (number 25) rests on the reference program's source and
-  on what the Go engine does with a key found for it. Nobody has yet put
-  that key to the reference program or to mining software.
+- **Published RandomX was run by a reviewer, not by the mining software.**
+  The reference program gives other hashes than the Go and Rust engines
+  for the key of number 25, as the reading said it would. Nobody has yet
+  put that key to the mining software CVN's miners use, which is built
+  from the reference program.
+- **The engine's arithmetic is right for the numbers a program can hold,
+  and not for all numbers.** A reviewer set it beside the processor on
+  any numbers at all: sums always agree; products, quotients and roots
+  differ for operands below nought and for numbers near the smallest
+  there are. Those are taken only of registers that stay above nought and
+  never fall below 2^-511, and the arithmetic is exact down to about
+  2^-970, so no hash is touched. It was run down to 2^-287; below that it
+  rests on reasoning.
 - **The arithmetic was tried on 19,248 sums**, and in the 9,231 real blocks
   and the hashes of the answer files. The first version got one case wrong
   that only the table of sums showed (a sum of exactly nought, rounding
@@ -1176,6 +1288,10 @@ when asked for; lint and format are clean.
 - **No power cut was tried.** That a write is whole or not at all rests on
   the database library (redb 5.0.0). Its own tests cover that; none of ours
   kills the program in the middle of a write.
+- **A file can pass the check of a copy and still stop a node.** A
+  reviewer changed bytes of the file itself, not its records: 15 of 600
+  such copies passed the check and then stopped the node with a panic on
+  starting (the Go program: 41 of 600). The check is of records.
 - **The database library can stop the program on a file altered by hand.**
   Its notes say a plain open of such a file may stop with a panic, where an
   open that first checks every page would refuse it. That check reads the
@@ -1198,16 +1314,32 @@ when asked for; lint and format are clean.
 - **The development chain says little about transfers.** It holds 17. Its
   vault is empty and none of its coins has been swept. The small chain is
   what tries those rules.
-- **The message reader is held to about 250 messages.** They were chosen to
-  try each habit of Go's reader that could be thought of. A habit nobody
-  thought of is not among them. Running the two readers side by side on
-  millions of made-up messages would find such a habit, and has not been done.
+- **The message reader is held, in this repository, to about 250 messages
+  and 860 long numbers.** A reviewer (review R1) ran the two readers side
+  by side on 3,200,000 made-up messages and found one habit nobody had
+  thought of, now mended. That run is in the reviewer's findings and is
+  not a test here: a later change to the reader is held only by the
+  cases in the answer files. That run did not find the second habit
+  (number 47), which needs a number of more than 800 digits beside a
+  half-way mark; a reading of Go's library found it. A third habit of
+  that library, if there is one, would be found the same way and not by
+  the tests here.
+- **How a number and a small letter are read follows one version of Go's
+  library, 1.27.4.** The Rust code does by hand what that version does.
+  If the Go program is built with a later Go that reads numbers
+  otherwise, the two programs differ again and the answer files must be
+  written again to show it.
 - The breaks are a sample: thirteen for the rules, thirty for replacing
   blocks, forty-one for storage, twenty-four for the router,
   eighty-three for a message on the wire and two hundred for what a node
   remembers of addresses. A rule none of them touched may still be
   one no test would catch.
-- Nothing here has been read by an outside reviewer.
+- A reviewer wrote 107 more breaks for the rules and tried 49 of them.
+  The 58 it did not try are not known to be caught.
+- The reviews so far are three, and one of the mends made after them,
+  each by an AI in one sitting (see "The first round of outside
+  review"). No person or firm has read this code. The review of the
+  mends found a fault the first three had missed, so more may be left.
 
 ## Odd things kept
 
@@ -1235,13 +1367,17 @@ In the order they are meant to be done.
    them.
 2. Make the RandomX engine fast enough to download a long chain. It is right
    and slow as it stands.
-3. Settle number 25 in `PARITY.md` with published RandomX itself: put the
-   key found for it to the reference program and to the mining software
-   CVN's miners use, and see whether their hashes differ from the Go
-   program's. This is a question about the Go program first, and is
-   Nikola's to decide.
+3. Number 25 in `PARITY.md` is settled as far as the reference program
+   goes: a reviewer ran it, and it differs from the Go program for such a
+   key. What is left is Nikola's to decide, and is about the Go program:
+   whether to leave it (miners using published mining software would find
+   nothing for a day, about once in 530,000 keys), or to bring the Go
+   engine into line with published RandomX, which is a change of rule.
 4. Run the Go and Rust message readers side by side on made-up messages.
-5. An outside review of both crates, as the Go rules have had.
+   Done once, by review R1. Not kept as a test here.
+5. An outside review of both crates, as the Go rules have had. A first
+   round was held on 3 December 2026. Another is due once the mends from
+   it and the next pieces of networking are in.
 6. Carry over the two Go fuzz functions about rules that are ported: a
    block's accounting loses no unit, and a fifth is set aside or the whole
    coin.
@@ -1253,6 +1389,16 @@ In the order they are meant to be done.
    where it is mended: a node the owner named by name, and not by number,
    is not kept from being refused (number 37 in `PARITY.md`). The seeds
    are written as numbers and are not touched by it.
+
+9. Two things a reviewer saw in the Go program, which change no hash:
+   after a hash made with machine code the Go engine leaves the processor
+   thread set to take the tiniest numbers for nought; and a divisor of
+   nought, about one key in 17 million, stops the Go program dead.
+
+10. From review R1: try the 58 breaks of the rules it wrote and did not
+    reach; and, when the wallet is ported, settle the order in which a
+    wallet lists coins of equal amount, which the two programs may sort
+    differently.
 
 ### After the change-over, and not before
 

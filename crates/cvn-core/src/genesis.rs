@@ -46,7 +46,7 @@ impl Network {
                 hash,
             });
         }
-        self.anchor.bitcoin_header = header_hex.trim().to_lowercase();
+        self.anchor.bitcoin_header = crate::hash::lowercase_as_go(header_hex.trim());
         self.anchor.bitcoin_hash = hash;
         self.genesis_timestamp = timestamp - BITCOIN_CLOCK_ALLOWANCE;
         Ok(())

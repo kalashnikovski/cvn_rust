@@ -7,7 +7,10 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use super::{FallbackError, LEASE_SECONDS, Settings, Way, ask_gateway};
+use super::{
+    FallbackError, GRANTED_FOR_NO_TIME, LEASE_SECONDS, Settings, Way, ask_gateway,
+    can_be_an_outside_address,
+};
 
 /// The version byte of a PCP message.
 const VERSION: u8 = 2;
@@ -19,6 +22,8 @@ const ANSWER: u8 = 0x80;
 const TCP: u8 = 6;
 /// The length of a request to make a mapping, and of its answer.
 const MAP_LENGTH: usize = 60;
+/// The longest answer the standard allows.
+const LONGEST_ANSWER: usize = 1100;
 
 /// What the router granted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,14 +125,19 @@ fn map_tcp(
         if datagram[0] == 0 {
             return true;
         }
+        // Any other answer is the request sent back at its full length
+        // with the router's word in it (RFC 6887), a refusal too. So it
+        // must carry this request's nonce, protocol and port. Anything
+        // else answers another request, or is somebody's guess. The same
+        // standard has a client pass over an answer of more than 1,100
+        // bytes, or of a length that is not a whole number of four bytes.
         datagram[1] == ANSWER | OP_MAP
-            // An answer that carries the mapping must carry this request's
-            // nonce, protocol and port. Anything else answers another
-            // request, or is somebody's guess.
-            && (datagram.len() < MAP_LENGTH
-                || (datagram[24..36] == nonce
-                    && datagram[36] == TCP
-                    && datagram[40..42] == internal_port.to_be_bytes()))
+            && datagram.len() >= MAP_LENGTH
+            && datagram.len() <= LONGEST_ANSWER
+            && datagram.len().is_multiple_of(4)
+            && datagram[24..36] == nonce
+            && datagram[36] == TCP
+            && datagram[40..42] == internal_port.to_be_bytes()
     };
     let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, answers)? else {
         return Err(PcpError::NotSpoken);
@@ -139,10 +149,20 @@ fn map_tcp(
         0 if answer.len() >= MAP_LENGTH => {
             let mut address = [0u8; 16];
             address.copy_from_slice(&answer[44..60]);
+            let granted = u32::from_be_bytes([answer[4], answer[5], answer[6], answer[7]]);
+            // A mapping granted for no time does not exist. (Asking for no
+            // time is how a mapping is given back, and is answered so.)
+            if lifetime != 0 && granted == 0 {
+                return Err(FallbackError::Refused {
+                    way: Way::Pcp,
+                    reason: GRANTED_FOR_NO_TIME.to_string(),
+                }
+                .into());
+            }
             Ok((
                 u16::from_be_bytes([answer[42], answer[43]]),
                 Ipv6Addr::from(address),
-                u32::from_be_bytes([answer[4], answer[5], answer[6], answer[7]]),
+                granted,
             ))
         }
         // A router that speaks another version of PCP may speak NAT-PMP.
@@ -191,13 +211,29 @@ pub fn map_ports(
             }
             .into());
         }
+        // A mapping this node will not use is given back, as one to
+        // another port is; if that fails it lapses by itself.
+        let give_back = || {
+            let _ = map_tcp(settings, gateway, local_ip, nonce, *port, 0, 0);
+        };
         let Some(address) = address.to_ipv4_mapped() else {
+            give_back();
             return Err(FallbackError::Refused {
                 way: Way::Pcp,
                 reason: format!("the router gave an address of another kind ({address})"),
             }
             .into());
         };
+        if !can_be_an_outside_address(address) {
+            give_back();
+            return Err(FallbackError::Refused {
+                way: Way::Pcp,
+                reason: format!(
+                    "the router gave an outside address that is no address ({address})"
+                ),
+            }
+            .into());
+        }
         external_ip = address;
         shortest = shortest.min(lifetime);
     }

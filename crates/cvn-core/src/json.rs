@@ -544,6 +544,122 @@ pub(crate) fn read_u32(
     Ok(())
 }
 
+/// How many digits of a number Go's reader looks at first.
+const GO_DIGITS_AT_FIRST: usize = 19;
+/// How many digits of a number Go's reader keeps when it reads it in full.
+const GO_DIGITS_KEPT: usize = 800;
+
+/// An exponent as the Go program counts it.
+///
+/// Go's reader of numbers goes through an exponent's digits and stops
+/// adding them once the figure has reached 10,000
+/// (`if e < 10000 { e = e*10 + digit }`). So an exponent of 100000 is read
+/// as 10000, and `0.000...1e100000`, which is one, is read as nought.
+fn exponent_as_go_counts_it(exponent: &str) -> i64 {
+    let (sign, digits) = match exponent.as_bytes().first() {
+        Some(b'-') => (-1, &exponent[1..]),
+        Some(b'+') => (1, &exponent[1..]),
+        _ => (1, exponent),
+    };
+    let mut counted = 0i64;
+    for digit in digits.bytes().filter(u8::is_ascii_digit) {
+        if counted < 10_000 {
+            counted = counted * 10 + i64::from(digit - b'0');
+        }
+    }
+    sign * counted
+}
+
+/// The number nearest to a number written out, or nothing if the text is
+/// not one the reader can take. Rust's own reader gives the nearest number
+/// there is for any text, however long.
+fn nearest(written: &str) -> Option<f64> {
+    written.parse().ok()
+}
+
+/// A number with a fraction or an exponent, read as the Go program reads
+/// it. Nothing for a number the Go program refuses as too large to hold.
+///
+/// For almost every text this is the nearest number there is, which is what
+/// Rust's own reader gives. Go's reader (`strconv.ParseFloat`; in Go 1.27.4
+/// the code is `atof64`, `readFloat` and `decimal.set` in
+/// `internal/strconv/atof.go`) leaves that in two places, and both are
+/// kept, because a transfer's size must be nought: a block one program
+/// reads as carrying a size of nought and the other as carrying another
+/// size is a block one accepts and the other refuses.
+///
+/// - An exponent is counted only up to 10,000 (`exponent_as_go_counts_it`).
+/// - Go looks first at the first 19 digits. If the number they make and the
+///   number one above it come to the same answer, that is the answer. If
+///   not, Go reads the text again into a store of 800 digits, and takes the
+///   point to stand after the last digit it stored. A number with more than
+///   800 digits before its point is then read as a number that many times
+///   ten smaller.
+///
+/// The steps below are Go's, in Go's order.
+fn float_as_go_reads_it(number: &str) -> Option<f64> {
+    let (negative, unsigned) = match number.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, number),
+    };
+    let signed = |value: f64| if negative { -value } else { value };
+    let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+        Some(at) => (
+            &unsigned[..at],
+            exponent_as_go_counts_it(&unsigned[at + 1..]),
+        ),
+        None => (unsigned, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+
+    // The digits from the first that is not nought, and where the point
+    // stands among them: so many digits after the first. Below nought when
+    // noughts follow the point.
+    let leading = whole
+        .bytes()
+        .chain(fraction.bytes())
+        .take_while(|digit| *digit == b'0')
+        .count();
+    let digits: String = whole
+        .chars()
+        .chain(fraction.chars())
+        .skip(leading)
+        .collect();
+    if digits.is_empty() {
+        return Some(signed(0.0));
+    }
+    let point = whole.len() as i64 - leading as i64;
+
+    // The first look: the first 19 digits, and ten to what power.
+    let first = &digits[..digits.len().min(GO_DIGITS_AT_FIRST)];
+    let more_than_first = digits.bytes().skip(first.len()).any(|digit| digit != b'0');
+    let power = point + exponent - first.len() as i64;
+    // Go answers these two without working the number out. Neither can
+    // change an answer: 19 digits times ten to the 311th is too large to
+    // hold, and times ten to the minus 346th is too small to tell from
+    // nought.
+    if power > 310 {
+        return None;
+    }
+    if power < -345 {
+        return Some(signed(0.0));
+    }
+    let first: u64 = first.parse().ok()?;
+    let from_first = nearest(&format!("{first}e{power}"))?;
+    if !more_than_first || Some(from_first) == nearest(&format!("{}e{power}", first + 1)) {
+        return from_first.is_finite().then(|| signed(from_first));
+    }
+
+    // The second look: 800 digits, a mark if anything but noughts was left
+    // out, and the point after the last digit stored at the latest.
+    let kept = &digits[..digits.len().min(GO_DIGITS_KEPT)];
+    let more_than_kept = digits.bytes().skip(kept.len()).any(|digit| digit != b'0');
+    let point = point.min(GO_DIGITS_KEPT as i64) + exponent;
+    let mark = if more_than_kept { "1" } else { "" };
+    let value = nearest(&format!("0.{kept}{mark}e{point}"))?;
+    value.is_finite().then(|| signed(value))
+}
+
 /// Reads a number that may have a fraction. A number too large to hold is
 /// refused; one too small to tell from nought is nought.
 pub(crate) fn read_f64(
@@ -554,14 +670,8 @@ pub(crate) fn read_f64(
     match reader.kind() {
         Kind::Null => reader.skip(),
         Kind::Number => {
-            let value: f64 = reader
-                .number()
-                .parse()
-                .map_err(|_| JsonError::NumberDoesNotFit(field))?;
-            if !value.is_finite() {
-                return Err(JsonError::NumberDoesNotFit(field));
-            }
-            *into = value;
+            *into =
+                float_as_go_reads_it(reader.number()).ok_or(JsonError::NumberDoesNotFit(field))?;
         }
         _ => return Err(JsonError::WrongKind(field)),
     }

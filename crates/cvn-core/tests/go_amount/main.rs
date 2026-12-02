@@ -143,10 +143,22 @@ fn amounts_as_whole_units() {
 
     // Amounts far beyond what a decimal number can hold exactly still work.
     let large = MAX_AMOUNT_UNITS - 1;
+    // Written out as the program writes it, then read back, as the Go test
+    // does with `json.Marshal(UnitsAmount(large))`.
+    let large_carrier = Transaction {
+        outputs: GoList::from(vec![Output {
+            recipient: test_address("a"),
+            amount: Amount::from_units(large),
+        }]),
+        ..Transaction::default()
+    };
+    let large_written = large_carrier.to_json();
+    let large_back = decode_transfer_from_peer(large_written.as_bytes())
+        .map(|transfer| transfer.outputs[0].amount.units());
     assert_eq!(
-        amount_read_from(&large.to_string()).map(Amount::units),
+        large_back.as_ref().ok().copied(),
         Some(large),
-        "{large} units came back as another figure"
+        "{large} units came back as {large_back:?}"
     );
 
     for bad in [

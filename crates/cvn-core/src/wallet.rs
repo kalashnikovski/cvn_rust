@@ -119,7 +119,7 @@ impl Network {
         if !self.sweeps() || coin.age < 1 {
             return 0;
         }
-        coin.age + self.economics.sweep_interval_blocks
+        coin.age.wrapping_add(self.economics.sweep_interval_blocks)
     }
 }
 
