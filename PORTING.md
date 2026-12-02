@@ -1150,8 +1150,8 @@ again every time. Eight findings, all low, none touching the chain:
 
 | | What it said | What was done |
 |---|---|---|
-| 1 | The headers of the two UPnP requests are not the Go program's | True. **Open, for Nikola to decide.** The notes now say what is and is not the same |
-| 2 | The two programs do not accept the same router descriptions | True. **Open, for Nikola to decide**, with the first |
+| 1 | The headers of the two UPnP requests are not the Go program's | True. Left as it is, on Nikola's word (3 December 2026): it need not match the Go program to the letter as long as it works. The notes say what is and is not the same |
+| 2 | The two programs do not accept the same router descriptions | True. Left as it is, with the first, on the same word |
 | 3 | On Windows one large datagram from anybody ended the asking by PCP and NAT-PMP | True. Mended: a datagram is read whole, whatever its size. A test failed before the mend |
 | 4 | A record of total work below nought, or too large for 128 bits, is read by Go and taken for missing by Rust, and the notes said otherwise | True. The code is left as it is, which gives the true total; the notes are corrected and two cases added to a test |
 | 5 | A router's refusal with no words was told to the owner as "HTTP 500" | True. Mended: it is told with no words, as the Go program tells it. A test failed before the mend |
@@ -1184,9 +1184,33 @@ as Go does (`subsidy_units`, `miner_allowance_units`, `next_sweep_height`,
 and the newest height plus one in `plan_store`; the bytes of paying
 transfers are added with a sum that wraps where it stopped at the top).
 
-What R1 did not finish or look at, in its own words: of 107 small faults
-it wrote to put into the rules, 49 were tried and 58 were not (none in
-`block.rs`, `economics.rs`, `amount.rs`, the reader or the signatures);
+R1 also put 107 small faults into the rules, one at a time, and ran the
+tests of the rules after each. It had tried 49 when its findings were
+first gone through, and finished the rest later the same day. Of the
+107, the tests caught 71. Of the 36 they did not catch:
+
+- **Twelve were real gaps.** With the fault in, every test passed, and
+  the Rust program would have read, accepted or written something the Go
+  program does not. None was a fault in the rules as they stood. All
+  twelve are closed, each by a test that was then seen to fail with the
+  reviewer's own fault put in: four in `tests\at_the_limits` (a block
+  dated 120 and 121 seconds ahead, 500 and 501 transactions, a reward
+  output of the smallest coin, a size below nought); seven in
+  `tests\edges.rs`, held to what the Go program answered when asked
+  (`vectors\edges.json`: a list given again after an empty one, a byte
+  that is not a letter inside a text, the two line-ending characters
+  written out again, a character in two halves that do not go together,
+  one list item more than a message of its length may hold, one more
+  than a block of the largest size can hold, and a signature whose key
+  has a number written below nought); and one in `tests\chains.rs` (a
+  branch that parts from the chain exactly at a RandomX key block).
+- **Twenty-four cannot show on a sound chain**, by the reviewer's own
+  account and by reading: a second check behind the broken one refuses
+  the same thing, as in the Go program, or the line is reached only on a
+  damaged file or on settings no network has. These have no test, and a
+  fault in one of those lines would still go unnoticed.
+
+What R1 did not look at, in its own words:
 the wallet was read in part and run against nothing; 64 of the 94
 translated tests were counted and not read; nothing ran on Linux. It
 saw, and did not show, that Go sorts a wallet's coins with a sort that
@@ -1334,8 +1358,10 @@ What was mended after this pass has itself been read by nobody else. On the fini
   eighty-three for a message on the wire and two hundred for what a node
   remembers of addresses. A rule none of them touched may still be
   one no test would catch.
-- A reviewer wrote 107 more breaks for the rules and tried 49 of them.
-  The 58 it did not try are not known to be caught.
+- A reviewer put 107 more faults into the rules. The tests caught 71.
+  The twelve that were real gaps are closed. The other 24 are in lines
+  where a second check refuses the same thing, or that only a damaged
+  file reaches, and no test guards those lines.
 - The reviews so far are three, and one of the mends made after them,
   each by an AI in one sitting (see "The first round of outside
   review"). No person or firm has read this code. The review of the
@@ -1395,10 +1421,9 @@ In the order they are meant to be done.
    thread set to take the tiniest numbers for nought; and a divisor of
    nought, about one key in 17 million, stops the Go program dead.
 
-10. From review R1: try the 58 breaks of the rules it wrote and did not
-    reach; and, when the wallet is ported, settle the order in which a
-    wallet lists coins of equal amount, which the two programs may sort
-    differently.
+10. From review R1: when the wallet is ported, settle the order in which
+    a wallet lists coins of equal amount, which the two programs may
+    sort differently.
 
 ### After the change-over, and not before
 

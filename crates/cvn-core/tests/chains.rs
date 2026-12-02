@@ -983,6 +983,80 @@ fn a_branch_that_parts_below_a_key_block_is_measured_as_the_go_program_did() {
     );
 }
 
+/// Found untried by an outside review (review R1, break 21). The rule says
+/// a block's key block is one both chains share when it is at or below the
+/// block where the branch parts (`keyHeight <= ancestorHeight` in the Go
+/// program's `measureCandidateBranch`). The written-down script parts below
+/// a key block only, so "at" was never tried, and a rule that said "below"
+/// passed every test.
+///
+/// Here the chain's own blocks 9 to 12 are served as another node's branch
+/// that parts at block 8. Blocks 9 and 10 have block 4 for their key block,
+/// below where the branch parts. Blocks 11 and 12 have block 8 itself: the
+/// very block where it parts. They were mined under that key, so they prove
+/// their work and are counted. Were their key block looked for among the
+/// branch's own blocks, it would not be found, and the count would stop
+/// after block 10.
+#[test]
+fn a_branch_that_parts_exactly_at_a_key_block_is_measured_with_the_key_block_both_chains_share() {
+    let (chain, _) =
+        go_through_written_events("branch_keys.json", "the branch with its own key blocks");
+    let file = read_json(&vectors().join("branch_keys.json"));
+    let hashes = WrittenDownHashes::from(file["answers"].get("randomx"));
+    let network = chain.network().clone();
+    let keys: Vec<i64> = (9..=12)
+        .map(|height| network.pow_key_height(height))
+        .collect();
+    assert_eq!(
+        keys,
+        [4, 4, 8, 8],
+        "the key blocks of blocks 9 to 12 should be blocks 4, 4, 8 and 8"
+    );
+    assert_eq!(network.pow_algorithm_at(11), PowAlgorithm::RandomX);
+    let block = |height: i64| {
+        chain
+            .block_at(height)
+            .expect("a block of the chain")
+            .clone()
+    };
+    let parts_at = block(8);
+    let above: Vec<Block> = (9..=12).map(block).collect();
+    let work: Vec<u128> = above.iter().map(cvn_core::block::block_work).collect();
+    let mut serve = |start: i64| -> Vec<Block> {
+        above
+            .iter()
+            .filter(|block| block.height >= start)
+            .cloned()
+            .collect()
+    };
+
+    // The work of blocks 9 and 10 is not enough, so block 11 must be
+    // counted to beat it.
+    let (found, beats) = chain.measure_candidate_branch(
+        &mut serve,
+        8,
+        &parts_at.hash,
+        12,
+        work[0] + work[1],
+        &hashes,
+    );
+    assert_eq!(
+        (found, beats),
+        (work[0] + work[1] + work[2], true),
+        "block 11, whose key block is the block where the branch parts, was not counted"
+    );
+
+    // And all four are counted when nothing less than everything will do.
+    let all: u128 = work.iter().sum();
+    let (found, beats) =
+        chain.measure_candidate_branch(&mut serve, 8, &parts_at.hash, 12, all, &hashes);
+    assert_eq!(
+        (found, beats),
+        (all, false),
+        "the four blocks above block 8 should all be counted"
+    );
+}
+
 /// The tests above that answer from hashes the Go program wrote down stand
 /// on those hashes being right. Here each of them is worked out again by the
 /// RandomX of the Rust program itself.

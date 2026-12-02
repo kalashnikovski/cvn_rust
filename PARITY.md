@@ -6,8 +6,8 @@ means, where the answers come from, and what has not been checked yet.
 
 The answer files were written by the Go program at commit `beae5f9`, but
 for the two RandomX files (`acfea4c`), `wire.json` (`d8f13c2`), and
-`standing.json` and `long_numbers.json` (`9d14634`), which were written
-later. No program code
+`standing.json`, `long_numbers.json` and `edges.json` (`9d14634`), which
+were written later. No program code
 changed in the Go repository between any of those commits. Its
 account of the copied development chain (`devnet_chain\state.json`) was
 written one commit earlier, at `0958250`. The one commit between the two adds
@@ -168,9 +168,13 @@ The same as the Go program, character for character:
   asking off;
 - the five sentences the owner reads.
 
-Not the same, found by a reviewer, and not settled yet. Both come from the
-Rust program speaking HTTP and reading XML with other libraries than Go's
-own. Whether to make them the same is Nikola's to decide:
+Not the same, found by a reviewer, and left so on Nikola's word. Both
+come from the Rust program speaking HTTP and reading XML with other
+libraries than Go's own. He decided on 3 December 2026 that they need
+not be made the same, as long as the asking works as intended: once the
+port is done the Go program is frozen and the Rust program is the one
+that runs. What "works as intended" rests on so far is pretend routers
+on one machine. No real router has been asked by the Rust program yet.
 
 - **How the two requests are dressed.** The Go program writes the names of
   the HTTP headers with capitals (`Host`, `Content-Length`, `Soapaction`),
@@ -689,6 +693,7 @@ where it came from, and `answers` holds the cases.
 | `wire.json` | A message between nodes: the two networks' keys and ports, the limits, frames as they are written, signatures checked, what the reader makes of 74 streams, guesses at what sent four bytes, five scripts of taking and giving room, and the names of 25 addresses | 709 answers |
 | `standing.json` | What a node remembers of the addresses it deals with: names of addresses, addresses with a port, lists of nodes, who is never refused, runs of faults, refusals and good records, the three files, known nodes, a node's own addresses, and places for nodes that connect | 4,023 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
+| `edges.json` | Edges of the reader of messages and of the signature check that no test tried until a reviewer put faults into the Rust rules and found them unnoticed: a list given again after an empty one, bytes that are not letters inside a text, a character written in two halves that do not go together, one list item more than a message of its length or a block of the largest size may hold, and a signature whose key has a number written below nought | 45 messages, 13 signatures |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
@@ -837,6 +842,13 @@ The answers about numbers written at great length (a second or two):
 
 That tool is `node\answer_key_numbers_test.go`.
 
+The answers about edges no test tried (under a second):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheEdgeAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_edges_test.go`.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -910,6 +922,8 @@ against them is in `PORTING.md`.
   commit `9d14634`, and came out the same, byte for byte, both times
   cases were added to it: 205 numbers after review R1, 860 after the
   review of the mends.
+- `edges.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken
   off and put back, the script checks that the coins are what they were
