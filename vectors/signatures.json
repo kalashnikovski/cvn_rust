@@ -1,0 +1,306 @@
+{
+ "about": "Signatures. The curve is P-256 and what is signed is the SHA-256 hash of the message's bytes. A public key is its two coordinates, 64 hex digits each. Checking is VerifyTransactionSignature. The fixed signatures are the RFC 6979 ones (SHA-256), with the second number brought to its lower form; a wallet's own signatures differ every time and are checked the same way. The keys are made from phrases written in the program and must never hold coins.",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "order_of_the_curve": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+  "half_the_order": "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8",
+  "keys": [
+   {
+    "name": "alice",
+    "private_key": "65b8ca43bc216b7c121e879c3aa9371b836b33091f141db31500198b4c3aa304",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "address": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+   },
+   {
+    "name": "bob",
+    "private_key": "2dd2f24835af5157bb11d398baf12282914c919abf44da56c1489210d309b06c",
+    "public_key": "05d74e5ca217570e2943b60aee175d1d36d6860595d0550b75fe5ea62668a70dea445f144d0e03e85df44e64cac6be8acccddd6f280a61f8d8b14f63dc177389",
+    "address": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+   },
+   {
+    "name": "carol",
+    "private_key": "cefca831235d91670bca1b6970ec6ca706ef72a4ce115acea3439bc9658197a9",
+    "public_key": "d9eb54a16163b5d5b85311ac1330746cf2e5b89595e81b4a50a7ee3ffb8c39280f7e7248991eb7b2a87efaf10b68fc4aee01eb8b581418935ca56a09865698f1",
+    "address": "CVN_22816924361a20852c97f334a79da019128eb8cad0caeef3"
+   }
+  ],
+  "how_a_key_is_made": "the private key is SHA-256 of 'CVN answer key, never to hold coins: NAME'",
+  "checked": [
+   {
+    "name": "a true signature",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": true
+   },
+   {
+    "name": "its mirror image: the curve takes it, and the transfer format refuses it before this check is reached",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "ddd728d1be23e6a3fb9a689256a23bbeea43abe409773eefb6c6c6a653d79b23",
+    "valid": true
+   },
+   {
+    "name": "another message",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab0",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "an empty message",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "another key",
+    "public_key": "05d74e5ca217570e2943b60aee175d1d36d6860595d0550b75fe5ea62668a70dea445f144d0e03e85df44e64cac6be8acccddd6f280a61f8d8b14f63dc177389",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the two numbers changed over",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "s": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "valid": false
+   },
+   {
+    "name": "the first number is nought",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "0000000000000000000000000000000000000000000000000000000000000000",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the second number is nought",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "0000000000000000000000000000000000000000000000000000000000000000",
+    "valid": false
+   },
+   {
+    "name": "the first number is the order of the curve",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the second number is the order of the curve",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+    "valid": false
+   },
+   {
+    "name": "the first number is missing",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the second number is missing",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "",
+    "valid": false
+   },
+   {
+    "name": "the key is one digit short",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the key has two digits too many",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e00",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the key is not a point of the curve",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88f",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the key is all noughts",
+    "public_key": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "the key is not hex",
+    "public_key": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "odd form: the key in capital letters",
+    "public_key": "4D28D4E3447FBAAE8E0F9316A4DB67A04984061AE4925C45454BF65F0FD567D36147BC1E1BB3F0E78295CAAD8DB3A49C5D20F054B3098CFBF5FFE994B1A1F88E",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": true
+   },
+   {
+    "name": "odd form: the numbers in capital letters",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056B67E4DDF78F3BD10F4C6E49B41AADAD0BD96E7428C96E780A760513A0A84",
+    "s": "2228D72D41DC195D0465976DA95DC440D2A34EC99DA05F953CF3041CA88B8A2E",
+    "valid": true
+   },
+   {
+    "name": "odd form: a plus sign before the first number",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "+8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": true
+   },
+   {
+    "name": "odd form: a minus sign before the first number",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "-8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "odd form: 0x before the first number",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "0x8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "odd form: a space before the first number",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": " 8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   },
+   {
+    "name": "odd form: noughts before the first number",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "008056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": true
+   },
+   {
+    "name": "odd form: the first number not hex",
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e",
+    "valid": false
+   }
+  ],
+  "fixed_signatures": [
+   {
+    "key": "alice",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "8056b67e4ddf78f3bd10f4c6e49b41aadad0bd96e7428c96e780a760513a0a84",
+    "s": "2228d72d41dc195d0465976da95dc440d2a34ec99da05f953cf3041ca88b8a2e"
+   },
+   {
+    "key": "alice",
+    "message": "",
+    "r": "34a82bc133868468d8fb5ef1e1d1ef830cbadcb321f488f1988623c2e6ce7af8",
+    "s": "579ed19294000913e92fa28decb2cb212fdda59ca15dd61b9d23467c9b716d3f"
+   },
+   {
+    "key": "alice",
+    "message": "TX_0000000000000000000000000000000000000000000000000000000000000000",
+    "r": "fa841311cfcbd3a9afb64d72f3ed935af5a3f5dfc3176fa9db7f4f549bcc556c",
+    "s": "1d2fc9e44e753a5c4eee70e39ff4d59bbac496d30d293f02b8a74b6ff8a86e74"
+   },
+   {
+    "key": "alice",
+    "message": "a longer message, with spaces and a ✓ in it",
+    "r": "6e609569da8e6d512475553c7fc324c22e147d160be3dc3afa4b1b4930d621d7",
+    "s": "7d6eec3e4520978931858ce24871a3a667e1d4387c4a6e45e42db6e6e91bd56f"
+   },
+   {
+    "key": "bob",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "ce2fd117fee99110f3d986af2345e040a1e8b99e8e7acb7ab37e32d85710ab05",
+    "s": "2c9b21f22e6ae583563900ac763d6cbc1736b60402b0d2c86500e4e0f6d0496a"
+   },
+   {
+    "key": "bob",
+    "message": "",
+    "r": "36bb8ae5047592b030ca80b1839bd041777630e273d8d612921130b42e71335c",
+    "s": "659d491e9be1bf89fb71ec13fdc8c19e228d7aa880086142e793cbe41867c87d"
+   },
+   {
+    "key": "bob",
+    "message": "TX_0000000000000000000000000000000000000000000000000000000000000000",
+    "r": "a403742dc69a777814ecbdf3fcb99ec2212c91709f497470ba3f158e76974d80",
+    "s": "64c5cab37de698df8c88d29d1a9db80e55d01317c4e90293eeae1bbfc27f12c4"
+   },
+   {
+    "key": "bob",
+    "message": "a longer message, with spaces and a ✓ in it",
+    "r": "13064bc3ba89c43866ee3cb995af458e078f9afc632019bd3037e7641d2f2b7c",
+    "s": "67c374b223b7e2eaffa8f51a3d84c9da5b39b1960709a06800214f10bf40ae2a"
+   },
+   {
+    "key": "carol",
+    "message": "TX_abababababababababababababababababababababababababababababababab",
+    "r": "4012108b96825acdfd4bf4d2834b135cd16afb99359134ac0f38c4dba52a4e25",
+    "s": "27203e4f15a37f462ae2ef8a4dff5d987d77827d6f89ea81b7c45873fff8678f"
+   },
+   {
+    "key": "carol",
+    "message": "",
+    "r": "e7a3eaf0e1400826b77bb9532c622e04c150c1b85e2aaf4d25b88d4e640d6d21",
+    "s": "6e6358562cfdf4d9234877209e866aca2b69873f73aaa33e43b198f448a77a88"
+   },
+   {
+    "key": "carol",
+    "message": "TX_0000000000000000000000000000000000000000000000000000000000000000",
+    "r": "ab21f9f6dfc0e899c8b43e927cd52c2e31ee6b7248da0c81c4e1a7055c9967ee",
+    "s": "41333449d8b5fe8680dd676b796ba4fcb801b65d0431739ac9b31a5a3d16ddde"
+   },
+   {
+    "key": "carol",
+    "message": "a longer message, with spaces and a ✓ in it",
+    "r": "87395e8dcd34b7bb0e02521bd4629515b48ed2fb6c056341a644c467e4e0d2d3",
+    "s": "57759d9d4345aecae7945d3f0ecc0998f63fd09580735fced4670aa97d16d1f5"
+   }
+  ]
+ }
+}

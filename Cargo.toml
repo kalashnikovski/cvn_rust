@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/cvn-core", "crates/cvn-net", "crates/cvn-randomx", "crates/cvn-store"]
+
+# The crate's own code is built lightly optimised for tests and the libraries
+# fully, so that tests which mine blocks or check signatures take seconds.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# The proof-of-work engine is always built fully optimised: making the memory
+# for one key is three passes over 256 MiB, and a hash runs millions of steps.
+[profile.dev.package.cvn-randomx]
+opt-level = 3

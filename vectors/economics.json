@@ -1,0 +1,375 @@
+{
+ "about": "The reward at a height (BlockRewardUnits), what a sweep sets aside on a coin and what stays (sweepAmounts), where every unit of a block comes from and goes to (accountForBlock), and the limits that go with them, on this network's own figures.",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "economics": {
+   "block_seconds": 45,
+   "epoch_blocks": 4905600,
+   "emission_epochs": 7,
+   "initial_reward_units": 5000000000,
+   "sweep_interval_blocks": 4905600,
+   "sweep_divisor": 5,
+   "vault_payout_blocks": 9811200,
+   "min_output_units": 10000,
+   "reorg_limit_blocks": 100
+  },
+  "emission_end_height": 34339200,
+  "total_supply_units": 48672750000000000,
+  "max_block_bytes": 300000,
+  "block_reward_reserve_bytes": 6000,
+  "block_transfer_budget_bytes": 294000,
+  "max_transactions_in_a_block": 500,
+  "max_inputs": 200,
+  "max_outputs": 50,
+  "max_address_length": 128,
+  "max_reward_outputs": 50,
+  "max_reward_name_suffix": 64,
+  "free_share_of_a_block_one_in": 5,
+  "paid_transfers_at_most": 400,
+  "paid_bytes_at_most": 240000,
+  "smallest_output_units": 10000,
+  "reorg_of_100_allowed": true,
+  "reorg_of_101_allowed": false,
+  "reward_public_key_marker": "NO_KEY_BLOCK_REWARD",
+  "reward_signature_marker": "NO_SIGNATURE_BLOCK_REWARD",
+  "genesis_transaction_id": "TX_GENESIS",
+  "genesis_recipient": "NOBODY",
+  "empty_uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "empty_uncle_miner": "NONE",
+  "reward_at_height": [
+   {
+    "height": -9223372036854775808,
+    "units": 0
+   },
+   {
+    "height": -1,
+    "units": 0
+   },
+   {
+    "height": 0,
+    "units": 0
+   },
+   {
+    "height": 1,
+    "units": 5000000000
+   },
+   {
+    "height": 2,
+    "units": 5000000000
+   },
+   {
+    "height": 4905599,
+    "units": 5000000000
+   },
+   {
+    "height": 4905600,
+    "units": 5000000000
+   },
+   {
+    "height": 4905601,
+    "units": 2500000000
+   },
+   {
+    "height": 9811200,
+    "units": 2500000000
+   },
+   {
+    "height": 9811201,
+    "units": 1250000000
+   },
+   {
+    "height": 14716800,
+    "units": 1250000000
+   },
+   {
+    "height": 14716801,
+    "units": 625000000
+   },
+   {
+    "height": 19622401,
+    "units": 312500000
+   },
+   {
+    "height": 24528001,
+    "units": 156250000
+   },
+   {
+    "height": 29433600,
+    "units": 156250000
+   },
+   {
+    "height": 29433601,
+    "units": 78125000
+   },
+   {
+    "height": 34339199,
+    "units": 78125000
+   },
+   {
+    "height": 34339200,
+    "units": 78125000
+   },
+   {
+    "height": 34339201,
+    "units": 0
+   },
+   {
+    "height": 39244800,
+    "units": 0
+   },
+   {
+    "height": 1000000000000,
+    "units": 0
+   },
+   {
+    "height": 9223372036854775807,
+    "units": 0
+   }
+  ],
+  "sweep_amounts": [
+   {
+    "units": -9223372036854775808,
+    "set_aside": 0,
+    "stays": 0
+   },
+   {
+    "units": -1,
+    "set_aside": 0,
+    "stays": 0
+   },
+   {
+    "units": 0,
+    "set_aside": 0,
+    "stays": 0
+   },
+   {
+    "units": 1,
+    "set_aside": 1,
+    "stays": 0
+   },
+   {
+    "units": 4,
+    "set_aside": 4,
+    "stays": 0
+   },
+   {
+    "units": 5,
+    "set_aside": 5,
+    "stays": 0
+   },
+   {
+    "units": 6,
+    "set_aside": 6,
+    "stays": 0
+   },
+   {
+    "units": 9999,
+    "set_aside": 9999,
+    "stays": 0
+   },
+   {
+    "units": 10000,
+    "set_aside": 10000,
+    "stays": 0
+   },
+   {
+    "units": 12497,
+    "set_aside": 12497,
+    "stays": 0
+   },
+   {
+    "units": 12498,
+    "set_aside": 12498,
+    "stays": 0
+   },
+   {
+    "units": 12499,
+    "set_aside": 2499,
+    "stays": 10000
+   },
+   {
+    "units": 12500,
+    "set_aside": 2500,
+    "stays": 10000
+   },
+   {
+    "units": 12501,
+    "set_aside": 2500,
+    "stays": 10001
+   },
+   {
+    "units": 12502,
+    "set_aside": 2500,
+    "stays": 10002
+   },
+   {
+    "units": 12503,
+    "set_aside": 2500,
+    "stays": 10003
+   },
+   {
+    "units": 12504,
+    "set_aside": 2500,
+    "stays": 10004
+   },
+   {
+    "units": 12505,
+    "set_aside": 2501,
+    "stays": 10004
+   },
+   {
+    "units": 100000,
+    "set_aside": 20000,
+    "stays": 80000
+   },
+   {
+    "units": 123456789,
+    "set_aside": 24691357,
+    "stays": 98765432
+   },
+   {
+    "units": 5000000000,
+    "set_aside": 1000000000,
+    "stays": 4000000000
+   },
+   {
+    "units": 10000000000,
+    "set_aside": 2000000000,
+    "stays": 8000000000
+   },
+   {
+    "units": 210000000000000000,
+    "set_aside": 42000000000000000,
+    "stays": 168000000000000000
+   },
+   {
+    "units": 9223372036854775807,
+    "set_aside": 1844674407370955161,
+    "stays": 7378697629483820646
+   }
+  ],
+  "account_for_block": [
+   {
+    "height": 1,
+    "fee_units": 0,
+    "vault_before_units": 0,
+    "reward_units": 5000000000,
+    "vault_payout_units": 0,
+    "miner_fee_units": 0,
+    "vault_after_units": 0,
+    "miner_allowance_units": 5000000000
+   },
+   {
+    "height": 1,
+    "fee_units": 12345,
+    "vault_before_units": 0,
+    "reward_units": 5000000000,
+    "vault_payout_units": 0,
+    "miner_fee_units": 12345,
+    "vault_after_units": 0,
+    "miner_allowance_units": 5000012345
+   },
+   {
+    "height": 1,
+    "fee_units": 0,
+    "vault_before_units": 1,
+    "reward_units": 5000000000,
+    "vault_payout_units": 0,
+    "miner_fee_units": 0,
+    "vault_after_units": 1,
+    "miner_allowance_units": 5000000000
+   },
+   {
+    "height": 1,
+    "fee_units": 0,
+    "vault_before_units": 9811199,
+    "reward_units": 5000000000,
+    "vault_payout_units": 0,
+    "miner_fee_units": 0,
+    "vault_after_units": 9811199,
+    "miner_allowance_units": 5000000000
+   },
+   {
+    "height": 1,
+    "fee_units": 0,
+    "vault_before_units": 9811200,
+    "reward_units": 5000000000,
+    "vault_payout_units": 1,
+    "miner_fee_units": 0,
+    "vault_after_units": 9811199,
+    "miner_allowance_units": 5000000001
+   },
+   {
+    "height": 1,
+    "fee_units": 0,
+    "vault_before_units": 9811201,
+    "reward_units": 5000000000,
+    "vault_payout_units": 1,
+    "miner_fee_units": 0,
+    "vault_after_units": 9811200,
+    "miner_allowance_units": 5000000001
+   },
+   {
+    "height": 1,
+    "fee_units": 777,
+    "vault_before_units": 19622405,
+    "reward_units": 5000000000,
+    "vault_payout_units": 2,
+    "miner_fee_units": 777,
+    "vault_after_units": 19622403,
+    "miner_allowance_units": 5000000779
+   },
+   {
+    "height": 4905601,
+    "fee_units": 0,
+    "vault_before_units": 123456789012345,
+    "reward_units": 2500000000,
+    "vault_payout_units": 12583250,
+    "miner_fee_units": 0,
+    "vault_after_units": 123456776429095,
+    "miner_allowance_units": 2512583250
+   },
+   {
+    "height": 34339201,
+    "fee_units": 50000,
+    "vault_before_units": 98112000000000000,
+    "reward_units": 0,
+    "vault_payout_units": 10000000000,
+    "miner_fee_units": 50000,
+    "vault_after_units": 98111990000000000,
+    "miner_allowance_units": 10000050000
+   },
+   {
+    "height": 34339201,
+    "fee_units": 0,
+    "vault_before_units": 0,
+    "reward_units": 0,
+    "vault_payout_units": 0,
+    "miner_fee_units": 0,
+    "vault_after_units": 0,
+    "miner_allowance_units": 0
+   },
+   {
+    "height": 0,
+    "fee_units": 0,
+    "vault_before_units": 1000000000000,
+    "reward_units": 0,
+    "vault_payout_units": 101924,
+    "miner_fee_units": 0,
+    "vault_after_units": 999999898076,
+    "miner_allowance_units": 101924
+   },
+   {
+    "height": 5,
+    "fee_units": 0,
+    "vault_before_units": 210000000000000000,
+    "reward_units": 5000000000,
+    "vault_payout_units": 21404109589,
+    "miner_fee_units": 0,
+    "vault_after_units": 209999978595890411,
+    "miner_allowance_units": 26404109589
+   }
+  ]
+ }
+}

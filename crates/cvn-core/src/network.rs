@@ -1,0 +1,227 @@
+//! One network's settings.
+//!
+//! Only what the rules read is here. Ports, seeds and file names belong to
+//! the node and come with it.
+
+use crate::amount::UNITS_PER_CVN;
+use crate::difficulty::HEARTBEAT_MIN_DIFFICULTY;
+
+/// The numbers of the reward schedule, the vault, the sweep and the limits
+/// that go with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Economics {
+    /// Target seconds per block.
+    pub block_seconds: i64,
+    /// Blocks in one epoch (seven years on the launch figures).
+    pub epoch_blocks: i64,
+    /// Epochs that carry a block reward.
+    pub emission_epochs: i64,
+    /// The reward in the first epoch, in units.
+    pub initial_reward_units: i64,
+    /// A coin unmoved for this many blocks is swept.
+    pub sweep_interval_blocks: i64,
+    /// A sweep sets aside one part in this many.
+    pub sweep_divisor: i64,
+    /// Each block pays out the vault's balance divided by this.
+    pub vault_payout_blocks: i64,
+    /// The smallest coin that may be made, in units.
+    pub min_output_units: i64,
+    /// A node will not replace more of its own history than this.
+    pub reorg_limit_blocks: i64,
+}
+
+impl Economics {
+    /// The launch figures, confirmed on 13 November 2026.
+    pub fn launch() -> Self {
+        Economics {
+            block_seconds: 45,
+            epoch_blocks: 4_905_600,
+            emission_epochs: 7,
+            initial_reward_units: 50 * UNITS_PER_CVN,
+            sweep_interval_blocks: 4_905_600,
+            sweep_divisor: 5,
+            vault_payout_blocks: 9_811_200,
+            min_output_units: 10_000,
+            reorg_limit_blocks: 100,
+        }
+    }
+}
+
+/// A way of proving the work in a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowAlgorithm {
+    /// The block's identifier itself must be at or below the target.
+    Sha256,
+    /// The RandomX hash of the block's mining blob must be at or below it.
+    RandomX,
+}
+
+/// One stretch of the chain mined with one algorithm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowEra {
+    /// The first height of the stretch.
+    pub from_height: i64,
+    pub algorithm: PowAlgorithm,
+    /// The lowest difficulty a block may have in this stretch. Nought means
+    /// the general lowest applies.
+    pub min_difficulty: i64,
+    /// Where difficulty restarts when the algorithm changes part-way through
+    /// a chain. Nought where it does not restart.
+    pub start_difficulty: i64,
+}
+
+/// How a network's first block is tied to a moment in time.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Anchor {
+    /// The height of the Bitcoin block the first block is tied to.
+    pub bitcoin_height: i64,
+    /// That block's header: 160 hex digits. Empty until it is known.
+    pub bitcoin_header: String,
+    /// The earliest date the Bitcoin block may carry, or nought for no limit.
+    pub not_before: i64,
+    /// A launch network whose Bitcoin height has not been announced.
+    pub unscheduled: bool,
+    /// A development network's statement in place of a real anchor.
+    pub placeholder: String,
+    /// The Bitcoin block's hash, worked out from the header.
+    pub bitcoin_hash: String,
+}
+
+impl Anchor {
+    /// Whether this network needs a real anchor.
+    pub fn is_required(&self) -> bool {
+        self.bitcoin_height > 0 || self.unscheduled
+    }
+}
+
+/// Why a name is not a network this program can follow.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UnknownNetwork {
+    #[error(
+        "testnet-1, the first test network, has been retired and this program can no longer follow it (known networks: cvn_testnet, devnet)"
+    )]
+    Retired,
+    #[error("unknown network {} (known: cvn_testnet, devnet)", crate::amount::quoted(.0))]
+    NoSuchNetwork(String),
+}
+
+/// The settings of one network that the rules read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Network {
+    /// The network's name. It is part of what a transfer's sender signs.
+    pub name: String,
+    /// The date of the first block, in seconds since 1970.
+    pub genesis_timestamp: i64,
+    pub anchor: Anchor,
+    /// The most bytes a block may measure. Nought or less means no limit.
+    pub max_block_bytes: i64,
+    /// The difficulty the first block after the genesis block starts from.
+    pub initial_difficulty: i64,
+    /// Keeps the relief given to a late block to that block alone.
+    pub relief_not_inherited: bool,
+    /// Applies each block's difficulty step as e to its power.
+    pub exponential_steps: bool,
+    pub economics: Economics,
+    /// Which mining algorithm applies from which height. Empty means
+    /// SHA-256 throughout, which only tests use.
+    pub pow_schedule: Vec<PowEra>,
+    /// How often the RandomX key changes, in blocks.
+    pub key_epoch_blocks: i64,
+    /// How far behind the newest block the key block must be.
+    pub key_lag_blocks: i64,
+}
+
+impl Network {
+    /// The development network, as it is released: no anchor.
+    pub fn devnet() -> Self {
+        Network {
+            name: "devnet".to_string(),
+            genesis_timestamp: 1_794_614_400, // 14 November 2026 00:00 UTC
+            anchor: Anchor {
+                placeholder: "development network, no anchor, no value".to_string(),
+                ..Anchor::default()
+            },
+            max_block_bytes: 300_000,
+            initial_difficulty: 5000,
+            relief_not_inherited: true,
+            exponential_steps: true,
+            economics: Economics::launch(),
+            pow_schedule: vec![PowEra {
+                from_height: 1,
+                algorithm: PowAlgorithm::RandomX,
+                min_difficulty: 5000,
+                start_difficulty: 0,
+            }],
+            key_epoch_blocks: 1920,
+            key_lag_blocks: 100,
+        }
+    }
+
+    /// The CVN Testnet: the public test of the launch rules. Until its start
+    /// is announced as a Bitcoin height it cannot be started.
+    pub fn cvn_testnet() -> Self {
+        Network {
+            name: "cvn_testnet".to_string(),
+            genesis_timestamp: 0,
+            anchor: Anchor {
+                unscheduled: true,
+                ..Anchor::default()
+            },
+            initial_difficulty: 2_500_000,
+            ..Network::devnet()
+        }
+    }
+
+    /// The network of this name, as a person or a settings file gives it.
+    /// With no name given it is the CVN Testnet.
+    pub fn named(name: &str) -> Result<Self, UnknownNetwork> {
+        match name.trim().to_lowercase().as_str() {
+            "" | "cvn_testnet" | "cvn-testnet" | "cvn testnet" | "cvntestnet" => {
+                Ok(Network::cvn_testnet())
+            }
+            "devnet" => Ok(Network::devnet()),
+            "testnet-1" | "testnet1" => Err(UnknownNetwork::Retired),
+            _ => Err(UnknownNetwork::NoSuchNetwork(name.to_string())),
+        }
+    }
+
+    /// The names `Network::named` knows.
+    pub fn known_names() -> [&'static str; 2] {
+        ["cvn_testnet", "devnet"]
+    }
+
+    /// The stretch of the mining schedule a height belongs to, if the
+    /// network has a schedule.
+    pub fn pow_era_at(&self, height: i64) -> Option<&PowEra> {
+        self.pow_schedule
+            .iter()
+            .rfind(|era| era.from_height <= height)
+    }
+
+    /// The mining algorithm in force at a height.
+    pub fn pow_algorithm_at(&self, height: i64) -> PowAlgorithm {
+        self.pow_era_at(height)
+            .map_or(PowAlgorithm::Sha256, |era| era.algorithm)
+    }
+
+    /// The lowest difficulty allowed at a height.
+    pub fn min_difficulty_at(&self, height: i64) -> i64 {
+        match self.pow_era_at(height) {
+            Some(era) if era.min_difficulty > 0 => era.min_difficulty,
+            _ => HEARTBEAT_MIN_DIFFICULTY,
+        }
+    }
+
+    /// The stretch that begins exactly at `height` as a change from another
+    /// algorithm, if there is one.
+    pub fn pow_era_starting_at(&self, height: i64) -> Option<&PowEra> {
+        let era = self.pow_era_at(height)?;
+        if era.from_height != height
+            || height <= 1
+            || self.pow_algorithm_at(height - 1) == era.algorithm
+        {
+            return None;
+        }
+        Some(era)
+    }
+}

@@ -1,0 +1,1153 @@
+//! Asking the router, tried against pretend routers on this machine.
+//!
+//! Nothing here touches a real router. A pretend router is a few sockets on
+//! the loopback address that answer as a real one would in one particular
+//! way: it grants the ports, refuses them, offers another port, speaks only
+//! the older protocol, or says nothing. Each test says what it expects the
+//! node to send, to conclude and to tell its owner.
+//!
+//! What the node must send by UPnP is taken from the Go program
+//! (`nat_traversal.go`), character for character. What it must send by PCP
+//! and NAT-PMP is taken from RFC 6887 and RFC 6886.
+//!
+//! The loopback address is not an address of a home network, and a node
+//! believes only a device on its home network to be its router. So these
+//! tests tell the node that the loopback address counts as one, except the
+//! tests of that very rule.
+
+use std::io::{Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use cvn_net::router::upnp::UpnpError;
+use cvn_net::router::{
+    FallbackError, RENEW_INTERVAL, RETRY_INTERVAL, Said, Settings, Setup, Way,
+    is_behind_nat_address, keep_ports_mapped, map_ports,
+};
+
+const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+const PORTS: [u16; 2] = [18080, 18081];
+/// The outside address the pretend routers say they have.
+const OUTSIDE: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 7);
+
+// ---------------------------------------------------------------------------
+// A pretend UPnP router
+// ---------------------------------------------------------------------------
+
+/// How a pretend UPnP router takes a request to forward a port.
+#[derive(Clone, Copy, PartialEq)]
+enum Mood {
+    Grants,
+    /// Refuses a mapping that expires (error 725) and grants one that does
+    /// not.
+    OnlyWithoutExpiry,
+    /// Refuses with "ConflictInMappingEntry" (error 718).
+    Refuses,
+    /// Grants, and will not say its outside address.
+    GrantsWithoutSayingItsAddress,
+    /// Grants, and says its outside address is one of an internet provider's
+    /// own translation.
+    BehindCarrierGradeNat,
+}
+
+/// One request the pretend router was sent over HTTP.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    first_line: String,
+    soap_action: String,
+    content_type: String,
+    body: String,
+}
+
+struct UpnpRouter {
+    /// Where the search is to be sent.
+    search_address: SocketAddr,
+    /// Every search it heard.
+    searches: Arc<Mutex<Vec<String>>>,
+    /// Every request it was sent over HTTP.
+    asked: Arc<Mutex<Vec<Asked>>>,
+}
+
+const DESCRIPTION: &str = r#"<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+<deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
+<deviceList><device><deviceList><device><serviceList><service>
+<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+<controlURL>/ctl/IPConn</controlURL>
+</service></serviceList></device></deviceList></device></deviceList>
+</device></root>"#;
+
+/// One HTTP request: its first line, its headers and its body.
+type Request = (String, Vec<(String, String)>, String);
+
+/// Reads one HTTP request.
+fn read_request(stream: &mut std::net::TcpStream) -> Option<Request> {
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let mut raw = Vec::new();
+    let mut byte = [0u8; 1];
+    while !raw.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).ok()? == 0 {
+            return None;
+        }
+        raw.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&raw).into_owned();
+    let mut lines = head.split("\r\n");
+    let first_line = lines.next()?.to_string();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_string()))
+        .collect();
+    let length: usize = headers
+        .iter()
+        .find(|(name, _)| name == "content-length")
+        .and_then(|(_, value)| value.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0u8; length];
+    stream.read_exact(&mut body).ok()?;
+    Some((
+        first_line,
+        headers,
+        String::from_utf8_lossy(&body).into_owned(),
+    ))
+}
+
+fn answer(stream: &mut std::net::TcpStream, status: &str, body: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+impl UpnpRouter {
+    /// Starts a pretend router. `located_at` is the host it names in its
+    /// answer to the search as the place its description is read from;
+    /// a real router names itself.
+    fn start_located_at(mood: Mood, located_at: &str) -> UpnpRouter {
+        let search = UdpSocket::bind((LOCAL, 0)).expect("a socket for the search");
+        // The description is served at the address the answer names, so
+        // that a node which went there would find it.
+        let host: Ipv4Addr = located_at.parse().expect("an address");
+        let http = TcpListener::bind((host, 0)).expect("a socket for HTTP");
+        let http_port = http.local_addr().expect("an address").port();
+        let location = format!("http://{located_at}:{http_port}/rootDesc.xml");
+        let router = UpnpRouter {
+            search_address: search.local_addr().expect("an address"),
+            searches: Arc::default(),
+            asked: Arc::default(),
+        };
+
+        let searches = router.searches.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 2048];
+            while let Ok((length, sender)) = search.recv_from(&mut buffer) {
+                let heard = String::from_utf8_lossy(&buffer[..length]).into_owned();
+                let target = heard
+                    .split("\r\n")
+                    .find_map(|line| line.strip_prefix("ST: "))
+                    .unwrap_or_default()
+                    .to_string();
+                searches.lock().expect("the list").push(heard);
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nST: {target}\r\nLOCATION: {location}\r\nSERVER: pretend\r\n\r\n"
+                );
+                let _ = search.send_to(answer.as_bytes(), sender);
+            }
+        });
+
+        let asked = router.asked.clone();
+        std::thread::spawn(move || {
+            for stream in http.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let Some((first_line, headers, body)) = read_request(&mut stream) else {
+                    continue;
+                };
+                let header = |name: &str| {
+                    headers
+                        .iter()
+                        .find(|(header, _)| header == name)
+                        .map(|(_, value)| value.clone())
+                        .unwrap_or_default()
+                };
+                let soap_action = header("soapaction");
+                asked.lock().expect("the list").push(Asked {
+                    first_line: first_line.clone(),
+                    soap_action: soap_action.clone(),
+                    content_type: header("content-type"),
+                    body: body.clone(),
+                });
+                if first_line.starts_with("GET /rootDesc.xml ") {
+                    answer(&mut stream, "200 OK", DESCRIPTION);
+                } else if soap_action.ends_with("#AddPortMapping\"") {
+                    let expires = !body.contains("<NewLeaseDuration>0</NewLeaseDuration>");
+                    let error = |code: u16, description: &str| {
+                        format!(
+                            "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>{code}</errorCode><errorDescription>{description}</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
+                        )
+                    };
+                    match mood {
+                        Mood::Refuses => answer(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            &error(718, "ConflictInMappingEntry"),
+                        ),
+                        Mood::OnlyWithoutExpiry if expires => answer(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            &error(725, "OnlyPermanentLeasesSupported"),
+                        ),
+                        _ => answer(
+                            &mut stream,
+                            "200 OK",
+                            "<s:Envelope><s:Body><u:AddPortMappingResponse/></s:Body></s:Envelope>",
+                        ),
+                    }
+                } else if soap_action.ends_with("#GetExternalIPAddress\"") {
+                    match mood {
+                        Mood::GrantsWithoutSayingItsAddress => answer(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            "<s:Envelope><s:Body><s:Fault/></s:Body></s:Envelope>",
+                        ),
+                        Mood::BehindCarrierGradeNat => answer(
+                            &mut stream,
+                            "200 OK",
+                            "<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress>100.72.3.4</NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>",
+                        ),
+                        _ => answer(
+                            &mut stream,
+                            "200 OK",
+                            &format!(
+                                "<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress> {OUTSIDE} </NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>"
+                            ),
+                        ),
+                    }
+                } else {
+                    answer(&mut stream, "404 Not Found", "");
+                }
+            }
+        });
+        router
+    }
+
+    fn start(mood: Mood) -> UpnpRouter {
+        UpnpRouter::start_located_at(mood, "127.0.0.1")
+    }
+
+    fn asked(&self) -> Vec<Asked> {
+        self.asked.lock().expect("the list").clone()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A pretend router that speaks PCP, NAT-PMP, both or neither
+// ---------------------------------------------------------------------------
+
+/// A router listening where PCP and NAT-PMP are spoken. `answer` is given
+/// each datagram and returns what is sent back, if anything.
+struct MappingRouter {
+    address: SocketAddr,
+    /// Every datagram it was sent.
+    heard: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl MappingRouter {
+    fn start(answer: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static) -> MappingRouter {
+        MappingRouter::start_answering_from(answer, None)
+    }
+
+    /// The same, with its answers sent from another address when one is
+    /// given: a stranger answering in the router's place.
+    fn start_answering_from(
+        answer: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static,
+        stranger: Option<Ipv4Addr>,
+    ) -> MappingRouter {
+        let socket = UdpSocket::bind((LOCAL, 0)).expect("a socket for the router");
+        let stranger =
+            stranger.map(|ip| UdpSocket::bind((ip, 0)).expect("a socket for the stranger"));
+        let router = MappingRouter {
+            address: socket.local_addr().expect("an address"),
+            heard: Arc::default(),
+        };
+        let heard = router.heard.clone();
+        std::thread::spawn(move || {
+            let mut buffer = [0u8; 2048];
+            while let Ok((length, sender)) = socket.recv_from(&mut buffer) {
+                let datagram = buffer[..length].to_vec();
+                let reply = answer(&datagram);
+                heard.lock().expect("the list").push(datagram);
+                if let Some(reply) = reply {
+                    let _ = stranger.as_ref().unwrap_or(&socket).send_to(&reply, sender);
+                }
+            }
+        });
+        router
+    }
+
+    fn silent() -> MappingRouter {
+        MappingRouter::start(|_| None)
+    }
+
+    fn heard(&self) -> Vec<Vec<u8>> {
+        self.heard.lock().expect("the list").clone()
+    }
+}
+
+/// A PCP answer to a request to make a mapping: the request's own nonce,
+/// protocol and inside port, with the outside port, address, result and
+/// lifetime given here (RFC 6887, sections 7.2 and 11.1).
+fn pcp_answer(
+    request: &[u8],
+    result: u8,
+    outside_port: u16,
+    outside: Ipv4Addr,
+    lifetime: u32,
+) -> Vec<u8> {
+    let mut answer = vec![0u8; 60];
+    answer[0] = 2;
+    answer[1] = 0x81;
+    answer[3] = result;
+    answer[4..8].copy_from_slice(&lifetime.to_be_bytes());
+    answer[8..12].copy_from_slice(&77u32.to_be_bytes()); // the router's clock
+    answer[24..42].copy_from_slice(&request[24..42]);
+    answer[42..44].copy_from_slice(&outside_port.to_be_bytes());
+    answer[44..60].copy_from_slice(&outside.to_ipv6_mapped().octets());
+    answer
+}
+
+fn inside_port_of_pcp(request: &[u8]) -> u16 {
+    u16::from_be_bytes([request[40], request[41]])
+}
+
+/// What a router that speaks PCP and grants what it is asked sends back.
+fn pcp_grants(request: &[u8]) -> Option<Vec<u8>> {
+    (request[0] == 2).then(|| pcp_answer(request, 0, inside_port_of_pcp(request), OUTSIDE, 3600))
+}
+
+/// What a router that speaks only NAT-PMP sends back (RFC 6886, sections
+/// 3.2, 3.3 and 3.5). `outside_port` says which outside port it gives for an
+/// inside port.
+fn natpmp_answer(
+    request: &[u8],
+    outside_port: impl Fn(u16) -> u16,
+    lifetime: u32,
+) -> Option<Vec<u8>> {
+    let clock = 77u32.to_be_bytes();
+    if request[0] != 0 {
+        // Another version: "unsupported version", in the short form.
+        return Some([&[0, 0, 0, 1][..], &clock].concat());
+    }
+    match request[1] {
+        0 => Some([&[0, 128, 0, 0][..], &clock, &OUTSIDE.octets()].concat()),
+        2 => {
+            let inside = u16::from_be_bytes([request[4], request[5]]);
+            let asked_lifetime =
+                u32::from_be_bytes([request[8], request[9], request[10], request[11]]);
+            // A request with a lifetime of nought gives a mapping back.
+            let (outside, granted) = if asked_lifetime == 0 {
+                (0, 0)
+            } else {
+                (outside_port(inside), lifetime)
+            };
+            Some(
+                [
+                    &[0, 130, 0, 0][..],
+                    &clock,
+                    &inside.to_be_bytes(),
+                    &outside.to_be_bytes(),
+                    &granted.to_be_bytes(),
+                ]
+                .concat(),
+            )
+        }
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Settings for the tests
+// ---------------------------------------------------------------------------
+
+/// The rule as a node has it, but for the loopback address, which the
+/// pretend routers answer from.
+fn the_loopback_address_counts_as_home(ip: IpAddr) -> bool {
+    ip.is_loopback() || is_behind_nat_address(ip)
+}
+
+/// Settings that send the UPnP search and the PCP and NAT-PMP requests to
+/// the given pretend routers, and do not wait long for silence.
+fn settings(search_address: SocketAddr, mapping_router: SocketAddr) -> Settings {
+    Settings {
+        ssdp_address: search_address,
+        ssdp_wait: Duration::from_millis(300),
+        http_timeout: Duration::from_secs(5),
+        gateway: Some(LOCAL),
+        port_mapping_port: mapping_router.port(),
+        first_wait: Duration::from_millis(40),
+        tries: 3,
+        behind_nat: the_loopback_address_counts_as_home,
+    }
+}
+
+/// A place a search can be sent where something listens and never answers.
+fn nobody_answers_the_search() -> (UdpSocket, SocketAddr) {
+    let socket = UdpSocket::bind((LOCAL, 0)).expect("a socket");
+    let address = socket.local_addr().expect("an address");
+    (socket, address)
+}
+
+// ---------------------------------------------------------------------------
+// UPnP, as the Go program asks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_router_with_upnp_is_asked_exactly_as_the_go_program_asks_it() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let mapped = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect("the router grants the ports");
+    assert_eq!(mapped.way, Way::Upnp);
+    assert_eq!(mapped.external_ip, OUTSIDE.to_string());
+    assert_eq!(mapped.renew_after, RENEW_INTERVAL);
+
+    // The four searches, as nat_traversal.go writes them.
+    let searches = router.searches.lock().expect("the list").clone();
+    let wanted: Vec<String> = [
+        "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+        "urn:schemas-upnp-org:service:WANIPConnection:1",
+        "urn:schemas-upnp-org:service:WANIPConnection:2",
+        "urn:schemas-upnp-org:service:WANPPPConnection:1",
+    ]
+    .iter()
+    .map(|target| {
+        format!(
+            "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: {target}\r\n\r\n"
+        )
+    })
+    .collect();
+    assert_eq!(searches, wanted);
+
+    // The description is read once, then each port is asked for, then the
+    // outside address.
+    let asked = router.asked();
+    assert_eq!(asked.len(), 4, "{asked:#?}");
+    assert!(asked[0].first_line.starts_with("GET /rootDesc.xml "));
+    let service = "urn:schemas-upnp-org:service:WANIPConnection:1";
+    for (request, port) in asked[1..3].iter().zip(PORTS) {
+        assert!(
+            request.first_line.starts_with("POST /ctl/IPConn "),
+            "{}",
+            request.first_line
+        );
+        assert_eq!(request.soap_action, format!("\"{service}#AddPortMapping\""));
+        assert_eq!(request.content_type, "text/xml; charset=\"utf-8\"");
+        // The envelope, as nat_traversal.go writes it.
+        let wanted = format!(
+            "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:AddPortMapping xmlns:u=\"{service}\"><NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol><NewInternalPort>{port}</NewInternalPort><NewInternalClient>127.0.0.1</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>Covenant Standard node</NewPortMappingDescription><NewLeaseDuration>3600</NewLeaseDuration></u:AddPortMapping></s:Body></s:Envelope>"
+        );
+        assert_eq!(request.body, wanted);
+    }
+    assert_eq!(
+        asked[3].soap_action,
+        format!("\"{service}#GetExternalIPAddress\"")
+    );
+    assert_eq!(
+        asked[3].body,
+        format!(
+            "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:GetExternalIPAddress xmlns:u=\"{service}\"></u:GetExternalIPAddress></s:Body></s:Envelope>"
+        )
+    );
+    // Where UPnP works, the other two ways are not tried at all.
+    assert!(
+        fallback.heard().is_empty(),
+        "the router was also asked another way"
+    );
+}
+
+#[test]
+fn a_router_that_takes_only_mappings_without_an_expiry_is_asked_again_for_one() {
+    let router = UpnpRouter::start(Mood::OnlyWithoutExpiry);
+    let fallback = MappingRouter::silent();
+    let mapped = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect("the router grants the ports the second time");
+    assert_eq!(mapped.way, Way::Upnp);
+    let leases: Vec<bool> = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#AddPortMapping\""))
+        .map(|request| {
+            request
+                .body
+                .contains("<NewLeaseDuration>0</NewLeaseDuration>")
+        })
+        .collect();
+    // For each port: once for an hour, then once without an expiry.
+    assert_eq!(leases, [false, true, false, true]);
+}
+
+#[test]
+fn a_router_that_will_not_say_its_address_still_forwards_the_ports() {
+    let router = UpnpRouter::start(Mood::GrantsWithoutSayingItsAddress);
+    let fallback = MappingRouter::silent();
+    let mapped = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect("the router grants the ports");
+    assert_eq!((mapped.way, mapped.external_ip.as_str()), (Way::Upnp, ""));
+}
+
+#[test]
+fn a_refusal_by_upnp_is_told_in_the_routers_own_words_and_the_other_ways_are_tried() {
+    let router = UpnpRouter::start(Mood::Refuses);
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("the router refuses");
+    assert_eq!(
+        refused.upnp,
+        UpnpError::Refused {
+            port: 18080,
+            reason: "ConflictInMappingEntry".to_string()
+        }
+    );
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+    assert_eq!(
+        refused.to_string(),
+        "router refused port 18080: ConflictInMappingEntry; the router answers neither PCP nor NAT-PMP"
+    );
+    // The second port was not asked for after the first was refused.
+    let asked_for: usize = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#AddPortMapping\""))
+        .count();
+    assert_eq!(asked_for, 1);
+    assert!(
+        !fallback.heard().is_empty(),
+        "PCP was not tried after UPnP refused"
+    );
+}
+
+#[test]
+fn only_a_device_on_the_home_network_is_believed_to_be_the_router() {
+    // The pretend router answers from the loopback address, which is not an
+    // address of a home network. With the rule as a node has it, its answer
+    // is not believed, and its description is never read.
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let mut as_a_node_has_it = settings(router.search_address, fallback.address);
+    as_a_node_has_it.behind_nat = is_behind_nat_address;
+    let refused = map_ports(&as_a_node_has_it, LOCAL, &PORTS).expect_err("nothing is believed");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    assert!(
+        !router.searches.lock().expect("the list").is_empty(),
+        "set-up: the search arrived"
+    );
+    assert!(
+        router.asked().is_empty(),
+        "a device that is not on the home network was asked"
+    );
+}
+
+#[test]
+fn a_description_that_lives_on_another_machine_than_the_one_that_answered_is_not_read() {
+    // The answer to the search comes from 127.0.0.1 and names 127.0.0.2.
+    let router = UpnpRouter::start_located_at(Mood::Grants, "127.0.0.2");
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("nothing is believed");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    assert!(
+        router.asked().is_empty(),
+        "a description on another machine was read"
+    );
+}
+
+#[test]
+fn which_addresses_cannot_be_reached_from_the_internet() {
+    for (address, behind) in [
+        ("10.1.2.3", true),
+        ("172.16.0.1", true),
+        ("172.31.255.254", true),
+        ("172.32.0.1", false),
+        ("192.168.1.1", true),
+        ("169.254.10.10", true),
+        // What internet providers use for their own translation.
+        ("100.64.0.1", true),
+        ("100.127.255.254", true),
+        ("100.128.0.1", false),
+        ("100.63.255.255", false),
+        ("127.0.0.1", false),
+        ("203.0.113.7", false),
+        ("8.8.8.8", false),
+        ("fc00::1", true),
+        ("fd12:3456::1", true),
+        ("fe80::1", true),
+        ("2001:db8::1", false),
+        ("::ffff:192.168.1.1", true),
+        ("::ffff:8.8.8.8", false),
+    ] {
+        let ip: IpAddr = address.parse().expect("an address");
+        assert_eq!(is_behind_nat_address(ip), behind, "{address}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The fallback: PCP, then NAT-PMP
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_router_without_upnp_that_speaks_pcp_forwards_the_ports() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(pcp_grants);
+    let mapped = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect("the router grants the ports by PCP");
+    assert_eq!(mapped.way, Way::Pcp);
+    assert_eq!(mapped.external_ip, OUTSIDE.to_string());
+    // Granted for an hour: asked again after twenty minutes, as with UPnP.
+    assert_eq!(mapped.renew_after, RENEW_INTERVAL);
+
+    // One request for each port, laid out as RFC 6887 draws it.
+    let heard = router.heard();
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    for (request, port) in heard.iter().zip(PORTS) {
+        assert_eq!(request.len(), 60);
+        assert_eq!(
+            request[..8],
+            [2, 1, 0, 0, 0, 0, 0x0E, 0x10],
+            "version, operation, lifetime"
+        );
+        assert_eq!(
+            request[8..24],
+            LOCAL.to_ipv6_mapped().octets(),
+            "this machine's address"
+        );
+        assert_eq!(request[36..40], [6, 0, 0, 0], "TCP");
+        assert_eq!(request[40..42], port.to_be_bytes(), "the inside port");
+        assert_eq!(
+            request[42..44],
+            port.to_be_bytes(),
+            "the outside port asked for"
+        );
+        assert_eq!(
+            request[44..60],
+            Ipv4Addr::UNSPECIFIED.to_ipv6_mapped().octets()
+        );
+    }
+    assert_ne!(
+        heard[0][24..36],
+        heard[1][24..36],
+        "the two requests carry the same nonce"
+    );
+    assert_ne!(heard[0][24..36], [0u8; 12], "the nonce is nought");
+}
+
+#[test]
+fn a_router_that_speaks_only_nat_pmp_says_so_and_is_asked_that_way() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| natpmp_answer(request, |port| port, 3600));
+    let mapped = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect("the router grants the ports by NAT-PMP");
+    assert_eq!(mapped.way, Way::NatPmp);
+    assert_eq!(mapped.external_ip, OUTSIDE.to_string());
+    assert_eq!(mapped.renew_after, RENEW_INTERVAL);
+
+    // One PCP request, which the router answers with "unsupported version".
+    // Then, in NAT-PMP: each port, and the outside address.
+    let heard = router.heard();
+    assert_eq!(heard.len(), 4, "{heard:?}");
+    assert_eq!((heard[0][0], heard[0].len()), (2, 60));
+    assert_eq!(
+        heard[1],
+        [0, 2, 0, 0, 0x46, 0xA0, 0x46, 0xA0, 0, 0, 0x0E, 0x10]
+    );
+    assert_eq!(
+        heard[2],
+        [0, 2, 0, 0, 0x46, 0xA1, 0x46, 0xA1, 0, 0, 0x0E, 0x10]
+    );
+    assert_eq!(heard[3], [0, 0]);
+}
+
+#[test]
+fn a_router_that_passes_over_pcp_in_silence_is_still_asked_by_nat_pmp() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| {
+        (request[0] == 0)
+            .then(|| natpmp_answer(request, |port| port, 3600))
+            .flatten()
+    });
+    let settings = settings(search_address, router.address);
+    let mapped =
+        map_ports(&settings, LOCAL, &PORTS).expect("the router grants the ports by NAT-PMP");
+    assert_eq!(mapped.way, Way::NatPmp);
+    // The PCP request was sent as many times as the settings say, each time
+    // the same, before the node gave PCP up.
+    let heard = router.heard();
+    let pcp: Vec<&Vec<u8>> = heard.iter().filter(|datagram| datagram[0] == 2).collect();
+    assert_eq!(pcp.len(), settings.tries as usize);
+    assert!(pcp.iter().all(|datagram| datagram == &pcp[0]));
+}
+
+#[test]
+fn a_router_that_grants_a_shorter_time_is_asked_again_sooner() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| {
+        (request[0] == 2).then(|| pcp_answer(request, 0, inside_port_of_pcp(request), OUTSIDE, 120))
+    });
+    let mapped =
+        map_ports(&settings(search_address, router.address), LOCAL, &PORTS).expect("granted");
+    // Half of the two minutes it was granted for.
+    assert_eq!(mapped.renew_after, Duration::from_secs(60));
+
+    let router = MappingRouter::start(|request| natpmp_answer(request, |port| port, 10));
+    let mapped =
+        map_ports(&settings(search_address, router.address), LOCAL, &PORTS).expect("granted");
+    // Never sooner than half a minute, however little was granted.
+    assert_eq!(mapped.renew_after, Duration::from_secs(30));
+}
+
+#[test]
+fn a_refusal_by_pcp_is_told_and_nat_pmp_is_not_tried() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    // Result 2: the owner has switched port mapping off on the router.
+    let router = MappingRouter::start(|request| {
+        (request[0] == 2).then(|| {
+            pcp_answer(
+                request,
+                2,
+                inside_port_of_pcp(request),
+                Ipv4Addr::UNSPECIFIED,
+                1800,
+            )
+        })
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    assert_eq!(
+        refused.fallback,
+        FallbackError::Refused {
+            way: Way::Pcp,
+            reason: "not authorized: the router has port mapping switched off (result 2)"
+                .to_string()
+        }
+    );
+    let heard = router.heard();
+    assert_eq!(
+        heard.len(),
+        1,
+        "the router was asked again after it refused: {heard:?}"
+    );
+}
+
+#[test]
+fn a_refusal_by_nat_pmp_is_told() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| match request[0] {
+        // A refusal in full: the inside port repeated, no outside port and
+        // no lifetime.
+        0 if request[1] == 2 => Some(vec![
+            0, 130, 0, 2, 0, 0, 0, 77, request[4], request[5], 0, 0, 0, 0, 0, 0,
+        ]),
+        _ => natpmp_answer(request, |port| port, 3600),
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses");
+    assert_eq!(
+        refused.fallback,
+        FallbackError::Refused {
+            way: Way::NatPmp,
+            reason: "not authorized: the router has port mapping switched off (result 2)"
+                .to_string()
+        }
+    );
+}
+
+#[test]
+fn another_outside_port_than_the_one_asked_for_is_of_no_use_and_is_given_back() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+
+    // By PCP: the router gives 40000 where 18080 was asked for.
+    let router = MappingRouter::start(|request| {
+        let lifetime = u32::from_be_bytes([request[4], request[5], request[6], request[7]]);
+        (request[0] == 2).then(|| {
+            if lifetime == 0 {
+                pcp_answer(request, 0, 0, OUTSIDE, 0)
+            } else {
+                pcp_answer(request, 0, 40000, OUTSIDE, 3600)
+            }
+        })
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("another port is no use");
+    assert_eq!(
+        refused.fallback,
+        FallbackError::PortTaken {
+            wanted: 18080,
+            given: 40000
+        }
+    );
+    let heard = router.heard();
+    assert_eq!(heard.len(), 2, "{heard:?}");
+    // The second request gives the mapping back: the same nonce and port,
+    // a lifetime of nought and no outside port asked for.
+    assert_eq!(heard[1][4..8], [0, 0, 0, 0], "the lifetime");
+    assert_eq!(
+        heard[1][24..42],
+        heard[0][24..42],
+        "the nonce, the protocol and the inside port"
+    );
+    assert_eq!(heard[1][42..44], [0, 0], "the outside port");
+
+    // By NAT-PMP: the same.
+    let router = MappingRouter::start(|request| natpmp_answer(request, |_| 40000, 3600));
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("another port is no use");
+    assert_eq!(
+        refused.fallback,
+        FallbackError::PortTaken {
+            wanted: 18080,
+            given: 40000
+        }
+    );
+    let heard = router.heard();
+    assert_eq!(
+        heard.last().expect("a datagram"),
+        &[0, 2, 0, 0, 0x46, 0xA0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        refused.to_string(),
+        "no UPnP router answered; UPnP is probably switched off on the router; the router offered outside port 40000 in place of 18080: another machine on this network probably holds it"
+    );
+}
+
+#[test]
+fn an_answer_that_does_not_come_from_the_router_is_passed_over() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    // A stranger at 127.0.0.2 answers every request, granting it. The
+    // router itself, at 127.0.0.1, says nothing.
+    let router = MappingRouter::start_answering_from(
+        |request| match request[0] {
+            2 => pcp_grants(request),
+            _ => natpmp_answer(request, |port| port, 3600),
+        },
+        Some(Ipv4Addr::new(127, 0, 0, 2)),
+    );
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("a stranger's answer is not the router's");
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+}
+
+#[test]
+fn a_pcp_answer_that_does_not_repeat_the_requests_nonce_is_passed_over() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| {
+        (request[0] == 2).then(|| {
+            let mut answer = pcp_grants(request).expect("an answer");
+            answer[30] ^= 0xFF;
+            answer
+        })
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("an answer to some other request");
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+}
+
+#[test]
+fn a_router_that_speaks_none_of_the_three_leaves_the_node_as_the_go_program_would_be() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::silent();
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("nothing answers");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+
+    // Nothing listening at all where PCP is spoken: the node does not wait
+    // out every try.
+    let closed = {
+        let socket = UdpSocket::bind((LOCAL, 0)).expect("a socket");
+        socket.local_addr().expect("an address")
+    };
+    let refused =
+        map_ports(&settings(search_address, closed), LOCAL, &PORTS).expect_err("nothing answers");
+    assert_eq!(refused.fallback, FallbackError::NotSpoken);
+}
+
+// ---------------------------------------------------------------------------
+// Keeping the ports forwarded, and what the owner is told
+// ---------------------------------------------------------------------------
+
+fn a_public_node() -> Setup {
+    Setup {
+        ports: PORTS,
+        listens_on_one_address: false,
+        asks_its_router: true,
+        disabled: false,
+        local_ip: Some(LOCAL),
+    }
+}
+
+/// Runs the keeping of ports for as many rounds as `rounds` says, and
+/// returns what was said, which outside addresses were noted, and how long
+/// each wait was.
+fn keep_for(
+    settings: &Settings,
+    setup: &Setup,
+    rounds: usize,
+) -> (Vec<Said>, Vec<String>, Vec<Duration>) {
+    let (mut said, mut hosts, mut waits) = (Vec::new(), Vec::new(), Vec::new());
+    keep_ports_mapped(
+        settings,
+        setup,
+        |line| said.push(line),
+        |host| hosts.push(host.to_string()),
+        |wait| {
+            waits.push(wait);
+            waits.len() < rounds
+        },
+    );
+    (said, hosts, waits)
+}
+
+#[test]
+fn a_private_node_asks_its_router_for_nothing() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::start(pcp_grants);
+    let settings = settings(router.search_address, fallback.address);
+    for setup in [
+        Setup {
+            asks_its_router: false,
+            ..a_public_node()
+        },
+        Setup {
+            listens_on_one_address: true,
+            ..a_public_node()
+        },
+    ] {
+        let (said, hosts, waits) = keep_for(&settings, &setup, 3);
+        assert!(said.is_empty() && hosts.is_empty() && waits.is_empty());
+    }
+    assert!(
+        router.searches.lock().expect("the list").is_empty(),
+        "a search was sent"
+    );
+    assert!(fallback.heard().is_empty(), "the router was asked");
+}
+
+#[test]
+fn asking_can_be_switched_off_and_the_owner_is_told_so() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::start(pcp_grants);
+    let setup = Setup {
+        disabled: true,
+        ..a_public_node()
+    };
+    let (said, _, waits) = keep_for(
+        &settings(router.search_address, fallback.address),
+        &setup,
+        3,
+    );
+    assert_eq!(said, [Said::Disabled]);
+    assert!(waits.is_empty());
+    assert!(router.searches.lock().expect("the list").is_empty() && fallback.heard().is_empty());
+}
+
+#[test]
+fn a_machine_with_a_public_address_has_no_router_to_ask() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let mut as_a_node_has_it = settings(router.search_address, fallback.address);
+    as_a_node_has_it.behind_nat = is_behind_nat_address;
+    let setup = Setup {
+        local_ip: Some(Ipv4Addr::new(203, 0, 113, 50)),
+        ..a_public_node()
+    };
+    let (said, _, waits) = keep_for(&as_a_node_has_it, &setup, 3);
+    assert_eq!(said, [Said::PublicAddress(Ipv4Addr::new(203, 0, 113, 50))]);
+    assert!(waits.is_empty());
+    assert!(router.searches.lock().expect("the list").is_empty());
+}
+
+#[test]
+fn the_owner_is_told_once_that_the_ports_are_forwarded_and_the_mapping_is_renewed() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let (said, hosts, waits) = keep_for(
+        &settings(router.search_address, fallback.address),
+        &a_public_node(),
+        3,
+    );
+    assert_eq!(
+        said,
+        [Said::Mapped {
+            ports: "18080-18081".to_string(),
+            external_ip: OUTSIDE.to_string()
+        }]
+    );
+    // The router's outside address is noted at every renewal: it is this
+    // node's own address as others see it.
+    assert_eq!(hosts, vec![OUTSIDE.to_string(); 3]);
+    assert_eq!(waits, [RENEW_INTERVAL; 3]);
+    // Three rounds, two ports each.
+    let asked_for = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#AddPortMapping\""))
+        .count();
+    assert_eq!(asked_for, 6);
+}
+
+#[test]
+fn the_owner_is_told_once_that_nothing_is_forwarded_and_the_router_is_asked_again_later() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let fallback = MappingRouter::silent();
+    let (said, hosts, waits) = keep_for(
+        &settings(search_address, fallback.address),
+        &a_public_node(),
+        2,
+    );
+    assert_eq!(
+        said,
+        [Said::Unavailable {
+            ports: "18080-18081".to_string(),
+            reason: "no UPnP router answered; UPnP is probably switched off on the router; the router answers neither PCP nor NAT-PMP".to_string()
+        }]
+    );
+    assert!(hosts.is_empty());
+    assert_eq!(waits, [RETRY_INTERVAL; 2]);
+}
+
+#[test]
+fn the_owner_is_told_again_when_things_change() {
+    // The router first speaks nothing, then PCP, then nothing again.
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let round = Arc::new(Mutex::new(0usize));
+    let seen = round.clone();
+    let router = MappingRouter::start(move |request| {
+        let granting = *seen.lock().expect("the round") == 1;
+        (granting && request[0] == 2)
+            .then(|| pcp_grants(request))
+            .flatten()
+    });
+    let settings = settings(search_address, router.address);
+    let (mut said, mut waits) = (Vec::new(), Vec::new());
+    keep_ports_mapped(
+        &settings,
+        &a_public_node(),
+        |line| said.push(line),
+        |_| {},
+        |wait| {
+            waits.push(wait);
+            *round.lock().expect("the round") += 1;
+            waits.len() < 3
+        },
+    );
+    let kinds: Vec<&str> = said
+        .iter()
+        .map(|line| match line {
+            Said::Unavailable { .. } => "unavailable",
+            Said::Mapped { .. } => "mapped",
+            _ => "something else",
+        })
+        .collect();
+    assert_eq!(kinds, ["unavailable", "mapped", "unavailable"]);
+    assert_eq!(waits, [RETRY_INTERVAL, RENEW_INTERVAL, RETRY_INTERVAL]);
+}
+
+#[test]
+fn a_router_that_is_itself_behind_another_translation_is_told_of() {
+    let router = UpnpRouter::start(Mood::BehindCarrierGradeNat);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let (said, hosts, _) = keep_for(&settings, &a_public_node(), 1);
+    assert_eq!(
+        said,
+        [Said::CarrierGradeNat {
+            ports: "18080-18081".to_string(),
+            external_ip: "100.72.3.4".to_string()
+        }]
+    );
+    assert_eq!(hosts, ["100.72.3.4"]);
+}
+
+#[test]
+fn the_sentences_the_owner_reads_are_the_go_programs() {
+    let ports = "18080-18081".to_string();
+    // Each is the sentence in nat_traversal.go, with its figures filled in.
+    assert_eq!(
+        Said::Disabled.to_string(),
+        "📡 [NAT] Automatic port mapping disabled (CVN_DISABLE_UPNP). Blocks still arrive through the outbound relay."
+    );
+    assert_eq!(
+        Said::PublicAddress(Ipv4Addr::new(203, 0, 113, 50)).to_string(),
+        "📡 [NAT] This machine has a public address (203.0.113.50); no router mapping needed."
+    );
+    assert_eq!(
+        Said::Mapped {
+            ports: ports.clone(),
+            external_ip: "203.0.113.7".to_string()
+        }
+        .to_string(),
+        "✅ [NAT] Router mapped ports 18080-18081 to this machine automatically (public IP 203.0.113.7). No manual port forwarding needed."
+    );
+    assert_eq!(
+        Said::CarrierGradeNat {
+            ports: ports.clone(),
+            external_ip: "100.72.3.4".to_string()
+        }
+        .to_string(),
+        "⚠️ [NAT] Router mapped ports 18080-18081, but its own address (100.72.3.4) is private: your ISP uses carrier-grade NAT, so peers still cannot connect in. Running in outbound relay mode."
+    );
+    assert_eq!(
+        Said::Unavailable {
+            ports,
+            reason: "no UPnP router answered; UPnP is probably switched off on the router"
+                .to_string()
+        }
+        .to_string(),
+        "📡 [NAT] Automatic port mapping unavailable (no UPnP router answered; UPnP is probably switched off on the router). Running in outbound relay mode: you still receive blocks and can mine. Forward ports 18080-18081 by hand if you want other nodes to sync from you."
+    );
+}
+
+// ---------------------------------------------------------------------------
+// This machine
+// ---------------------------------------------------------------------------
+
+/// Reads this machine's own network settings, and sends nothing to any
+/// router. It runs only when asked for, since a machine with no network has
+/// neither an address nor a router:
+///
+///     cargo test -p cvn-net --test router -- --ignored
+#[test]
+#[ignore = "reads this machine's network settings"]
+fn this_machine_finds_its_own_address_and_its_router() {
+    let local = cvn_net::router::detect_local_ipv4().expect("this machine has an address");
+    assert!(!local.is_loopback() && !local.is_unspecified());
+    let gateway = cvn_net::router::default_gateway().expect("this machine has a router");
+    assert!(!gateway.is_loopback() && !gateway.is_unspecified());
+    // Neither address is printed: they are the owner's own.
+    println!(
+        "this machine's address is behind a router: {}; its router's address is a home network's: {}",
+        is_behind_nat_address(IpAddr::V4(local)),
+        is_behind_nat_address(IpAddr::V4(gateway))
+    );
+}

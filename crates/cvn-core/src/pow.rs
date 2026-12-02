@@ -1,0 +1,131 @@
+//! Proof of work: the key, the mining blob and the check.
+//!
+//! Whether a block carries enough work is decided by the mining algorithm in
+//! force at its height:
+//!
+//! - SHA-256: the block's identifier itself must be at or below the target.
+//! - RandomX: the RandomX hash of the block's mining blob, under the key for
+//!   that height, must be at or below the target.
+//!
+//! The mining blob is 43 bytes: a 1, six noughts, the 32-byte commitment to
+//! everything in the block except the nonce, and the nonce as four bytes,
+//! lowest first. The RandomX result is read as a number with its last byte
+//! the most significant. That layout is what widely used RandomX mining
+//! software expects.
+//!
+//! The RandomX key changes on a fixed schedule: it is the identifier of an
+//! earlier block, far enough back that it can no longer be replaced.
+
+use crate::block::pow_commitment;
+use crate::difficulty::{hash_meets_difficulty, target_hex};
+use crate::hash::{decode_hex, hex_lower, reversed};
+use crate::network::{Network, PowAlgorithm};
+use crate::wire::Block;
+
+/// The length of the mining blob, in bytes.
+pub const POW_BLOB_SIZE: usize = 43;
+/// Where the nonce starts in the mining blob.
+pub const POW_BLOB_NONCE_OFFSET: usize = 39;
+/// A nonce must be below this to fit the mining blob.
+pub const POW_NONCE_LIMIT: i64 = 1 << 32;
+
+/// Something that can work out RandomX hashes under CVN's settings.
+pub trait RandomX {
+    /// The RandomX hash of `input` under `key`: 32 bytes in the order
+    /// RandomX gives them. Nothing is returned when no engine could be made
+    /// for the key (each needs about 256 MB of memory).
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]>;
+}
+
+/// What a node can say of a block's proof of work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProofVerdict {
+    /// The block carries the work its difficulty asks for.
+    pub valid: bool,
+    /// The proof could be worked out at all. A proof that could not be
+    /// checked is not a false proof, and is held against nobody.
+    pub checked: bool,
+}
+
+impl Network {
+    /// The height of the block whose identifier is the RandomX key for
+    /// blocks at `height`. The key changes every `key_epoch_blocks`, and the
+    /// key block is always more than `key_lag_blocks` behind. The earliest
+    /// blocks use the genesis block.
+    pub fn pow_key_height(&self, height: i64) -> i64 {
+        let epoch = if self.key_epoch_blocks < 1 {
+            1920
+        } else {
+            self.key_epoch_blocks
+        };
+        if height <= self.key_lag_blocks + 1 {
+            return 0;
+        }
+        (height - self.key_lag_blocks - 1) / epoch * epoch
+    }
+}
+
+/// The 43 bytes that are hashed with RandomX for a block with this
+/// commitment and nonce, or nothing if the commitment is not 32 bytes of hex.
+pub fn pow_blob(commitment_hex: &str, nonce: u32) -> Option<[u8; POW_BLOB_SIZE]> {
+    let commitment = decode_hex(commitment_hex).filter(|bytes| bytes.len() == 32)?;
+    let mut blob = [0u8; POW_BLOB_SIZE];
+    blob[0] = 1;
+    blob[7..POW_BLOB_NONCE_OFFSET].copy_from_slice(&commitment);
+    blob[POW_BLOB_NONCE_OFFSET..].copy_from_slice(&nonce.to_le_bytes());
+    Some(blob)
+}
+
+/// The number a RandomX result stands for, written as 64 hex digits with the
+/// most significant first, so that it can be compared with a target directly.
+pub fn work_value(hash: &[u8; 32]) -> String {
+    hex_lower(&reversed(hash))
+}
+
+/// The work value of an input under a key, as a node checks one. An empty
+/// key or an empty input is given no answer at all.
+pub fn checked_work_value(engine: &dyn RandomX, key: &[u8], input: &[u8]) -> Option<String> {
+    if key.is_empty() || input.is_empty() {
+        return None;
+    }
+    engine.hash(key, input).map(|hash| work_value(&hash))
+}
+
+/// Judges a block's proof of work under the algorithm in force at its
+/// height. `block.hash` must already be known to be the block's own
+/// identifier. `key_block_hash` is the identifier of the block that is the
+/// RandomX key for this block's height, on the chain the block belongs to.
+pub fn judge_proof(
+    network: &Network,
+    block: &Block,
+    difficulty: i64,
+    key_block_hash: &str,
+    engine: &dyn RandomX,
+) -> ProofVerdict {
+    let verdict = |valid, checked| ProofVerdict { valid, checked };
+    if network.pow_algorithm_at(block.height) != PowAlgorithm::RandomX {
+        return verdict(
+            hash_meets_difficulty(network, &block.hash, block.height, difficulty),
+            true,
+        );
+    }
+    if difficulty < network.min_difficulty_at(block.height)
+        || block.nonce < 0
+        || block.nonce >= POW_NONCE_LIMIT
+    {
+        return verdict(false, true);
+    }
+    let Some(key) = decode_hex(key_block_hash).filter(|key| !key.is_empty()) else {
+        return verdict(false, false);
+    };
+    let Some(blob) = u32::try_from(block.nonce)
+        .ok()
+        .and_then(|nonce| pow_blob(&pow_commitment(network, block), nonce))
+    else {
+        return verdict(false, true);
+    };
+    match checked_work_value(engine, &key, &blob) {
+        Some(work) => verdict(work <= target_hex(difficulty), true),
+        None => verdict(false, false),
+    }
+}

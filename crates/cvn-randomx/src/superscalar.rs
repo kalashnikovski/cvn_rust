@@ -1,0 +1,683 @@
+//! SuperscalarHash: the small programs a dataset item is worked out with.
+//!
+//! Eight programs are made from a key. Each is a few hundred simple
+//! instructions on eight 64-bit registers, chosen so that a processor that
+//! runs several instructions at once is kept busy for about 170 cycles. To
+//! choose them, the generator plays out a model of such a processor: how its
+//! decoder takes instructions in groups of 16 bytes, and which of three
+//! execution ports each small operation can use and when.
+//!
+//! This follows the Go program's generator step by step, with the things it
+//! does that published RandomX does not:
+//!
+//! - A multiplication by a reciprocal draws its divisor again only when the
+//!   divisor is 1. Published RandomX draws again for nought and for every
+//!   power of two. For such a divisor the two make different programs. A
+//!   draw is such a divisor about once in 130 million.
+//! - The count of instructions that should stop a program at its largest
+//!   size is never raised, so that limit never applies. Programs end by the
+//!   other limits, as they do in published RandomX.
+
+use crate::blake::Generator;
+
+/// How many cycles of the modelled processor a program should keep busy.
+const LATENCY: i32 = 170;
+/// How many cycles the model keeps track of.
+const CYCLE_MAP_SIZE: i32 = LATENCY + 4;
+/// How many cycles ahead the generator looks for a free register.
+const LOOK_FORWARD_CYCLES: i32 = 4;
+/// How many instructions in a row may be thrown away for want of a register.
+const MAX_THROWAWAY_COUNT: i32 = 256;
+
+/// Register 5 stands for the processor register that needs a displacement
+/// in an address (x86 r13), which one instruction cannot use.
+const REGISTER_NEEDS_DISPLACEMENT: u8 = 5;
+
+/// The kinds of instruction a program is made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Opcode {
+    /// dst = dst - src
+    IsubR = 0,
+    /// dst = dst ^ src
+    IxorR = 1,
+    /// dst = dst + (src << shift)
+    IaddRs = 2,
+    /// dst = dst * src
+    ImulR = 3,
+    /// dst = dst rotated right by a constant
+    IrorC = 4,
+    /// dst = dst + a constant (three lengths of the same instruction)
+    IaddC7 = 5,
+    /// dst = dst ^ a constant (three lengths of the same instruction)
+    IxorC7 = 6,
+    IaddC8 = 7,
+    IxorC8 = 8,
+    IaddC9 = 9,
+    IxorC9 = 10,
+    /// dst = the high half of dst * src
+    ImulhR = 11,
+    /// dst = the high half of dst * src, both taken as signed
+    IsmulhR = 12,
+    /// dst = dst * the reciprocal of a constant
+    ImulRcp = 13,
+    /// No instruction: what the generator starts from.
+    Nop = 0xfe,
+    /// Not yet chosen.
+    Unset = 99,
+}
+
+// Which execution ports a small operation may use.
+const NULL: u8 = 0;
+const P0: u8 = 1;
+const P1: u8 = 2;
+const P5: u8 = 4;
+const P01: u8 = P0 | P1;
+const P05: u8 = P0 | P5;
+const P015: u8 = P0 | P1 | P5;
+
+/// One operation as the modelled processor sees it.
+#[derive(Debug, Clone, Copy)]
+struct MacroOp {
+    latency: i32,
+    uop1: u8,
+    uop2: u8,
+    /// It waits for the result of the operation before it.
+    dependent: bool,
+}
+
+const fn macro_op(latency: i32, uop1: u8, uop2: u8, dependent: bool) -> MacroOp {
+    MacroOp {
+        latency,
+        uop1,
+        uop2,
+        dependent,
+    }
+}
+
+const SUB_RR: MacroOp = macro_op(1, P015, NULL, false);
+const XOR_RR: MacroOp = macro_op(1, P015, NULL, false);
+const IMUL_R: MacroOp = macro_op(4, P1, P5, false);
+const MUL_R: MacroOp = macro_op(4, P1, P5, false);
+const MOV_RR: MacroOp = macro_op(0, NULL, NULL, false);
+const IMUL_R_DEPENDENT: MacroOp = macro_op(3, P1, NULL, true);
+const LEA_SIB: MacroOp = macro_op(1, P01, NULL, false);
+const IMUL_RR: MacroOp = macro_op(3, P1, NULL, false);
+const ROR_RI: MacroOp = macro_op(1, P05, NULL, false);
+const ADD_RI: MacroOp = macro_op(1, P015, NULL, false);
+const XOR_RI: MacroOp = macro_op(1, P015, NULL, false);
+const MOV_RI64: MacroOp = macro_op(1, P015, NULL, false);
+
+/// What the generator knows of a kind of instruction: its operations, and at
+/// which of them the source, the destination and the result are settled.
+#[derive(Debug, Clone, Copy)]
+struct Template {
+    opcode: Opcode,
+    ops: &'static [MacroOp],
+    src_op: i32,
+    result_op: i32,
+    dst_op: i32,
+}
+
+const fn template(
+    opcode: Opcode,
+    ops: &'static [MacroOp],
+    src_op: i32,
+    result_op: i32,
+    dst_op: i32,
+) -> Template {
+    Template {
+        opcode,
+        ops,
+        src_op,
+        result_op,
+        dst_op,
+    }
+}
+
+const T_NOP: Template = template(Opcode::Nop, &[], 0, 0, 0);
+const T_ISUB_R: Template = template(Opcode::IsubR, &[SUB_RR], 0, 0, 0);
+const T_IXOR_R: Template = template(Opcode::IxorR, &[XOR_RR], 0, 0, 0);
+const T_IADD_RS: Template = template(Opcode::IaddRs, &[LEA_SIB], 0, 0, 0);
+const T_IMUL_R: Template = template(Opcode::ImulR, &[IMUL_RR], 0, 0, 0);
+const T_IROR_C: Template = template(Opcode::IrorC, &[ROR_RI], -1, 0, 0);
+const T_IADD_C7: Template = template(Opcode::IaddC7, &[ADD_RI], -1, 0, 0);
+const T_IXOR_C7: Template = template(Opcode::IxorC7, &[XOR_RI], -1, 0, 0);
+const T_IADD_C8: Template = template(Opcode::IaddC8, &[ADD_RI], -1, 0, 0);
+const T_IXOR_C8: Template = template(Opcode::IxorC8, &[XOR_RI], -1, 0, 0);
+const T_IADD_C9: Template = template(Opcode::IaddC9, &[ADD_RI], -1, 0, 0);
+const T_IXOR_C9: Template = template(Opcode::IxorC9, &[XOR_RI], -1, 0, 0);
+const T_IMULH_R: Template = template(Opcode::ImulhR, &[MOV_RR, MUL_R, MOV_RR], 1, 1, 0);
+const T_ISMULH_R: Template = template(Opcode::IsmulhR, &[MOV_RR, IMUL_R, MOV_RR], 1, 1, 0);
+const T_IMUL_RCP: Template = template(Opcode::ImulRcp, &[MOV_RI64, IMUL_R_DEPENDENT], -1, 1, 1);
+
+/// How the decoder splits 16 bytes into instructions, by their lengths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decoder {
+    D484,
+    D7333,
+    D3733,
+    D493,
+    D4444,
+    D3310,
+}
+
+impl Decoder {
+    fn lengths(self) -> &'static [i32] {
+        match self {
+            Decoder::D484 => &[4, 8, 4],
+            Decoder::D7333 => &[7, 3, 3, 3],
+            Decoder::D3733 => &[3, 7, 3, 3],
+            Decoder::D493 => &[4, 9, 3],
+            Decoder::D4444 => &[4, 4, 4, 4],
+            Decoder::D3310 => &[3, 3, 10],
+        }
+    }
+}
+
+fn next_decoder(
+    last: Opcode,
+    cycle: i32,
+    multiplications: i32,
+    generator: &mut Generator,
+) -> Decoder {
+    if last == Opcode::ImulhR || last == Opcode::IsmulhR {
+        return Decoder::D3310;
+    }
+    // Keep the multiplication port busy: with fewer multiplications than
+    // cycles so far, the next group is four of them.
+    if multiplications < cycle + 1 {
+        return Decoder::D4444;
+    }
+    if last == Opcode::ImulRcp {
+        return if generator.byte() & 1 == 1 {
+            Decoder::D484
+        } else {
+            Decoder::D493
+        };
+    }
+    match generator.byte() & 3 {
+        0 => Decoder::D484,
+        1 => Decoder::D7333,
+        2 => Decoder::D3733,
+        _ => Decoder::D493,
+    }
+}
+
+/// One instruction of a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Instruction {
+    pub opcode: Opcode,
+    pub dst: u8,
+    pub src: u8,
+    /// A constant: a shift, a rotation, or a number to add or combine.
+    pub imm32: u32,
+    /// The reciprocal a multiplication by a reciprocal multiplies by. For
+    /// other instructions it holds whatever the last such instruction left.
+    pub imm64: u64,
+}
+
+/// An instruction while it is being chosen.
+#[derive(Debug, Clone, Copy)]
+struct Draft {
+    opcode: Opcode,
+    dst: u8,
+    src: u8,
+    imm32: u32,
+    imm64: u64,
+    op_group: i64,
+    op_group_par: i64,
+    group_par_is_source: bool,
+    can_reuse: bool,
+    template: Template,
+}
+
+/// What the generator keeps of each register.
+#[derive(Debug, Clone, Copy, Default)]
+struct Register {
+    /// The cycle at which its value is ready.
+    latency: i32,
+    last_op_group: i64,
+    last_op_par: i64,
+}
+
+/// Why a program could not be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ProgramError {
+    /// The Go program stops dead here (it divides by nought).
+    #[error("a multiplication by a reciprocal drew nought as its divisor")]
+    DivisorOfNought,
+}
+
+/// 2^x / divisor for the highest whole x that keeps the result below 2^64.
+/// The divisor must not be nought.
+pub fn reciprocal(divisor: u32) -> u64 {
+    const TWO_TO_63: u64 = 1 << 63;
+    let divisor64 = u64::from(divisor);
+    let quotient = TWO_TO_63 / divisor64;
+    let remainder = TWO_TO_63 % divisor64;
+    let shift = 32 - divisor.leading_zeros();
+    (quotient << shift).wrapping_add((remainder << shift) / divisor64)
+}
+
+impl Draft {
+    fn new() -> Self {
+        Draft {
+            opcode: Opcode::Unset,
+            dst: 0xff,
+            src: 0xff,
+            imm32: 0,
+            imm64: 0,
+            op_group: 0,
+            op_group_par: 0,
+            group_par_is_source: false,
+            can_reuse: false,
+            template: T_NOP,
+        }
+    }
+
+    fn become_one_of(
+        &mut self,
+        template: Template,
+        generator: &mut Generator,
+    ) -> Result<(), ProgramError> {
+        self.opcode = template.opcode;
+        self.src = 0xff;
+        self.dst = 0xff;
+        self.can_reuse = false;
+        self.group_par_is_source = false;
+        self.template = template;
+        self.op_group_par = -1;
+        match template.opcode {
+            Opcode::IsubR => {
+                self.imm32 = 0;
+                self.op_group = Opcode::IaddRs as i64;
+                self.group_par_is_source = true;
+            }
+            Opcode::IxorR => {
+                self.imm32 = 0;
+                self.op_group = Opcode::IxorR as i64;
+                self.group_par_is_source = true;
+            }
+            Opcode::IaddRs => {
+                let modifier = generator.byte();
+                self.imm32 = u32::from((modifier >> 2) % 4);
+                self.op_group = Opcode::IaddRs as i64;
+                self.group_par_is_source = true;
+            }
+            Opcode::ImulR => {
+                self.imm32 = 0;
+                self.op_group = Opcode::ImulR as i64;
+                self.group_par_is_source = true;
+            }
+            Opcode::IrorC => {
+                self.imm32 = 0;
+                while self.imm32 == 0 {
+                    self.imm32 = u32::from(generator.byte() & 63);
+                }
+                self.op_group = Opcode::IrorC as i64;
+            }
+            Opcode::IaddC7 | Opcode::IaddC8 | Opcode::IaddC9 => {
+                self.imm32 = generator.u32();
+                self.op_group = Opcode::IaddC7 as i64;
+            }
+            Opcode::IxorC7 | Opcode::IxorC8 | Opcode::IxorC9 => {
+                self.imm32 = generator.u32();
+                self.op_group = Opcode::IxorC7 as i64;
+            }
+            Opcode::ImulhR => {
+                self.can_reuse = true;
+                self.imm32 = 0;
+                self.op_group = Opcode::ImulhR as i64;
+                self.op_group_par = i64::from(generator.u32());
+            }
+            Opcode::IsmulhR => {
+                self.can_reuse = true;
+                self.imm32 = 0;
+                self.op_group = Opcode::IsmulhR as i64;
+                self.op_group_par = i64::from(generator.u32());
+            }
+            Opcode::ImulRcp => {
+                // The Go program draws again only for a divisor of 1.
+                loop {
+                    self.imm32 = generator.u32();
+                    if self.imm32 != 1 {
+                        break;
+                    }
+                }
+                if self.imm32 == 0 {
+                    return Err(ProgramError::DivisorOfNought);
+                }
+                self.imm64 = reciprocal(self.imm32);
+                self.op_group = Opcode::ImulRcp as i64;
+            }
+            Opcode::Nop | Opcode::Unset => unreachable!("no slot holds this kind of instruction"),
+        }
+        Ok(())
+    }
+
+    /// Chooses the kind of instruction for a slot of a given length.
+    fn choose(
+        &mut self,
+        generator: &mut Generator,
+        length: i32,
+        decoder: Decoder,
+        last: bool,
+    ) -> Result<(), ProgramError> {
+        let template = match length {
+            3 if last => {
+                [T_ISUB_R, T_IXOR_R, T_IMULH_R, T_ISMULH_R][usize::from(generator.byte() & 3)]
+            }
+            3 => [T_ISUB_R, T_IXOR_R][usize::from(generator.byte() & 1)],
+            // In a group of four 4-byte slots, the first three are
+            // multiplications.
+            4 if decoder == Decoder::D4444 && !last => T_IMUL_R,
+            4 => [T_IROR_C, T_IADD_RS][usize::from(generator.byte() & 1)],
+            7 => [T_IXOR_C7, T_IADD_C7][usize::from(generator.byte() & 1)],
+            8 => [T_IXOR_C8, T_IADD_C8][usize::from(generator.byte() & 1)],
+            9 => [T_IXOR_C9, T_IADD_C9][usize::from(generator.byte() & 1)],
+            10 => T_IMUL_RCP,
+            _ => unreachable!("no decoder has a slot of this length"),
+        };
+        self.become_one_of(template, generator)
+    }
+
+    fn select_source(
+        &mut self,
+        cycle: i32,
+        registers: &[Register; 8],
+        generator: &mut Generator,
+    ) -> bool {
+        let available: Vec<u8> = (0..8u8)
+            .filter(|i| registers[usize::from(*i)].latency <= cycle)
+            .collect();
+        if available.len() == 2
+            && self.opcode == Opcode::IaddRs
+            && (available[0] == REGISTER_NEEDS_DISPLACEMENT
+                || available[1] == REGISTER_NEEDS_DISPLACEMENT)
+        {
+            self.src = REGISTER_NEEDS_DISPLACEMENT;
+            self.op_group_par = i64::from(self.src);
+            return true;
+        }
+        let Some(chosen) = select_register(&available, generator) else {
+            return false;
+        };
+        self.src = chosen;
+        if self.group_par_is_source {
+            self.op_group_par = i64::from(self.src);
+        }
+        true
+    }
+
+    fn select_destination(
+        &mut self,
+        cycle: i32,
+        allow_chained_multiplication: bool,
+        registers: &[Register; 8],
+        generator: &mut Generator,
+    ) -> bool {
+        let multiplication = Opcode::ImulR as i64;
+        let available: Vec<u8> = (0..8u8)
+            .filter(|i| {
+                let register = &registers[usize::from(*i)];
+                register.latency <= cycle
+                    && (self.can_reuse || *i != self.src)
+                    && (allow_chained_multiplication
+                        || self.op_group != multiplication
+                        || register.last_op_group != multiplication)
+                    && (register.last_op_group != self.op_group
+                        || register.last_op_par != self.op_group_par)
+                    && (self.opcode != Opcode::IaddRs || *i != REGISTER_NEEDS_DISPLACEMENT)
+            })
+            .collect();
+        let Some(chosen) = select_register(&available, generator) else {
+            return false;
+        };
+        self.dst = chosen;
+        true
+    }
+}
+
+fn select_register(available: &[u8], generator: &mut Generator) -> Option<u8> {
+    match available.len() {
+        0 => None,
+        1 => Some(available[0]),
+        many => Some(available[(generator.u32() % many as u32) as usize]),
+    }
+}
+
+/// Which ports are taken in each cycle of the model.
+type PortBusy = Vec<[u8; 3]>;
+
+/// Finds the earliest cycle at which a small operation has a free port, and
+/// takes the port if asked to. Nothing free: -1.
+fn schedule_uop(uop: u8, busy: &mut PortBusy, cycle: i32, commit: bool) -> i32 {
+    let mut cycle = cycle;
+    while cycle < CYCLE_MAP_SIZE {
+        let ports = &mut busy[cycle as usize];
+        // Port 5 first, then port 0, then port 1.
+        for (port, place) in [(P5, 2), (P0, 0), (P1, 1)] {
+            if uop & port != 0 && ports[place] == 0 {
+                if commit {
+                    ports[place] = uop;
+                }
+                return cycle;
+            }
+        }
+        cycle += 1;
+    }
+    -1
+}
+
+fn schedule_mop(
+    op: &MacroOp,
+    busy: &mut PortBusy,
+    cycle: i32,
+    dependency_cycle: i32,
+    commit: bool,
+) -> i32 {
+    let mut cycle = if op.dependent {
+        cycle.max(dependency_cycle)
+    } else {
+        cycle
+    };
+    if op.uop1 == NULL {
+        // Done by renaming a register: it takes no port.
+        return cycle;
+    }
+    if op.uop2 == NULL {
+        return schedule_uop(op.uop1, busy, cycle, commit);
+    }
+    while cycle < CYCLE_MAP_SIZE {
+        let first = schedule_uop(op.uop1, busy, cycle, false);
+        let second = schedule_uop(op.uop2, busy, cycle, false);
+        if first >= 0 && first == second {
+            if commit {
+                schedule_uop(op.uop1, busy, cycle, true);
+                schedule_uop(op.uop2, busy, cycle, true);
+            }
+            return first;
+        }
+        cycle += 1;
+    }
+    -1
+}
+
+/// One SuperscalarHash program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    /// The register whose value says where in the cache to look next.
+    pub address_register: u8,
+    pub instructions: Vec<Instruction>,
+}
+
+impl Program {
+    /// Makes the next program from a generator.
+    pub fn generate(generator: &mut Generator) -> Result<Program, ProgramError> {
+        let mut cycle = 0i32;
+        let mut dependency_cycle = 0i32;
+        let mut multiplications = 0i32;
+        let mut ports_saturated = false;
+        let mut op_index = 0usize;
+        let mut thrown_away = 0i32;
+        let mut instructions: Vec<Instruction> = Vec::with_capacity(512);
+        let mut registers = [Register::default(); 8];
+        let mut draft = Draft::new();
+        let mut busy: PortBusy = vec![[0u8; 3]; CYCLE_MAP_SIZE as usize];
+
+        let mut decode_cycle = 0;
+        while decode_cycle < LATENCY && !ports_saturated {
+            let decoder = next_decoder(
+                draft.template.opcode,
+                decode_cycle,
+                multiplications,
+                generator,
+            );
+            let lengths = decoder.lengths();
+            let mut slot = 0usize;
+            while slot < lengths.len() {
+                let top_cycle = cycle;
+                if op_index >= draft.template.ops.len() {
+                    if ports_saturated {
+                        break;
+                    }
+                    draft.choose(generator, lengths[slot], decoder, lengths.len() == slot + 1)?;
+                    op_index = 0;
+                }
+                let op = draft.template.ops[op_index];
+                // The earliest cycle at which this operation could run.
+                let mut schedule_cycle =
+                    schedule_mop(&op, &mut busy, cycle, dependency_cycle, false);
+                if schedule_cycle < 0 {
+                    ports_saturated = true;
+                    break;
+                }
+                if op_index as i32 == draft.template.src_op {
+                    let mut forward = 0;
+                    while forward < LOOK_FORWARD_CYCLES
+                        && !draft.select_source(schedule_cycle, &registers, generator)
+                    {
+                        schedule_cycle += 1;
+                        cycle += 1;
+                        forward += 1;
+                    }
+                    if forward == LOOK_FORWARD_CYCLES {
+                        if thrown_away < MAX_THROWAWAY_COUNT {
+                            thrown_away += 1;
+                            op_index = draft.template.ops.len();
+                            continue;
+                        }
+                        break;
+                    }
+                }
+                if op_index as i32 == draft.template.dst_op {
+                    let mut forward = 0;
+                    while forward < LOOK_FORWARD_CYCLES
+                        && !draft.select_destination(
+                            schedule_cycle,
+                            thrown_away > 0,
+                            &registers,
+                            generator,
+                        )
+                    {
+                        schedule_cycle += 1;
+                        cycle += 1;
+                        forward += 1;
+                    }
+                    if forward == LOOK_FORWARD_CYCLES {
+                        if thrown_away < MAX_THROWAWAY_COUNT {
+                            thrown_away += 1;
+                            op_index = draft.template.ops.len();
+                            continue;
+                        }
+                        break;
+                    }
+                }
+                thrown_away = 0;
+                // Now that its operands are known, take the ports.
+                schedule_cycle = schedule_mop(&op, &mut busy, schedule_cycle, schedule_cycle, true);
+                dependency_cycle = schedule_cycle + op.latency;
+                if op_index as i32 == draft.template.result_op {
+                    let register = &mut registers[usize::from(draft.dst)];
+                    register.latency = dependency_cycle;
+                    register.last_op_group = draft.op_group;
+                    register.last_op_par = draft.op_group_par;
+                }
+                slot += 1;
+                op_index += 1;
+                if schedule_cycle >= LATENCY {
+                    ports_saturated = true;
+                }
+                cycle = top_cycle;
+                // Every operation of the instruction is placed: it joins
+                // the program.
+                if op_index >= draft.template.ops.len() {
+                    if draft.src == 0xff {
+                        draft.src = draft.dst;
+                    }
+                    instructions.push(Instruction {
+                        opcode: draft.opcode,
+                        dst: draft.dst,
+                        src: draft.src,
+                        imm32: draft.imm32,
+                        imm64: draft.imm64,
+                    });
+                    if matches!(
+                        draft.opcode,
+                        Opcode::ImulR | Opcode::ImulhR | Opcode::IsmulhR | Opcode::ImulRcp
+                    ) {
+                        multiplications += 1;
+                    }
+                }
+            }
+            cycle += 1;
+            decode_cycle += 1;
+        }
+
+        // The register a chip built for this would be slowest to have ready
+        // is the one that says where to look in the cache.
+        let mut asic_latency = [0i32; 8];
+        for instruction in &instructions {
+            let (dst, src) = (usize::from(instruction.dst), usize::from(instruction.src));
+            let last_dst = asic_latency[dst] + 1;
+            let last_src = if dst != src { asic_latency[src] + 1 } else { 0 };
+            asic_latency[dst] = last_dst.max(last_src);
+        }
+        let mut address_register = 0u8;
+        let mut longest = 0;
+        for (register, latency) in asic_latency.iter().enumerate() {
+            if *latency > longest {
+                longest = *latency;
+                address_register = register as u8;
+            }
+        }
+        Ok(Program {
+            address_register,
+            instructions,
+        })
+    }
+
+    /// Runs the program on eight registers.
+    pub fn execute(&self, r: &mut [u64; 8]) {
+        for instruction in &self.instructions {
+            let (dst, src) = (usize::from(instruction.dst), usize::from(instruction.src));
+            let constant = i64::from(instruction.imm32 as i32) as u64;
+            r[dst] = match instruction.opcode {
+                Opcode::IsubR => r[dst].wrapping_sub(r[src]),
+                Opcode::IxorR => r[dst] ^ r[src],
+                Opcode::IaddRs => r[dst].wrapping_add(r[src] << instruction.imm32),
+                Opcode::ImulR => r[dst].wrapping_mul(r[src]),
+                Opcode::IrorC => r[dst].rotate_right(instruction.imm32),
+                Opcode::IaddC7 | Opcode::IaddC8 | Opcode::IaddC9 => r[dst].wrapping_add(constant),
+                Opcode::IxorC7 | Opcode::IxorC8 | Opcode::IxorC9 => r[dst] ^ constant,
+                Opcode::ImulhR => ((u128::from(r[dst]) * u128::from(r[src])) >> 64) as u64,
+                Opcode::IsmulhR => {
+                    ((i128::from(r[dst] as i64) * i128::from(r[src] as i64)) >> 64) as u64
+                }
+                Opcode::ImulRcp => r[dst].wrapping_mul(instruction.imm64),
+                Opcode::Nop | Opcode::Unset => r[dst],
+            };
+        }
+    }
+}

@@ -1,0 +1,391 @@
+//! The wallet's side of a transfer: which coins an address can spend, and
+//! putting together a transfer and signing it.
+//!
+//! Nothing here decides what is valid. A transfer built here is checked by
+//! the same rules as any other before it is handed back.
+
+use std::collections::HashSet;
+
+use crate::address::{AddressError, address_of_public_key, looks_like_address};
+use crate::amount::{Amount, AmountError, MAX_AMOUNT_UNITS, add_units, format_units};
+use crate::chain::Chain;
+use crate::economics::TX_MAX_INPUTS;
+use crate::json::GoList;
+use crate::network::Network;
+use crate::signature::{SigningError, sign};
+use crate::transfer::{Coin, TransferError, check_transfer_standalone, coin_key, transaction_id};
+use crate::wire::{Input, Output, Transaction};
+
+/// One unspent coin owned by an address.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpendableCoin {
+    /// The transaction that made the coin.
+    pub tx_id: String,
+    /// Which of that transaction's outputs it is.
+    pub index: i64,
+    /// What spending the coin gives: its amount and anything a sweep has set
+    /// aside on it. It is the figure a transfer must state.
+    pub amount: Amount,
+    /// The part of `amount` that a sweep has set aside on the coin. It is
+    /// its owner's until the block named by `sweep_at`.
+    pub held_units: i64,
+    /// The block at whose end the sweep will next change this coin if it
+    /// has not been spent by then. Nought only on a network that does not
+    /// sweep, and for the coin of the first block.
+    pub sweep_at: i64,
+}
+
+impl SpendableCoin {
+    /// The coin as a node writes it for a wallet. What is set aside and the
+    /// block of the next sweep are left out where they are nought, so a coin
+    /// no sweep has touched is written as it always was.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("{\"tx_id\":");
+        crate::json::write_text(&mut out, &self.tx_id);
+        out.push_str(&format!(
+            ",\"output_index\":{},\"amount\":{}",
+            self.index,
+            self.amount.units()
+        ));
+        if self.held_units != 0 {
+            out.push_str(&format!(",\"held_units\":{}", self.held_units));
+        }
+        if self.sweep_at != 0 {
+            out.push_str(&format!(",\"sweep_at\":{}", self.sweep_at));
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// A list of coins as a node writes it for a wallet.
+pub fn spendable_coins_to_json(coins: &[SpendableCoin]) -> String {
+    let written: Vec<String> = coins.iter().map(SpendableCoin::to_json).collect();
+    format!("[{}]", written.join(","))
+}
+
+/// Why a wallet could not build a transfer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WalletError {
+    #[error("invalid recipient address")]
+    InvalidRecipient,
+    #[error("amount must be at least {} CVN", format_units(*.0))]
+    AmountTooSmall(i64),
+    #[error("fee cannot be negative")]
+    NegativeFee,
+    #[error(transparent)]
+    Address(#[from] AddressError),
+    #[error(transparent)]
+    Amount(#[from] AmountError),
+    #[error(
+        "this amount needs more than {limit} coins in one transfer; the largest {limit} add up to {} CVN, so send it in smaller parts",
+        format_units(*.gathered), limit = TX_MAX_INPUTS
+    )]
+    NeedsTooManyCoins { gathered: i64 },
+    #[error(
+        "not enough coins are ready to spend: this needs {} CVN and {} CVN are ready. If you have just combined your coins or sent a transfer, your coins are tied up in it until the next block confirms it, usually within a minute or two. Your balance is not lost; try again after the next block",
+        format_units(*.needed), format_units(*.ready)
+    )]
+    NotEnoughReady { needed: i64, ready: i64 },
+    #[error(transparent)]
+    Signing(#[from] SigningError),
+    #[error("keys do not produce a valid signature: {0}")]
+    KeysDoNotSign(TransferError),
+    #[error("combining needs at least two coins")]
+    CombiningNeedsTwoCoins,
+    #[error("no coins were given")]
+    NoCoinsGiven,
+    #[error("one transfer can spend at most {max} coins", max = TX_MAX_INPUTS)]
+    TooManyCoinsGiven,
+    #[error("coin {0} cannot be spent")]
+    CoinCannotBeSpent(String),
+    #[error(
+        "these coins add up to {} CVN, which is not enough to pay a fee of {} CVN and leave a coin",
+        format_units(*.total), format_units(*.fee)
+    )]
+    NotEnoughToLeaveACoin { total: i64, fee: i64 },
+}
+
+/// Whether a coin is recorded with figures that can be used: an amount that
+/// is nought or more, and nothing less than nought set aside.
+pub fn coin_record_is_sound(coin: &Coin) -> bool {
+    coin.amount.is_valid_fee() && (0..=MAX_AMOUNT_UNITS).contains(&coin.held_units)
+}
+
+impl Network {
+    /// The block at whose end the sweep will next change a coin if it has
+    /// not been spent by then.
+    pub fn next_sweep_height(&self, coin: &Coin) -> i64 {
+        if !self.sweeps() || coin.age < 1 {
+            return 0;
+        }
+        coin.age + self.economics.sweep_interval_blocks
+    }
+}
+
+impl Chain {
+    /// The unspent coins of an address, largest first, leaving out any that
+    /// a waiting transfer is already spending (`pending` holds their names).
+    pub fn spendable_coins(&self, address: &str, pending: &HashSet<String>) -> Vec<SpendableCoin> {
+        let address = address.trim();
+        let mut coins = Vec::new();
+        if address.is_empty() {
+            return coins;
+        }
+        for (key, coin) in self.coins() {
+            // What counts is what spending the coin gives. A coin a sweep
+            // has set aside whole has an amount of nought and is still its
+            // owner's to spend.
+            let worth = Amount::from_units(coin.spend_units());
+            if coin.recipient.trim() != address
+                || !coin_record_is_sound(coin)
+                || !worth.is_spendable()
+                || pending.contains(key)
+            {
+                continue;
+            }
+            let Some((tx_id, index)) = key.rsplit_once('_').filter(|(tx_id, _)| !tx_id.is_empty())
+            else {
+                continue;
+            };
+            let Ok(index) = index.parse::<i64>() else {
+                continue;
+            };
+            coins.push(SpendableCoin {
+                tx_id: tx_id.to_string(),
+                index,
+                amount: worth,
+                held_units: coin.held_units,
+                sweep_at: self.network().next_sweep_height(coin),
+            });
+        }
+        coins.sort_by(|a, b| {
+            b.amount
+                .units()
+                .cmp(&a.amount.units())
+                .then_with(|| a.tx_id.cmp(&b.tx_id))
+        });
+        coins
+    }
+}
+
+/// Names a coin to spend and states its amount, which the sender signs.
+pub fn wallet_input(coin: &SpendableCoin) -> Input {
+    Input {
+        source_tx_id: coin.tx_id.clone(),
+        index: coin.index,
+        signature: String::new(),
+        amount_units: coin.amount.units(),
+    }
+}
+
+/// Turns chosen inputs and outputs into a signed transfer dated `timestamp`.
+#[allow(clippy::too_many_arguments)]
+pub fn sign_transfer(
+    network: &Network,
+    private_key_hex: &str,
+    public_key_hex: &str,
+    sender: &str,
+    inputs: Vec<Input>,
+    outputs: Vec<Output>,
+    fee_units: i64,
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    let mut tx = Transaction {
+        version: 1,
+        inputs: GoList::from(inputs),
+        outputs: GoList::from(outputs),
+        public_key: public_key_hex.to_string(),
+        timestamp,
+        fee: Amount::from_units(fee_units),
+        witness: sender.to_string(),
+        ..Transaction::default()
+    };
+    tx.id = transaction_id(network, &tx);
+    let (r, s) = sign(private_key_hex, &tx.id)?;
+    tx.signature = format!("{r}|{s}");
+    check_transfer_standalone(network, &tx).map_err(WalletError::KeysDoNotSign)?;
+    Ok(tx)
+}
+
+/// Puts together and signs a transfer that pays `amount_units` to
+/// `recipient` and `fee_units` to the miner, with change back to the sender.
+/// The coins are taken in the order given until they cover the payment.
+#[allow(clippy::too_many_arguments)]
+pub fn build_signed_transfer(
+    network: &Network,
+    private_key_hex: &str,
+    public_key_hex: &str,
+    recipient: &str,
+    amount_units: i64,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    let recipient = recipient.trim();
+    if !looks_like_address(recipient) {
+        return Err(WalletError::InvalidRecipient);
+    }
+    let minimum = network.minimum_output_units();
+    if amount_units < minimum {
+        return Err(WalletError::AmountTooSmall(minimum));
+    }
+    if fee_units < 0 {
+        return Err(WalletError::NegativeFee);
+    }
+    let sender = address_of_public_key(public_key_hex)?;
+    let needed = add_units(amount_units, fee_units)?;
+    let mut inputs = Vec::new();
+    let mut gathered = 0i64;
+    for coin in coins {
+        if inputs.len() >= TX_MAX_INPUTS {
+            break;
+        }
+        if !coin.amount.is_spendable() {
+            continue;
+        }
+        inputs.push(wallet_input(coin));
+        gathered = gathered.wrapping_add(coin.amount.units());
+        if gathered >= needed {
+            break;
+        }
+    }
+    if gathered < needed {
+        return Err(if inputs.len() >= TX_MAX_INPUTS {
+            WalletError::NeedsTooManyCoins { gathered }
+        } else {
+            WalletError::NotEnoughReady {
+                needed,
+                ready: gathered,
+            }
+        });
+    }
+    let mut outputs = vec![Output {
+        recipient: recipient.to_string(),
+        amount: Amount::from_units(amount_units),
+    }];
+    let mut fee_units = fee_units;
+    // Change too small to be a coin is left for the miner as part of the
+    // fee, so the wallet never builds a transfer the network would refuse.
+    let change = gathered - needed;
+    if change >= minimum {
+        outputs.push(Output {
+            recipient: sender.clone(),
+            amount: Amount::from_units(change),
+        });
+    } else {
+        fee_units += change;
+    }
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &sender,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}
+
+/// Builds one transfer that spends every coin given and pays their total,
+/// less the fee, back to the owner as a single coin. It needs two coins at
+/// least.
+pub fn build_signed_combine(
+    network: &Network,
+    private_key_hex: &str,
+    public_key_hex: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if coins.len() < 2 {
+        return Err(WalletError::CombiningNeedsTwoCoins);
+    }
+    build_transfer_to_self(
+        network,
+        private_key_hex,
+        public_key_hex,
+        fee_units,
+        coins,
+        timestamp,
+    )
+}
+
+/// Builds one transfer that spends every coin given and pays their total,
+/// less the fee, back to the owner as a single new coin. One coin is enough.
+/// A coin made this way has a new date, and anything a sweep had set aside
+/// on the coins spent is its owner's again.
+pub fn build_signed_renewal(
+    network: &Network,
+    private_key_hex: &str,
+    public_key_hex: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    build_transfer_to_self(
+        network,
+        private_key_hex,
+        public_key_hex,
+        fee_units,
+        coins,
+        timestamp,
+    )
+}
+
+/// Builds one transfer that spends every coin given and pays their total,
+/// less the fee, back to the owner's own address as one coin. Combining and
+/// renewing are both this.
+fn build_transfer_to_self(
+    network: &Network,
+    private_key_hex: &str,
+    public_key_hex: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if coins.is_empty() {
+        return Err(WalletError::NoCoinsGiven);
+    }
+    if coins.len() > TX_MAX_INPUTS {
+        return Err(WalletError::TooManyCoinsGiven);
+    }
+    if fee_units < 0 {
+        return Err(WalletError::NegativeFee);
+    }
+    let owner = address_of_public_key(public_key_hex)?;
+    let mut inputs = Vec::with_capacity(coins.len());
+    let mut total = 0i64;
+    for coin in coins {
+        if !coin.amount.is_spendable() {
+            return Err(WalletError::CoinCannotBeSpent(coin_key(
+                &coin.tx_id,
+                coin.index,
+            )));
+        }
+        total = add_units(total, coin.amount.units())?;
+        inputs.push(wallet_input(coin));
+    }
+    let left = total.wrapping_sub(fee_units);
+    if left < network.minimum_output_units() {
+        return Err(WalletError::NotEnoughToLeaveACoin {
+            total,
+            fee: fee_units,
+        });
+    }
+    let outputs = vec![Output {
+        recipient: owner.clone(),
+        amount: Amount::from_units(left),
+    }];
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &owner,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}

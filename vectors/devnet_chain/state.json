@@ -1,0 +1,1102 @@
+{
+ "about": "What the rules keep at every 500th block and at the last block of the chain copied into this folder. This program went through every block from the first, judged each against every rule (judgeBlock), RandomX included, and stored it; all of them were sound. A second program that goes through the same blocks must reach the same figures.",
+ "network": "devnet",
+ "made_from_commit": "09582507caf7049fa4170ddf97dfaa234f3bbe10",
+ "answers": {
+  "settings": {
+   "name": "devnet",
+   "bitcoin_anchor_height": 977797,
+   "bitcoin_anchor_header": "00200720b46ad7e64442e6b813b28c6c9fd65892ba7b679beb6f0100000000000000000075c2499ff18c1735f744afdb48c855786e3b536f09a8d96985ef09457858e4eb5568096ba3f00117f1b37de9",
+   "genesis_timestamp": 1795771445,
+   "genesis_statement": "CVN genesis | network devnet | Bitcoin block 977797 | 000000000000000000011e5fa29f10f10e34d403d978610e351993f08d093d5f",
+   "max_block_bytes": 300000,
+   "proof_of_work": "randomx",
+   "min_difficulty": 5000,
+   "initial_difficulty": 5000,
+   "key_epoch_blocks": 1920,
+   "key_lag_blocks": 100,
+   "relief_not_inherited": true,
+   "exponential_steps": true,
+   "economics": {
+    "block_seconds": 45,
+    "epoch_blocks": 4905600,
+    "emission_epochs": 7,
+    "initial_reward_units": 5000000000,
+    "sweep_interval_blocks": 4905600,
+    "sweep_divisor": 5,
+    "vault_payout_blocks": 9811200,
+    "min_output_units": 10000,
+    "reorg_limit_blocks": 100
+   }
+  },
+  "genesis_hash": "6e3d0688c959812bb04f0a562819cfdf2a018507ac9db83934fb8f0e53d85ff6",
+  "last_height": 9231,
+  "last_hash": "3e89bc2b65fc0ec9f765a7a3817a2570bba23030423bcc855901b003694a7017",
+  "transfers_in_all": 17,
+  "checkpoints": [
+   {
+    "height": 500,
+    "tip_hash": "ce269d9d73de4f481286ade4c6f4063fba7d911da9f6911da86098db8fea2e6c",
+    "total_work": "402872500",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 2500000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 501,
+    "coin_set_digest": "72191d2c4bfff386780f67825fecebd0ed6628f564a28e2059565b34e4927a28",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 958031
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 958031
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 958031
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 479015
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 479015
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 239507
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 59876
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 29938
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 1000,
+    "tip_hash": "9db9054ddc989b5e4fa655f7e0d182471b2ba1aba5b20038394dff8450098169",
+    "total_work": "924938998",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 4530000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 470000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 1001,
+    "coin_set_digest": "85371786abf8419b609dc5bb2418718349842298e453a13b193912c84b6923b7",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1230844
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1230844
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1230844
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 615422
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 615422
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 307711
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 76927
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 38463
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 1500,
+    "tip_hash": "17d63e58f4ed14cf9f5494c011806fddcc47a1fc08e78cf85e5b2e3334cf1cde",
+    "total_work": "1424799645",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 6360000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 1140000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 1501,
+    "coin_set_digest": "6514ecb8b3b09890d23b7e6299958006ee0ddb1dd3b91f3f79bb3604d68d5c9f",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1033420
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1033420
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1033420
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 516710
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 516710
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 258355
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 64588
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 32294
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 2000,
+    "tip_hash": "81faccbfb7a69f763419deac01081554c88736e53bfcb4f7a9492d3b1384e3df",
+    "total_work": "1925137545",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 8180000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 1820000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 2001,
+    "coin_set_digest": "7da3a6e0365160b124b5952d63287105dc2a21a12266838f09deeefb08b7253d",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1052034
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1052034
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1052034
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 526017
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 526017
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 263008
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 65752
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 32876
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 2500,
+    "tip_hash": "459641f583db17c67c99f5582c74dd1dd1e53f8f7da81fff1a26dee05ef3f5fc",
+    "total_work": "2477773194",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 7955000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 4545000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 808,
+    "coin_set_digest": "28d565e34d64a84dddd95e0cac5d3e6f180cf693439fcebc6f0ef7401cecf2c1",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1288824
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1288824
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1288824
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 644412
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 644412
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 322206
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 80551
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 40275
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 3000,
+    "tip_hash": "223e9652d520addfbcb594be9f0018b92028ead037d533f83c1f4a2a0844e454",
+    "total_work": "3023264439",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 9840000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 5160000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 1308,
+    "coin_set_digest": "b2cc79893920a0ebbc963d080afcca4aaa34533ddeaa5e0049be0ca2392e35b7",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1201936
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1201936
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1201936
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 600968
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 600968
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 300484
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 75121
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 37560
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 3500,
+    "tip_hash": "db6b18da764be2515651df74be145f907a97dd42bee319c9ab3a9ea92b4eaa46",
+    "total_work": "3563715410",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 11765000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 5735000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 887,
+    "coin_set_digest": "cdead75b2d3bc0d992029c43c4f52b60d930c9ff95352c90bfa0fa16b7e03f1d",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 935254
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 935254
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 935254
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 467627
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 467627
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 233813
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 58453
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 29226
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 4000,
+    "tip_hash": "c679e95e3954b5be93af990a14a930647ba6c966414936100ede61c6a4e25081",
+    "total_work": "4127767906",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 13690000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 6310000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 1387,
+    "coin_set_digest": "a9ccc446ea6bc9140a836de0bac7db058bb2e09eede68a1d5bc2547b1fe5a096",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1005676
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1005676
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1005676
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 502838
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 502838
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 251419
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 62854
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 31427
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 4500,
+    "tip_hash": "0915f3c2e9c30777ba04409aa94d4808b1e474400c108fbc441a53eaa66f3f0a",
+    "total_work": "4681993220",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 15560000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 6940000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 1887,
+    "coin_set_digest": "305177e129bbc8e4e0ce5e557944dd1808b85ed5d0fde771b2f2336e8c14d790",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1347539
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1347539
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1347539
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 673769
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 673769
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 336884
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 84221
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 42110
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 5000,
+    "tip_hash": "5419a07bc9546e973c88378e7dd7839a0068e035b707e4833d5fdaabe94f39a5",
+    "total_work": "5243420049",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 17405000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 7595000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 2387,
+    "coin_set_digest": "5076eb2d839c2c2facfe2e902bedb586827c420a9574814facf08650a4f0ee6f",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 888033
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 888033
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 888033
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 444016
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 444016
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 222008
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 55502
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 27751
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 5500,
+    "tip_hash": "f6fe904e7ec383243b6b16207b5cd60de4759da7e7fadf112b33069941c344a8",
+    "total_work": "5761784784",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 19250000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 8250000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 2887,
+    "coin_set_digest": "149a2d013e4ae8c700171ce0aaa4176101ad3f0dc6df7fd3886dacdbaaea15df",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1018925
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1018925
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1018925
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 509462
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 509462
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 254731
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 63682
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 31841
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 6000,
+    "tip_hash": "c878708609c8012a4b9335a4a2193666f4642ca085a7e7e308ad20dae7e52f21",
+    "total_work": "6256757399",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 21125000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 8875000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 3387,
+    "coin_set_digest": "dba59c0040081a4529f7e0fa841e84c1f926611bdd739a441dcce28b9e61ec39",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1043405
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1043405
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1043405
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 521702
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 521702
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 260851
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 65212
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 32606
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 6500,
+    "tip_hash": "18f83f686136b3d7b4ef385a37fc4b30e39372713173c828b97d2c45e06a4b21",
+    "total_work": "6771423560",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 22960000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 9540000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 3887,
+    "coin_set_digest": "aa0e40c9d19019582f831cff29f9145154496130e03b3ddcfac45f61bd6381a1",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 953771
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 953771
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 953771
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 476885
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 476885
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 238442
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 59610
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 29805
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 7000,
+    "tip_hash": "c334e1429c6a49d5074054b5693af0bcc5c9795c877e79cbf510577fee75e3b2",
+    "total_work": "7294997433",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 24845000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 10155000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 4387,
+    "coin_set_digest": "456e1e90f78f11769f3f40dd38c172cd430a7975ce690f97c363811124f386fa",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 791169
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 791169
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 791169
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 395584
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 395584
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 197792
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 49448
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 24724
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 7500,
+    "tip_hash": "0db17597bbe8b7685466378384e1f738d19a8ceae5d85d6390ed810429d94410",
+    "total_work": "7817970942",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 26725000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 10775000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 4887,
+    "coin_set_digest": "b6d8a834f2a2d023ae393260f4b81bf6aa5ecdf403ed6f1504c6153f8c5b47b8",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 1226194
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 1226194
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 1226194
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 613097
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 613097
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 306548
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 76637
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 38318
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 8000,
+    "tip_hash": "7f866ad9bbef37ab8055618daaba0d0bfca93f94b2866e6bad7f2ce1347bc919",
+    "total_work": "8372543979",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 28660000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 11340000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 5387,
+    "coin_set_digest": "3f6db2e5d921cc02ad81f6b1aa553250030236daa9555c5b33f5ce99fdbb3dc7",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 777749
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 777749
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 777749
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 388874
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 388874
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 194437
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 48609
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 24304
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 8500,
+    "tip_hash": "aa8fdb3524fe4dcc01d586cbdd79b72fcbc7e3e5ddde2568689bb7bd15c42f24",
+    "total_work": "8901373040",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 30555000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 11945000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 5887,
+    "coin_set_digest": "fac0fb6e2e53de845821f219bd7b292299f592dc6d9af4f61a35ac3835e79e1d",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 979527
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 979527
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 979527
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 489763
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 489763
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 244881
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 61220
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 30610
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 9000,
+    "tip_hash": "e54f53292701eb4a563793c963e60e8323aa9195da430926e447ed24f4197313",
+    "total_work": "9410837240",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 32385000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 12615000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 6387,
+    "coin_set_digest": "93a9e96b1552726bdf7858a8fa4a7d8af5f737a2a30a817545f8313418de604b",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 770220
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 770220
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 770220
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 385110
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 385110
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 192555
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 48138
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 24069
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   },
+   {
+    "height": 9231,
+    "tip_hash": "3e89bc2b65fc0ec9f765a7a3817a2570bba23030423bcc855901b003694a7017",
+    "total_work": "9638538365",
+    "vault_units": 0,
+    "set_aside_units": 0,
+    "balances": {
+     "CVN_254b6c9945731953524f40a9b1a6fb0ae578f75cdcf5a024": 33230000000000,
+     "CVN_e3888c908dcbc14b70e02f0ea75548781265f001aad05dba": 12925000000000,
+     "NOBODY": 0
+    },
+    "coin_count": 6618,
+    "coin_set_digest": "5d16ec6b9e2814d9b2cbc3fcf587cbfbf3d518e710e68164f02eca08bd6252b2",
+    "next_difficulty": [
+     {
+      "seconds_after": 1,
+      "difficulty": 836290
+     },
+     {
+      "seconds_after": 45,
+      "difficulty": 836290
+     },
+     {
+      "seconds_after": 359,
+      "difficulty": 836290
+     },
+     {
+      "seconds_after": 360,
+      "difficulty": 418145
+     },
+     {
+      "seconds_after": 539,
+      "difficulty": 418145
+     },
+     {
+      "seconds_after": 540,
+      "difficulty": 209072
+     },
+     {
+      "seconds_after": 1079,
+      "difficulty": 52268
+     },
+     {
+      "seconds_after": 1080,
+      "difficulty": 26134
+     },
+     {
+      "seconds_after": 5000,
+      "difficulty": 5000
+     },
+     {
+      "seconds_after": 100000,
+      "difficulty": 5000
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,217 @@
+{
+ "about": "Addresses: the address of a public key (DeriveAddressFromPublicKey), the checksum of an address body (addressChecksum), whether a text is an address (looksLikeWalletAddress), filling in the checksum of an older address (completeOlderAddress), and the made-up addresses the tests pay to (testAddress: 'CVN_', then the first 20 bytes of SHA-256 of 'test owner NAME', then the checksum).",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "address_of_a_public_key": [
+   {
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e",
+    "address": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "error": ""
+   },
+   {
+    "public_key": "05d74e5ca217570e2943b60aee175d1d36d6860595d0550b75fe5ea62668a70dea445f144d0e03e85df44e64cac6be8acccddd6f280a61f8d8b14f63dc177389",
+    "address": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+    "error": ""
+   },
+   {
+    "public_key": "d9eb54a16163b5d5b85311ac1330746cf2e5b89595e81b4a50a7ee3ffb8c39280f7e7248991eb7b2a87efaf10b68fc4aee01eb8b581418935ca56a09865698f1",
+    "address": "CVN_22816924361a20852c97f334a79da019128eb8cad0caeef3",
+    "error": ""
+   },
+   {
+    "public_key": "4D28D4E3447FBAAE8E0F9316A4DB67A04984061AE4925C45454BF65F0FD567D36147BC1E1BB3F0E78295CAAD8DB3A49C5D20F054B3098CFBF5FFE994B1A1F88E",
+    "address": "CVN_edc00f4672d82128b65753fea9bdfdebd726c4735cd88399",
+    "error": ""
+   },
+   {
+    "public_key": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "address": "CVN_45725791c47b32618cc57b88343e2bceec3b0a0142b7176b",
+    "error": ""
+   },
+   {
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88e00",
+    "address": "CVN_5f0ea2a4397622e27f7eebd5f2e386f0f5802164481c4565",
+    "error": ""
+   },
+   {
+    "public_key": "4d28d4e3447fbaae8e0f9316a4db67a04984061ae4925c45454bf65f0fd567d36147bc1e1bb3f0e78295caad8db3a49c5d20f054b3098cfbf5ffe994b1a1f88",
+    "address": "",
+    "error": "invalid public key length: expected 128 characters, got 127"
+   },
+   {
+    "public_key": "",
+    "address": "",
+    "error": "invalid public key length: expected 128 characters, got 0"
+   },
+   {
+    "public_key": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+    "address": "CVN_8169c725edd39f00140ffcf57c45b9c5143e2ffe5e18a920",
+    "error": ""
+   }
+  ],
+  "checksum_of_a_body": [
+   {
+    "body": "0000000000000000000000000000000000000000",
+    "checksum": "2024c2a7"
+   },
+   {
+    "body": "ffffffffffffffffffffffffffffffffffffffff",
+    "checksum": "c65fb046"
+   },
+   {
+    "body": "0123456789abcdef0123456789abcdef01234567",
+    "checksum": "69674c0b"
+   },
+   {
+    "body": "55b255da6a9986f38d1c06ce4fdadc753ebe36d4",
+    "checksum": "4c532fdc"
+   },
+   {
+    "body": "",
+    "checksum": "dbf92f71"
+   },
+   {
+    "body": "abc",
+    "checksum": "0d4c291a"
+   }
+  ],
+  "is_it_an_address": [
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "is_an_address": true
+   },
+   {
+    "text": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+    "is_an_address": true
+   },
+   {
+    "text": "CVN_aa20309e1a7a47f800ba44ffc4ae4fa63eaba3ba78bc4d71",
+    "is_an_address": true
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fd0",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_05b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d4",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fd",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc0",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55B255DA6A9986F38D1C06CE4FDADC753EBE36D44C532FDC",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55B255DA6A9986F38D1C06CE4FDADC753EBE36D44C532FDC",
+    "is_an_address": false
+   },
+   {
+    "text": "cvn_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "is_an_address": false
+   },
+   {
+    "text": "55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "is_an_address": false
+   },
+   {
+    "text": " CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc ",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_000000000000000000000000000000000000000000000000",
+    "is_an_address": false
+   },
+   {
+    "text": "CVN_00000000000000000000000000000000000000002024c2a7",
+    "is_an_address": true
+   },
+   {
+    "text": "CVN_",
+    "is_an_address": false
+   },
+   {
+    "text": "",
+    "is_an_address": false
+   },
+   {
+    "text": "NOBODY",
+    "is_an_address": false
+   },
+   {
+    "text": "NONE",
+    "is_an_address": false
+   }
+  ],
+  "older_address_completed": [
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d4",
+    "completed": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "changed": true
+   },
+   {
+    "text": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "completed": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+    "changed": false
+   },
+   {
+    "text": "CVN_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "completed": "CVN_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa6d87e63d",
+    "changed": true
+   },
+   {
+    "text": "CVN_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "completed": "CVN_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "changed": false
+   },
+   {
+    "text": "55b255da6a9986f38d1c06ce4fdadc753ebe36d4",
+    "completed": "55b255da6a9986f38d1c06ce4fdadc753ebe36d4",
+    "changed": false
+   },
+   {
+    "text": "CVN_abc",
+    "completed": "CVN_abc",
+    "changed": false
+   },
+   {
+    "text": "",
+    "completed": "",
+    "changed": false
+   }
+  ],
+  "test_addresses": [
+   {
+    "name": "miner",
+    "address": "CVN_0aaf098f87d6e719142b0d60fd84f16096301587cf1225d6"
+   },
+   {
+    "name": "recipient",
+    "address": "CVN_8030f8ed5cb3ef64df89ba798aeca44334b26be66e368f33"
+   },
+   {
+    "name": "somebody",
+    "address": "CVN_aa20309e1a7a47f800ba44ffc4ae4fa63eaba3ba78bc4d71"
+   },
+   {
+    "name": "",
+    "address": "CVN_526afd02da5c0e41cdd85396cfcf4352863ddb24848c601c"
+   }
+  ]
+ }
+}

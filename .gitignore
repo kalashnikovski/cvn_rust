@@ -1,0 +1,5 @@
+# Cargo's build folder
+/target/
+# Chain files and their scratch copies, made by tests or by a node
+*.redb
+*.bak

@@ -1,0 +1,248 @@
+{
+ "about": "A network's first block (buildGenesisBlock). The development network as released carries a statement in place of an anchor. A network started from a Bitcoin block takes its date from that block's header, less two hours, and writes the block's height and hash into its own first block (useAnchorHeader, genesisStatement). The cases here are all on the network named 'devnet', with the anchor changed.",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": [
+  {
+   "name": "the development network as it is released: a statement in place of an anchor",
+   "network_name": "devnet",
+   "bitcoin_height": 0,
+   "bitcoin_header": "",
+   "not_before": 0,
+   "error": "",
+   "bitcoin_hash": "",
+   "genesis_timestamp": 1794614400,
+   "difficulty_clock_start": 0,
+   "statement": "CVN genesis | network devnet | development network, no anchor, no value",
+   "block": {
+    "version": 1,
+    "current_height": 0,
+    "timestamp": 1794614400,
+    "transactions": [
+     {
+      "version": 1,
+      "tx_id": "TX_GENESIS",
+      "inputs": [],
+      "outputs": [
+       {
+        "recipient": "NOBODY",
+        "amount": 0
+       }
+      ],
+      "signature": "NO_SIGNATURE_BLOCK_REWARD",
+      "public_key": "NO_KEY_BLOCK_REWARD",
+      "timestamp": 1794614400,
+      "free_will_offering": 0,
+      "data_size_kb": 0,
+      "witness": "NOBODY"
+     }
+    ],
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "block_hash": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "difficulty": 2,
+    "nonce": 0,
+    "guard_matrix": "CVN genesis | network devnet | development network, no anchor, no value",
+    "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "uncle_miner": "NONE"
+   }
+  },
+  {
+   "name": "started from Bitcoin block 800,000",
+   "network_name": "devnet",
+   "bitcoin_height": 800000,
+   "bitcoin_header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+   "not_before": 0,
+   "error": "",
+   "bitcoin_hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "genesis_timestamp": 1690161429,
+   "difficulty_clock_start": 1690168629,
+   "statement": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "block": {
+    "version": 1,
+    "current_height": 0,
+    "timestamp": 1690161429,
+    "transactions": [
+     {
+      "version": 1,
+      "tx_id": "TX_GENESIS",
+      "inputs": [],
+      "outputs": [
+       {
+        "recipient": "NOBODY",
+        "amount": 0
+       }
+      ],
+      "signature": "NO_SIGNATURE_BLOCK_REWARD",
+      "public_key": "NO_KEY_BLOCK_REWARD",
+      "timestamp": 1690161429,
+      "free_will_offering": 0,
+      "data_size_kb": 0,
+      "witness": "NOBODY"
+     }
+    ],
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "block_hash": "186963869b2be8de5039eae64a14487c2e10720a9e3426a97d1d73363ca895ac",
+    "difficulty": 2,
+    "nonce": 0,
+    "guard_matrix": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "uncle_miner": "NONE"
+   }
+  },
+  {
+   "name": "started from Bitcoin block 800,001",
+   "network_name": "devnet",
+   "bitcoin_height": 800001,
+   "bitcoin_header": "00a0012054a02827d7a8b75601275a160279a3c5768de4c1c4a702000000000000000000394ddc6a5de035874cfa22167bfe923953187b5a19fbb84e186dea3c78fd871c9bedbd6494380517f5c93c8c",
+   "not_before": 0,
+   "error": "",
+   "bitcoin_hash": "00000000000000000000e26b239cf19ec7ace5edd9694d51a3f6933247720947",
+   "genesis_timestamp": 1690161531,
+   "difficulty_clock_start": 1690168731,
+   "statement": "CVN genesis | network devnet | Bitcoin block 800001 | 00000000000000000000e26b239cf19ec7ace5edd9694d51a3f6933247720947",
+   "block": {
+    "version": 1,
+    "current_height": 0,
+    "timestamp": 1690161531,
+    "transactions": [
+     {
+      "version": 1,
+      "tx_id": "TX_GENESIS",
+      "inputs": [],
+      "outputs": [
+       {
+        "recipient": "NOBODY",
+        "amount": 0
+       }
+      ],
+      "signature": "NO_SIGNATURE_BLOCK_REWARD",
+      "public_key": "NO_KEY_BLOCK_REWARD",
+      "timestamp": 1690161531,
+      "free_will_offering": 0,
+      "data_size_kb": 0,
+      "witness": "NOBODY"
+     }
+    ],
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "block_hash": "e4a36d80d12ab98d5324103cf24fe8c59536074970331708f0b34443c334fd94",
+    "difficulty": 2,
+    "nonce": 0,
+    "guard_matrix": "CVN genesis | network devnet | Bitcoin block 800001 | 00000000000000000000e26b239cf19ec7ace5edd9694d51a3f6933247720947",
+    "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "uncle_miner": "NONE"
+   }
+  },
+  {
+   "name": "the same header given in capital letters",
+   "network_name": "devnet",
+   "bitcoin_height": 800000,
+   "bitcoin_header": "00601D3455BB9FBD966B3EA2DC42D0C22722E4C0C1729FAD17210100000000000000000055087FAB0C8F3F89F8BCFD4DF26C504D81B0A88E04907161838C0C53001AF09135EDBD64943805175E955E06",
+   "not_before": 0,
+   "error": "",
+   "bitcoin_hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "genesis_timestamp": 1690161429,
+   "difficulty_clock_start": 1690168629,
+   "statement": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "block": {
+    "version": 1,
+    "current_height": 0,
+    "timestamp": 1690161429,
+    "transactions": [
+     {
+      "version": 1,
+      "tx_id": "TX_GENESIS",
+      "inputs": [],
+      "outputs": [
+       {
+        "recipient": "NOBODY",
+        "amount": 0
+       }
+      ],
+      "signature": "NO_SIGNATURE_BLOCK_REWARD",
+      "public_key": "NO_KEY_BLOCK_REWARD",
+      "timestamp": 1690161429,
+      "free_will_offering": 0,
+      "data_size_kb": 0,
+      "witness": "NOBODY"
+     }
+    ],
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "block_hash": "186963869b2be8de5039eae64a14487c2e10720a9e3426a97d1d73363ca895ac",
+    "difficulty": 2,
+    "nonce": 0,
+    "guard_matrix": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "uncle_miner": "NONE"
+   }
+  },
+  {
+   "name": "announced at the very second the Bitcoin block is dated",
+   "network_name": "devnet",
+   "bitcoin_height": 800000,
+   "bitcoin_header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+   "not_before": 1690168629,
+   "error": "",
+   "bitcoin_hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "genesis_timestamp": 1690161429,
+   "difficulty_clock_start": 1690168629,
+   "statement": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+   "block": {
+    "version": 1,
+    "current_height": 0,
+    "timestamp": 1690161429,
+    "transactions": [
+     {
+      "version": 1,
+      "tx_id": "TX_GENESIS",
+      "inputs": [],
+      "outputs": [
+       {
+        "recipient": "NOBODY",
+        "amount": 0
+       }
+      ],
+      "signature": "NO_SIGNATURE_BLOCK_REWARD",
+      "public_key": "NO_KEY_BLOCK_REWARD",
+      "timestamp": 1690161429,
+      "free_will_offering": 0,
+      "data_size_kb": 0,
+      "witness": "NOBODY"
+     }
+    ],
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "block_hash": "186963869b2be8de5039eae64a14487c2e10720a9e3426a97d1d73363ca895ac",
+    "difficulty": 2,
+    "nonce": 0,
+    "guard_matrix": "CVN genesis | network devnet | Bitcoin block 800000 | 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "uncle_miner": "NONE"
+   }
+  },
+  {
+   "name": "a Bitcoin block dated a second before the announcement",
+   "network_name": "devnet",
+   "bitcoin_height": 800000,
+   "bitcoin_header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+   "not_before": 1690168630,
+   "error": "this is the header of a Bitcoin block mined before this network's start was announced, so it cannot be block 800000 (its hash is 00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054)",
+   "bitcoin_hash": "",
+   "genesis_timestamp": 0,
+   "difficulty_clock_start": 0,
+   "statement": "",
+   "block": null
+  },
+  {
+   "name": "a header with too little work",
+   "network_name": "devnet",
+   "bitcoin_height": 800000,
+   "bitcoin_header": "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c",
+   "not_before": 0,
+   "error": "this header carries far less work than a current Bitcoin block, so it is not one (its hash is 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f)",
+   "bitcoin_hash": "",
+   "genesis_timestamp": 0,
+   "difficulty_clock_start": 0,
+   "statement": "",
+   "block": null
+  }
+ ]
+}

@@ -1,0 +1,398 @@
+{
+ "about": "Bitcoin block headers, which a network's first block is tied to. A target in Bitcoin's compact form (compactTarget) and back (compactFromTarget), the target of the next 2,016 blocks (nextBitcoinBits), a header offered as the block a network starts from (parseBitcoinHeader), and a header as it is followed (decodeBitcoinHeader). Following a run of headers from one node to the next (bitcoinHeaderChain) is not here yet. Targets are written as hex without leading noughts, and work as a decimal number.",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "period_blocks": 2016,
+  "period_seconds": 1209600,
+  "easiest_bits": 486604799,
+  "anchor_easiest_bits": 386423244,
+  "clock_allowance_seconds": 7200,
+  "followed_from_height": 975744,
+  "compact_to_target": [
+   {
+    "bits": 486604799,
+    "target": "ffff0000000000000000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 486604799
+   },
+   {
+    "bits": 386423244,
+    "target": "859cc0000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 386423244
+   },
+   {
+    "bits": 386012787,
+    "target": "216730000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 386012787
+   },
+   {
+    "bits": 453248203,
+    "target": "404cb000000000000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 453248203
+   },
+   {
+    "bits": 50331649,
+    "target": "1",
+    "usable": true,
+    "written_back": 16842752
+   },
+   {
+    "bits": 51524694,
+    "target": "123456",
+    "usable": true,
+    "written_back": 51524694
+   },
+   {
+    "bits": 68301910,
+    "target": "12345600",
+    "usable": true,
+    "written_back": 68301910
+   },
+   {
+    "bits": 83923508,
+    "target": "92340000",
+    "usable": true,
+    "written_back": 83923508
+   },
+   {
+    "bits": 33554433,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 536870913,
+    "target": "10000000000000000000000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 503382016
+   },
+   {
+    "bits": 545259519,
+    "target": "7fffff0000000000000000000000000000000000000000000000000000000000",
+    "usable": true,
+    "written_back": 545259519
+   },
+   {
+    "bits": 553648129,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 494927872,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 486539264,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 0,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 4294967295,
+    "target": "",
+    "usable": false,
+    "written_back": 0
+   },
+   {
+    "bits": 58720255,
+    "target": "7fffff",
+    "usable": true,
+    "written_back": 58720255
+   },
+   {
+    "bits": 67141632,
+    "target": "800000",
+    "usable": true,
+    "written_back": 67141632
+   }
+  ],
+  "target_to_compact": [
+   {
+    "target": "0",
+    "bits": 0
+   },
+   {
+    "target": "1",
+    "bits": 16842752
+   },
+   {
+    "target": "7f",
+    "bits": 25100288
+   },
+   {
+    "target": "80",
+    "bits": 33587200
+   },
+   {
+    "target": "ff",
+    "bits": 33619712
+   },
+   {
+    "target": "7fff",
+    "bits": 41942784
+   },
+   {
+    "target": "8000",
+    "bits": 50364416
+   },
+   {
+    "target": "7fffff",
+    "bits": 58720255
+   },
+   {
+    "target": "800000",
+    "bits": 67141632
+   },
+   {
+    "target": "ffffff",
+    "bits": 67174399
+   },
+   {
+    "target": "1000000",
+    "bits": 67174400
+   },
+   {
+    "target": "12345678",
+    "bits": 68301910
+   },
+   {
+    "target": "ffffffff",
+    "bits": 83951615
+   },
+   {
+    "target": "80000000000000000000",
+    "bits": 184582144
+   },
+   {
+    "target": "ffff0000000000000000000000000000000000000000000000000000",
+    "bits": 486604799
+   },
+   {
+    "target": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "bits": 553713663
+   }
+  ],
+  "next_bits": [
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1795209600,
+    "bits": 386012787
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1795209000,
+    "bits": 386012719
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1794604800,
+    "bits": 385944377
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1796419200,
+    "bits": 386149606
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1794302400,
+    "bits": 385910172
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1794302399,
+    "bits": 385910172
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1794000001,
+    "bits": 385910172
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1793999000,
+    "bits": 385910172
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1798838400,
+    "bits": 386423244
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1798838401,
+    "bits": 386423244
+   },
+   {
+    "last_bits": 386012787,
+    "first_time": 1794000000,
+    "last_time": 1842384000,
+    "bits": 386423244
+   },
+   {
+    "last_bits": 486604799,
+    "first_time": 1794000000,
+    "last_time": 1798838400,
+    "bits": 486604799
+   },
+   {
+    "last_bits": 486604799,
+    "first_time": 1794000000,
+    "last_time": 1795209600,
+    "bits": 486604799
+   },
+   {
+    "last_bits": 478150655,
+    "first_time": 1794000000,
+    "last_time": 1797628800,
+    "bits": 486604799
+   },
+   {
+    "last_bits": 494927872,
+    "first_time": 1794000000,
+    "last_time": 1795209600,
+    "bits": 0
+   }
+  ],
+  "offered_as_an_anchor": [
+   {
+    "name": "Bitcoin block 800,000",
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+    "hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "timestamp": 1690168629,
+    "error": ""
+   },
+   {
+    "name": "Bitcoin block 800,001",
+    "header": "00a0012054a02827d7a8b75601275a160279a3c5768de4c1c4a702000000000000000000394ddc6a5de035874cfa22167bfe923953187b5a19fbb84e186dea3c78fd871c9bedbd6494380517f5c93c8c",
+    "hash": "00000000000000000000e26b239cf19ec7ace5edd9694d51a3f6933247720947",
+    "timestamp": 1690168731,
+    "error": ""
+   },
+   {
+    "name": "Bitcoin block 975,744, which this program follows Bitcoin's headers from",
+    "header": "00800820d8d0cab226457cc80a9c4fdc0aa45c33090948b566d001000000000000000000bf9072bf5d103441e0e44e084403b61cebd2303fbfa75b681273e699076b00a47aebf76a7316021700d87f1c",
+    "hash": "0000000000000000000123e2681e2f82acdcb9430a15eec24cc85b400691d479",
+    "timestamp": 1794632570,
+    "error": ""
+   },
+   {
+    "name": "the same in capital letters with blank space around it",
+    "header": "  00601D3455BB9FBD966B3EA2DC42D0C22722E4C0C1729FAD17210100000000000000000055087FAB0C8F3F89F8BCFD4DF26C504D81B0A88E04907161838C0C53001AF09135EDBD64943805175E955E06\r\n",
+    "hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "timestamp": 1690168629,
+    "error": ""
+   },
+   {
+    "name": "Bitcoin's very first block: real, with far too little work",
+    "header": "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c",
+    "hash": "",
+    "timestamp": 0,
+    "error": "this header carries far less work than a current Bitcoin block, so it is not one (its hash is 000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f)"
+   },
+   {
+    "name": "two digits short",
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e",
+    "hash": "",
+    "timestamp": 0,
+    "error": "a Bitcoin block header is 160 hex digits; this has 158"
+   },
+   {
+    "name": "two digits long",
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e0600",
+    "hash": "",
+    "timestamp": 0,
+    "error": "a Bitcoin block header is 160 hex digits; this has 162"
+   },
+   {
+    "name": "a character that is not hex",
+    "header": "zz601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+    "hash": "",
+    "timestamp": 0,
+    "error": "a Bitcoin block header is 160 hex digits; this contains other characters"
+   },
+   {
+    "name": "one digit of the nonce changed",
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e00",
+    "hash": "",
+    "timestamp": 0,
+    "error": "this header does not carry the proof of work it claims, so it is not a Bitcoin block header (check for a copying error)"
+   },
+   {
+    "name": "one digit of the date changed",
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09130edbd64943805175e955e06",
+    "hash": "",
+    "timestamp": 0,
+    "error": "this header does not carry the proof of work it claims, so it is not a Bitcoin block header (check for a copying error)"
+   },
+   {
+    "name": "empty",
+    "header": "",
+    "hash": "",
+    "timestamp": 0,
+    "error": "a Bitcoin block header is 160 hex digits; this has 0"
+   }
+  ],
+  "followed": [
+   {
+    "header": "00601d3455bb9fbd966b3ea2dc42d0c22722e4c0c1729fad17210100000000000000000055087fab0c8f3f89f8bcfd4df26c504d81b0a88e04907161838c0c53001af09135edbd64943805175e955e06",
+    "hash": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "prev": "000000000000000000012117ad9f72c1c0e42227c2d042dca23e6b96bd9fbb55",
+    "time": 1690168629,
+    "bits": 386218132,
+    "meets_its_target": true,
+    "work": "231550258105073408054453"
+   },
+   {
+    "header": "00a0012054a02827d7a8b75601275a160279a3c5768de4c1c4a702000000000000000000394ddc6a5de035874cfa22167bfe923953187b5a19fbb84e186dea3c78fd871c9bedbd6494380517f5c93c8c",
+    "hash": "00000000000000000000e26b239cf19ec7ace5edd9694d51a3f6933247720947",
+    "prev": "00000000000000000002a7c4c1e48d76c5a37902165a270156b7a8d72728a054",
+    "time": 1690168731,
+    "bits": 386218132,
+    "meets_its_target": true,
+    "work": "231550258105073408054453"
+   },
+   {
+    "header": "00800820d8d0cab226457cc80a9c4fdc0aa45c33090948b566d001000000000000000000bf9072bf5d103441e0e44e084403b61cebd2303fbfa75b681273e699076b00a47aebf76a7316021700d87f1c",
+    "hash": "0000000000000000000123e2681e2f82acdcb9430a15eec24cc85b400691d479",
+    "prev": "00000000000000000001d066b5480909335ca40adc4f9c0ac87c4526b2cad0d8",
+    "time": 1794632570,
+    "bits": 386012787,
+    "meets_its_target": true,
+    "work": "579072807974508932191756"
+   },
+   {
+    "header": "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c",
+    "hash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+    "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+    "time": 1231006505,
+    "bits": 486604799,
+    "meets_its_target": true,
+    "work": "4295032833"
+   }
+  ]
+ }
+}

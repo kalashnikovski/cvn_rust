@@ -1,0 +1,518 @@
+{
+ "about": "Amounts of CVN: reading one a person typed (ParseCVN), showing one (FormatUnits), reading one from a message (Amount.UnmarshalJSON, as the value of a field), and adding two (addUnits).",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "units_per_cvn": 100000000,
+  "max_amount_units": 210000000000000000,
+  "typed_by_a_person": [
+   {
+    "text": "1000",
+    "units": 100000000000,
+    "error": ""
+   },
+   {
+    "text": "0.5",
+    "units": 50000000,
+    "error": ""
+   },
+   {
+    "text": "12.00000001",
+    "units": 1200000001,
+    "error": ""
+   },
+   {
+    "text": "  7 ",
+    "units": 700000000,
+    "error": ""
+   },
+   {
+    "text": ".5",
+    "units": 50000000,
+    "error": ""
+   },
+   {
+    "text": "5.",
+    "units": 500000000,
+    "error": ""
+   },
+   {
+    "text": "0",
+    "units": 0,
+    "error": ""
+   },
+   {
+    "text": "0.0",
+    "units": 0,
+    "error": ""
+   },
+   {
+    "text": "0.00000001",
+    "units": 1,
+    "error": ""
+   },
+   {
+    "text": "0.000000010",
+    "units": 1,
+    "error": ""
+   },
+   {
+    "text": "0.123456789",
+    "units": 0,
+    "error": "CVN has at most 8 decimal places"
+   },
+   {
+    "text": "0.1234567800",
+    "units": 12345678,
+    "error": ""
+   },
+   {
+    "text": "0.000000001",
+    "units": 0,
+    "error": "CVN has at most 8 decimal places"
+   },
+   {
+    "text": "2100000000",
+    "units": 210000000000000000,
+    "error": ""
+   },
+   {
+    "text": "2100000000.00000000",
+    "units": 210000000000000000,
+    "error": ""
+   },
+   {
+    "text": "2100000000.00000001",
+    "units": 0,
+    "error": "that is more CVN than can exist"
+   },
+   {
+    "text": "2100000001",
+    "units": 0,
+    "error": "that is more CVN than can exist"
+   },
+   {
+    "text": "99999999999",
+    "units": 0,
+    "error": "that is more CVN than can exist"
+   },
+   {
+    "text": "100000000000",
+    "units": 0,
+    "error": "that is more CVN than can exist"
+   },
+   {
+    "text": "00000000001",
+    "units": 100000000,
+    "error": ""
+   },
+   {
+    "text": "000000000001",
+    "units": 0,
+    "error": "that is more CVN than can exist"
+   },
+   {
+    "text": "",
+    "units": 0,
+    "error": "no amount given"
+   },
+   {
+    "text": " ",
+    "units": 0,
+    "error": "no amount given"
+   },
+   {
+    "text": ".",
+    "units": 0,
+    "error": ""
+   },
+   {
+    "text": "..",
+    "units": 0,
+    "error": "\"..\" is not a number"
+   },
+   {
+    "text": "-1",
+    "units": 0,
+    "error": "\"-1\" is not a number"
+   },
+   {
+    "text": "+1",
+    "units": 0,
+    "error": "\"+1\" is not a number"
+   },
+   {
+    "text": "1e5",
+    "units": 0,
+    "error": "\"1e5\" is not a number"
+   },
+   {
+    "text": "1,5",
+    "units": 0,
+    "error": "\"1,5\" is not a number"
+   },
+   {
+    "text": "1.2.3",
+    "units": 0,
+    "error": "\"1.2.3\" is not a number"
+   },
+   {
+    "text": "abc",
+    "units": 0,
+    "error": "\"abc\" is not a number"
+   },
+   {
+    "text": "1 000",
+    "units": 0,
+    "error": "\"1 000\" is not a number"
+   },
+   {
+    "text": "0x10",
+    "units": 0,
+    "error": "\"0x10\" is not a number"
+   },
+   {
+    "text": "\t3\n",
+    "units": 300000000,
+    "error": ""
+   },
+   {
+    "text": "３",
+    "units": 0,
+    "error": "\"３\" is not a number"
+   }
+  ],
+  "shown_to_a_person": [
+   {
+    "units": 0,
+    "text": "0"
+   },
+   {
+    "units": 1,
+    "text": "0.00000001"
+   },
+   {
+    "units": 9,
+    "text": "0.00000009"
+   },
+   {
+    "units": 10,
+    "text": "0.0000001"
+   },
+   {
+    "units": 9999,
+    "text": "0.00009999"
+   },
+   {
+    "units": 10000,
+    "text": "0.0001"
+   },
+   {
+    "units": 99999999,
+    "text": "0.99999999"
+   },
+   {
+    "units": 100000000,
+    "text": "1"
+   },
+   {
+    "units": 100000001,
+    "text": "1.00000001"
+   },
+   {
+    "units": 150000000,
+    "text": "1.5"
+   },
+   {
+    "units": 123456789,
+    "text": "1.23456789"
+   },
+   {
+    "units": 5000000000,
+    "text": "50"
+   },
+   {
+    "units": 210000000000000000,
+    "text": "2100000000"
+   },
+   {
+    "units": 210000000000000001,
+    "text": "2100000000.00000001"
+   },
+   {
+    "units": -1,
+    "text": "-0.00000001"
+   },
+   {
+    "units": -150000000,
+    "text": "-1.5"
+   },
+   {
+    "units": 9223372036854775807,
+    "text": "92233720368.54775807"
+   },
+   {
+    "units": -9223372036854775808,
+    "text": "--92233720368.-54775808"
+   }
+  ],
+  "read_from_a_message": [
+   {
+    "document": "{\"amount\":0}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":1}",
+    "decode_error": "",
+    "units": 1,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":9999}",
+    "decode_error": "",
+    "units": 9999,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":10000}",
+    "decode_error": "",
+    "units": 10000,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":5000000000}",
+    "decode_error": "",
+    "units": 5000000000,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":210000000000000000}",
+    "decode_error": "",
+    "units": 210000000000000000,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":210000000000000001}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":9223372036854775807}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":9223372036854775808}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":-1}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":-0}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":1.0}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":1e3}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":1E3}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":0.5}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":\"5\"}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":\"\"}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":null}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":true}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":[]}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\":{}}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": false
+   },
+   {
+    "document": "{\"amount\": 7 }",
+    "decode_error": "",
+    "units": 7,
+    "spendable": true,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":0007}",
+    "decode_error": "invalid character '0' after object key:value pair",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":+7}",
+    "decode_error": "invalid character '+' looking for beginning of value",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": true
+   },
+   {
+    "document": "{\"amount\":0x7}",
+    "decode_error": "invalid character 'x' after object key:value pair",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": true
+   },
+   {
+    "document": "{}",
+    "decode_error": "",
+    "units": 0,
+    "spendable": false,
+    "valid_fee": true
+   }
+  ],
+  "added": [
+   {
+    "a": 0,
+    "b": 0,
+    "sum": 0,
+    "error": ""
+   },
+   {
+    "a": 40,
+    "b": 2,
+    "sum": 42,
+    "error": ""
+   },
+   {
+    "a": 210000000000000000,
+    "b": 0,
+    "sum": 210000000000000000,
+    "error": ""
+   },
+   {
+    "a": 209999999999999999,
+    "b": 1,
+    "sum": 210000000000000000,
+    "error": ""
+   },
+   {
+    "a": 210000000000000000,
+    "b": 1,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": 210000000000000001,
+    "b": 0,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": 0,
+    "b": 210000000000000001,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": -1,
+    "b": 5,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": 5,
+    "b": -1,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": 9223372036854775807,
+    "b": 1,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": 9223372036854775807,
+    "b": 9223372036854775807,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   },
+   {
+    "a": -9223372036854775808,
+    "b": 0,
+    "sum": 0,
+    "error": "amounts add up to more than can exist"
+   }
+  ]
+ }
+}

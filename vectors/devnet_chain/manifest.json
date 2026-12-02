@@ -1,0 +1,127 @@
+{
+ "about": "A copy of a CVN chain, taken from a running node by the requests one node makes of another. Each file is one reply, kept byte for byte: a list of blocks. Read the blocks from height 0 to last_height and no further; anything above that in the last file was not yet settled.",
+ "network": "devnet",
+ "bitcoin_anchor_height": 977797,
+ "bitcoin_anchor_header": "00200720b46ad7e64442e6b813b28c6c9fd65892ba7b679beb6f0100000000000000000075c2499ff18c1735f744afdb48c855786e3b536f09a8d96985ef09457858e4eb5568096ba3f00117f1b37de9",
+ "copied_at": 1796197797,
+ "newest_height_when_copied": 9331,
+ "last_height": 9231,
+ "last_hash": "3e89bc2b65fc0ec9f765a7a3817a2570bba23030423bcc855901b003694a7017",
+ "genesis_hash": "6e3d0688c959812bb04f0a562819cfdf2a018507ac9db83934fb8f0e53d85ff6",
+ "files": [
+  {
+   "file": "blocks_0000000_0000511.json",
+   "first_height": 0,
+   "last_height": 511,
+   "sha256": "690a3eef2fa78c14af1443e9dc54e5ac4e07c6aa03edaaf13f6fb998c473d202"
+  },
+  {
+   "file": "blocks_0000512_0001023.json",
+   "first_height": 512,
+   "last_height": 1023,
+   "sha256": "4005b184e03390469cb3dca8b866ad0e260a4fa5c0df59395dbe214f90a8f74b"
+  },
+  {
+   "file": "blocks_0001024_0001535.json",
+   "first_height": 1024,
+   "last_height": 1535,
+   "sha256": "beffd4d1e9e70534cd111fb79eb876a694f0010a24a5b1bdd1dfdbb9fccbfaae"
+  },
+  {
+   "file": "blocks_0001536_0002047.json",
+   "first_height": 1536,
+   "last_height": 2047,
+   "sha256": "cb3d9ac8f4cab1505e5e56831c613d6d9429bc2827ae28ea6effbfc96f11744d"
+  },
+  {
+   "file": "blocks_0002048_0002559.json",
+   "first_height": 2048,
+   "last_height": 2559,
+   "sha256": "169b2f6cbc77c6cd9c73e7e8e895ceacafaa46f2a6eb0f18dbc567f66244307d"
+  },
+  {
+   "file": "blocks_0002560_0003071.json",
+   "first_height": 2560,
+   "last_height": 3071,
+   "sha256": "b5ceb1d7693e6df85d15e93f7b206d985c69d629c1988889e7597269db9c25b9"
+  },
+  {
+   "file": "blocks_0003072_0003583.json",
+   "first_height": 3072,
+   "last_height": 3583,
+   "sha256": "1b8d8cd46ec66601a5fbd5b913ff872191fc57ec419e22c1288bbbcdf15bdfda"
+  },
+  {
+   "file": "blocks_0003584_0004095.json",
+   "first_height": 3584,
+   "last_height": 4095,
+   "sha256": "7e9d1dac1e858d777568a60148f41eda3da77817403322d6a5cb254935e7a5db"
+  },
+  {
+   "file": "blocks_0004096_0004607.json",
+   "first_height": 4096,
+   "last_height": 4607,
+   "sha256": "49b84b38bb1f51a63985536851213c2bcdec95f1bab82d2100e3af8f5233288a"
+  },
+  {
+   "file": "blocks_0004608_0005119.json",
+   "first_height": 4608,
+   "last_height": 5119,
+   "sha256": "ada649a23211fd8c0724c812e713104367ea297db47e5c854628b4d96bf5f7b2"
+  },
+  {
+   "file": "blocks_0005120_0005631.json",
+   "first_height": 5120,
+   "last_height": 5631,
+   "sha256": "3c8bface5e7ae939460378f2ae4758dbc438e01631bbcbe79f303ff3c1247d51"
+  },
+  {
+   "file": "blocks_0005632_0006143.json",
+   "first_height": 5632,
+   "last_height": 6143,
+   "sha256": "cd06deba2717b84aa866fec923d33fbb484214ec072f802aeca27220a8d21ee8"
+  },
+  {
+   "file": "blocks_0006144_0006655.json",
+   "first_height": 6144,
+   "last_height": 6655,
+   "sha256": "a2453398438efd1e51a90648bedeaa63e1a456cff5662e3eda898c6252b0d4f8"
+  },
+  {
+   "file": "blocks_0006656_0007167.json",
+   "first_height": 6656,
+   "last_height": 7167,
+   "sha256": "440dabf228f90c9c806b39351a7ea6ab509855b90a40cbf620722d55f64dda6a"
+  },
+  {
+   "file": "blocks_0007168_0007679.json",
+   "first_height": 7168,
+   "last_height": 7679,
+   "sha256": "02d2c9a31ad5a4866368ddd8e317089339c066ab9b79bc45480385737afc6268"
+  },
+  {
+   "file": "blocks_0007680_0008191.json",
+   "first_height": 7680,
+   "last_height": 8191,
+   "sha256": "df551db3ed9d96ce2734f4bb6f6fa68abab72f322a32b17f6d2131649000a665"
+  },
+  {
+   "file": "blocks_0008192_0008703.json",
+   "first_height": 8192,
+   "last_height": 8703,
+   "sha256": "ffc518a339ac93ee46087d52bfbbb295256a29ac6e8acc1e07c94257077c86de"
+  },
+  {
+   "file": "blocks_0008704_0009215.json",
+   "first_height": 8704,
+   "last_height": 9215,
+   "sha256": "22b43225d4dd34bb5bb8ee86136be25d865078a685fb1863797712b8c2a759b9"
+  },
+  {
+   "file": "blocks_0009216_0009331.json",
+   "first_height": 9216,
+   "last_height": 9331,
+   "sha256": "91ef20924f97c40593524b3ca749e48bbcc0888e03152f9bd36dc2729146348a"
+  }
+ ]
+}

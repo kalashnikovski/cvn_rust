@@ -1,0 +1,867 @@
+# What has been ported, and what has not
+
+This is the reviewer's companion to `PARITY.md`. That file says what the Rust
+program must match. This one says which parts of the Go program have been
+written again in Rust so far, where each went, what was changed on purpose,
+and how the result was checked.
+
+It describes the Rust code as of 2 December 2026. The answer files were made
+from the Go program at commit `beae5f9`. Storage was written against the Go
+program at commit `e451ed9`, which differs from `beae5f9` in tests and
+guides only.
+
+## What exists
+
+Four crates.
+
+`crates\cvn-core`: the rules that decide what a valid block and a valid
+transfer are. It opens no file and no connection.
+
+`crates\cvn-store`: a node's chain kept in one file. It holds what the rules
+read and write, checks the file when a node starts, and checks a copy of a
+chain file. It decides nothing about any block: the rules do, reading the
+file through it.
+
+`crates\cvn-randomx`: RandomX, the proof-of-work hash, in the form a node
+checks blocks with. It is the slow form, with 256 MiB of memory for a key
+and about a third of a second for a hash. The fast form a miner uses is not
+ported.
+
+`crates\cvn-net`: how a node reaches the network. So far it holds one part,
+the one that stands by itself: asking the home router to let other nodes in.
+It is also the first place where the Rust program does something the Go
+program does not (see "Networking" below).
+
+There is no node, no miner, no wallet and no pool yet. Nothing takes blocks
+from another node, so nothing yet uses the chain file but its tests.
+
+## Where each part of the Go program went
+
+| Go file | Rust file | How much |
+|---|---|---|
+| `amount.go` | `amount.rs` | All of it |
+| `block_format.go` | `block.rs`, `address.rs`, `transfer.rs` | All of it |
+| `crypto_auth.go` | `signature.rs`, `address.rs` | All but making a new random key |
+| `tx_rules.go` | `transfer.rs`, `wallet.rs`, `chain.rs` | The rules for a transfer and for a block's transactions; listing an address's coins, and building and signing a transfer; the coins as they stood before the newest block, and undoing a block's coins. Not the waiting transfers, not filling a block, not sending a transfer to a node |
+| `combine.go`, `renew.go` | `wallet.rs` | Building one transfer that pays a wallet's coins back to itself as one coin. Not choosing which coins, not fetching them from a node or sending the transfer |
+| `blockchain_core.go` | `wire.rs`, `block.rs`, `chain.rs` | The block and transfer types, the identifier, and judging a block, for the place after the newest block or for the newest block's own place. Not taking in blocks from the network |
+| `heartbeat_difficulty.go` | `difficulty.rs` | All of the rule. The Go program remembers answers it has worked out; the Rust code works them out afresh each time |
+| `chain_work.go` | `block.rs`, `chain.rs` | A block's work and the total; which of two blocks for one place wins; whether another node's chain is to be preferred; measuring another node's branch; taking blocks off and putting them back. Not asking other nodes for their blocks, and not the transfers of removed blocks going back to waiting |
+| `vault.go`, `sweep.go` | `economics.rs`, `chain.rs` | The figures, what a stored block does to the coins and the vault, and undoing a block's sweep |
+| `chain_params.go` | `network.rs`, `economics.rs` | The settings the rules read, and choosing a network by name. Not ports, seeds, message keys or file names, and not the settings a development network reads from the environment |
+| `pow.go` | `pow.rs` | The key height, the mining blob and the check around a RandomX hash. Not RandomX itself, and not mining |
+| `genesis.go` | `genesis.rs`, `bitcoin.rs` | The first block and the check of an anchor header. Not finding the header |
+| `bitcoin_headers.go` | `bitcoin.rs` | Targets, one header, the next target. Not following a run of headers |
+| `decode_limits.go` | `wire.rs` | The limits on a block and a transfer. Not the list of peers |
+| `database_core.go` | `chain.rs`, and `lib.rs` of `cvn-store` | Storing a block in one write, on top of the newest block or in its place; opening the file, giving a new one its first block, and the checks a node makes when it starts. Not the running balances a node keeps for its address page, and not passing a stored block on to other nodes |
+| `tx_rules.go` (the records) | `records.rs` | The records of the coins each block spent, how they are written, and holding one to its block |
+| `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Not telling the owner, and not waiting before trying again: those are the node's |
+| `backup.go` | `check.rs` of `cvn-store`, `records.rs` | The check that a chain file is a whole chain (`checkChainFile`), and holding the coins to what was issued. Not making, keeping or putting back backups |
+| `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
+| `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
+| Go's own JSON reader | `json.rs` | Written by hand, see below |
+| `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
+
+## The message reader was written by hand
+
+The Go program reads messages with Go's standard JSON reader, which has
+habits Rust's usual one does not share (`PARITY.md` lists them). A block read
+differently by two programs can split a chain, so `json.rs` is a reader of
+its own that follows Go's habits one by one. It is the part of this crate
+most worth a second pair of eyes.
+
+Three of those habits were found only by asking the Go program:
+
+- A list given twice in one message is read the second time over the items
+  the first reading left. What the second reading does not mention stays.
+- A list that comes out shorter on a second reading keeps the items it lost
+  out of sight. A third reading that grows again finds them as they were.
+- Bytes that are not valid text are replaced one by one, not as a run.
+
+The reader checks the whole message before reading any of it and keeps its
+own list of what it is inside of, so a message nested ten thousand deep
+cannot exhaust the program's stack.
+
+## Changed on purpose
+
+None of these changes what a block or a transfer is judged to be.
+
+- **The network's settings are passed in.** The Go program keeps the chosen
+  network in one shared variable. The Rust rules take it as an argument.
+- **A network always has its figures.** The Go program allows a network with
+  no reward schedule, for a database opened before any network is chosen.
+  The Rust rules do not.
+- **RandomX is something the rules are handed.** The rules ask for a hash
+  through an interface. The engine is a crate of its own, and the rules do
+  not depend on it.
+- **The engine's two network settings are given when it is made.** The Go
+  engine has CVN's salt and dataset size built in, and RandomX's published
+  ones behind a build setting. The Rust engine takes them as a value, so one
+  build can be checked against RandomX's official test values and work for
+  CVN.
+- **The engine asks nothing special of the processor.** The Go engine sets
+  the processor's rounding switch, uses its AES instructions, and writes
+  machine code as it goes. The Rust engine does none of that: it has no
+  `unsafe` code, and rounds in the four modes by working out exactly what
+  ordinary rounding left out. That is why it is slow, and why it gives the
+  same hashes on any machine. The Go engine has such a path too, for
+  machines where it cannot set the switch; the Rust code follows it and
+  puts two things in it right (see `src\float.rs`).
+- **A key the Go engine would stop dead on gives an error.** See number 25
+  in `PARITY.md`.
+- **Reasons for refusal are values.** Each rule's refusals are an enum, and
+  its text is the Go program's text, letter for letter. The answer files
+  compare the text.
+- **Arithmetic says what it does on overflow.** Go's whole numbers wrap round
+  silently. Rust stops in a test build and wraps in a release build. Where a
+  number comes from a block, the Rust code wraps explicitly, as Go does.
+- **A wallet's signature is the fixed kind.** Signing the same message twice
+  gives the same signature (RFC 6979). The Go wallet's differs every time.
+  Both are checked the same way.
+- **The rules are written once, for memory and for a file.** The Go program
+  has one chain, in its database. The Rust rules read a chain through an
+  interface (`Records`, in `records.rs`) and do not ask where the records
+  are. The chain in memory and the chain in a file both answer it, so there
+  is one copy of every rule, and the tests of one are tests of the other. In
+  memory no record is ever missing; the checks of the records run there too
+  and never fail.
+- **A change is worked out whole before any of it is made.** The Go program
+  changes its database step by step inside one write and gives the write up
+  if a step fails. The Rust rules first work out everything a stored block
+  or a rollback changes (a `Change`: the blocks that go, the block that
+  comes, every coin written or removed), reading and writing nothing. Only a
+  change that was worked out to the end is made, and in a file it is made
+  in one write. So a block refused part-way has written nothing at all.
+- **The file is a redb database, not a bbolt one.** Both are single files of
+  the same kind (one writer, a write is whole or not at all). redb is
+  written in Rust. Neither program opens the other's file. What is kept, and
+  how each record is written, is the same (`PARITY.md`, "What a node keeps
+  in its file").
+- **Taking a block off removes its records of the vault and of total work.**
+  The Go program leaves them. They name the block they were written for, so
+  it never reads one wrongly; the Rust file simply holds nothing above its
+  newest block.
+- **A rollback says why it was refused.** The Go function returns the blocks
+  it took off, and nothing when it was refused, so its caller cannot tell a
+  refusal from "nothing to take off". The Rust one returns the damage.
+- **A chain's work is a 128-bit number.** The Go program adds work up in
+  numbers of any size. The work of a whole chain fits in 128 bits with room
+  to spare. The work another node reports is still read at any size.
+- **The first block is never taken off.** Asked to take off every block down
+  to below the first, the Go program takes nothing off on a network that
+  sweeps, which every network does. On a network that did not sweep it would
+  remove the first block too. The Rust chain takes nothing off in both cases.
+
+## Not ported from the files above
+
+Each of these is in a Go file that is otherwise ported, and is still to do.
+
+- The transfers of blocks that are taken off going back to waiting. There
+  are no waiting transfers in Rust yet.
+- Making a backup of the chain while the node runs, keeping the newest
+  seven, and putting one back (`backup.go`).
+- Working a chain file out again from its own blocks and comparing
+  (`backup_replay.go`, the "full check").
+- What a node does after it has found its own file damaged: telling its
+  owner once, and waiting ten minutes before it tries the same thing again
+  (`own_damage.go`). The verdicts that start it are ported.
+- The running balances a node keeps for its address page.
+- The limit on how many large blocks are read at once.
+- Choosing which of a wallet's coins to combine or renew.
+
+## The tests
+
+There are sixteen tests in `crates\cvn-core\tests\` that put the answer files
+to the Rust rules, one more that runs only when asked for, and two small
+ones inside `json.rs`. Each lists every answer that differs. Together the
+sixteen compare 9,330 answers. The engine has five tests of its own, which
+compare 55,872 more, and a search that runs only when asked for.
+
+| Test file | What it goes through | Answers |
+|---|---|---|
+| `answer_key.rs` | Ten answer files: amounts, addresses, signatures, transfers, blocks, difficulty, rewards, proof of work, Bitcoin, the first block | 3,247 |
+| `chains.rs` | The small chain, block by block, with its 31 refused blocks | 2,315 |
+| `chains.rs` | The chain that starts from a Bitcoin block | 684 |
+| `chains.rs` | The development network's 9,231 blocks, at 19 checkpoints, with the proof of work of 163 of them worked out by the Rust engine | 353 |
+| `chains.rs` | The same with the proof of work of every block worked out. It takes about six minutes and runs only when asked for | 353 |
+| `chains.rs` | The replaced chain: 82 events, with the state after each, and 14 comparisons of chains | 1,983 |
+| `chains.rs` | The branch with its own key blocks: 29 events | 707 |
+| `chains.rs` | The 41 RandomX hashes the Go program wrote into two answer files, each worked out again by the Rust engine | 41 |
+
+The test of the branch with its own key blocks answers from the list of
+hashes the Go program wrote beside the chain, and gives no answer for a hash
+that is not in the list. So it shows that the right key is asked for. That
+the hashes in the list are right is what the last test in the table shows.
+
+The quick test of the development chain works out the proof of work for the
+first thirty blocks, every 97th, the blocks around each change of key and
+the last ten, and takes the rest on trust. The full one is run with:
+
+    cargo test -p cvn-core --test chains -- --ignored
+
+The engine's own tests are in `crates\cvn-randomx\tests\answers.rs`:
+
+| What it goes through | Answers |
+|---|---|
+| Every stage of ten hashes under five keys, with CVN's settings | 18,310 |
+| The same with RandomX's published settings | 18,310 |
+| Sums, differences, products, quotients and square roots in the four rounding modes | 19,248 |
+| The three AES routines | 4 |
+| RandomX's five official test values, from the test suite of its reference program | 5 hashes |
+
+### The tests of the chain file
+
+They are in `crates\cvn-store\tests\`, 53 in all.
+
+| Test file | What it does | Compared |
+|---|---|---|
+| `beside_memory.rs` | The small chain and its 31 refused blocks, stored in a file and in memory at once | 5,412 |
+| `beside_memory.rs` | The chain that starts from a Bitcoin block, the same way | 993 |
+| `beside_memory.rs` | The replaced chain: 82 events, with the node stopped and started after every seventh | 3,379 |
+| `beside_memory.rs` | The branch with its own key blocks: 29 events | 806 |
+| `beside_memory.rs` | The development network's 9,231 blocks, stored in a file in 19 seconds | 253,573 |
+| `go_storage\` | 38 tests translated from the Go program and 10 added (see below) | |
+
+`beside_memory.rs` does not read the Go program's answers. It gives the same
+events, from the same answer files, to the chain in memory and to a chain in
+a file, and holds the two to each other after every event: the verdict,
+whether the block was stored and why not, the newest block, every coin, the
+vault, the total of work, the next difficulty. The chain in memory is held
+to the Go program's answers by the tests above, so the chain in a file is
+held to them through it. Now and then the node is stopped and started on
+its file (28 times in all), which runs every check a node makes when it
+starts, and the whole file is compared, table by table and byte for byte,
+with what the chain in memory would write: every block, every record beside
+it, and nothing besides. The file is also put through the check of a copy,
+which must refuse it while the node holds it and pass it once the node has
+stopped.
+
+### The Go program's own tests
+
+The Go program has 629 tests. **132 of them are translated**: 94 in five
+folders under `crates\cvn-core\tests\`, and 38 in
+`crates\cvn-store\tests\go_storage\`. How a test is carried over is written in
+`tests\TRANSLATING.md`: it is the same test, with every check kept and the
+Go program's own failure messages.
+
+| Folder | Go files it comes from | Tests |
+|---|---|---|
+| `go_amount` | `amount_test.go` | 8 |
+| `go_format` | block format, transfer form, addresses, message limits, mining blob, anchors, a copy of a stored block | 18 |
+| `go_difficulty` | the difficulty rule, launch rules, key heights, block work, measuring and switching branches, and three that mine real RandomX blocks | 29 |
+| `go_rewards` | fees, the vault, network settings, rewards to many addresses, a rival block with a fee | 16 |
+| `go_sweep` | the sweep and undoing it, what is set aside, small coins, the paying share of a block, rival blocks at a coin's date, and a long run that checks after every block that no coin was made or lost | 23 |
+
+Three of the 94 came with RandomX: a block without the RandomX work is
+refused, a block that reuses another's work under a wider nonce is refused,
+and the mining algorithm changes at a chosen height. They mine their blocks
+with the Rust engine, at a low difficulty, and take about twenty seconds.
+
+Sixteen came with replacing blocks. The longest of them
+(`TestCoinsAreNeverCreatedOrLost`) runs a small economy for eighty blocks
+with transfers, sweeps and eight rollbacks, and works out for itself, from
+the coins, which coins each sweep had to touch. Its made-up numbers come from
+a generator in the test file, since Rust cannot repeat Go's run of numbers;
+the limits it must reach are the Go test's.
+
+The 38 that came with storage are the Go program's tests of a node whose
+own file is damaged:
+
+| File in `go_storage\` | Go file | Tests |
+|---|---|---|
+| `missing_records.rs` | `missing_records_test.go` | 10 of 10 |
+| `damaged_file.rs` | `damaged_file_test.go` | 22 of 30 |
+| `own_damage.rs` | `own_damage_test.go`, `round13_fixes_test.go` | 2 |
+| `file_check.rs` | `backup_test.go`, `backup_replay_test.go` | 4 |
+
+A test node there is a chain in a file with a second copy of the chain in
+memory beside it (`node.rs`). The copy in memory does the mining, so a sound
+block can be made after the file has been damaged. Damage is written
+straight into the file's tables, as the Go tests write into the database:
+the records are the same JSON under the same names. "Nothing changed" is
+asked of every table of the file, where the Go helper compares the coins,
+the newest block and the stored height.
+
+Ten of the 38 leave a part of the Go test out, each for the same reason:
+the part needs something not ported yet.
+
+- Eight leave out the full check of a file, or a backup made and put back:
+  the quick check is made in its place, of the node's own file after the
+  node has stopped.
+- One leaves out the pass that compares chains with another node.
+- One (the difficulty case) carries over the verdict and leaves out what
+  the node does next: not shutting the sender out, and waiting before it
+  tries again.
+
+The other 497 are not translated, for these reasons:
+
+- **488 use a part that is not ported**: the network between nodes, the
+  pool, waiting transfers, backups and the full check of a file, the miner,
+  recovery words. They were sorted by a script that follows what each test
+  calls; the count is the script's, less the 38 translated since.
+- **6 are not tests of the rules.** They read an installer script or a
+  page of the wallet, or stand in for the fast miner.
+- **3 only print a table** and are skipped in the Go program too unless
+  asked for.
+
+Checks left out of translated tests, six in all:
+
+- Four in `TestDevnetIsSeparateFromTheCVNTestnet`: that the two networks
+  have different message keys, ports and files, and that the development
+  network has no public seeds. The Rust rules hold none of those settings.
+  They are to be checked where those settings come to live, in the node.
+- Two in `TestRemovingABlockThatSpentTheCoinPutsItsFifthBack`: that the
+  payment of a block taken off goes back to waiting, and is no longer
+  waiting once the block is put back. There are no waiting transfers in Rust
+  yet. A comment stands where each check was.
+
+One check is kept in form and is weaker than in Go. In
+`TestCoinsAreNeverCreatedOrLost` the Go test reads the balances and the total
+set aside "as the node left them", from figures the node keeps as it goes.
+The Rust chain keeps no such figures and counts both afresh from the coins,
+so there the check cannot find a figure that was left stale.
+
+The translation was done by helpers working from `TRANSLATING.md`: four for
+the first 67, two for the sixteen that came with replacing blocks, and
+`go_amount` by the lead as the worked example. Every line they wrote was
+read, and the tests that touch the rules most were compared with their Go
+originals check by check.
+
+One test file (`go_format\decode_limits.rs`) holds the only `unsafe` code in
+the repository: a counter in front of the system's memory allocator, so that
+a test can say how much memory a step used, as its Go original does. It is
+in the tests only and passes every request on unchanged.
+
+### What translating the tests turned up about the Go tests
+
+Nothing failed: every translated check passed against the Rust rules with
+the Go figures unchanged. Three Go tests were found to check less than they
+appear to. None of this is a fault in the rules. All three have since been
+strengthened (see below).
+
+- `TestMiningBlobLayout` ends by checking that a nonce too wide for four
+  bytes is refused. It asks at a difficulty of 1, which is below the lowest
+  allowed, so the block is refused for that and the nonce is never looked at.
+- `TestAChainWithALateBlockValidates` mines its chain at the lowest
+  difficulty there is. Relief for a late block cannot lower it further, so
+  the test cannot tell a right gap from a wrong one.
+- `TestAScheduledNetworkNamesItsEarliestDate` passes whatever it checks as
+  things stand: no network names a Bitcoin height yet.
+
+Two smaller things turned up with the sixteen tests of replacing blocks.
+Neither is a fault.
+
+- `TestPeerComparison` never tries two chains with the same work or the
+  same height. The answer key now does (`replaced_chain.json`).
+- `TestRivalBlocksAtACoinsDate` and
+  `TestRivalBlocksAtTheSecondDateOfASmallCoin` make forty blocks at random
+  and ask to be run again if none of them fall in a usable order. The odds
+  of that are one in thousands of millions. In Rust the test keys are fixed,
+  so the same forty blocks come up every time.
+
+### The three weak Go tests, strengthened
+
+On 2 December 2026 the three tests named above were changed in the Go
+program, and the same changes made in their Rust translations. The Go
+changes are commit `522a9c4` on the branch `network-phase-rest`, not pushed.
+
+- `TestMiningBlobLayout` now asks at the lowest difficulty the height
+  allows, so the nonce is what decides. It tells "refused for the nonce"
+  from "got past the nonce" by whether the check says it could be worked out
+  at all: the widest nonce that fits goes on to look for a key block, and a
+  nonce one wider is refused before that.
+- A new Go test stands beside it, `TestTheSameWorkUnderAWiderNonceIsRefused`.
+  It shows why the limit is there. The mining blob holds four bytes of
+  nonce, so a nonce 4,294,967,296 higher gives the same blob and the same
+  RandomX hash under another identifier. The test mines a real block with
+  RandomX, raises its nonce by that much, and checks that the second block
+  is refused everywhere. It was translated once the Rust program had its
+  own RandomX.
+- `TestAChainWithALateBlockValidates` now starts its chain at a difficulty
+  of 4,096 with a lowest of 16, so a late block can be made easier. It
+  checks that the block twenty minutes late is at half or less, that the
+  block after it is not, that a block 400 seconds late is at half or less of
+  what it would have needed on time, and that no block it looks at sits at
+  the lowest difficulty.
+- `TestAScheduledNetworkNamesItsEarliestDate` still finds nothing wrong
+  with the two real networks, since neither names a Bitcoin height yet. It
+  now also tries its own check on the launch network's settings with a start
+  written in six ways, two right and four wrong, and must find the faults.
+
+Each was seen to fail. The Go rules were broken in a copy of the source, in
+a scratch folder, never in the project folder:
+
+| Break | The test as it was | The test now |
+|---|---|---|
+| A nonce too wide is let through | passes | fails, and the new test shows the block being stored |
+| A late block's relief is passed on to the next block | passes | fails |
+| A block counts as late only after 450 seconds | passes | fails |
+| The launch network names a height and no earliest date | fails | fails |
+| The test's own check stops asking for an earliest date | passes | fails |
+
+The same breaks made in the Rust rules make the Rust translations fail, with
+the same figures in the messages.
+
+The first row is worth a second look. With the limit on the nonce taken out,
+the Go program stored a second block that reused the first block's work.
+The limit is in place and works. The test now says what it is for.
+
+## How it was checked
+
+Run from `E:\cvn_rust`. Cargo's build folder was set to the folder Defender
+leaves alone, as a precaution; whether Defender would stop the test programs
+anywhere else was not tried.
+
+    CARGO_TARGET_DIR=<a folder Defender leaves alone>
+    cargo test
+    cargo test --release
+    cargo clippy --all-targets
+    cargo fmt --check
+
+On 2 December 2026:
+
+- `cargo test`: 117 tests pass, and two more run only when asked for (the
+  full check of the development chain, and a search for keys). The 117
+  are the 18 answer-key tests of the rules, which compare 9,330 answers with
+  none differing; the 5 tests of the RandomX engine, which compare 55,872
+  with none differing; and the 94 translated from Go.
+- `cargo test --release`: the same 117 pass.
+- `cargo clippy --all-targets`: no findings.
+- `cargo fmt --check`: clean.
+- The test that runs when asked for: the proof of work of all 9,231 blocks
+  of the development chain was worked out by the Rust engine, and every
+  block was judged sound. It was run twice, the second time on the code as
+  it now stands, and took 343 and 359 seconds on eight threads.
+
+**Every test passed the first time it was run**, which by itself proves
+little. So the code was broken on purpose, one rule at a time, to see the
+tests fail. Thirteen breaks were tried:
+
+- Twelve were caught at once: field names matched only exactly; a list
+  forgetting the items it lost; difficulty cut down where it should be
+  rounded; a plus sign refused in a signature; bad bytes replaced as a run;
+  what a sweep sets aside sent straight to the vault; what a miner leaves
+  unclaimed lost; relief for a late block inherited; the chain's schedule
+  ignored; a transfer allowed to state any fee; a coin given no date; a
+  block allowed to share its parent's second.
+- One was not: taking dates before a Bitcoin anchor's own time as written.
+  No answer file tried that rule, and the development network's own early
+  blocks do not happen to. `anchored_chain.json` was added to the answer key
+  for it, and the break is now caught.
+
+The translated tests were seen to fail too. Each helper changed one figure
+in each of its tests, saw the test fail, and put the figure back; that is
+their report for 65 tests, and it was not repeated. For the three tests and
+the restored checks added afterwards, four more rules were broken on
+purpose (the anchor's work limit, where the schedule is counted from, the
+height the rules start at, and how a coin is written for a wallet), and
+each break was caught by the test written for it.
+
+### Replacing blocks, broken on purpose
+
+The code for replacing blocks was broken thirty ways, one at a time, and the
+tests run after each. The script that does it is not kept in this folder; the
+breaks are listed here so that they can be made again.
+
+**Against the two new answer files, 27 of the 30 were caught.** Among them:
+a block taken off without its sweep being undone, without its spent coins
+put back, or with the coins it made left behind; blocks undone oldest first;
+a rival that sees the coins as the newest block left them, in each of three
+ways; the tie-break not asked, or asked the wrong way round; the same block
+stored twice; the vault of the wrong block used for a rival; putting back
+going on past a refused block; a rollback below the first block; a branch
+checked with the wrong key block, in each of two ways; as much work as ours
+counted as enough; counting past where the other node says its chain ends.
+
+The three that were not caught cannot change an outcome:
+
+- Letting the first block be taken from another node. A block at height
+  nought fails the proof check anyway, on every network's settings.
+- Holding a stored copy that fails the rules against its sender. A stored
+  block cannot fail the rules it was stored under. The Go program has this
+  step for two copies of a block arriving at once, which cannot happen here.
+- Letting a block two above the newest through to the next check. It is
+  refused there instead, for not attaching. Only the reason differs.
+
+**Against the 91 translated Go tests alone, 15 of the 30 were caught.** The
+Go tests do not try the edges of measuring a branch, a rollback below the
+first block, or equal work. That is what the answer files were written for,
+and it is why both kinds of test are kept.
+
+Two cases were added to the Go tool because of this exercise. Taking blocks
+off oldest first went unnoticed until the script had a coin made in one
+removed block and spent in the next, and a coin swept in one and spent in a
+later one. Storing a block below the newest went unnoticed until the script
+offered one that was sound in its day and had never been stored.
+
+### Storage, and how it was checked
+
+On 2 December 2026:
+
+- The rules were first reshaped to read a chain through its records, with
+  no file yet. Every one of the 117 tests from before passed unchanged.
+- The chain in a file was then held beside the chain in memory through the
+  five chains of the answer files: 264,163 things compared, none differ.
+  The node was stopped and started 28 times in between.
+- 38 Go tests of a damaged file were translated. All pass, and none had to
+  be changed to pass: where a translated test failed at first, the fault
+  was in a check added on top of the Go test, not in the Rust code.
+- A helper wrote 23 of the translations. Every line of them was read, and
+  the longest were compared with the Go originals line by line. Three were
+  seen to fail with the damage left out.
+
+Whole workspace afterwards, in the test build and in the release build: 174
+tests pass, 2 more run only when asked for; `cargo clippy --all-targets` has
+nothing to say; `cargo fmt --check` is clean.
+
+### Storage, broken on purpose
+
+41 faults were put into the storage code, one at a time, each followed by
+the storage tests (`break_storage.py`, kept outside the repository). A fault
+here is a check taken out or a record not written: a record of spending not
+held to its block, a missing sweep record taken for "nothing", a coin that
+cannot be read held against the block, the coins not added up at start, the
+height not moved in the file, and so on.
+
+- **29 were caught at once.** 26 by tests translated from Go; one only by
+  the comparison with the chain in memory (records of spending left behind
+  by blocks taken off); and two only by the two tests added to
+  `file_check.rs`, named at the end of this part.
+- **7 were not caught, and showed gaps that the Go tests have too.** Tests
+  were added for them (the first four tests of `beyond_go.rs`), and all 7
+  are caught now:
+  - The only damaged sweep record the Go tests try has an amount that is
+    not a number. That one record fails two checks at once, so either check
+    could be taken out unseen. The new tests damage a record three ways
+    that each fail one check only.
+  - A sweep record that cannot be read at all was never tried.
+  - A coin that is due at a sweep, has an amount that is not a number and
+    has something set aside is stopped by one check only; the Go tests' coin
+    has nothing set aside and is stopped by two.
+  - A record of the vault that names another block was never tried, nor a
+    block judged or stored when the vault after its parent is missing.
+- **4 cannot be caught**, because a second check behind the first always
+  refuses the same thing. The Go program has the same doubled checks: a
+  height not written as a node writes it also fails to be the name of the
+  last block; a newest block that cannot be read stops a store three ways.
+  They are left as the Go program has them.
+- **1 is not tried**: keeping a write that failed half-way. Nothing is
+  written before a change has been worked out whole, so a refused block
+  writes nothing at all; what is left is the disk failing in the middle of
+  the one write, which these tests cannot make happen. The database library
+  is trusted there.
+
+Two more tests were added to `file_check.rs` because no translated test
+tried them: a vault figure altered at a block in the middle of a file, and
+a block that names the wrong parent with its identifier put right.
+
+### Storage, read by a reviewer
+
+The finished code was read once by a second model, side by side with the Go
+code, function by function, with this question: where would the Rust program
+accept, refuse, store, take off or blame differently from the Go program, on
+a sound file or a damaged one? It was not an outside review.
+
+It found **no difference on a sound file**. It walked the cases where a
+block replaces the newest block (the same reward name in both, a coin both
+spend, a coin the old block's sweep changed or removed) and found the Rust
+way of working a change out apart gives what the Go program's write gives.
+
+On a file damaged by hand it found these, all checked against the code and
+all acted on:
+
+- **Three sums that could stop the program in a test build**, where the Go
+  program wraps round silently: what a coin gives when spent, on a coin
+  with an impossible figure set aside; one added to the height a stored
+  block says it has; and a total of work at the top of what 128 bits hold.
+  The first two now wrap as Go does. The third is refused as this node's
+  own damage, since a 128-bit total cannot do what Go's does there.
+- **A rollback that could remove the wrong records** when a block is kept
+  under one height and says it is the block of another. The Rust code went
+  by the place, the Go code goes by what the block says, and on such a file
+  they parted. A block is now taken off only if it says it is the block of
+  its place.
+- **Putting blocks back stopped at a refused rollback**, where the Go
+  program goes on and offers the blocks. It goes on now.
+- **Two sentences said a check is made that neither program makes** (that
+  every write holds the node's height against the file's; only taking
+  blocks off does). Corrected, in `PARITY.md` and in the code's comment.
+- **A coin with an empty name** would be written by the Rust file, where
+  the Go program's database refuses it. It is refused now.
+
+Each of the first four has a test in `beyond_go.rs`, and each test was seen
+to fail with its fix taken out.
+
+Two findings are recorded and not acted on:
+
+- A reason given by the store ("this node's own damage" or not) is narrower
+  than the Go program's rule, which treats any refusal after a sound
+  verdict as the node's own trouble. Nothing but tests reads it yet. The
+  node, when it is ported, must take blame from the verdict alone; the
+  code's comment now says so.
+- The check of a copy would probably refuse a file left behind by a node
+  that was killed, which the node itself would mend and start on. It was
+  not tried. It matters when backups are ported.
+
+### RandomX, and how it was checked
+
+The engine was ported from the Go program's own (`internal\randomx`), which
+is a copy of the Go library `go-randomx` 4.7.0. It carries that library's
+licence notice, in `crates\cvn-randomx\LICENSE`.
+
+It was held to four things, from the surest down:
+
+- **RandomX's official test values.** With the published settings the
+  engine gives the five hashes in the test suite of RandomX's reference
+  program. They came out right the first time the engine ran.
+- **The Go engine, stage by stage.** 36,620 answers across both settings,
+  none differing: the memory, the programs, items of the dataset, and the
+  registers after every program of every hash.
+- **The processor itself, for the arithmetic.** 19,248 sums worked out by
+  the Go program with the processor set to each rounding mode. This is
+  where the first version was wrong: a sum of exactly nought, rounding
+  down, must be minus nought, and it gave plus nought. A program meets
+  that case when it takes one number from an equal one: by a rough count,
+  about once in fifty thousand hashes. A node with that fault would have
+  refused a good block now and then. Every stage-by-stage hash passed with
+  the fault in place. Only the table of sums showed it.
+- **Real blocks.** The proof of work of all 9,231 blocks of the development
+  chain, and the 41 hashes the Go program wrote into the answer files.
+
+It was then broken on purpose 21 ways, one at a time. Twenty were caught:
+the memory made in two passes, or mixed with one rotation changed, or
+looking back at the wrong block; an AES routine encrypting where it should
+decrypt, or leaving out its last rounds; the generator reading too little of
+a key; the modelled processor trying its ports in another order, or letting
+one multiplication follow another; a signed product taken as unsigned; an
+item looking in the memory by the wrong register; the dataset taken to be
+its published size; a branch's constant with one bit wrong; the rounding
+mode set back before every program; registers not mixed at the end of a
+run; a store's condition off by one; each of three faults in the
+arithmetic; the published salt in place of CVN's; and a reciprocal's
+divisor drawn again as published RandomX draws it, where the Go engine
+does not.
+
+That last one was not caught at first: no key in the answer files drew such
+a divisor. So four million keys were searched, nine were found that do, and
+one was added to the Go tool. With it the break is caught, and number 25 in
+`PARITY.md` stands on a test and not only on reading.
+
+One was not caught, and cannot be: the generator reading 64 bytes of a key
+where it should read 60. The last four of the 64 are written over at once,
+so nothing changes.
+
+## Networking
+
+Networking is the largest part of the Go program still to port: about 6,900
+lines in twelve files, against about 2,600 for everything storage needed.
+It is being ported in pieces, each checked before the next is begun.
+
+| Piece | Go files | Lines | State |
+|---|---|---|---|
+| Asking the router to open ports | `nat_traversal.go` | 346 | Ported, with a fallback added |
+| A message on the wire: frames, the message key, the room large messages share | `gossip_mesh.go` (part), `decode_limits.go` | about 500 | Next |
+| What a node remembers of the addresses it deals with: points, refusals, who delivered a block | `peer_standing.go`, `peer_cache.go`, `own_address.go` | about 900 | Not begun |
+| How a block and a transfer travel, and questions down an open connection | `block_relay.go`, `chain_ask.go`, `gossip_mesh.go` (rest) | about 2,100 | Not begun |
+| Private and public nodes, and the outbound relay | `private_node.go`, `relay_uplink.go` | about 870 | Not begun |
+| Catching up with the network, and checking downloaded blocks on several cores | `sync_pass.go`, `proof_ahead.go` | about 1,600 | Not begun |
+| What a node answers over HTTP | `http_api.go` | 363 | With the miner and the HTTP API, the part after this one |
+| Where Bitcoin's headers come from | `bitcoin_peers.go` | 497 | Not begun |
+
+What the pieces after the first must match is harder than anything so far:
+a Rust node has to talk to Go nodes on the same network, message for
+message, since the Go program is what runs today. That is written down in
+`PARITY.md` when the piece that speaks is ported.
+
+### What waits until the Go program is frozen
+
+The roadmap of the Go program lists four more things as missing from its
+networking. Each changes what nodes say to each other or how they treat
+each other, so each would have to go into both programs at once or into
+neither. Nikola decided on 3 December 2026 that they wait until the Go
+program is frozen, and are then built in the Rust program alone:
+
+- a second machine behind one router (a node's address would have to
+  carry a port);
+- compressed messages, and a key of a node's own in place of the one key
+  every node shares;
+- a refusal that grows longer for an address that keeps coming back;
+- a place for a node nobody has yet had a block from.
+
+Until then networking is ported as the Go program has it, so that a Rust
+node and a Go node can talk to each other.
+
+### The router: what was ported and what was added
+
+The Go program asks a home router one way, UPnP. The roadmap of the Go
+program lists as missing: "No NAT-PMP/PCP fallback for routers without
+UPnP." On Nikola's word that fallback was built with this piece.
+
+- **Ported:** UPnP, as `nat_traversal.go` has it. The search, the reading
+  of the router's description, the two requests and the sentences the owner
+  reads are the Go program's, character for character.
+- **Added, and not in the Go program:** when UPnP gives nothing, the router
+  is asked by PCP (RFC 6887) and, if it does not speak that, by NAT-PMP
+  (RFC 6886). Both were written from the two standards, whose message
+  layouts were read again for this and are quoted in the tests.
+
+Where UPnP works nothing is different from the Go program: the other two
+ways are not tried at all. This is the first improvement made during the
+port, against the rule "nothing is improved while porting". It was kept
+apart so that it cannot blur the port: it is in files of its own, runs only
+after the ported path has failed, and has no part in what nodes say to each
+other.
+
+Choices made in the added part, each of which could have gone another way:
+
+- **A node is called on fixed ports, so another outside port is no use.**
+  A router that offers some other outside port, because another machine
+  behind it holds the one asked for, is thanked and the mapping given back.
+  This is the roadmap's other missing item for routers ("only one machine
+  per router can hold the ports"). It cannot be mended here: a node's
+  address would have to carry a port, which changes what nodes say to each
+  other.
+- **A request is sent four times, not nine.** The standards say nine tries,
+  each waiting twice as long, over two minutes in all. A node that is
+  starting sends four, which takes under four seconds of silence, and asks
+  again every thirty minutes anyway.
+- **A mapping is asked for an hour and renewed every twenty minutes**, as
+  with UPnP, or after half the time the router granted if that is sooner.
+- **Only the router is believed.** An answer from any other address is
+  passed over, and so is a PCP answer that does not repeat the random
+  number the request carried.
+- **`CVN_DISABLE_UPNP` switches all three off.** The name is the Go
+  program's and is kept.
+
+Three small libraries came with this crate: an HTTP client (`ureq`, with
+none of its optional parts), an XML reader (`quick-xml`) and a reader of
+the system's default gateway (`netdev`). A fourth for web addresses was
+tried and dropped, because it brought 46 others with it; the few lines that
+work out where a router's service lives are written by hand and tested.
+
+### The router, and how it was checked
+
+- **34 tests**, 9 inside the source files and 25 against pretend routers:
+  a few sockets on this machine that answer as a real router would in one
+  way each. It grants, refuses, wants a mapping without an expiry, will not
+  say its address, sits behind an internet provider's own translation,
+  offers another port, speaks only NAT-PMP, passes PCP over in silence,
+  grants for a short time, or says nothing.
+- **What the node sends by UPnP is held to the Go program's text**, copied
+  from `nat_traversal.go` into the tests: the four searches, both requests
+  in full, and the five sentences the owner reads. The Go program has no
+  tests of this file, so there was nothing to translate.
+- **What it sends by PCP and NAT-PMP is held to the standards**: the tests
+  write out every byte of each request by hand from the standards'
+  drawings.
+- **24 faults were put in on purpose.** 22 were caught at once. Two showed
+  weak tests of mine (a pretend router that could not be reached at its
+  second address; a refusal too short to reach the check), which were
+  strengthened, and then caught the other two.
+- One test reads this machine's own address and its router's from the
+  system and sends nothing. It runs only when asked for, and passed here.
+
+Whole workspace afterwards, in the test build and the release build: 208
+tests pass, 3 more run only when asked for; lint and format are clean.
+
+## What the checks do not show
+
+- **No real router was asked for anything.** Every router in the tests is a
+  pretend one on this machine. Asking a real router to open ports changes
+  that router's settings, and was not done without its owner's word.
+  Routers differ in small ways the standards allow, and some break the
+  standards; only real ones show that.
+- **Finding the router's address was seen on this machine only** (Windows).
+  It is the library's doing on Linux and macOS and was not run there.
+
+- **The engine is slow.** About a third of a second for a hash on this
+  machine, with a miner running beside it, against about 40 milliseconds for
+  the Go engine with its machine code. That is enough to follow a chain with
+  a block every 45 seconds. It is not enough to download a long chain in
+  good time: a year of blocks would take days. Making it fast is a piece of
+  work of its own.
+- **One oddity of the Go engine is shown by no test** (number 26 in
+  `PARITY.md`: a program is never stopped at 512 instructions). The Rust
+  engine was written to do the same, by reading. Among four million keys no
+  program was longer than 494.
+- **Published RandomX itself was not run.** That the Go engine differs from
+  it for some keys (number 25) rests on the reference program's source and
+  on what the Go engine does with a key found for it. Nobody has yet put
+  that key to the reference program or to mining software.
+- **The arithmetic was tried on 19,248 sums**, and in the 9,231 real blocks
+  and the hashes of the answer files. The first version got one case wrong
+  that only the table of sums showed (a sum of exactly nought, rounding
+  down), so a case nobody thought of may still be there.
+- **Replacing blocks was tried on small chains only**: one of 27 blocks,
+  one of 12, and the translated tests' chains of up to 80. The development
+  network's own chain was not rolled back or switched. A branch longer than
+  the 20,000 blocks at which measuring stops was not tried.
+- **No power cut was tried.** That a write is whole or not at all rests on
+  the database library (redb 5.0.0). Its own tests cover that; none of ours
+  kills the program in the middle of a write.
+- **The database library can stop the program on a file altered by hand.**
+  Its notes say a plain open of such a file may stop with a panic, where an
+  open that first checks every page would refuse it. That check reads the
+  whole file at every start, so it is not switched on. The damage our tests
+  make is to records, through the library, and never to its pages.
+- **Reading is slow.** Every block the rules ask for is read from the file
+  and taken apart afresh, a whole block where the difficulty rule wants
+  five figures. The Go program does the same and remembers some answers.
+  The development chain's 9,231 blocks were stored in 19 seconds with every
+  proof taken on trust, so this is not what holds a download up; RandomX
+  is.
+- **The development chain was not rolled back in a file.** Replacing and
+  taking off were tried in a file on the same small chains as in memory.
+- **What a node does after finding its own damage is not ported**: telling
+  its owner, and waiting ten minutes. The verdicts are, and are tested.
+- **Nothing here happens at once.** The Go program takes a lock around a
+  rollback and writes a block in one database step. The Rust chain is used
+  by one caller at a time and has no lock to get wrong yet. That question
+  comes back with the node.
+- **The development chain says little about transfers.** It holds 17. Its
+  vault is empty and none of its coins has been swept. The small chain is
+  what tries those rules.
+- **The message reader is held to about 250 messages.** They were chosen to
+  try each habit of Go's reader that could be thought of. A habit nobody
+  thought of is not among them. Running the two readers side by side on
+  millions of made-up messages would find such a habit, and has not been done.
+- The breaks are a sample: thirteen for the rules, thirty for replacing
+  blocks and forty-one for storage. A rule none of them touched may still be
+  one no test would catch.
+- Nothing here has been read by an outside reviewer.
+
+## Odd things kept
+
+They are listed in `PARITY.md` under "Odd things the Go program does". One
+more turned up while reading the Go code and is kept: a reward transaction
+whose fee field holds something that is not a number passes the check of its
+shape, because an amount that cannot be read counts as nought there. No
+answer file tries it yet.
+
+## Follow-ups
+
+In the order they are meant to be done.
+
+1. Networking between nodes, begun on 3 December 2026 with the router (see
+   "Networking" for the pieces and their order). The next piece is a
+   message on the wire. With the later pieces
+   come the things storage left for the node: telling the owner of a
+   damaged file and waiting before trying again, the pass that compares
+   chains, and the transfers of removed blocks going back to waiting.
+   Backups and the full check of a chain file (`backup.go`,
+   `backup_replay.go`) are commands of the node and come with it too. Eight
+   Go tests of a damaged file, and most of two more Go files, wait for
+   them.
+2. Make the RandomX engine fast enough to download a long chain. It is right
+   and slow as it stands.
+3. Settle number 25 in `PARITY.md` with published RandomX itself: put the
+   key found for it to the reference program and to the mining software
+   CVN's miners use, and see whether their hashes differ from the Go
+   program's. This is a question about the Go program first, and is
+   Nikola's to decide.
+4. Run the Go and Rust message readers side by side on made-up messages.
+5. An outside review of both crates, as the Go rules have had.
+
+Done since this list was first written, all on 2 December 2026: a block for
+the newest block's own place and taking blocks off again; the three weak Go
+tests strengthened; RandomX in its checking form; and storage.

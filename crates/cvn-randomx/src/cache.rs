@@ -1,0 +1,117 @@
+//! What a key is turned into: 256 MiB of memory and eight programs.
+//!
+//! An item of the dataset is worked out from these whenever a hash asks for
+//! one: eight times over, a 64-byte line is read from the memory, the
+//! registers are run through one of the programs, and the line is worked
+//! into them.
+
+use std::sync::LazyLock;
+
+use crate::Settings;
+use crate::argon2;
+use crate::blake::{Generator, blake2b_512};
+use crate::superscalar::{Program, ProgramError};
+
+/// The size of the memory, in blocks of 1,024 bytes: 256 MiB.
+const MEMORY_KIB: u32 = 262_144;
+/// How many passes Argon2 makes over the memory.
+const PASSES: u32 = 3;
+/// How many times an item reads from the memory, and so how many programs
+/// there are.
+const CACHE_ACCESSES: usize = 8;
+/// How many 64-byte lines the memory holds, less one: a mask for a line's
+/// number.
+const LINE_MASK: u64 = (MEMORY_KIB as u64 * 1024 / 64) - 1;
+
+/// The eight numbers an item's registers start from. The first is a
+/// multiplier, the rest come from the BLAKE2b hash of a phrase.
+static ITEM_CONSTANTS: LazyLock<[u64; 8]> = LazyLock::new(|| {
+    let data = blake2b_512(b"RandomX SuperScalarHash initialize");
+    let mut out: [u64; 8] = std::array::from_fn(|i| {
+        u64::from_le_bytes(data[8 * i..8 * i + 8].try_into().expect("eight bytes"))
+    });
+    // The multiplier was chosen because it spreads values well (D. Knuth,
+    // The Art of Computer Programming, volume 2).
+    out[0] = 6_364_136_223_846_793_005;
+    out[1] = out[1].wrapping_add((1 << 33) + 700);
+    out[3] = out[3].wrapping_add(1 << 14);
+    out
+});
+
+/// Why the memory and programs for a key could not be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CacheError {
+    #[error("the programs for this key cannot be made: {0}")]
+    Program(#[from] ProgramError),
+}
+
+/// The memory and the programs made from one key.
+pub struct Cache {
+    settings: Settings,
+    /// 262,144 blocks of 128 words.
+    memory: Vec<u64>,
+    programs: Vec<Program>,
+}
+
+impl Cache {
+    /// Makes the memory and the programs for a key. This takes a second or
+    /// so and 256 MiB.
+    pub fn new(key: &[u8], settings: &Settings) -> Result<Cache, CacheError> {
+        let memory = argon2::fill(key, &settings.argon_salt, PASSES, MEMORY_KIB);
+        let mut generator = Generator::new(key, 0);
+        let programs = (0..CACHE_ACCESSES)
+            .map(|_| Program::generate(&mut generator))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Cache {
+            settings: settings.clone(),
+            memory,
+            programs,
+        })
+    }
+
+    /// The settings this cache was made with.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// The whole memory, as 64-bit words.
+    pub fn memory(&self) -> &[u64] {
+        &self.memory
+    }
+
+    /// The eight programs.
+    pub fn programs(&self) -> &[Program] {
+        &self.programs
+    }
+
+    /// The 64-byte line of the memory a number points at.
+    fn line(&self, address: u64) -> &[u64] {
+        let line = (address & LINE_MASK) as usize;
+        &self.memory[line * 8..line * 8 + 8]
+    }
+
+    /// Works out the item of the dataset with this number.
+    pub fn dataset_item(&self, number: u64) -> [u64; 8] {
+        let constants = &*ITEM_CONSTANTS;
+        let mut r = [0u64; 8];
+        r[0] = number.wrapping_add(1).wrapping_mul(constants[0]);
+        for i in 1..8 {
+            r[i] = r[0] ^ constants[i];
+        }
+        let mut address = number;
+        for program in &self.programs {
+            let line = self.line(address);
+            program.execute(&mut r);
+            for (register, word) in r.iter_mut().zip(line) {
+                *register ^= *word;
+            }
+            address = r[usize::from(program.address_register)];
+        }
+        r
+    }
+
+    /// The RandomX hash of some bytes under this cache's key.
+    pub fn hash(&self, input: &[u8]) -> [u8; 32] {
+        crate::vm::Vm::new(self).hash(input)
+    }
+}

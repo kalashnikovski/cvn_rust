@@ -1,0 +1,4949 @@
+{
+ "about": "A short chain mined with RandomX, on which another branch parts from the node's own below a block whose identifier is a RandomX key. The events are of the kinds explained in replaced_chain.json. On this network the key changes every four blocks and is two blocks behind: the genesis block is the key for blocks 1 to 6, block 4 for blocks 7 to 10, and block 8 for blocks 11 to 14. When a branch is measured, a block whose key block is above the shared block is checked with the branch's own block at that height; a block whose key block is at or below the shared block is checked with the block the node holds there. randomx holds every RandomX hash the node may ask for on the way: for each block of a measured branch, the hash under the key block the node holds and under the key block of the branch, so that a second program has an answer whichever it takes and is held to the right one by the work that comes out. Bytes are written as hex, a hash in the order RandomX gives its bytes.",
+ "network": "devnet",
+ "made_from_commit": "beae5f91e1c093624551a215682da3a7c663aa24",
+ "answers": {
+  "settings": {
+   "name": "devnet",
+   "genesis_timestamp": 1794614400,
+   "genesis_statement": "CVN genesis | network devnet | development network, no anchor, no value",
+   "max_block_bytes": 300000,
+   "proof_of_work": "randomx",
+   "min_difficulty": 16,
+   "initial_difficulty": 16,
+   "relief_not_inherited": true,
+   "exponential_steps": true,
+   "key_epoch_blocks": 4,
+   "key_lag_blocks": 2,
+   "economics": {
+    "block_seconds": 45,
+    "epoch_blocks": 4905600,
+    "emission_epochs": 7,
+    "initial_reward_units": 5000000000,
+    "sweep_interval_blocks": 4905600,
+    "sweep_divisor": 5,
+    "vault_payout_blocks": 9811200,
+    "min_output_units": 10000,
+    "reorg_limit_blocks": 100
+   }
+  },
+  "genesis": {
+   "version": 1,
+   "current_height": 0,
+   "timestamp": 1794614400,
+   "transactions": [
+    {
+     "version": 1,
+     "tx_id": "TX_GENESIS",
+     "inputs": [],
+     "outputs": [
+      {
+       "recipient": "NOBODY",
+       "amount": 0
+      }
+     ],
+     "signature": "NO_SIGNATURE_BLOCK_REWARD",
+     "public_key": "NO_KEY_BLOCK_REWARD",
+     "timestamp": 1794614400,
+     "free_will_offering": 0,
+     "data_size_kb": 0,
+     "witness": "NOBODY"
+    }
+   ],
+   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "block_hash": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+   "difficulty": 2,
+   "nonce": 0,
+   "guard_matrix": "CVN genesis | network devnet | development network, no anchor, no value",
+   "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "uncle_miner": "NONE"
+  },
+  "after_genesis": {
+   "height": 0,
+   "tip_hash": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+   "total_work": "256",
+   "vault_units": 0,
+   "set_aside_units": 0,
+   "balances": {
+    "NOBODY": 0
+   },
+   "coin_count": 1,
+   "coin_set_digest": "b7d38aece5f27c0e5308f74b1e3cdd175ebd3aee2d520d22e5d4b30f3d61dfd1",
+   "next_difficulty": [
+    {
+     "seconds_after": 1,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 45,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 359,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 360,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 539,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 540,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 1079,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 1080,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 5000,
+     "difficulty": 16
+    },
+    {
+     "seconds_after": 100000,
+     "difficulty": 16
+    }
+   ],
+   "coins_written": [
+    {
+     "key": "TX_GENESIS_0",
+     "amount_units": 0,
+     "recipient": "NOBODY",
+     "age": 0,
+     "held_units": 0
+    }
+   ],
+   "coins_removed": []
+  },
+  "events": [
+   {
+    "note": "the first block after the genesis block",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 1,
+      "timestamp": 1794614445,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H1_36d74c56ca351e5626be3b7506c2aa2abf2341395b836e8f90e6ade10a11c324",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614445,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+      "block_hash": "710bbf96f1bc71c2788d3a1e3653a7ef040db1ce74c7fca188d7438dd48b0d99",
+      "difficulty": 16,
+      "nonce": 8,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 1,
+     "tip_hash": "710bbf96f1bc71c2788d3a1e3653a7ef040db1ce74c7fca188d7438dd48b0d99",
+     "total_work": "272",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 5000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 2,
+     "coin_set_digest": "39457d1dac08c1f99963d0205911b3b7e99783f04c64a14aac7832179a8b0bbe",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H1_36d74c56ca351e5626be3b7506c2aa2abf2341395b836e8f90e6ade10a11c324_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 1,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "a plain block",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 2,
+      "timestamp": 1794614490,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H2_98439a3d854663c6512b1a013abaecddd626d267e947268f31a6a456313ddda2",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614490,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "710bbf96f1bc71c2788d3a1e3653a7ef040db1ce74c7fca188d7438dd48b0d99",
+      "block_hash": "cb759841a07a99b5c844c5ce8cf6081e273b589b81ad27ec66bc5cc6980b1fa0",
+      "difficulty": 16,
+      "nonce": 5,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 2,
+     "tip_hash": "cb759841a07a99b5c844c5ce8cf6081e273b589b81ad27ec66bc5cc6980b1fa0",
+     "total_work": "288",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 10000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 3,
+     "coin_set_digest": "85546e08da23959d1bb93ab4b2c99661c5cd2e16263bf161b368f564b89d3ff5",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H2_98439a3d854663c6512b1a013abaecddd626d267e947268f31a6a456313ddda2_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 2,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "a plain block",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 3,
+      "timestamp": 1794614535,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H3_ae88218f2c7eaefaeae1a878eca79c350987c9f10dc7ddec00c91690ae8150b2",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614535,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "cb759841a07a99b5c844c5ce8cf6081e273b589b81ad27ec66bc5cc6980b1fa0",
+      "block_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+      "difficulty": 16,
+      "nonce": 49,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 3,
+     "tip_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "total_work": "304",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 4,
+     "coin_set_digest": "11494c2a3cc886790f6dcfdb185aefb1c4abeaf81d6d419c4c3d23fac7a85494",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H3_ae88218f2c7eaefaeae1a878eca79c350987c9f10dc7ddec00c91690ae8150b2_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 3,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 4,
+      "timestamp": 1794614580,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614580,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+      "block_hash": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+      "difficulty": 16,
+      "nonce": 30,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 4,
+     "tip_hash": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+     "total_work": "320",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 20000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 5,
+     "coin_set_digest": "c9bda9fc1a021557515f62d76e7e02e2e1ebd2bb7bdb785be5d606ce8dccb18d",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 4,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 5,
+      "timestamp": 1794614625,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614625,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+      "block_hash": "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+      "difficulty": 16,
+      "nonce": 36,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 5,
+     "tip_hash": "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+     "total_work": "336",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 25000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 6,
+     "coin_set_digest": "3949bc80302c1793d884296dfd01668fb6cf3788ecdb35cddbb8799a26fd40a7",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 5,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 6,
+      "timestamp": 1794614670,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614670,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+      "block_hash": "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+      "difficulty": 16,
+      "nonce": 29,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 6,
+     "tip_hash": "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+     "total_work": "352",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 30000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 7,
+     "coin_set_digest": "7fa909a078149ca7e80e53c7a2f40da0a77ae3b16b09a478f28c133a8a134ddc",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 6,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 7,
+      "timestamp": 1794614715,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614715,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+      "block_hash": "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+      "difficulty": 16,
+      "nonce": 0,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 7,
+     "tip_hash": "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+     "total_work": "368",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 35000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 8,
+     "coin_set_digest": "1c9aac6692326c01448b6fe7807534fd94795442553ad25ee3c88254178c3102",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 7,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 8,
+      "timestamp": 1794614760,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614760,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+      "block_hash": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+      "difficulty": 16,
+      "nonce": 5,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 8,
+     "tip_hash": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+     "total_work": "384",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 40000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 9,
+     "coin_set_digest": "3f8c7cc1c0acf2bc1caf208356e4df7bde2b3b051a6c61bbb413d1d914964150",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 8,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 9,
+      "timestamp": 1794614805,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614805,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+      "block_hash": "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+      "difficulty": 16,
+      "nonce": 4,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 9,
+     "tip_hash": "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+     "total_work": "400",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 45000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 10,
+     "coin_set_digest": "d001f38b4af17d615a0b2e17820e3a3b7aed873fc016ee411c51a6fbc2aca0c9",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 9,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 10,
+      "timestamp": 1794614850,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614850,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+       }
+      ],
+      "prev_hash": "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+      "block_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+      "difficulty": 16,
+      "nonce": 66,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 10,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "our blocks 4 to 10 are taken off",
+    "offer": null,
+    "roll_back": {
+     "to_height": 3,
+     "removed": [
+      "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+      "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+      "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+      "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+      "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+      "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+      "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5"
+     ]
+    },
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 3,
+     "tip_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "total_work": "304",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 4,
+     "coin_set_digest": "11494c2a3cc886790f6dcfdb185aefb1c4abeaf81d6d419c4c3d23fac7a85494",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": [
+      "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a_0",
+      "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c_0",
+      "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053_0",
+      "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5_0",
+      "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52_0",
+      "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8_0",
+      "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe_0"
+     ]
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 4,
+      "timestamp": 1794614575,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614575,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+      "block_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+      "difficulty": 16,
+      "nonce": 18,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 4,
+     "tip_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+     "total_work": "320",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 5000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 5,
+     "coin_set_digest": "3a441aec9076789e3f1db46ccf105aa5e27cf77475b929d6ce6c1de2c6ce33fd",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 4,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 5,
+      "timestamp": 1794614615,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614615,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+      "block_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+      "difficulty": 16,
+      "nonce": 7,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 5,
+     "tip_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+     "total_work": "336",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 10000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 6,
+     "coin_set_digest": "d9a7841c74c7fdb8d27a1e417899975639864de0ea2fc41c8074948ef115b804",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 5,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 6,
+      "timestamp": 1794614655,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614655,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+      "block_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+      "difficulty": 16,
+      "nonce": 2,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 6,
+     "tip_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+     "total_work": "352",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 7,
+     "coin_set_digest": "545def0c330e32daad0dd95033bed2279de5bdfbf5b50dc24c345664d68b6083",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 6,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 7,
+      "timestamp": 1794614695,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614695,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+      "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+      "difficulty": 16,
+      "nonce": 5,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 7,
+     "tip_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+     "total_work": "368",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 20000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 8,
+     "coin_set_digest": "445e0ad08dfea8ed9bafd7f746ca47246716a2bf84644cf7fdefdea109bd3f54",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 7,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 8,
+      "timestamp": 1794614735,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614735,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+      "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+      "difficulty": 16,
+      "nonce": 21,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 8,
+     "tip_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+     "total_work": "384",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 25000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 9,
+     "coin_set_digest": "bdf85ee28c147ebe660e9cf9b943f7c49ea121fa9e2af2a90065e7770ce099df",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 8,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 9,
+      "timestamp": 1794614775,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614775,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+      "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+      "difficulty": 16,
+      "nonce": 5,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 9,
+     "tip_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+     "total_work": "400",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 30000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 10,
+     "coin_set_digest": "6e34c9622886d0ee7f4284ca173cfe734faef5efb381e3a548e5d77cbb05b16d",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 9,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 10,
+      "timestamp": 1794614815,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614815,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+      "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+      "difficulty": 16,
+      "nonce": 28,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 10,
+     "tip_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 35000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "1266ea40a24c980523f7f03e794f65548b86ed9e55df8846cf82990b2375de54",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 10,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 11,
+      "timestamp": 1794614855,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614855,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+      "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+      "difficulty": 16,
+      "nonce": 25,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 11,
+     "tip_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+     "total_work": "432",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 40000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 12,
+     "coin_set_digest": "8dee3185ced6b74cf4c89062ae5683c7e87ace4e46d5075f9f8752a117dc7e30",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 11,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch",
+    "offer": {
+     "block": {
+      "version": 1,
+      "current_height": 12,
+      "timestamp": 1794614895,
+      "transactions": [
+       {
+        "version": 1,
+        "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+        "inputs": [],
+        "outputs": [
+         {
+          "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+          "amount": 5000000000
+         }
+        ],
+        "signature": "NO_SIGNATURE_BLOCK_REWARD",
+        "public_key": "NO_KEY_BLOCK_REWARD",
+        "timestamp": 1794614895,
+        "free_will_offering": 0,
+        "data_size_kb": 0,
+        "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+       }
+      ],
+      "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+      "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+      "difficulty": 16,
+      "nonce": 36,
+      "guard_matrix": "",
+      "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "uncle_miner": "NONE"
+     },
+     "verdict": "sound",
+     "rules_asked": true,
+     "transactions_error": "",
+     "proof_alone": true,
+     "store_tried": true,
+     "stored": true
+    },
+    "roll_back": null,
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 12,
+     "tip_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+     "total_work": "448",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 45000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 13,
+     "coin_set_digest": "f0c85579fb324391b4338c924951f036f0469407bec67915bf599b59613eaa4a",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 12,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch is taken off",
+    "offer": null,
+    "roll_back": {
+     "to_height": 3,
+     "removed": [
+      "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+      "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+      "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+      "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+      "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+      "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+      "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+      "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+      "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486"
+     ]
+    },
+    "put_back": null,
+    "measure": null,
+    "after": {
+     "height": 3,
+     "tip_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "total_work": "304",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 4,
+     "coin_set_digest": "11494c2a3cc886790f6dcfdb185aefb1c4abeaf81d6d419c4c3d23fac7a85494",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": [
+      "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4_0",
+      "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303_0",
+      "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053_0",
+      "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6_0",
+      "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4_0",
+      "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6_0",
+      "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148_0",
+      "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740_0",
+      "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1_0"
+     ]
+    }
+   },
+   {
+    "note": "and ours is put back",
+    "offer": null,
+    "roll_back": null,
+    "put_back": {
+     "ancestor_height": 3,
+     "blocks": [
+      {
+       "version": 1,
+       "current_height": 4,
+       "timestamp": 1794614580,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614580,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+       "block_hash": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+       "difficulty": 16,
+       "nonce": 30,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 5,
+       "timestamp": 1794614625,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614625,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+       "block_hash": "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 6,
+       "timestamp": 1794614670,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614670,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "2767eccdb912044cf808481f35675d1eb7c859d36dae90650b347d734c5cf188",
+       "block_hash": "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+       "difficulty": 16,
+       "nonce": 29,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614715,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614715,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "d4f4b233fbc096ba0d658ed8936393771a3f481a458d39228162f062e8ff5ed3",
+       "block_hash": "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+       "difficulty": 16,
+       "nonce": 0,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614760,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614760,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "3d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff7225517574340458",
+       "block_hash": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614805,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614805,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+       "block_hash": "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+       "difficulty": 16,
+       "nonce": 4,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614850,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614850,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc"
+        }
+       ],
+       "prev_hash": "a1532f0c2fbaae3d4d7ff7ec6bfeb66fe255ed762eec6e0baff3027e97c90d70",
+       "block_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+       "difficulty": 16,
+       "nonce": 66,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ]
+    },
+    "measure": null,
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 10,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 4,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 5,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 6,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 7,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 8,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc",
+       "age": 9,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch against the work of ours. It parts from ours below block 4, so its blocks 7 to 10 are checked with its own block 4 as the key, and its blocks 11 and 12 with its own block 8",
+    "offer": null,
+    "roll_back": null,
+    "put_back": null,
+    "measure": {
+     "ancestor_height": 3,
+     "ancestor_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "peer_tip_height": 12,
+     "work_to_beat": "112",
+     "batch_size": 0,
+     "served": [
+      {
+       "version": 1,
+       "current_height": 4,
+       "timestamp": 1794614575,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614575,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+       "block_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "difficulty": 16,
+       "nonce": 18,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 5,
+       "timestamp": 1794614615,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614615,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "block_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "difficulty": 16,
+       "nonce": 7,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 6,
+       "timestamp": 1794614655,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614655,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "block_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "difficulty": 16,
+       "nonce": 2,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ],
+     "work": "128",
+     "beats": true
+    },
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the same with far more to beat, so that every block is measured",
+    "offer": null,
+    "roll_back": null,
+    "put_back": null,
+    "measure": {
+     "ancestor_height": 3,
+     "ancestor_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "peer_tip_height": 12,
+     "work_to_beat": "1267650600228229401496703205376",
+     "batch_size": 0,
+     "served": [
+      {
+       "version": 1,
+       "current_height": 4,
+       "timestamp": 1794614575,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614575,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+       "block_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "difficulty": 16,
+       "nonce": 18,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 5,
+       "timestamp": 1794614615,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614615,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "block_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "difficulty": 16,
+       "nonce": 7,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 6,
+       "timestamp": 1794614655,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614655,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "block_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "difficulty": 16,
+       "nonce": 2,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ],
+     "work": "144",
+     "beats": false
+    },
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the first block of the other branch is given another identifier: nothing is counted",
+    "offer": null,
+    "roll_back": null,
+    "put_back": null,
+    "measure": {
+     "ancestor_height": 3,
+     "ancestor_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+     "peer_tip_height": 12,
+     "work_to_beat": "1267650600228229401496703205376",
+     "batch_size": 0,
+     "served": [
+      {
+       "version": 1,
+       "current_height": 4,
+       "timestamp": 1794614575,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614575,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+       "block_hash": "abababababababababababababababababababababababababababababababab",
+       "difficulty": 16,
+       "nonce": 18,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 5,
+       "timestamp": 1794614615,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614615,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "block_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "difficulty": 16,
+       "nonce": 7,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 6,
+       "timestamp": 1794614655,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614655,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "block_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "difficulty": 16,
+       "nonce": 2,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ],
+     "work": "0",
+     "beats": false
+    },
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the other branch from block 7 on, offered as standing on its own block 6, while the node holds our block 4. The key for block 7 is a block at or below the one said to be shared, so the node takes its own block 4, which is not the block these were mined with",
+    "offer": null,
+    "roll_back": null,
+    "put_back": null,
+    "measure": {
+     "ancestor_height": 6,
+     "ancestor_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+     "peer_tip_height": 12,
+     "work_to_beat": "1267650600228229401496703205376",
+     "batch_size": 0,
+     "served": [
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ],
+     "work": "0",
+     "beats": false
+    },
+    "after": {
+     "height": 10,
+     "tip_hash": "8a4308d47c88df8e148b3377c81c59184bd6a0ad458bbbb7aee381884cc008d5",
+     "total_work": "416",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 50000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 11,
+     "coin_set_digest": "ffe658bf8d30582aef66ed922fd8fbec19e20e75eccbb1ad71e6b68c300d6b42",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "blocks 4 to 6 of the other branch are put in place of ours",
+    "offer": null,
+    "roll_back": null,
+    "put_back": {
+     "ancestor_height": 3,
+     "blocks": [
+      {
+       "version": 1,
+       "current_height": 4,
+       "timestamp": 1794614575,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614575,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "23f5ecf1ba624eb1d62cded6d7ee33e27d6d211f8b5c8f4880e3246081c990c4",
+       "block_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "difficulty": 16,
+       "nonce": 18,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 5,
+       "timestamp": 1794614615,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614615,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+       "block_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "difficulty": 16,
+       "nonce": 7,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 6,
+       "timestamp": 1794614655,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614655,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "10b748af6079aa5436707b894c8e39210701f75e98f07079b2fd6b801f0c4ff5",
+       "block_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "difficulty": 16,
+       "nonce": 2,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ]
+    },
+    "measure": null,
+    "after": {
+     "height": 6,
+     "tip_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+     "total_work": "352",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 7,
+     "coin_set_digest": "545def0c330e32daad0dd95033bed2279de5bdfbf5b50dc24c345664d68b6083",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H4_a9df7db1078ad0a4e91b95ed0bf82321b5d1126e35662318dfd38a308e9801c6_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 4,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H5_6644b019e7abd26868802f4baec22edbf5b43e710b04ccb763730589420064c4_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 5,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H6_f9d858889378e462437131a7f7ac6afdd954949ac2ea7c786e832cece27cd0e6_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 6,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": [
+      "TX_COINBASE_H10_f330f4786ef55c5f8cb25b140f9e5d99528468d510f4c803fab1aa620816fa2a_0",
+      "TX_COINBASE_H4_417ae6cb5b505d3b3f229652e0115eb8d102fc36176ed7e66a1d786d0843e44c_0",
+      "TX_COINBASE_H5_65672787adfac3abca2c6c4347e3cc333fde7d7c61b5fb94a0c6449db0dbf053_0",
+      "TX_COINBASE_H6_06c2649ab78b1d044db5e139a612f57f985aad8327a96f871eac49187bb85ad5_0",
+      "TX_COINBASE_H7_27f60030c55c98f8a774d479d10bba4ad67d3de3250c57630fc9369e27298c52_0",
+      "TX_COINBASE_H8_d7c2a02e88806565fa03e135310e165672fc18a46eb98146092ead3f04a92bf8_0",
+      "TX_COINBASE_H9_21cda26e7bdeb6caf9d8f199866fa6fbc7ef33da29cb45019f576970b99224fe_0"
+     ]
+    }
+   },
+   {
+    "note": "now the node holds the other branch's block 4, and the same blocks prove their work",
+    "offer": null,
+    "roll_back": null,
+    "put_back": null,
+    "measure": {
+     "ancestor_height": 6,
+     "ancestor_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+     "peer_tip_height": 12,
+     "work_to_beat": "1267650600228229401496703205376",
+     "batch_size": 0,
+     "served": [
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ],
+     "work": "96",
+     "beats": false
+    },
+    "after": {
+     "height": 6,
+     "tip_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+     "total_work": "352",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 15000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 7,
+     "coin_set_digest": "545def0c330e32daad0dd95033bed2279de5bdfbf5b50dc24c345664d68b6083",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [],
+     "coins_removed": []
+    }
+   },
+   {
+    "note": "the rest of the other branch is stored on top: blocks 7 to 12, each judged by the store with the key block the chain then holds",
+    "offer": null,
+    "roll_back": null,
+    "put_back": {
+     "ancestor_height": 6,
+     "blocks": [
+      {
+       "version": 1,
+       "current_height": 7,
+       "timestamp": 1794614695,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614695,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "ded99162fcff1677ccb3afd9feb1eb3ea4d4d7b5fd53a566a00187b9f9b2e8ca",
+       "block_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 8,
+       "timestamp": 1794614735,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614735,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "27757f2fb92506f0870816bc84effce08a5066b72cfa64c57ba5e457f5dcfc85",
+       "block_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "difficulty": 16,
+       "nonce": 21,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 9,
+       "timestamp": 1794614775,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614775,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+       "block_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "difficulty": 16,
+       "nonce": 5,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 10,
+       "timestamp": 1794614815,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614815,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "b900dd4f3ffbe3d028673273369d7d4b46aa811fd57ad31adf1fbc0b047616f9",
+       "block_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "difficulty": 16,
+       "nonce": 28,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 11,
+       "timestamp": 1794614855,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614855,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "08158709aad55b9f3a13a96b0587ff8228fa777d0dd1aa71cd60c104df35fc33",
+       "block_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "difficulty": 16,
+       "nonce": 25,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      },
+      {
+       "version": 1,
+       "current_height": 12,
+       "timestamp": 1794614895,
+       "transactions": [
+        {
+         "version": 1,
+         "tx_id": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053",
+         "inputs": [],
+         "outputs": [
+          {
+           "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+           "amount": 5000000000
+          }
+         ],
+         "signature": "NO_SIGNATURE_BLOCK_REWARD",
+         "public_key": "NO_KEY_BLOCK_REWARD",
+         "timestamp": 1794614895,
+         "free_will_offering": 0,
+         "data_size_kb": 0,
+         "witness": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b"
+        }
+       ],
+       "prev_hash": "d6ca7c157f4dbcf9d478a79ef753d25c3f30e4a6e1d54c801279487d49ddd49a",
+       "block_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+       "difficulty": 16,
+       "nonce": 36,
+       "guard_matrix": "",
+       "uncle_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+       "uncle_miner": "NONE"
+      }
+     ]
+    },
+    "measure": null,
+    "after": {
+     "height": 12,
+     "tip_hash": "ee937173aa705b2a1ba5b8a6b6c7aec78bdd258fabe3494d08eff4f36bc87486",
+     "total_work": "448",
+     "vault_units": 0,
+     "set_aside_units": 0,
+     "balances": {
+      "CVN_55b255da6a9986f38d1c06ce4fdadc753ebe36d44c532fdc": 15000000000,
+      "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b": 45000000000,
+      "NOBODY": 0
+     },
+     "coin_count": 13,
+     "coin_set_digest": "f0c85579fb324391b4338c924951f036f0469407bec67915bf599b59613eaa4a",
+     "next_difficulty": [
+      {
+       "seconds_after": 1,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 45,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 359,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 360,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 539,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 540,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1079,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 1080,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 5000,
+       "difficulty": 16
+      },
+      {
+       "seconds_after": 100000,
+       "difficulty": 16
+      }
+     ],
+     "coins_written": [
+      {
+       "key": "TX_COINBASE_H10_41daf523ecb9868e7e696a65d8f29e1fd8e31183d134e715610c0363e0620fb4_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 10,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H11_dd34e0ab82f67d2966f08efa6b78486142c38ec951981c09b7ccb2c736804303_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 11,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H12_5b005504cf3578ec31f4b0a012ea0eb6ff1f42bd77b033f4ba98264ed9028053_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 12,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H7_4a2b6b9f9adca7362dfbd613d71738e0a6212bd7626fd20bf295c7025689c148_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 7,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H8_6df75f4017d871406eb1331d18da21b8dac442ad1aeb595a672cc7661318a740_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 8,
+       "held_units": 0
+      },
+      {
+       "key": "TX_COINBASE_H9_a177df5bcbe99eb15800a965166cf6e8739fd6e376acdc57b7f3324f356ae4d1_0",
+       "amount_units": 5000000000,
+       "recipient": "CVN_96ecce3d989a93f3507b61ce8247a2cc4a8807245a26f85b",
+       "age": 9,
+       "held_units": 0
+      }
+     ],
+     "coins_removed": []
+    }
+   }
+  ],
+  "randomx": [
+   {
+    "key": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+    "input": "0100000000000092140a1c476fd5d2251421324dbcbfbc3b2e4169ae0787c6bedb4724dcd924ea24000000",
+    "hash": "15d65fec74649ecd0f1a7a02da61c946419dd5dfcbcbc46d427d0a8eda6f1a01"
+   },
+   {
+    "key": "0565f93e35e03532aa86da3339e8fe714d400810f28a80ea004d2b2919d0ebd8",
+    "input": "01000000000000f00ac4892fae71380c70a4b4b63c86be5dc69999c30be7acc683a6f2e908725219000000",
+    "hash": "d0c947ecabba68cd12d67956c87e35c4c1a4072bd2e571aa86a9899c2f498c0b"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "0100000000000011997ae05e27b356217fec32170bc0c6d4a596487355d2ea64e10b9b395d1ceb05000000",
+    "hash": "1cc87f23e3f0b113c1dee335238929a1e0e78c460cacb38c73d462538307db06"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "010000000000001bbd8987d5a55c4a4973a190dbd2bb25e1a0e208bf3603858c8ca80c90957a9107000000",
+    "hash": "2c51568376ad59f729fc437678abdf686a8caa41a2e1eb7122fc4e9f8d8fb10d"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "0100000000000041dd9ba23ec520b1c468f5511b414f44fd96e2ad8a542fc311fdf076401788ea12000000",
+    "hash": "30c98516031b65867492d64db3e85565e2d9de341ff3d28537bbea85c7ffcc05"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "010000000000005250f13efd815d59f1c35adbecd55ae041af77ea80f8ed7f2607f998bd1a001102000000",
+    "hash": "1357e7ed56b053f0217868f588663d4995bc9f12dc342c251b4f313a56180600"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "010000000000006a69ad9da975159560d6ae0b927e8c39ff0bcb483ac1186d4051ebf85c10eff808000000",
+    "hash": "b3f37eb3067996593460aabb76795e08a6cb38306bf3d549cd7c397c794c4b0d"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "01000000000000906a1827978c4d825fa7c70b12fd2be3fb0ce973625d1ca8b154edc73a6174d931000000",
+    "hash": "b779aa9e88edd006e6c9e9d6595d11f739dfd524a752932dd92b1809387cd40a"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "01000000000000ac1e3ac724dc44c1664673c57ba51bd7fae47b40be3d44f8e9f74c18180eed381e000000",
+    "hash": "61ab0558b79b07e39a1e26cf91006746083c4f3ad1479235c81097d50c1b2305"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "01000000000000d46c3c8b568944b62b8dde0f0428181376f26bc82ab10d37f02371a6ebccf1cb1d000000",
+    "hash": "6ea4f1d933508e3eeb6c5e944caf79f4813bf33e7066a7af53283ae0ee8aac0e"
+   },
+   {
+    "key": "4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01",
+    "input": "01000000000000e104e0a6e0e413a2b90c082d74594e9c1114060410038866d7ca9f642538038924000000",
+    "hash": "fdbafa54216b0ca3c83e845c61f0bc7d2ad552820b4cccbca94854e6abae9600"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "01000000000000084195c8d36d5b9e19669a2137921b168c42984622157fadc7c6ab3452930d4042000000",
+    "hash": "858f7f888bee42b9a07239127b437cea5f773050079eb76de0e7c9ca98701d04"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "010000000000002e1244d7b2ea19bae4a441b4b48b44bf10bdb8794a72fc46850276630e9610a004000000",
+    "hash": "ecfa7e13c9b3432cea67a7cda15b617941d4929911d3d50f83c76d626213cf0a"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "0100000000000031672652d956408a08a138491f9c486cb391c2c39d62326b341497aa6d83b76e1c000000",
+    "hash": "7b3c857a7858a2a82e0f8ef4846e26e17926ae3cf22f390d5c588b1ec2402a22"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "010000000000003bbf03d5a768338a71746b5c593fa208bcae3e443b26de324aeeb4a8955b5e6f15000000",
+    "hash": "58ffdc544783c366694db4ec6d0dbbd022cb9f8d9ba2378945225403e5d6f70e"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "010000000000003d1369450a034ff6f06550c1b03ad9fd1fb483cedf8b53ff722551757434045800000000",
+    "hash": "11d5c2a6858649c969bde2486ac87a026178f5e8107fee4a5394101735198801"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "01000000000000516c350a58acb3110c79e272c7a7f56b4e8bc4b448764ffbfb7ee3713b60b68e05000000",
+    "hash": "a7a2946ab0117882b2191cdbe687b42c1fc4b165bc355e5609222cdd886f8205"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "010000000000005ced11aa7bfa621e1f1f83e3962e8815a7a253d40e1871b1eab418873c08d6a805000000",
+    "hash": "2568fc843b47921d5f9fd269d0e22bd6634f28b8ff79881c4630fea5ff07f334"
+   },
+   {
+    "key": "73dac34d9758a9850c3cec2c01a4a9b8d087f4c94b75636a28626972cad93fd7",
+    "input": "01000000000000f55722096503a388633da8f25b2fcab8c83ffd3c05ae8ea2a9aac69235d1d0d105000000",
+    "hash": "eec7541fc6094d76d6f87161b062db96219a91a6569108d2004c77c8031429c0"
+   },
+   {
+    "key": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+    "input": "0100000000000031672652d956408a08a138491f9c486cb391c2c39d62326b341497aa6d83b76e1c000000",
+    "hash": "c459149b1cbf8e794c3aaf72ed3e4662a58c3af8bf9b5c635394fc7a6b3e4506"
+   },
+   {
+    "key": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+    "input": "010000000000003bbf03d5a768338a71746b5c593fa208bcae3e443b26de324aeeb4a8955b5e6f15000000",
+    "hash": "72da262e538aecbd9a4aa930713e7676d96e676ab44154eb383ac03917fe1d03"
+   },
+   {
+    "key": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+    "input": "010000000000005ced11aa7bfa621e1f1f83e3962e8815a7a253d40e1871b1eab418873c08d6a805000000",
+    "hash": "857da04c64a9a71e7b68932fbcc5d60424072729e3524903f022b58713905c09"
+   },
+   {
+    "key": "8d00c77ffe77c7cfa900e5e6282e153cb6dba4a92931d14c7674336e316f5e7b",
+    "input": "01000000000000f55722096503a388633da8f25b2fcab8c83ffd3c05ae8ea2a9aac69235d1d0d105000000",
+    "hash": "b2721c0c16dfe6e3de4039c194459c91f987f1b8d8179318b414e95bbbe1b304"
+   },
+   {
+    "key": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+    "input": "0100000000000092140a1c476fd5d2251421324dbcbfbc3b2e4169ae0787c6bedb4724dcd924ea24000000",
+    "hash": "40b331e8fd592a05f4923dc86e39cad230df273b2ea4c64d99ebfe5fdc710610"
+   },
+   {
+    "key": "a104c5c048979fa19dd41ba5f9b0d919fab82dbf48c3498eeded17cc42e85384",
+    "input": "01000000000000f00ac4892fae71380c70a4b4b63c86be5dc69999c30be7acc683a6f2e908725219000000",
+    "hash": "fe67613227f71f2d535011efdf0f7698e1f7fc0d4bc41aa804584c5acda40f90"
+   },
+   {
+    "key": "abababababababababababababababababababababababababababababababab",
+    "input": "0100000000000031672652d956408a08a138491f9c486cb391c2c39d62326b341497aa6d83b76e1c000000",
+    "hash": "6ffed055290d024f67bc7b917ff15bb8f6e268010d9b16840f990bd7da5e8145"
+   },
+   {
+    "key": "abababababababababababababababababababababababababababababababab",
+    "input": "010000000000003bbf03d5a768338a71746b5c593fa208bcae3e443b26de324aeeb4a8955b5e6f15000000",
+    "hash": "a31a101bf20d74a2b22e6dccf235693c21ae7e2bda2ee8a85d53be088913c9a4"
+   },
+   {
+    "key": "abababababababababababababababababababababababababababababababab",
+    "input": "010000000000005ced11aa7bfa621e1f1f83e3962e8815a7a253d40e1871b1eab418873c08d6a805000000",
+    "hash": "7ae3d5e4de5ca00692f54c25acb3f2e73bbf6034c54326248b3272c48c544d6a"
+   },
+   {
+    "key": "abababababababababababababababababababababababababababababababab",
+    "input": "01000000000000f55722096503a388633da8f25b2fcab8c83ffd3c05ae8ea2a9aac69235d1d0d105000000",
+    "hash": "6c93b3d61455590f0f42cde1abd380f8f823a4af05471fe4f37fa7d90aac5d07"
+   }
+  ]
+ }
+}
