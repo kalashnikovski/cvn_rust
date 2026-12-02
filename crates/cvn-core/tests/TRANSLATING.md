@@ -1,6 +1,6 @@
 # Translating the Go program's tests
 
-The Go program (`E:\cvn_node\node`) has 629 tests. This says how one of them
+The Go program (`E:\cvn_node`) has 644 tests. This says how one of them
 is carried over to the Rust rules, so that every translated test is made the
 same way. `go_amount\main.rs` is the worked example: read it before writing.
 

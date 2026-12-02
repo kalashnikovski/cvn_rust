@@ -146,6 +146,8 @@ dependencies = [
  "getrandom 0.3.4",
  "netdev",
  "quick-xml",
+ "serde_json",
+ "sha2",
  "thiserror",
  "ureq",
 ]

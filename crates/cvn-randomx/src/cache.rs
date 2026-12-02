@@ -13,12 +13,12 @@ use crate::blake::{Generator, blake2b_512};
 use crate::superscalar::{Program, ProgramError};
 
 /// The size of the memory, in blocks of 1,024 bytes: 256 MiB.
-const MEMORY_KIB: u32 = 262_144;
+pub const MEMORY_KIB: u32 = 262_144;
 /// How many passes Argon2 makes over the memory.
-const PASSES: u32 = 3;
+pub const PASSES: u32 = 3;
 /// How many times an item reads from the memory, and so how many programs
 /// there are.
-const CACHE_ACCESSES: usize = 8;
+pub const CACHE_ACCESSES: usize = 8;
 /// How many 64-byte lines the memory holds, less one: a mask for a line's
 /// number.
 const LINE_MASK: u64 = (MEMORY_KIB as u64 * 1024 / 64) - 1;

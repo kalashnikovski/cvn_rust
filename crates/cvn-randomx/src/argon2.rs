@@ -9,6 +9,8 @@ use crate::blake::{blake2b_512, blake2b_512_of};
 
 /// How many 64-bit words one block of memory holds (1,024 bytes).
 pub const BLOCK_WORDS: usize = 128;
+/// How many lanes the memory is filled in: one.
+pub const LANES: u32 = 1;
 /// Argon2 works through its memory in four parts on each pass.
 const SYNC_POINTS: u32 = 4;
 /// The version of Argon2: 1.3.
@@ -97,7 +99,7 @@ fn compress(out: &mut [u64], first: &[u64; BLOCK_WORDS], second: &[u64; BLOCK_WO
 /// Fills `memory_kib` blocks of 1,024 bytes from a key and a salt, in
 /// `passes` passes, and returns them as 64-bit words: 128 to a block.
 pub fn fill(key: &[u8], salt: &[u8], passes: u32, memory_kib: u32) -> Vec<u64> {
-    let lanes = 1u32;
+    let lanes = LANES;
     let length = |bytes: &[u8]| (bytes.len() as u32).to_le_bytes();
     let start = blake2b_512_of(&[
         &lanes.to_le_bytes(),

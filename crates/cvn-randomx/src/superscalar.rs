@@ -21,7 +21,7 @@
 use crate::blake::Generator;
 
 /// How many cycles of the modelled processor a program should keep busy.
-const LATENCY: i32 = 170;
+pub const LATENCY: i32 = 170;
 /// How many cycles the model keeps track of.
 const CYCLE_MAP_SIZE: i32 = LATENCY + 4;
 /// How many cycles ahead the generator looks for a free register.

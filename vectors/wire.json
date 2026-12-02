@@ -1,0 +1,3674 @@
+{
+ "about": "A message between nodes: frames, signatures, what the reader makes of a stream, and how the room for large messages is counted.",
+ "network": "devnet",
+ "made_from_commit": "d8f13c2ade20e349bcf70eab2d0bc6b09afa8188",
+ "answers": {
+  "address_keys": [
+   {
+    "host": "203.0.113.9",
+    "key": "203.0.113.9"
+   },
+   {
+    "host": "::ffff:203.0.113.9",
+    "key": "203.0.113.9"
+   },
+   {
+    "host": "0:0:0:0:0:ffff:203.0.113.9",
+    "key": "203.0.113.9"
+   },
+   {
+    "host": "0:0:0:0:0:ffff:cb00:7109",
+    "key": "203.0.113.9"
+   },
+   {
+    "host": "2001:db8:1:2:3:4:5:6",
+    "key": "2001:db8:1:2::/64"
+   },
+   {
+    "host": "2001:db8:1:2::",
+    "key": "2001:db8:1:2::/64"
+   },
+   {
+    "host": "2001:db8:1:2:ffff:ffff:ffff:ffff",
+    "key": "2001:db8:1:2::/64"
+   },
+   {
+    "host": "2001:DB8:1:2::9",
+    "key": "2001:db8:1:2::/64"
+   },
+   {
+    "host": "2001:db8:1:3::9",
+    "key": "2001:db8:1:3::/64"
+   },
+   {
+    "host": "::1",
+    "key": "::/64"
+   },
+   {
+    "host": "::",
+    "key": "::/64"
+   },
+   {
+    "host": "fe80::1",
+    "key": "fe80::/64"
+   },
+   {
+    "host": "fe80::1%eth0",
+    "key": "fe80::1%eth0"
+   },
+   {
+    "host": "127.0.0.1",
+    "key": "127.0.0.1"
+   },
+   {
+    "host": "0.0.0.0",
+    "key": "0.0.0.0"
+   },
+   {
+    "host": "255.255.255.255",
+    "key": "255.255.255.255"
+   },
+   {
+    "host": "seed1.covenantstandard.online",
+    "key": "seed1.covenantstandard.online"
+   },
+   {
+    "host": "localhost",
+    "key": "localhost"
+   },
+   {
+    "host": "",
+    "key": ""
+   },
+   {
+    "host": " 203.0.113.9",
+    "key": " 203.0.113.9"
+   },
+   {
+    "host": "203.0.113.9 ",
+    "key": "203.0.113.9 "
+   },
+   {
+    "host": "203.0.113.09",
+    "key": "203.0.113.09"
+   },
+   {
+    "host": "203.0.113",
+    "key": "203.0.113"
+   },
+   {
+    "host": "1.2.3.4.5",
+    "key": "1.2.3.4.5"
+   },
+   {
+    "host": "[::1]",
+    "key": "[::1]"
+   }
+  ],
+  "frames": [
+   {
+    "note": "a ping",
+    "network": "devnet",
+    "payload": [
+     {
+      "hex": "504545525f50494e473a68656c6c6f"
+     }
+    ],
+    "sent": true,
+    "frame_length": 51,
+    "signature": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92648",
+    "frame": "0000000fd7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92648504545525f50494e473a68656c6c6f",
+    "frame_sha256": "d2ec0caf8d3fc537ff0828ab3e1b722d2183d2e9043fd88e3d47d0308d5f8d88"
+   },
+   {
+    "note": "nothing at all",
+    "network": "devnet",
+    "payload": [
+     {}
+    ],
+    "sent": true,
+    "frame_length": 36,
+    "signature": "20b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+    "frame": "0000000020b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+    "frame_sha256": "e9d19721c1045043d7f8a52e458f21db004f29eaf02066fa9d608e2b5def5955"
+   },
+   {
+    "note": "a word and a colon",
+    "network": "devnet",
+    "payload": [
+     {
+      "hex": "424c4f434b5f42524f4144434153543a"
+     }
+    ],
+    "sent": true,
+    "frame_length": 52,
+    "signature": "367435a0aaeef4b972bef5b0be7948019d17692b5311e96a79fd193e6f6922b4",
+    "frame": "00000010367435a0aaeef4b972bef5b0be7948019d17692b5311e96a79fd193e6f6922b4424c4f434b5f42524f4144434153543a",
+    "frame_sha256": "17a10ed092799e18bb3d1d05144046d178e3a7db01f7f0534adf88ed6bbc35b8"
+   },
+   {
+    "note": "text that is not ASCII",
+    "network": "devnet",
+    "payload": [
+     {
+      "hex": "54585f42524f4144434153543a7b227769746e657373223a22636166c3a920e29883227d"
+     }
+    ],
+    "sent": true,
+    "frame_length": 72,
+    "signature": "0f4d788f7c503dedb3840fd2bde8155b97a6935c1a7068decb6403c64e45f7e0",
+    "frame": "000000240f4d788f7c503dedb3840fd2bde8155b97a6935c1a7068decb6403c64e45f7e054585f42524f4144434153543a7b227769746e657373223a22636166c3a920e29883227d",
+    "frame_sha256": "3c81dc32d21f6f02bd1100d3aac4c075f02659f39f52c1e215f4347847c2d6fe"
+   },
+   {
+    "note": "bytes that are not text",
+    "network": "devnet",
+    "payload": [
+     {
+      "hex": "000102fffe800a0d"
+     }
+    ],
+    "sent": true,
+    "frame_length": 44,
+    "signature": "d9c11ccc52373fd985e39dfd05dfa5dc43001ef9b5f168ce0891d06638ed7270",
+    "frame": "00000008d9c11ccc52373fd985e39dfd05dfa5dc43001ef9b5f168ce0891d06638ed7270000102fffe800a0d",
+    "frame_sha256": "0eefe38a88ccdbf5441fd4074461ab224f6228793762e30766192c7dc20e795e"
+   },
+   {
+    "note": "exactly the size that is not counted",
+    "network": "devnet",
+    "payload": [
+     {
+      "repeat": "62",
+      "count": 16384
+     }
+    ],
+    "sent": true,
+    "frame_length": 16420,
+    "signature": "9124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd",
+    "frame_sha256": "103897e99e19a5be51d0edddcfe853bcab6ea21311a7b19b41b24102cea63d1a"
+   },
+   {
+    "note": "one byte over the size that is not counted",
+    "network": "devnet",
+    "payload": [
+     {
+      "repeat": "63",
+      "count": 16385
+     }
+    ],
+    "sent": true,
+    "frame_length": 16421,
+    "signature": "26b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08",
+    "frame_sha256": "7239ce8d16cb1a86fc3dfdf816ddffd8a93330ac3ca1b0202649315639270ed5"
+   },
+   {
+    "note": "exactly the largest a node reads",
+    "network": "devnet",
+    "payload": [
+     {
+      "repeat": "64",
+      "count": 2097152
+     }
+    ],
+    "sent": true,
+    "frame_length": 2097188,
+    "signature": "31726cf250308d8e2036231806cc274ed40e6317545acb4a55480f74d69facd4",
+    "frame_sha256": "07693b55a526717db58c289d130f1ede730031dd55fb664263ffa850acfb6f72"
+   },
+   {
+    "note": "one byte more than a node reads",
+    "network": "devnet",
+    "payload": [
+     {
+      "repeat": "65",
+      "count": 2097153
+     }
+    ],
+    "sent": false,
+    "frame_length": 0
+   },
+   {
+    "note": "a ping",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "hex": "504545525f50494e473a68656c6c6f"
+     }
+    ],
+    "sent": true,
+    "frame_length": 51,
+    "signature": "3702a6f566ca72759ea447e963cbf75e92cad0be4f40693984fd0aeb54bc310c",
+    "frame": "0000000f3702a6f566ca72759ea447e963cbf75e92cad0be4f40693984fd0aeb54bc310c504545525f50494e473a68656c6c6f",
+    "frame_sha256": "13b0f5cc31e6bc1c6de4c97e6f5b6af4aaf2b2a8be833767b8bb1f9f9a6c61d7"
+   },
+   {
+    "note": "nothing at all",
+    "network": "cvn_testnet",
+    "payload": [
+     {}
+    ],
+    "sent": true,
+    "frame_length": 36,
+    "signature": "22868c6ed3574b213fd1342c210380e2f559fbb0333fed1b7650efc9d88ac69c",
+    "frame": "0000000022868c6ed3574b213fd1342c210380e2f559fbb0333fed1b7650efc9d88ac69c",
+    "frame_sha256": "8d7e74d9c47a4e2b6d498508504e070b08997b9c622f66792637b5e1c7d7267a"
+   },
+   {
+    "note": "a word and a colon",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "hex": "424c4f434b5f42524f4144434153543a"
+     }
+    ],
+    "sent": true,
+    "frame_length": 52,
+    "signature": "811c444eba0470d0055e78568329ed7d2340f643d74ba7e1cd7c6debae1df260",
+    "frame": "00000010811c444eba0470d0055e78568329ed7d2340f643d74ba7e1cd7c6debae1df260424c4f434b5f42524f4144434153543a",
+    "frame_sha256": "f43b53234f6f67035acace824f82982e53a62b5436504ea80fe90868bbde6286"
+   },
+   {
+    "note": "text that is not ASCII",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "hex": "54585f42524f4144434153543a7b227769746e657373223a22636166c3a920e29883227d"
+     }
+    ],
+    "sent": true,
+    "frame_length": 72,
+    "signature": "5e1c74f58f3064c69d90debc769319f1327b12a068abea15ce79e5eb07bcf3a4",
+    "frame": "000000245e1c74f58f3064c69d90debc769319f1327b12a068abea15ce79e5eb07bcf3a454585f42524f4144434153543a7b227769746e657373223a22636166c3a920e29883227d",
+    "frame_sha256": "f22fa1889754615202545ec727d692d5edd9343f298a4428b0b1c781fb65f1c5"
+   },
+   {
+    "note": "bytes that are not text",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "hex": "000102fffe800a0d"
+     }
+    ],
+    "sent": true,
+    "frame_length": 44,
+    "signature": "726f1fe15410ef8d92c7441c85b415134a52d9c48ff452fab1a1f8f9df768ca3",
+    "frame": "00000008726f1fe15410ef8d92c7441c85b415134a52d9c48ff452fab1a1f8f9df768ca3000102fffe800a0d",
+    "frame_sha256": "6a3e172728ca7b380b4c18d2f87e23063ce07f4bb023ca5c988a694a2b171bd5"
+   },
+   {
+    "note": "exactly the size that is not counted",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "repeat": "62",
+      "count": 16384
+     }
+    ],
+    "sent": true,
+    "frame_length": 16420,
+    "signature": "c9074023be5daee5f788d3c4ebd87ff310b875a9a82075aa8d816c9ffc2bcbf6",
+    "frame_sha256": "bf3f55d16c6418d354480aa57a19ab4b28aa5887f5e3505d89932cd2de5e1f96"
+   },
+   {
+    "note": "one byte over the size that is not counted",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "repeat": "63",
+      "count": 16385
+     }
+    ],
+    "sent": true,
+    "frame_length": 16421,
+    "signature": "cbb8e2fc7a8ca3ab5bc2b731845f24acaadb67a04f8ac485ad835a51bc675d86",
+    "frame_sha256": "8c797d05d3af322ddea957a3efb6cb230104156313240051f84e9099983243bb"
+   },
+   {
+    "note": "exactly the largest a node reads",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "repeat": "64",
+      "count": 2097152
+     }
+    ],
+    "sent": true,
+    "frame_length": 2097188,
+    "signature": "0635705233c247d53810f3919245dcf441a800318154db34aacc303f0290019d",
+    "frame_sha256": "edf3db16c9e7c41f30de6d72a00455e40fae5c4037f02aafd112f5f72af16ee7"
+   },
+   {
+    "note": "one byte more than a node reads",
+    "network": "cvn_testnet",
+    "payload": [
+     {
+      "repeat": "65",
+      "count": 2097153
+     }
+    ],
+    "sent": false,
+    "frame_length": 0
+   },
+   {
+    "note": "a ping under a key from the environment",
+    "network": "devnet",
+    "token": "another key, set by the owner",
+    "payload": [
+     {
+      "hex": "504545525f50494e473a68656c6c6f"
+     }
+    ],
+    "sent": true,
+    "frame_length": 51,
+    "signature": "596e60adfe53701ba61a18126ade43f6d422cead1782207e5693997091348486",
+    "frame": "0000000f596e60adfe53701ba61a18126ade43f6d422cead1782207e5693997091348486504545525f50494e473a68656c6c6f",
+    "frame_sha256": "a3535f918007426547c20c3be4931fe715ea57a8d91fc9653e4a06fa59779170"
+   },
+   {
+    "note": "a ping under a key from the environment that is one space",
+    "network": "devnet",
+    "token": " ",
+    "payload": [
+     {
+      "hex": "504545525f50494e473a68656c6c6f"
+     }
+    ],
+    "sent": true,
+    "frame_length": 51,
+    "signature": "db82ab62617cfd53b84bae7ebe0b2af45cf536c355916d65bd43403b1c2ab4d1",
+    "frame": "0000000fdb82ab62617cfd53b84bae7ebe0b2af45cf536c355916d65bd43403b1c2ab4d1504545525f50494e473a68656c6c6f",
+    "frame_sha256": "be659db9db014dbb34f101aba931e42dc338f06341aedb9e7573d7e99b3277b1"
+   }
+  ],
+  "limits": {
+   "default_read_timeout_seconds": 30,
+   "frame_counted_over_bytes": 16384,
+   "frame_read_piece_bytes": 32768,
+   "frames_without_room_at_most": 8,
+   "max_payload_frame_size": 2097152,
+   "newcomers_room_bytes": 8388608,
+   "seeds_room_bytes": 16777216,
+   "small_answer_bytes": 65536,
+   "stranger_share_bytes": 2097152,
+   "strangers_room_bytes": 16777216
+  },
+  "looks_like": [
+   {
+    "header": "47455420",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "504f5354",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "48454144",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "50555420",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "4f505449",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "434f4e4e",
+    "looks_like": "an HTTP request"
+   },
+   {
+    "header": "67657420",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "44454c45",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "50415443",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "5353482d",
+    "looks_like": "an SSH client"
+   },
+   {
+    "header": "53534820",
+    "looks_like": "an SSH client"
+   },
+   {
+    "header": "7373682d",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "5353582d",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "5353682d",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "53530000",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "5853482d",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "16000303",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "16030102",
+    "looks_like": "a TLS handshake"
+   },
+   {
+    "header": "16030300",
+    "looks_like": "a TLS handshake"
+   },
+   {
+    "header": "16020102",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "17030300",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "ffffffff",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "00200001",
+    "looks_like": "unknown"
+   },
+   {
+    "header": "43564e21",
+    "looks_like": "unknown"
+   }
+  ],
+  "networks": [
+   {
+    "name": "cvn_testnet",
+    "auth_key": "CVN_TESTNET_NODE_MESSAGE_KEY_COINS_HAVE_NO_VALUE_2026",
+    "gossip_port": 18080,
+    "sync_port": 18081
+   },
+   {
+    "name": "devnet",
+    "auth_key": "CVN_DEVNET_NODE_MESSAGE_KEY_NOT_FOR_REAL_VALUE_2026",
+    "gossip_port": 28080,
+    "sync_port": 28081
+   }
+  ],
+  "reads": [
+   {
+    "note": "one message and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two messages and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     },
+     {
+      "hex": "0000000cadb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50"
+     },
+     {
+      "hex": "504545525f4c4953543a5b5d"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 12,
+      "payload_sha256": "4449ec5a228ac1a94812882560a5e8d2c5e99d22f83ff9b5585d6005f5f3dfc8",
+      "signature": "adb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message with nothing in it",
+    "stream": [
+     {
+      "hex": "0000000020b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47"
+     },
+     {}
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 0,
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "20b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "nothing at all",
+    "stream": null,
+    "room": "none",
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two bytes of a length and then the end",
+    "stream": [
+     {
+      "hex": "0000"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and then the end",
+    "stream": [
+     {
+      "hex": "0000000e"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and half a signature",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 16
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length, a signature and no payload",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a payload cut short",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "hex": "504545525f5049"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length one over the limit",
+    "stream": [
+     {
+      "hex": "00200001"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 2097153 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "the largest length there is",
+    "stream": [
+     {
+      "hex": "ffffffff"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 4294967295 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web browser",
+    "stream": [
+     {
+      "hex": "474554202f20485454502f312e310d0a486f73743a206578616d706c650d0a0d0a"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1195725856 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web form",
+    "stream": [
+     {
+      "hex": "504f5354202f7375626d697420485454502f312e310d0a0d0a"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1347375956 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a secure connection",
+    "stream": [
+     {
+      "hex": "1603010200010001fc0303"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 369295618 bytes is over the limit",
+      "looks_like": "a TLS handshake",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a remote shell",
+    "stream": [
+     {
+      "hex": "5353482d322e302d4f70656e5353485f392e360d0a"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1397966893 bytes is over the limit",
+      "looks_like": "an SSH client",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size that is not counted",
+    "stream": [
+     {
+      "hex": "000040009124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd"
+     },
+     {
+      "repeat": "62",
+      "count": 16384
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16384,
+      "payload_sha256": "e33f24140499430b048f6600af4f41f3ccb0cb766d9f7661124cf8ba4b827523",
+      "signature": "9124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size that is not counted",
+    "stream": [
+     {
+      "hex": "0000400126b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08"
+     },
+     {
+      "repeat": "63",
+      "count": 16385
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16385,
+      "payload_sha256": "a142b971371571f24ce0bdbb0fd0a4f66a09432ff884e1088120f8030a211b3b",
+      "signature": "26b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size a short answer may have",
+    "stream": [
+     {
+      "hex": "00010000bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741"
+     },
+     {
+      "repeat": "73",
+      "count": 65536
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 65536,
+      "payload_sha256": "e4916bd20ed29191e46063f402ec709e1a8ca9151dcedab878b75485fd90f16d",
+      "signature": "bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size a short answer may have",
+    "stream": [
+     {
+      "hex": "0001000158600d6846f743d3a0cd5a013d460a8e075419355821008ced8d7dcad53c23ab"
+     },
+     {
+      "repeat": "74",
+      "count": 65537
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 65537,
+      "payload_sha256": "66cbd9fb49fe5cf7f3c0865879fb04472d5bf003df38b930389f77d65782bd2c",
+      "signature": "58600d6846f743d3a0cd5a013d460a8e075419355821008ced8d7dcad53c23ab",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of the largest size",
+    "stream": [
+     {
+      "hex": "0020000031726cf250308d8e2036231806cc274ed40e6317545acb4a55480f74d69facd4"
+     },
+     {
+      "repeat": "64",
+      "count": 2097152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 2097152,
+      "payload_sha256": "74f67726cae446e21e6c25e6b545cc1d39de1c6fd01bcdb7fe37b1062d6105f0",
+      "signature": "31726cf250308d8e2036231806cc274ed40e6317545acb4a55480f74d69facd4",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message cut short half-way",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 32768
+     }
+    ],
+    "room": "none",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "one message and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two messages and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     },
+     {
+      "hex": "0000000cadb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50"
+     },
+     {
+      "hex": "504545525f4c4953543a5b5d"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 12,
+      "payload_sha256": "4449ec5a228ac1a94812882560a5e8d2c5e99d22f83ff9b5585d6005f5f3dfc8",
+      "signature": "adb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message with nothing in it",
+    "stream": [
+     {
+      "hex": "0000000020b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47"
+     },
+     {}
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 0,
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "20b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "nothing at all",
+    "stream": null,
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two bytes of a length and then the end",
+    "stream": [
+     {
+      "hex": "0000"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and then the end",
+    "stream": [
+     {
+      "hex": "0000000e"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and half a signature",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 16
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length, a signature and no payload",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a payload cut short",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "hex": "504545525f5049"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length one over the limit",
+    "stream": [
+     {
+      "hex": "00200001"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 2097153 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "the largest length there is",
+    "stream": [
+     {
+      "hex": "ffffffff"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 4294967295 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web browser",
+    "stream": [
+     {
+      "hex": "474554202f20485454502f312e310d0a486f73743a206578616d706c650d0a0d0a"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1195725856 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web form",
+    "stream": [
+     {
+      "hex": "504f5354202f7375626d697420485454502f312e310d0a0d0a"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1347375956 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a secure connection",
+    "stream": [
+     {
+      "hex": "1603010200010001fc0303"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 369295618 bytes is over the limit",
+      "looks_like": "a TLS handshake",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a remote shell",
+    "stream": [
+     {
+      "hex": "5353482d322e302d4f70656e5353485f392e360d0a"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1397966893 bytes is over the limit",
+      "looks_like": "an SSH client",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size that is not counted",
+    "stream": [
+     {
+      "hex": "000040009124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd"
+     },
+     {
+      "repeat": "62",
+      "count": 16384
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16384,
+      "payload_sha256": "e33f24140499430b048f6600af4f41f3ccb0cb766d9f7661124cf8ba4b827523",
+      "signature": "9124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size that is not counted",
+    "stream": [
+     {
+      "hex": "0000400126b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08"
+     },
+     {
+      "repeat": "63",
+      "count": 16385
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16385,
+      "payload_sha256": "a142b971371571f24ce0bdbb0fd0a4f66a09432ff884e1088120f8030a211b3b",
+      "signature": "26b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size a short answer may have",
+    "stream": [
+     {
+      "hex": "00010000bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741"
+     },
+     {
+      "repeat": "73",
+      "count": 65536
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 65536,
+      "payload_sha256": "e4916bd20ed29191e46063f402ec709e1a8ca9151dcedab878b75485fd90f16d",
+      "signature": "bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size a short answer may have",
+    "stream": [
+     {
+      "hex": "0001000158600d6846f743d3a0cd5a013d460a8e075419355821008ced8d7dcad53c23ab"
+     },
+     {
+      "repeat": "74",
+      "count": 65537
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of the largest size",
+    "stream": [
+     {
+      "hex": "0020000031726cf250308d8e2036231806cc274ed40e6317545acb4a55480f74d69facd4"
+     },
+     {
+      "repeat": "64",
+      "count": 2097152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message cut short half-way",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 32768
+     }
+    ],
+    "room": "small answer",
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "one message and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two messages and then the end",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     },
+     {
+      "hex": "0000000cadb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50"
+     },
+     {
+      "hex": "504545525f4c4953543a5b5d"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 12,
+      "payload_sha256": "4449ec5a228ac1a94812882560a5e8d2c5e99d22f83ff9b5585d6005f5f3dfc8",
+      "signature": "adb9fb192ba771d149fe4d6d8bef6428109831ed2c1f1fee312bb0ecdbe4fb50",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message with nothing in it",
+    "stream": [
+     {
+      "hex": "0000000020b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47"
+     },
+     {}
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 0,
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "20b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "nothing at all",
+    "stream": null,
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "two bytes of a length and then the end",
+    "stream": [
+     {
+      "hex": "0000"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and then the end",
+    "stream": [
+     {
+      "hex": "0000000e"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length and half a signature",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 16
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length, a signature and no payload",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a payload cut short",
+    "stream": [
+     {
+      "hex": "0000000e"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "hex": "504545525f5049"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a length one over the limit",
+    "stream": [
+     {
+      "hex": "00200001"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 2097153 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "the largest length there is",
+    "stream": [
+     {
+      "hex": "ffffffff"
+     },
+     {
+      "repeat": "07",
+      "count": 40
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 4294967295 bytes is over the limit",
+      "looks_like": "unknown",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web browser",
+    "stream": [
+     {
+      "hex": "474554202f20485454502f312e310d0a486f73743a206578616d706c650d0a0d0a"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1195725856 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a web form",
+    "stream": [
+     {
+      "hex": "504f5354202f7375626d697420485454502f312e310d0a0d0a"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1347375956 bytes is over the limit",
+      "looks_like": "an HTTP request",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a secure connection",
+    "stream": [
+     {
+      "hex": "1603010200010001fc0303"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 369295618 bytes is over the limit",
+      "looks_like": "a TLS handshake",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a remote shell",
+    "stream": [
+     {
+      "hex": "5353482d322e302d4f70656e5353485f392e360d0a"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "too large",
+      "error": "a frame of 1397966893 bytes is over the limit",
+      "looks_like": "an SSH client",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size that is not counted",
+    "stream": [
+     {
+      "hex": "000040009124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd"
+     },
+     {
+      "repeat": "62",
+      "count": 16384
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16384,
+      "payload_sha256": "e33f24140499430b048f6600af4f41f3ccb0cb766d9f7661124cf8ba4b827523",
+      "signature": "9124febd3ce170658b13e75901e8ce15626f25a9ab0c9503d72b2e9d31460efd",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size that is not counted",
+    "stream": [
+     {
+      "hex": "0000400126b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08"
+     },
+     {
+      "repeat": "63",
+      "count": 16385
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 16385,
+      "payload_sha256": "a142b971371571f24ce0bdbb0fd0a4f66a09432ff884e1088120f8030a211b3b",
+      "signature": "26b389bdc89ce0a872f5ceeed5514c6f1ca396a6950861324158904e13601d08",
+      "held": 16385,
+      "room_held": 16385
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of exactly the size a short answer may have",
+    "stream": [
+     {
+      "hex": "00010000bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741"
+     },
+     {
+      "repeat": "73",
+      "count": 65536
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 65536,
+      "payload_sha256": "e4916bd20ed29191e46063f402ec709e1a8ca9151dcedab878b75485fd90f16d",
+      "signature": "bd916e711a155bddf20da0e9fa90957b48178b536044b39c987a7ea80d8ea741",
+      "held": 65536,
+      "room_held": 65536
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message one byte over the size a short answer may have",
+    "stream": [
+     {
+      "hex": "0001000158600d6846f743d3a0cd5a013d460a8e075419355821008ced8d7dcad53c23ab"
+     },
+     {
+      "repeat": "74",
+      "count": 65537
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 65537,
+      "payload_sha256": "66cbd9fb49fe5cf7f3c0865879fb04472d5bf003df38b930389f77d65782bd2c",
+      "signature": "58600d6846f743d3a0cd5a013d460a8e075419355821008ced8d7dcad53c23ab",
+      "held": 65537,
+      "room_held": 65537
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a message of the largest size",
+    "stream": [
+     {
+      "hex": "0020000031726cf250308d8e2036231806cc274ed40e6317545acb4a55480f74d69facd4"
+     },
+     {
+      "repeat": "64",
+      "count": 2097152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message cut short half-way",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 32768
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message into a room of nought",
+    "stream": [
+     {
+      "hex": "0000c0001253def96b9a60fd6d84c5c108a32eaa5f88bb468ec3d0c9e617b4c81bc5ff24"
+     },
+     {
+      "repeat": "6e",
+      "count": 49152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message one byte larger than the room",
+    "stream": [
+     {
+      "hex": "0000c0005afeda3888a479542bb1f21084cb053a1938cce1e826fb61257448788f1677eb"
+     },
+     {
+      "repeat": "6f",
+      "count": 49152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 49151,
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message that fits exactly",
+    "stream": [
+     {
+      "hex": "0000c000f9178f05078bb1ac8f88460447cab4949bb0a626ec01322b685c6a04f88c232a"
+     },
+     {
+      "repeat": "70",
+      "count": 49152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 49152,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 49152,
+      "payload_sha256": "a88eee9810069365dd194773be7b86f5764396a5dc6737e3e5fd84d4d4ed2b46",
+      "signature": "f9178f05078bb1ac8f88460447cab4949bb0a626ec01322b685c6a04f88c232a",
+      "held": 49152,
+      "room_held": 49152
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message into a room with seven bytes held",
+    "stream": [
+     {
+      "hex": "0000c000dbdc081179e8f1ff61b97cc936b8fc296ad0e6723bf1dcfc115379586fa2ed1d"
+     },
+     {
+      "repeat": "71",
+      "count": 49152
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 49158,
+    "room_held_before": 7,
+    "results": [
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 7
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 7
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 7
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message cut short, with five bytes held before",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 32768
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "room_held_before": 5,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 5
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message of which nothing arrives",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     }
+    ],
+    "room": "room",
+    "room_most": 1048576,
+    "results": [
+     {
+      "outcome": "cut short",
+      "error": "unexpected EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message that finds no room and ends before the rest of it",
+    "stream": [
+     {
+      "hex": "00010000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 32768
+     }
+    ],
+    "room": "room",
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "a large message that finds no room part-way and ends before the rest of it",
+    "stream": [
+     {
+      "hex": "00020000"
+     },
+     {
+      "repeat": "07",
+      "count": 32
+     },
+     {
+      "repeat": "68",
+      "count": 81920
+     }
+    ],
+    "room": "room",
+    "room_most": 49152,
+    "results": [
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "three large messages, each given back before the next",
+    "stream": [
+     {
+      "hex": "00009c4065a59b4e0c09ef2c38da4456e076e6024c6604ed152e0134fdfcd35bede910f9"
+     },
+     {
+      "repeat": "78",
+      "count": 40000
+     },
+     {
+      "hex": "00009c409d7f4be5c2edca60b3c363b5ae90aea7b45bade77be5eb38f3cf79d3978996d0"
+     },
+     {
+      "repeat": "79",
+      "count": 40000
+     },
+     {
+      "hex": "00009c408c24bb8b3e7cc2a9c0780811ed6a1514c597c6c7b8e9848c93ca13cec5e030ff"
+     },
+     {
+      "repeat": "7a",
+      "count": 40000
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 100000,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 40000,
+      "payload_sha256": "6285332e3072b27e5b095c5c7d6e37eadd201220eb14694f9d2d0177c25a64ae",
+      "signature": "65a59b4e0c09ef2c38da4456e076e6024c6604ed152e0134fdfcd35bede910f9",
+      "held": 40000,
+      "room_held": 40000
+     },
+     {
+      "outcome": "read",
+      "payload_length": 40000,
+      "payload_sha256": "c2e483bbc594902778591384aafc389a3e20d1f2e7f68b099283c0eb99beb03a",
+      "signature": "9d7f4be5c2edca60b3c363b5ae90aea7b45bade77be5eb38f3cf79d3978996d0",
+      "held": 40000,
+      "room_held": 40000
+     },
+     {
+      "outcome": "read",
+      "payload_length": 40000,
+      "payload_sha256": "85636c10921bbe75fc1142ffec6089e2dbe4eab50da6e02a02c7a50947dc3319",
+      "signature": "8c24bb8b3e7cc2a9c0780811ed6a1514c597c6c7b8e9848c93ca13cec5e030ff",
+      "held": 40000,
+      "room_held": 40000
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   },
+   {
+    "note": "three large messages, none given back",
+    "stream": [
+     {
+      "hex": "00009c4065a59b4e0c09ef2c38da4456e076e6024c6604ed152e0134fdfcd35bede910f9"
+     },
+     {
+      "repeat": "78",
+      "count": 40000
+     },
+     {
+      "hex": "00009c409d7f4be5c2edca60b3c363b5ae90aea7b45bade77be5eb38f3cf79d3978996d0"
+     },
+     {
+      "repeat": "79",
+      "count": 40000
+     },
+     {
+      "hex": "00009c408c24bb8b3e7cc2a9c0780811ed6a1514c597c6c7b8e9848c93ca13cec5e030ff"
+     },
+     {
+      "repeat": "7a",
+      "count": 40000
+     },
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "room_most": 100000,
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 40000,
+      "payload_sha256": "6285332e3072b27e5b095c5c7d6e37eadd201220eb14694f9d2d0177c25a64ae",
+      "signature": "65a59b4e0c09ef2c38da4456e076e6024c6604ed152e0134fdfcd35bede910f9",
+      "held": 40000,
+      "room_held": 40000
+     },
+     {
+      "outcome": "read",
+      "payload_length": 40000,
+      "payload_sha256": "c2e483bbc594902778591384aafc389a3e20d1f2e7f68b099283c0eb99beb03a",
+      "signature": "9d7f4be5c2edca60b3c363b5ae90aea7b45bade77be5eb38f3cf79d3978996d0",
+      "held": 40000,
+      "room_held": 80000
+     },
+     {
+      "outcome": "no room",
+      "error": "no room for a message this large just now",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 80000
+     },
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 80000
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 80000
+     }
+    ],
+    "given_back": false
+   },
+   {
+    "note": "a small message into a room of nought",
+    "stream": [
+     {
+      "hex": "0000000ecf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc"
+     },
+     {
+      "hex": "504545525f50494e473a6e657874"
+     }
+    ],
+    "room": "room",
+    "results": [
+     {
+      "outcome": "read",
+      "payload_length": 14,
+      "payload_sha256": "388c32538e654c1cc3d2b47a581747bbe48beaa4ffa7a18612ff73ca42b002f1",
+      "signature": "cf8e07060fb95564638656e3c059d2ad22b8b1604b22ef8fccf58cfa2edafacc",
+      "held": 0,
+      "room_held": 0
+     },
+     {
+      "outcome": "end",
+      "error": "EOF",
+      "payload_length": 0,
+      "held": 0,
+      "room_held": 0
+     }
+    ],
+    "given_back": true
+   }
+  ],
+  "rooms": [
+   {
+    "note": "a room as a whole",
+    "most": 100,
+    "share": 0,
+    "newcomers_most": 0,
+    "steps": [
+     {
+      "do": "take",
+      "bytes": 60,
+      "taken": true,
+      "held": 60,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 40,
+      "taken": true,
+      "held": 100,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 1,
+      "taken": false,
+      "held": 100,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give",
+      "bytes": 30,
+      "taken": false,
+      "held": 70,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 31,
+      "taken": false,
+      "held": 70,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 30,
+      "taken": true,
+      "held": 100,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give",
+      "bytes": 1000,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 10,
+      "taken": true,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give",
+      "bytes": 0,
+      "taken": false,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give",
+      "bytes": -5,
+      "taken": false,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": -1,
+      "taken": false,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 0,
+      "taken": true,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 90,
+      "taken": true,
+      "held": 100,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 1,
+      "taken": false,
+      "held": 100,
+      "newcomers_held": 0,
+      "by_address": {}
+     }
+    ]
+   },
+   {
+    "note": "a room shared out among addresses",
+    "most": 1000,
+    "share": 300,
+    "newcomers_most": 500,
+    "steps": [
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 200,
+      "taken": true,
+      "held": 200,
+      "newcomers_held": 200,
+      "by_address": {
+       "a": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 100,
+      "taken": true,
+      "held": 300,
+      "newcomers_held": 300,
+      "by_address": {
+       "a": 300
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 300,
+      "newcomers_held": 300,
+      "by_address": {
+       "a": 300
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "b",
+      "newcomer": true,
+      "bytes": 200,
+      "taken": true,
+      "held": 500,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 300,
+       "b": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "c",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 500,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 300,
+       "b": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "c",
+      "bytes": 300,
+      "taken": true,
+      "held": 800,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 300,
+       "b": 200,
+       "c": 300
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "d",
+      "bytes": 200,
+      "taken": true,
+      "held": 1000,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 300,
+       "b": 200,
+       "c": 300,
+       "d": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "d",
+      "bytes": 1,
+      "taken": false,
+      "held": 1000,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 300,
+       "b": 200,
+       "c": 300,
+       "d": 200
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 150,
+      "taken": false,
+      "held": 850,
+      "newcomers_held": 350,
+      "by_address": {
+       "a": 150,
+       "b": 200,
+       "c": 300,
+       "d": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "c",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 850,
+      "newcomers_held": 350,
+      "by_address": {
+       "a": 150,
+       "b": 200,
+       "c": 300,
+       "d": 200
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "e",
+      "newcomer": true,
+      "bytes": 150,
+      "taken": true,
+      "held": 1000,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 150,
+       "b": 200,
+       "c": 300,
+       "d": 200,
+       "e": 150
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "e",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 1000,
+      "newcomers_held": 500,
+      "by_address": {
+       "a": 150,
+       "b": 200,
+       "c": 300,
+       "d": 200,
+       "e": 150
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 1000,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {
+       "b": 200,
+       "c": 300,
+       "d": 200,
+       "e": 150
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "b",
+      "bytes": 200,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {
+       "c": 300,
+       "d": 200,
+       "e": 150
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "c",
+      "bytes": 300,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {
+       "d": 200,
+       "e": 150
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "d",
+      "bytes": 200,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {
+       "e": 150
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "e",
+      "newcomer": true,
+      "bytes": 150,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give_for",
+      "key": "c",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give_for",
+      "key": "nobody",
+      "newcomer": true,
+      "bytes": 5,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give_for",
+      "key": "b",
+      "newcomer": true,
+      "bytes": 0,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give_for",
+      "key": "b",
+      "newcomer": true,
+      "bytes": -3,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take_for",
+      "key": "f",
+      "newcomer": true,
+      "bytes": -1,
+      "taken": false,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take_for",
+      "key": "f",
+      "newcomer": true,
+      "bytes": 0,
+      "taken": true,
+      "held": 0,
+      "newcomers_held": 0,
+      "by_address": {
+       "f": 0
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "f",
+      "bytes": 300,
+      "taken": true,
+      "held": 300,
+      "newcomers_held": 0,
+      "by_address": {
+       "f": 300
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "f",
+      "bytes": 1,
+      "taken": false,
+      "held": 300,
+      "newcomers_held": 0,
+      "by_address": {
+       "f": 300
+      }
+     }
+    ]
+   },
+   {
+    "note": "the room for strangers, as the program has it",
+    "most": 16777216,
+    "share": 2097152,
+    "newcomers_most": 8388608,
+    "steps": [
+     {
+      "do": "take_for",
+      "key": "203.0.113.1",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": true,
+      "held": 2097152,
+      "newcomers_held": 2097152,
+      "by_address": {
+       "203.0.113.1": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.1",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 2097152,
+      "newcomers_held": 2097152,
+      "by_address": {
+       "203.0.113.1": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.2",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": true,
+      "held": 4194304,
+      "newcomers_held": 4194304,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.3",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": true,
+      "held": 6291456,
+      "newcomers_held": 6291456,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.4",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": true,
+      "held": 8388608,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.5",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 8388608,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.6",
+      "bytes": 2097152,
+      "taken": true,
+      "held": 10485760,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.7",
+      "bytes": 2097152,
+      "taken": true,
+      "held": 12582912,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.8",
+      "bytes": 2097152,
+      "taken": true,
+      "held": 14680064,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152,
+       "203.0.113.8": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.9",
+      "bytes": 2097152,
+      "taken": true,
+      "held": 16777216,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152,
+       "203.0.113.8": 2097152,
+       "203.0.113.9": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.10",
+      "bytes": 1,
+      "taken": false,
+      "held": 16777216,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.1": 2097152,
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152,
+       "203.0.113.8": 2097152,
+       "203.0.113.9": 2097152
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "203.0.113.1",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": false,
+      "held": 14680064,
+      "newcomers_held": 6291456,
+      "by_address": {
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152,
+       "203.0.113.8": 2097152,
+       "203.0.113.9": 2097152
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "203.0.113.5",
+      "newcomer": true,
+      "bytes": 2097152,
+      "taken": true,
+      "held": 16777216,
+      "newcomers_held": 8388608,
+      "by_address": {
+       "203.0.113.2": 2097152,
+       "203.0.113.3": 2097152,
+       "203.0.113.4": 2097152,
+       "203.0.113.5": 2097152,
+       "203.0.113.6": 2097152,
+       "203.0.113.7": 2097152,
+       "203.0.113.8": 2097152,
+       "203.0.113.9": 2097152
+      }
+     }
+    ]
+   },
+   {
+    "note": "counts so large that they wrap round",
+    "most": 100,
+    "share": 50,
+    "newcomers_most": 60,
+    "steps": [
+     {
+      "do": "take",
+      "bytes": 10,
+      "taken": true,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take",
+      "bytes": 9223372036854775807,
+      "taken": true,
+      "held": -9223372036854775799,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "give",
+      "bytes": 9223372036854775807,
+      "taken": false,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     },
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": true,
+      "held": 11,
+      "newcomers_held": 1,
+      "by_address": {
+       "a": 1
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 9223372036854775807,
+      "taken": true,
+      "held": -9223372036854775798,
+      "newcomers_held": -9223372036854775808,
+      "by_address": {
+       "a": -9223372036854775808
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 9223372036854775807,
+      "taken": false,
+      "held": 11,
+      "newcomers_held": 1,
+      "by_address": {
+       "a": 1
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 1,
+      "taken": false,
+      "held": 10,
+      "newcomers_held": 0,
+      "by_address": {}
+     }
+    ]
+   },
+   {
+    "note": "a room with no shares, used through the shared door",
+    "most": 100,
+    "share": 0,
+    "newcomers_most": 0,
+    "steps": [
+     {
+      "do": "take_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 60,
+      "taken": true,
+      "held": 60,
+      "newcomers_held": 60,
+      "by_address": {
+       "a": 60
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "b",
+      "newcomer": true,
+      "bytes": 40,
+      "taken": true,
+      "held": 100,
+      "newcomers_held": 100,
+      "by_address": {
+       "a": 60,
+       "b": 40
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "c",
+      "bytes": 1,
+      "taken": false,
+      "held": 100,
+      "newcomers_held": 100,
+      "by_address": {
+       "a": 60,
+       "b": 40
+      }
+     },
+     {
+      "do": "give_for",
+      "key": "a",
+      "newcomer": true,
+      "bytes": 60,
+      "taken": false,
+      "held": 40,
+      "newcomers_held": 40,
+      "by_address": {
+       "b": 40
+      }
+     },
+     {
+      "do": "take_for",
+      "key": "c",
+      "newcomer": true,
+      "bytes": 60,
+      "taken": true,
+      "held": 100,
+      "newcomers_held": 100,
+      "by_address": {
+       "b": 40,
+       "c": 60
+      }
+     }
+    ]
+   }
+  ],
+  "verified": [
+   {
+    "note": "the signature itself",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92648",
+    "good": true
+   },
+   {
+    "note": "its last bit changed",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92649",
+    "good": false
+   },
+   {
+    "note": "its first bit changed",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "57ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92648",
+    "good": false
+   },
+   {
+    "note": "its last byte left off",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da926",
+    "good": false
+   },
+   {
+    "note": "a byte added",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da9264800",
+    "good": false
+   },
+   {
+    "note": "no signature",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "",
+    "good": false
+   },
+   {
+    "note": "32 bytes of nought",
+    "payload": "504545525f50494e473a68656c6c6f",
+    "mac": "0000000000000000000000000000000000000000000000000000000000000000",
+    "good": false
+   },
+   {
+    "note": "the signature of another payload",
+    "payload": "504545525f50494e473a68656c6c70",
+    "mac": "d7ca270177424e5b0b9a4c2f1badc234543721f7e98ba8ba7c2f3ef87da92648",
+    "good": false
+   },
+   {
+    "note": "the signature of nothing, on nothing",
+    "payload": "",
+    "mac": "20b939ba334c1e9db3a1c92b8682f551bb776902e1b767f3753f07a3b36fcf47",
+    "good": true
+   }
+  ]
+ }
+}

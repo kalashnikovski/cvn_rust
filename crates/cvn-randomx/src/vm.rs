@@ -18,11 +18,11 @@ use crate::superscalar::reciprocal;
 /// The size of the scratchpad, in bytes.
 pub const SCRATCHPAD_SIZE: usize = 2_097_152;
 /// How many instructions a program holds.
-const PROGRAM_SIZE: usize = 256;
+pub const PROGRAM_SIZE: usize = 256;
 /// How many times a program is run.
-const PROGRAM_ITERATIONS: usize = 2048;
+pub const PROGRAM_ITERATIONS: usize = 2048;
 /// How many programs a hash runs.
-const PROGRAM_COUNT: usize = 8;
+pub const PROGRAM_COUNT: usize = 8;
 /// The bytes a program is made from: 128 of settings, 8 for an instruction.
 const PROGRAM_BYTES: usize = 16 * 8 + PROGRAM_SIZE * 8;
 

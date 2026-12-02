@@ -82,6 +82,18 @@ pub fn work_value(hash: &[u8; 32]) -> String {
     hex_lower(&reversed(hash))
 }
 
+/// The target as mining software expects it in a job: the largest
+/// acceptable value of the top eight bytes of the work, lowest byte first.
+/// It is (2^64 - 1) divided by the difficulty, rounded down; a difficulty
+/// below one counts as one.
+///
+/// This is the short form of the rule. A node judges a block by all 256
+/// bits (`target_hex`).
+pub fn job_target_hex(difficulty: i64) -> String {
+    let difficulty = u64::try_from(difficulty).unwrap_or(0).max(1);
+    hex_lower(&(u64::MAX / difficulty).to_le_bytes())
+}
+
 /// The work value of an input under a key, as a node checks one. An empty
 /// key or an empty input is given no answer at all.
 pub fn checked_work_value(engine: &dyn RandomX, key: &[u8], input: &[u8]) -> Option<String> {

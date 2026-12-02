@@ -142,6 +142,180 @@ Not the same, on purpose, and on Nikola's word:
 - The sentence the owner reads when nothing is forwarded gives both
   reasons, UPnP's and the fallback's, where the Go program's gives one.
 
+## What a message on the wire must match
+
+This is the first part where a difference would part two nodes at once: a
+Rust node and a Go node on one network read each other's messages. A frame
+the other cannot read is dropped, and counted against whoever sent it.
+
+The same as the Go program, byte for byte:
+
+- **The frame.** Four bytes of length, highest first; 32 bytes of
+  signature; the payload. A payload of more than 2,097,152 bytes is not
+  written and not read.
+- **The signature.** HMAC with SHA-256 over the payload alone, with the
+  network's message key: one for the development network and one for the
+  CVN Testnet, both written in the program. The setting
+  `CVN_NETWORK_AUTH_TOKEN` gives a node another key, as in the Go program:
+  whatever bytes the setting holds, valid text or not.
+- **The two ports of each network**: 28080 and 28081 on the development
+  network, 18080 and 18081 on the CVN Testnet.
+
+The same as the Go program, answer for answer:
+
+- **What reading says when a stream ends or lies.** "EOF" where a message
+  would begin, "unexpected EOF" inside one, a refusal that names the length
+  when the first four bytes state more than the limit, and a guess at what
+  sent them (a web request, a TLS handshake, an SSH client).
+- **Room for large messages.** A message of 16,384 bytes or less takes no
+  room. A larger one takes room as its bytes arrive, 32 KiB at a time, and
+  gives it all back if it is cut short or finds no more. A message that
+  finds no room is taken off the connection and not kept, and the message
+  after it is read as usual.
+- **How the room is shared out.** 16 MiB for everyone but the seeds, of
+  which one address holds at most 2 MiB and addresses without a good
+  record hold at most 8 MiB between them; 16 MiB for the seeds; 64 KiB for
+  an answer that is always short.
+- **The name the limits keep for an address.** An IPv4 address is itself.
+  An IPv6 address is its first 64 bits, written with `/64` after it.
+- **The allowance of messages.** Fifty at once for one address, twenty
+  more each second, at most 16,384 addresses remembered, and one shared
+  allowance for every address that comes when the table is full.
+
+May differ: how the program waits for bytes. The Go program has a
+goroutine for each connection. The Rust code reads from anything that can
+be read, and what waits on a connection is decided with the piece that
+opens connections.
+
+## What the public pages promise
+
+The Go project publishes pages that state, as fact, what the program does.
+People outside write programs from them. The Rust program must do what the
+pages say, or the pages must change with it. A copy of each page that is
+held by a test is kept in `vectors\pages`, as it stood in the Go repository
+at commit `d8f13c2` (3 December 2026); when a page changes there, it is
+copied again. They were first copied at `4c47f2e`, and copied again the
+same night when both pages were mended after two reviewers had read them.
+
+No program code changed in the Go repository between the commit the answer
+files were made at (`beae5f9`) and that one: only tests, pages and scripts
+for rig systems. So the answer files are still right.
+
+What follows was drawn up from a note written for this port while those
+pages were made, and checked against the pages and the Go code. The note
+itself is not published.
+
+**`MINING_SOFTWARE.md`**, for authors of mining software. Held now, by
+seven tests translated from the Go program's own
+(`cvn-core\tests\mining_software_page.rs`,
+`cvn-randomx\tests\mining_software_page.rs`):
+
+- the block whose identifier is the key, at eight heights, on both
+  networks; a key every 1,920 blocks, trailing by 100;
+- the 43 bytes that are hashed: `0x01`, six bytes of nought, the 32-byte
+  identifier, and the nonce lowest byte first at byte 39;
+- the target in both forms: 64 hex digits of (2^256 - 1) divided by the
+  difficulty, and a job's 8 bytes, lowest first, of (2^64 - 1) divided by
+  the difficulty;
+- four hashes of blobs under two keys, each with its work value;
+- one job worked from start to finish: at difficulty 100, nonce 51 is the
+  first that meets the target and nonce 0 does not;
+- five hashes of the engine under CVN's settings and the same five under
+  RandomX's published settings, and the settings themselves.
+
+Still to be held, when the work server is ported:
+
+- the job a miner is sent, field by field: `blob`, `job_id`, `target`,
+  `algo`, `height`, `seed_hash` and no others, with `"algo":"rx/0"`,
+  `"extensions":["algo"]` and `"status":"OK"`;
+- the work ports, 18083 on the CVN Testnet and 28083 on the development
+  network;
+- the limits the page states in words: new work at least every 15 seconds,
+  the last eight jobs kept, lines of at most 16 KB, ten minutes of silence,
+  thirty answers without the work, and the text `low difficulty share`.
+
+The page also says these in words, and no test holds them in either
+program. A miner written from the page breaks if the Rust work server
+differs in any of them:
+
+- a node that mines for itself hands out work on `127.0.0.1`, unless it
+  is started with `--mining-listen ADDRESS`;
+- a miner on another machine, at a pool or at such a node, is held to 32
+  connections for one internet address and 2,000 in all, and an address
+  that sends 100 answers without the work within ten minutes is refused
+  for ten minutes;
+- the login is the address, with anything after a `.` or a `+` dropped; a
+  login that is not an address closes the connection; one connection mines
+  for one address; a miner has 30 seconds to log in;
+- a node that is catching up with the network, or whose newest block is
+  dated ahead of its clock, sends no work, and answers a login with
+  `the node is not ready to hand out work yet` and closes the connection;
+- `getjob` asked more than once a second is given the last job again;
+- the nonce handed in is 8 hex digits in the order they sit in the blob,
+  and `result` is not read;
+- the answers `unknown or expired job`, `malformed nonce`, `stale job: ...`
+  and `block rejected`; `keepalived` is answered with
+  `{"status":"KEEPALIVED"}`;
+- the further answers `log in with a CVN wallet address: ...`,
+  `this connection is already logged in as ...`, `log in first`,
+  `no work available` and `unknown method`;
+- on a pool: `stale job: the pool is waiting for the network`,
+  `stale job: the pool's division has changed`, `duplicate share`,
+  `malformed job`, `the pool could not check this share` and
+  `the pool could not record this share`; an answer to work the chain has
+  left behind is told so before its hash is checked, where a node that
+  mines for itself checks the hash first; and `OK` goes to every share
+  that meets the miner's own target, one that would have been a block and
+  was then refused included.
+
+The packages for rig systems (`deploy\rigs` in the Go repository) start
+the CVN edition of XMRig against the work server exactly as that page
+describes it, often with a worker's name after a dot in the address.
+
+**`SEED_HOSTS.md`**. Its table must list exactly the seeds the program
+has, each with a place and who runs it. Held now, by the Go program's test
+translated (`cvn-net\tests\seed_hosts_page.rs`): the Rust program's list is
+the page's six, and the development network has none of its own.
+The page also states what a seed is trusted with, read from the code and
+held by no test in either program. Each comes with a part of networking
+that is not ported yet, and must be the same there:
+
+- a seed is never refused by other nodes;
+- a private node connects to the seeds and is passed on to nobody, so a
+  seed sees its address; it also sends the blocks it finds up to the
+  seeds, so a seed can tell which address a block came from;
+- a private node's first download is settled once two different seeds hold
+  its chain, counted by machine;
+- a public node's is settled once one node that is not a seed holds the
+  same chain; a private node whose owner names another node with
+  `--connect` is settled by that node or by two seeds, whichever answers
+  first;
+- if no seed answers for a minute and a half, a private node connects to
+  the public nodes it knows of as well.
+
+**`EXCHANGE_GUIDE.md`** states, among much else, two things that look like
+faults and are how the Go program behaves, so they are kept:
+
+- the limit of 100 blocks on replacing a node's own blocks does not at
+  first cover blocks the node downloaded when it started;
+- a node that does not mine never drops a waiting transfer for its age.
+
+**`UPGRADES.md`** says of the program as it is: a node does not say which
+release it runs and does not learn what others run; a release does not
+count down to a rule's height; a node left behind by a rule change is told
+only in part. When a seed sends it a block it reads as breaking a rule, it
+says that it and the network may be reading the rules differently
+(`sayTrustedNodeDisagrees` in `peer_standing.go`). It does not name the
+release to install, and says nothing when a change only forbids something.
+The page also says, from the limit of 100 blocks and not from a trial,
+that a node which went on for more than 100 blocks under an old rule will
+usually not come back by itself, and that its log says so.
+
+**The explorer** is a separate Rust program that repeats the node's
+reward, vault and sweep rules. It asks a node for `/tip`, `/blockhash`,
+`/blocks/batch`, `/block` and `/addresses`. The Rust node must answer
+those in the same shapes.
+
 ## Odd things the Go program does
 
 Each of these is in the answer files, so the Rust program is held to it.
@@ -245,9 +419,33 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     records are gone, depends on which identifier is lower: the tie-break
     is asked before any record is read.
 
+31. A stream that ends straight after the four bytes of a length is called
+    the end ("EOF"), as if no message had begun. One that ends inside the
+    length, the signature or the payload is called cut short ("unexpected
+    EOF"). So is a large message of which nothing arrives. But a large
+    message that found no room, and ends before the rest of it has been
+    taken off the connection, is called the end again.
+32. The name the limits keep for an address is worked out only for an
+    address Go's own reader accepts. One written with a zone after it
+    (`fe80::1%eth0`) or with a nought in front of a number (`192.168.01.1`)
+    is kept as it is written. A neighbour on the same local network who
+    calls over IPv6 can come with such a zone, and is then counted under
+    its whole address and not its first 64 bits. Nodes that call across
+    the internet come without one.
+33. An address that takes nothing from the shared room is written into the
+    table of addresses all the same, with nought beside it, and stays
+    there until that address next gives something back. A connection
+    never takes nothing, so this has not been seen to happen in a node.
+
+34. The counts of room are 64-bit numbers that wrap round. A count taken
+    past the largest of them comes out far below nought, and room is then
+    given as if the room were empty. Nothing a node reads comes near: it
+    takes room 32 KiB at a time, and no message is over 2 MiB.
+
 Numbers 27 to 30 were found while porting storage, by reading the Go code,
 and are kept. Each is held by a translated Go test or one added beside
-them, not by an answer file.
+them, not by an answer file. Numbers 31 to 34 were found while porting a
+message on the wire, by asking the Go program, and are in `wire.json`.
 
 Numbers 14 to 19 were found while writing the Rust reader, by asking the Go
 program. They are in `transfers.json` and `blocks.json`. Numbers 20 to 24
@@ -280,6 +478,8 @@ where it came from, and `answers` holds the cases.
 | `branch_keys.json` | A chain mined with RandomX on which another branch parts below a key block, with the RandomX hashes the node asks for | 29 events, 29 hashes |
 | `randomx_cvn.json` | The RandomX engine stage by stage, with CVN's settings: the memory and programs made from four keys, items of the dataset, nine hashes with the registers after each of their eight programs, the AES routines, and arithmetic in the four rounding modes | 5 keys, 10 hashes, 19,248 sums |
 | `randomx_reference.json` | The same with RandomX's published settings; five of its ten hashes are RandomX's official test values | the same |
+| `wire.json` | A message between nodes: the two networks' keys and ports, the limits, frames as they are written, signatures checked, what the reader makes of 74 streams, guesses at what sent four bytes, five scripts of taking and giving room, and the names of 25 addresses | 709 answers |
+| `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
 A message whose bytes are not valid text cannot be written in a JSON file as
@@ -402,6 +602,14 @@ The RandomX answers, with CVN's settings and then with the published ones
     go test -tags answerkey -run TestWriteTheRandomXAnswers -count=1 ./internal/randomx/
     go test -tags "answerkey randomx_reference" -run TestWriteTheRandomXAnswers -count=1 ./internal/randomx/
 
+The answers about a message on the wire (a few seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheWireAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_wire_test.go`, built only when asked for by
+the same tag.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -441,8 +649,12 @@ Each needs cases before the part of the Rust program that does it is trusted.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
 - The wallet: recovery words, the saved key, backups.
-- Everything between nodes, the HTTP answers, the work server for mining
-  software, and the pool.
+- Everything between nodes beyond the frame itself: what the messages say,
+  who is refused, how a block travels. Also the HTTP answers, the work
+  server for mining software, and the pool.
+- A connection closed after eight large messages in a row found no room.
+  The figure is ported; the place that counts is the part that serves a
+  connection, which is not.
 - Anything that depends on several things happening at once.
 
 ## Checked so far
@@ -453,6 +665,11 @@ against them is in `PORTING.md`.
 - The answer files were written twice from the same code and came out the
   same, byte for byte, all fourteen of them. Adding the two new ones left
   the twelve earlier ones as they were, to the byte.
+- `wire.json` was written twice from the same code, at the Go commit
+  `d8f13c2`, and came out the same, byte for byte. It was first written at
+  `4c47f2e`. Eight cases were added after faults put into the Rust code on
+  purpose went unseen, and a script of counts that wrap after a reviewer's
+  pass; every earlier answer is in the new file unchanged.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken
   off and put back, the script checks that the coins are what they were
