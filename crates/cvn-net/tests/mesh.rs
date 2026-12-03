@@ -202,6 +202,11 @@ impl Node for TestNode {
             .expect("the list")
             .push((address.to_string(), listed.to_vec()));
     }
+    fn is_trusted_address(&self, _address: &str) -> bool {
+        false
+    }
+    fn remember_reachable_peer(&self, _address: &str) {}
+    fn forget_cached_peer(&self, _address: &str) {}
 }
 
 fn mesh_of(node: TestNode, seeds: Vec<String>, name: &str) -> Arc<Mesh<TestNode>> {

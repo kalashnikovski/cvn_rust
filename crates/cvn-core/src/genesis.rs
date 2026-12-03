@@ -11,7 +11,9 @@
 //! it started.
 
 use crate::amount::Amount;
-use crate::bitcoin::{BitcoinHeaderError, parse_bitcoin_header};
+use crate::bitcoin::{
+    BITCOIN_ANCHOR_EASIEST_BITS, BitcoinHeaderError, parse_bitcoin_header_with_limit,
+};
 use crate::block::{EMPTY_UNCLE_HASH, EMPTY_UNCLE_MINER, block_hash};
 use crate::difficulty::BITCOIN_CLOCK_ALLOWANCE;
 use crate::economics::{REWARD_PUBLIC_KEY_MARKER, REWARD_SIGNATURE_MARKER};
@@ -39,7 +41,19 @@ impl Network {
     /// Makes a checked Bitcoin header this network's anchor: it fixes the
     /// anchor's hash and dates the first block.
     pub fn use_anchor_header(&mut self, header_hex: &str) -> Result<(), AnchorError> {
-        let (hash, timestamp) = parse_bitcoin_header(header_hex)?;
+        self.use_anchor_header_with_limit(header_hex, BITCOIN_ANCHOR_EASIEST_BITS)
+    }
+
+    /// The same with the easiest target a header may state given by the
+    /// caller. Every network uses `BITCOIN_ANCHOR_EASIEST_BITS`; another
+    /// figure is for tests that follow a small Bitcoin of their own, as
+    /// the Go program's tests do by changing `bitcoinAnchorEasiestBits`.
+    pub fn use_anchor_header_with_limit(
+        &mut self,
+        header_hex: &str,
+        easiest_bits: u32,
+    ) -> Result<(), AnchorError> {
+        let (hash, timestamp) = parse_bitcoin_header_with_limit(header_hex, easiest_bits)?;
         if self.anchor.not_before > 0 && timestamp < self.anchor.not_before {
             return Err(AnchorError::BeforeTheAnnouncement {
                 height: self.anchor.bitcoin_height,

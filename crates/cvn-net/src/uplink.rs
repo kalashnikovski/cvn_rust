@@ -1,0 +1,520 @@
+//! The connections a node opens and keeps.
+//!
+//! A node behind a home router can open connections out, but nobody can
+//! connect in to it unless ports are forwarded. So every node keeps one
+//! long-lived connection open to each seed and public node it knows of,
+//! and asks the far end to push new blocks and transfers back down it.
+//! Because the node opened the connection itself, its router lets the
+//! answers through.
+//!
+//! The same connection is used the other way too: a node sends its own
+//! blocks and transfers up it, and answers the far end's questions about
+//! its chain down it, and down no other.
+//!
+//! This is the Go program's `relay_uplink.go`. None of it is a rule of the
+//! chain. The table of who is called and when is handed the moment; the
+//! connections wait in real time.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use cvn_core::difficulty::is_heartbeat_height;
+use cvn_core::wire::{decode_block_from_peer, decode_transfer_from_peer};
+
+use crate::chain::Node;
+use crate::hosts::{listed_peer_address, split_host_port};
+use crate::known::read_peer_list;
+use crate::mesh::{MAX_PEER_MAP_CAPACITY, Mesh, Said, locked, wire_block_passes_the_first_look};
+use crate::private::list_asks_not_to_be_listed;
+use crate::relay::{parent_to_ask_for, tip_announcement};
+use crate::room::{RoomShare, RoomTaker, address_key};
+use crate::talk::{
+    Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, CHAIN_ASK, FEATURE_ANNOUNCE,
+    FEATURES_SAID, PEER_LIST, RELAY_ACK, RELAY_FEATURES, RELAY_SUBSCRIBE, TX_BROADCAST, body_of,
+    holds, trimmed,
+};
+use crate::wire::{FrameError, read_frame_within};
+
+/// How many connections a node keeps open to other nodes.
+pub const MAX_UPLINKS: usize = 8;
+/// How often a hello goes up each of them.
+pub const UPLINK_PING_EVERY: Duration = Duration::from_secs(15);
+/// How long a whole message may take to come down one.
+pub const UPLINK_READ_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long a node that could not be called is left alone.
+pub const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(120);
+/// The same wait for a seed, or a node this node's owner named. Such a
+/// node is known to accept connections, so one that could not be reached is
+/// down for the moment, or this node's own line is.
+pub const RETRY_A_SEED: Duration = Duration::from_secs(20);
+/// How long a node another node named is kept as one to call.
+pub const CANDIDATE_KEPT_FOR: Duration = Duration::from_secs(600);
+/// How often a node looks whether it should open more connections.
+pub const UPLINKS_LOOKED_AT_EVERY: Duration = Duration::from_secs(10);
+/// How long opening one may take.
+pub const CALL_TO_OPEN_WITHIN: Duration = Duration::from_secs(3);
+/// How long a node that sent a block with false work is not called again:
+/// as long as it is shut out.
+pub const BAD_WORK_KEEPS_AWAY: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+struct Tables {
+    /// An address -> whether its far end has said it will push blocks.
+    open: HashMap<String, bool>,
+    /// An address -> the moment before which it is not called again.
+    retry_not_until: HashMap<String, Instant>,
+    /// Addresses that turned out to be this node itself.
+    selves: HashSet<String>,
+    /// Public nodes learned of from other nodes' lists, each with when.
+    candidates: HashMap<String, Instant>,
+}
+
+/// Which nodes this node keeps a connection open to, and which it leaves
+/// alone for a while.
+#[derive(Default)]
+pub struct Uplinks {
+    tables: Mutex<Tables>,
+    /// Whether the owner has been told that a live feed of blocks is open.
+    feed_announced: AtomicBool,
+}
+
+impl Uplinks {
+    pub fn new() -> Self {
+        Uplinks::default()
+    }
+
+    fn tables(&self) -> MutexGuard<'_, Tables> {
+        self.tables.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How long a node that could not be called is left alone.
+    pub fn retry_wait(trusted: bool) -> Duration {
+        if trusted {
+            RETRY_A_SEED
+        } else {
+            RETRY_AFTER_FAILURE
+        }
+    }
+
+    /// How many nodes are pushing blocks to this one.
+    pub fn live_count(&self) -> usize {
+        self.tables().open.values().filter(|live| **live).count()
+    }
+
+    /// The addresses a connection is open to, or being opened to.
+    pub fn open(&self) -> Vec<String> {
+        let mut open: Vec<String> = self.tables().open.keys().cloned().collect();
+        open.sort();
+        open
+    }
+
+    /// The nodes learned of from other nodes' lists.
+    pub fn candidates(&self) -> Vec<String> {
+        let mut candidates: Vec<String> = self.tables().candidates.keys().cloned().collect();
+        candidates.sort();
+        candidates
+    }
+
+    /// The moment before which an address is not called again, if one is
+    /// noted.
+    pub fn retry_not_until(&self, address: &str) -> Option<Instant> {
+        self.tables().retry_not_until.get(address).copied()
+    }
+
+    /// Whether an address turned out to be this node itself.
+    pub fn is_self(&self, address: &str) -> bool {
+        self.tables().selves.contains(address)
+    }
+
+    /// One look at whom to open a connection to. `wanted` is the seeds, the
+    /// nodes remembered and the nodes heard from, in that order; the nodes
+    /// learned of from lists in the last ten minutes are added after them.
+    /// Each address this gives is noted as open, and the caller opens it.
+    ///
+    /// Passed over: this node itself, an address already open, one this
+    /// node may not call (which is not noted as having failed, so that it
+    /// is called at once should the seeds go quiet), one still left alone
+    /// after a failure, and one that is shut out. At most
+    /// [`MAX_UPLINKS`] are open at once.
+    ///
+    /// (The Go program takes the nodes learned of from lists in whatever
+    /// order its table gives them; here they come in the order of their
+    /// names.)
+    pub fn to_open(
+        &self,
+        wanted: &[String],
+        may_call: impl Fn(&str) -> bool,
+        is_refused: impl Fn(&str) -> bool,
+        now: Instant,
+    ) -> Vec<String> {
+        let mut tables = self.tables();
+        tables
+            .candidates
+            .retain(|_, learned| now.saturating_duration_since(*learned) <= CANDIDATE_KEPT_FOR);
+        let mut learned: Vec<String> = tables.candidates.keys().cloned().collect();
+        learned.sort();
+
+        let mut opened = Vec::new();
+        for address in wanted.iter().chain(learned.iter()) {
+            let Ok(address) = std::str::from_utf8(trimmed(address.as_bytes())) else {
+                continue;
+            };
+            if address.is_empty()
+                || tables.selves.contains(address)
+                || tables.open.contains_key(address)
+            {
+                continue;
+            }
+            if !may_call(address) {
+                continue;
+            }
+            if tables
+                .retry_not_until
+                .get(address)
+                .is_some_and(|until| now < *until)
+            {
+                continue;
+            }
+            if split_host_port(address).is_some_and(|(host, _)| is_refused(host)) {
+                continue;
+            }
+            if tables.open.len() >= MAX_UPLINKS {
+                break;
+            }
+            tables.open.insert(address.to_string(), false);
+            opened.push(address.to_string());
+        }
+        opened
+    }
+
+    /// A connection has ended, or could not be opened. One whose far end
+    /// never showed that it is a node of this network is left alone for
+    /// `wait`.
+    pub fn ended(&self, address: &str, ever_connected: bool, wait: Duration, now: Instant) {
+        let mut tables = self.tables();
+        tables.open.remove(address);
+        if !ever_connected {
+            tables
+                .retry_not_until
+                .insert(address.to_string(), now + wait);
+        }
+    }
+
+    /// The address called was this node's own.
+    pub fn note_self(&self, address: &str) {
+        self.tables().selves.insert(address.to_string());
+    }
+
+    /// The far end of an open connection has said it will push blocks.
+    pub fn note_live(&self, address: &str) {
+        if let Some(live) = self.tables().open.get_mut(address) {
+            *live = true;
+        }
+    }
+
+    /// Whether this is the first live feed the owner is told of.
+    pub fn is_the_first_feed(&self) -> bool {
+        !self.feed_announced.swap(true, Ordering::SeqCst)
+    }
+
+    /// An address is not to be called again before a moment.
+    pub fn keep_away(&self, address: &str, until: Instant) {
+        self.tables()
+            .retry_not_until
+            .insert(address.to_string(), until);
+    }
+
+    /// Notes the nodes another node named as ones to call. Only an address
+    /// at the network's own port, written one way, and not this machine's
+    /// own. When 200 are noted no more are, and none is noted afresh.
+    pub fn note_candidates(
+        &self,
+        listed: &[String],
+        gossip_port: u16,
+        is_seed_host: impl Fn(&str) -> bool,
+        now: Instant,
+    ) {
+        let mut tables = self.tables();
+        for entry in listed {
+            let (peer, well_formed) = listed_peer_address(entry, gossip_port, &is_seed_host);
+            if !well_formed
+                || peer.starts_with("127.0.0.1")
+                || tables.candidates.len() >= MAX_PEER_MAP_CAPACITY
+            {
+                continue;
+            }
+            tables.candidates.insert(peer, now);
+        }
+    }
+}
+
+impl<N: Node> Mesh<N> {
+    /// One look at whom to open a connection to, and the opening of each.
+    /// `seeds_and_known` is the seeds and the nodes remembered from earlier
+    /// runs. It gives the addresses a connection was begun to.
+    pub fn open_uplinks(self: &Arc<Self>, seeds_and_known: &[String]) -> Vec<String> {
+        let mut wanted = seeds_and_known.to_vec();
+        wanted.extend(self.heard_from());
+        let opened = self.uplinks.to_open(
+            &wanted,
+            |address| self.node.may_call(address),
+            |host| self.is_refused(host),
+            Instant::now(),
+        );
+        for address in &opened {
+            let (mesh, address) = (self.clone(), address.clone());
+            std::thread::spawn(move || {
+                let name = mesh.instance_id.clone();
+                mesh.run_uplink(&address, &name);
+            });
+        }
+        opened
+    }
+
+    /// Keeps connections open to other nodes for as long as the node runs.
+    pub fn keep_uplinks(self: &Arc<Self>, seeds_and_known: impl Fn() -> Vec<String>) {
+        loop {
+            self.open_uplinks(&seeds_and_known());
+            std::thread::sleep(UPLINKS_LOOKED_AT_EVERY);
+        }
+    }
+
+    /// Holds one connection to another node open until it breaks.
+    /// `announced_id` is the name sent to the far end: this node's own,
+    /// outside tests. The address is noted as open by whoever calls this
+    /// ([`Uplinks::to_open`]), and is noted as ended here.
+    pub fn run_uplink(self: &Arc<Self>, address: &str, announced_id: &str) {
+        let (was_live, ever_connected) = self.serve_uplink(address, announced_id);
+        // Worked out before the table is touched: it may read the list of
+        // nodes this node's owner named.
+        let wait = Uplinks::retry_wait(self.node.is_trusted_address(address));
+        self.uplinks
+            .ended(address, ever_connected, wait, Instant::now());
+        if was_live {
+            self.say(Said::FeedClosed {
+                address: address.to_string(),
+            });
+        }
+    }
+
+    /// The connection itself. It says whether the far end ever said it
+    /// would push blocks, and whether it ever showed that it is a node of
+    /// this network.
+    fn serve_uplink(self: &Arc<Self>, address: &str, announced_id: &str) -> (bool, bool) {
+        let mut was_live = false;
+        let mut ever_connected = false;
+        let Some(line) = self.dial(address, CALL_TO_OPEN_WITHIN) else {
+            return (was_live, ever_connected);
+        };
+
+        // This connection also carries this node's own blocks and transfers
+        // to the far end.
+        let far_host = split_host_port(address)
+            .map(|(host, _)| host.to_string())
+            .unwrap_or_default();
+        self.relay.register_uplink(&line, &far_host);
+
+        line.send(&format!("{RELAY_SUBSCRIBE}{announced_id}"));
+        // A far end running an older version does not know this line and
+        // lets it pass; it is then sent whole blocks, as before.
+        line.send(&format!("{RELAY_FEATURES}{FEATURES_SAID}"));
+        line.send(&self.node.hello());
+
+        // A hello every fifteen seconds, until the connection is done with.
+        let (done, is_done) = channel::<()>();
+        {
+            let (mesh, line, address) = (self.clone(), line.clone(), address.to_string());
+            std::thread::spawn(move || {
+                loop {
+                    match is_done.recv_timeout(UPLINK_PING_EVERY) {
+                        Err(RecvTimeoutError::Timeout) => {}
+                        _ => return,
+                    }
+                    if !mesh.node.may_call(&address) {
+                        // A private node opened this connection while the
+                        // seeds were quiet. They answer again, so it is
+                        // closed.
+                        line.close();
+                        return;
+                    }
+                    line.send(&mesh.node.hello());
+                }
+            });
+        }
+
+        // What arrives on a connection this node opened is held to the same
+        // allowance as what arrives on one opened to it, and to the same
+        // room for large messages, counted against the same address.
+        let who = address_key(&far_host);
+        let mut room: Box<dyn RoomTaker> = if self.is_seed_host(&far_host) {
+            Box::new(self.seeds_room.clone())
+        } else {
+            let records = self.clone();
+            Box::new(RoomShare::new(
+                self.strangers_room.clone(),
+                who.clone(),
+                move |address| records.has_good_record(address),
+            ))
+        };
+        let mut held = 0i64;
+
+        loop {
+            room.give(held);
+            held = 0;
+            let mut stream = line.read_within(UPLINK_READ_TIMEOUT);
+            let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
+                Ok(frame) => frame,
+                // A large message that found no room is let go, and the
+                // connection is kept.
+                Err(FrameError::NoRoom) => continue,
+                Err(_) => break,
+            };
+            held = frame.held;
+            if !self.key.verifies(&frame.payload, &frame.signature) {
+                break;
+            }
+            // Only now has the far end shown that it is a node of this
+            // network. One that took the call and said nothing is not one
+            // that connected.
+            ever_connected = true;
+            // A node that has been shut out since this connection was
+            // opened is heard no further on it.
+            if self.is_refused(&far_host) {
+                break;
+            }
+            let message = trimmed(&frame.payload);
+            let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
+                format!("transfers|{who}")
+            } else {
+                who.clone()
+            };
+            if !locked(&self.limiters).allow(&allowance, Instant::now()) {
+                continue;
+            }
+
+            if message.starts_with(RELAY_FEATURES.as_bytes()) {
+                if holds(message, FEATURE_ANNOUNCE)
+                    && self.relay.note_connection_announces(line.id())
+                {
+                    // The far end is told which block this node has on top.
+                    // If it does not hold that block it asks for it, and so
+                    // learns that this node is ahead of it or on another
+                    // branch.
+                    if let Some(told) = tip_announcement(self.node.as_ref()) {
+                        line.send(&told);
+                    }
+                }
+            } else if let Some(body) = body_of(message, CHAIN_ASK) {
+                // A question about this node's chain. It is answered here
+                // and nowhere else: this node opened this connection.
+                self.asks
+                    .answer_chain_question(&line, body, self.node.as_ref());
+            } else if let Some(body) = body_of(message, BLOCK_ANNOUNCE) {
+                if let Some(announced) =
+                    Announcement::read(body).filter(|a| a.height > 0 && a.names_a_block())
+                {
+                    self.follow(&line, &who, &announced);
+                }
+            } else if let Some(body) = body_of(message, BLOCK_REQUEST) {
+                if let Some(payload) = self.relay.block_to_hand_over(body, self.node.as_ref()) {
+                    line.send(&payload);
+                }
+            } else if let Some(body) = body_of(message, RELAY_ACK) {
+                let name = trimmed(body);
+                if name == announced_id.as_bytes() {
+                    // This node called its own address.
+                    self.uplinks.note_self(address);
+                    self.node.forget_cached_peer(address);
+                    break;
+                }
+                self.relay.note_identity(line.id(), name);
+                self.node.note_answer_from(address);
+                if !was_live {
+                    was_live = true;
+                    self.uplinks.note_live(address);
+                    // The first feed is news; the hundredth is not.
+                    self.say(Said::FeedOpen {
+                        address: address.to_string(),
+                        first: self.uplinks.is_the_first_feed(),
+                    });
+                }
+            } else if let Some(body) = body_of(message, PEER_LIST) {
+                // The far end answered a hello with a signed list: it is
+                // alive.
+                self.note_heard_from(address, Instant::now());
+                self.node.note_answer_from(address);
+                let listed = read_peer_list(body).ok();
+                match &listed {
+                    Some(listed) if list_asks_not_to_be_listed(listed) => {
+                        // A private node that happened to be within reach.
+                        // It is not remembered for another day and not
+                        // passed on to others.
+                        self.node.note_peer_answered(address, listed);
+                        self.node.forget_cached_peer(address);
+                    }
+                    _ => {
+                        self.node.remember_reachable_peer(address);
+                        if let Some(listed) = &listed {
+                            // It answered a call: it accepts connections.
+                            self.node.note_peer_answered(address, listed);
+                        }
+                    }
+                }
+                if let Some(listed) = &listed {
+                    self.uplinks.note_candidates(
+                        listed,
+                        self.net.gossip_port,
+                        |host| self.is_seed_host(host),
+                        Instant::now(),
+                    );
+                }
+            } else if let Some(body) = body_of(message, BLOCK_BROADCAST) {
+                let Ok(block) = decode_block_from_peer(body, &self.network) else {
+                    continue;
+                };
+                if !wire_block_passes_the_first_look(&self.network, &block) {
+                    // Malformed, as judged by a check every node applies
+                    // alike: it counts against the sender, as on a
+                    // connection another node opened.
+                    if is_heartbeat_height(block.height)
+                        && let Some((host, _)) = split_host_port(address)
+                    {
+                        self.flag_malformed(host);
+                    }
+                    continue;
+                }
+                if self.node.block_carries_bad_work(&block) {
+                    // This connection is dropped and not opened again while
+                    // the node is shut out.
+                    if let Some((host, _)) = split_host_port(address) {
+                        self.ban(host, "sent a block with invalid proof of work");
+                    }
+                    self.uplinks
+                        .keep_away(address, Instant::now() + BAD_WORK_KEEPS_AWAY);
+                    break;
+                }
+                if let Some(parent) =
+                    parent_to_ask_for(block.height, &block.prev_hash, self.node.tip().0)
+                {
+                    self.follow(&line, &who, &parent);
+                }
+                let (node, from) = (self.node.clone(), who.clone());
+                std::thread::spawn(move || node.block_arrived(block, &from));
+            } else if let Some(body) = body_of(message, TX_BROADCAST)
+                && let Ok(transfer) = decode_transfer_from_peer(body)
+            {
+                self.queue_incoming_transfer(transfer, &who);
+            }
+        }
+
+        room.give(held);
+        drop(done);
+        self.relay.forget_connection(line.id());
+        self.asks.forget_connection(line.id());
+        line.close();
+        (was_live, ever_connected)
+    }
+}

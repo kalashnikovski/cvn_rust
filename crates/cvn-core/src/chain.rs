@@ -170,6 +170,20 @@ pub fn next_difficulty_on<R: Records + ?Sized>(
     Some(network.next_difficulty(&History(records), &BlockSummary::from(&*tip), timestamp))
 }
 
+/// The difficulty a block built on `tip` would need if it were dated
+/// `timestamp`. The block before it is the one handed in, whatever the
+/// chain holds at that height by now; the blocks further back are read from
+/// the chain. A miner asks this for the block it took as the newest when it
+/// began, as the Go program's miner does (`CalculateNextDifficulty`).
+pub fn next_difficulty_from<R: Records + ?Sized>(
+    network: &Network,
+    records: &R,
+    tip: &Block,
+    timestamp: i64,
+) -> i64 {
+    network.next_difficulty(&History(records), &BlockSummary::from(tip), timestamp)
+}
+
 /// A coin as a block check sees it, noting in `damaged` a coin that is kept
 /// and cannot be read, or is kept with an amount no coin can have. What is
 /// answered about each coin is the same with or without the note: a coin

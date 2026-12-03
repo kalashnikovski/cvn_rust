@@ -453,3 +453,21 @@ impl Block {
         out
     }
 }
+
+/// A block's transactions as a node writes them in a page: a list, or
+/// `null` for a block that has none at all.
+pub fn transactions_to_json(transactions: &GoList<Transaction>) -> String {
+    let mut out = String::new();
+    write_list(&mut out, transactions, write_transaction);
+    out
+}
+
+/// Blocks as a node sends them to one that is catching up: a list, or
+/// `null` if there are none to send.
+pub fn blocks_to_json(blocks: &[Block]) -> String {
+    if blocks.is_empty() {
+        return "null".to_string();
+    }
+    let written: Vec<String> = blocks.iter().map(Block::to_json).collect();
+    format!("[{}]", written.join(","))
+}

@@ -11,6 +11,7 @@
 //! are ported.
 
 pub mod asks;
+pub mod bitcoin_peers;
 pub mod chain;
 pub mod hosts;
 pub mod known;
@@ -20,9 +21,12 @@ pub mod moment;
 pub mod own;
 pub mod params;
 pub mod places;
+pub mod private;
 pub mod relay;
 pub mod room;
 pub mod router;
 pub mod standing;
+pub mod sync;
 pub mod talk;
+pub mod uplink;
 pub mod wire;

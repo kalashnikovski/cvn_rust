@@ -1,0 +1,327 @@
+//! Proofs of work kept, and worked out on several cores ahead of the rules.
+//!
+//! Every block's proof of work is one RandomX hash. A node downloading the
+//! chain would check them one after another on one core. The hashes do not
+//! depend on each other, so when a few blocks have arrived their proofs are
+//! worked out here first, on as many cores as the node may use, and kept.
+//! Nothing about how a block is checked changes: the checking that follows
+//! runs one block after another, and when it asks for a block's proof it
+//! finds the answer ready.
+//!
+//! What is kept is only ever the RandomX hash of a key and a blob, filed
+//! under that key and that blob. It is not a verdict. If the key guessed
+//! here is not the one the checking uses, the answer is simply not found
+//! and the proof is worked out the old way.
+//!
+//! A batch comes from another node and may be rubbish. So nothing is worked
+//! out unless the blocks follow this node's newest block and the first of
+//! them carries the difficulty the rules require there, and work stops at
+//! the first block that does not join on to the one before, does not carry
+//! its own identifier, or whose proof falls short of the difficulty the
+//! block itself claims.
+//!
+//! This is the Go program's `proof_ahead.go`, and the two tables of
+//! `randomXVerify` in `pow.go`.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use cvn_core::block::{block_hash, pow_commitment};
+use cvn_core::difficulty::{HEARTBEAT_MAX_FUTURE_DRIFT_SECONDS, target_hex};
+use cvn_core::hash::decode_hex;
+use cvn_core::network::{Network, PowAlgorithm};
+use cvn_core::pow::{POW_NONCE_LIMIT, RandomX, pow_blob, work_value};
+use cvn_core::wire::Block;
+use cvn_store::StoredChain;
+
+/// How many proofs each core is given in one go.
+pub const PROOFS_AT_ONCE_PER_THREAD: usize = 4;
+
+/// How many answers are kept for repeat checks before the table is emptied.
+const RESULTS_KEPT: usize = 4096;
+
+/// One proof to work out: the key, the blob, and the target the block's own
+/// difficulty sets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    pub key: Vec<u8>,
+    pub blob: Vec<u8>,
+    pub target: String,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// Key and blob -> hash, for repeat checks.
+    results: HashMap<Vec<u8>, [u8; 32]>,
+    /// The same, for the blocks being added now: worked out ahead, and
+    /// replaced with each group. Nothing when no download is using it.
+    prepared: Option<HashMap<Vec<u8>, [u8; 32]>>,
+}
+
+/// The node's RandomX engine with what it has already worked out.
+pub struct Proofs {
+    engine: Box<dyn RandomX + Send + Sync>,
+    /// How many cores may work on proofs at once: as many as mining may
+    /// use.
+    threads: usize,
+    kept: Mutex<Kept>,
+    /// How many proofs the checking found already worked out.
+    found_ready: AtomicI64,
+    /// How many proofs were worked out ahead, used or not.
+    worked_out_ahead: AtomicI64,
+}
+
+/// Whether any of a network's blocks are mined with RandomX.
+pub fn network_uses_random_x(network: &Network) -> bool {
+    network
+        .pow_schedule
+        .iter()
+        .any(|era| era.algorithm == PowAlgorithm::RandomX)
+}
+
+fn name_of(key: &[u8], blob: &[u8]) -> Vec<u8> {
+    [key, blob].concat()
+}
+
+impl Proofs {
+    pub fn new(engine: Box<dyn RandomX + Send + Sync>, threads: usize) -> Self {
+        Proofs {
+            engine,
+            threads,
+            kept: Mutex::new(Kept::default()),
+            found_ready: AtomicI64::new(0),
+            worked_out_ahead: AtomicI64::new(0),
+        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn threads(&self) -> usize {
+        self.threads
+    }
+
+    pub fn found_ready(&self) -> i64 {
+        self.found_ready.load(Ordering::SeqCst)
+    }
+
+    pub fn worked_out_ahead(&self) -> i64 {
+        self.worked_out_ahead.load(Ordering::SeqCst)
+    }
+
+    /// How many downloaded blocks have their proofs worked out together
+    /// before they are checked and stored: one go for every core. Nought
+    /// where proofs are not worked out ahead at all.
+    pub fn at_once(&self, network: &Network) -> usize {
+        if self.threads < 2 || !network_uses_random_x(network) {
+            return 0;
+        }
+        self.threads * PROOFS_AT_ONCE_PER_THREAD
+    }
+
+    /// The proofs to work out for a few blocks that are about to be checked
+    /// and added, by the chain as it stands. Nothing unless the blocks
+    /// follow the newest block; and the list ends at the first block that
+    /// could not be one of this chain. `now` is the clock, in seconds since
+    /// 1970.
+    ///
+    /// None of this needs a proof, and all of it is checked again, with
+    /// everything else, when each block itself is checked.
+    pub fn wanted(&self, chain: &StoredChain, batch: &[Block], now: i64) -> Option<Vec<Wanted>> {
+        let network = chain.network();
+        if self.threads < 2 || batch.len() < 2 || !network_uses_random_x(network) {
+            return None;
+        }
+        if !follows_newest_block(chain, &batch[0], now) {
+            return None;
+        }
+        let mut wanted = Vec::new();
+        let first = batch[0].height;
+        for (i, block) in batch.iter().enumerate() {
+            if block.height != first.wrapping_add(i as i64)
+                || (i > 0 && block.prev_hash != batch[i - 1].hash)
+            {
+                break;
+            }
+            // Every block must carry its own identifier, those before
+            // RandomX too: the identifier of a block here may be the key
+            // for a later one.
+            if block.hash != block_hash(network, block) {
+                break;
+            }
+            if network.pow_algorithm_at(block.height) != PowAlgorithm::RandomX {
+                continue;
+            }
+            if block.difficulty < network.min_difficulty_at(block.height)
+                || block.nonce < 0
+                || block.nonce >= POW_NONCE_LIMIT
+            {
+                break;
+            }
+            // The key is the identifier of an earlier block of the same
+            // chain: one of the blocks in this batch, or one this node
+            // already holds.
+            let key_height = network.pow_key_height(block.height);
+            let key_block_hash = if key_height >= first {
+                match batch.get((key_height - first) as usize) {
+                    Some(key_block) => key_block.hash.clone(),
+                    None => break,
+                }
+            } else {
+                chain
+                    .block_at(key_height)
+                    .map_or_else(String::new, |held| held.hash)
+            };
+            let Some(key) = decode_hex(&key_block_hash).filter(|key| !key.is_empty()) else {
+                break;
+            };
+            let Some(blob) = u32::try_from(block.nonce)
+                .ok()
+                .and_then(|nonce| pow_blob(&pow_commitment(network, block), nonce))
+            else {
+                break;
+            };
+            wanted.push(Wanted {
+                key,
+                blob: blob.to_vec(),
+                target: target_hex(block.difficulty),
+            });
+        }
+        Some(wanted)
+    }
+
+    /// Works the proofs out, on several cores, and keeps them for the
+    /// checking that follows. It reports how many it prepared. The proofs
+    /// under one key are worked out together, one go for every core at
+    /// most; and nothing more is worked out after a group in which a proof
+    /// fell short of the difficulty its block claims.
+    ///
+    /// What was prepared for the blocks before these is let go first.
+    pub fn work_out(&self, wanted: &[Wanted]) -> usize {
+        self.kept().prepared = Some(HashMap::with_capacity(wanted.len()));
+        let most = self.threads * PROOFS_AT_ONCE_PER_THREAD;
+        let mut prepared = 0;
+        let mut from = 0;
+        while from < wanted.len() {
+            let key = &wanted[from].key;
+            let mut to = from;
+            while to < wanted.len() && to - from < most.max(1) && &wanted[to].key == key {
+                to += 1;
+            }
+            let group = &wanted[from..to];
+            let Some(hashes) = self.together(key, group) else {
+                return prepared;
+            };
+            prepared += group.len();
+            let good = group
+                .iter()
+                .zip(&hashes)
+                .all(|(wanted, hash)| work_value(hash) <= wanted.target);
+            if !good {
+                return prepared;
+            }
+            from = to;
+        }
+        prepared
+    }
+
+    /// The hashes of several blobs under one key, worked out on up to as
+    /// many cores as this node may use, and kept. Nothing if no engine
+    /// could be made for the key.
+    fn together(&self, key: &[u8], group: &[Wanted]) -> Option<Vec<[u8; 32]>> {
+        if key.is_empty() || group.is_empty() {
+            return None;
+        }
+        // The first is worked out before the other cores join in. That
+        // makes the memory for the key, once; and where none can be made it
+        // is one try that fails, not one for every core.
+        let first = self.engine.hash(key, &group[0].blob)?;
+        let threads = self.threads.min(group.len() - 1);
+        let next = AtomicUsize::new(1);
+        let done: Mutex<Vec<Option<[u8; 32]>>> = Mutex::new(vec![None; group.len()]);
+        done.lock().unwrap_or_else(PoisonError::into_inner)[0] = Some(first);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::SeqCst);
+                        let Some(wanted) = group.get(i) else {
+                            return;
+                        };
+                        let hash = self.engine.hash(key, &wanted.blob);
+                        done.lock().unwrap_or_else(PoisonError::into_inner)[i] = hash;
+                    }
+                });
+            }
+        });
+        let hashes: Vec<[u8; 32]> = done
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .into_iter()
+            .collect::<Option<_>>()?;
+        self.worked_out_ahead
+            .fetch_add(group.len() as i64, Ordering::SeqCst);
+        let mut kept = self.kept();
+        let prepared = kept.prepared.get_or_insert_with(HashMap::new);
+        for (wanted, hash) in group.iter().zip(&hashes) {
+            prepared.insert(name_of(key, &wanted.blob), *hash);
+        }
+        Some(hashes)
+    }
+
+    /// Gives back what a download used: the answers kept for its last
+    /// group of blocks.
+    pub fn release(&self) {
+        self.kept().prepared = None;
+    }
+}
+
+impl RandomX for Proofs {
+    /// The hash, from what is kept if it is there. An answer worked out
+    /// here is kept for repeat checks; one worked out ahead is counted as
+    /// found ready each time it is used.
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let name = name_of(key, input);
+        {
+            let kept = self.kept();
+            if let Some(hash) = kept.results.get(&name) {
+                return Some(*hash);
+            }
+            if let Some(hash) = kept
+                .prepared
+                .as_ref()
+                .and_then(|prepared| prepared.get(&name))
+            {
+                self.found_ready.fetch_add(1, Ordering::SeqCst);
+                return Some(*hash);
+            }
+        }
+        let hash = self.engine.hash(key, input)?;
+        let mut kept = self.kept();
+        if kept.results.len() > RESULTS_KEPT {
+            kept.results.clear();
+        }
+        kept.results.insert(name, hash);
+        Some(hash)
+    }
+}
+
+/// Whether a block is one the rules could take next: it stands on this
+/// node's newest block, is dated as a block there may be, and claims
+/// exactly the difficulty required of it.
+pub fn follows_newest_block(chain: &StoredChain, block: &Block, now: i64) -> bool {
+    let Some(tip) = chain.tip().filter(|tip| !tip.hash.is_empty()) else {
+        return false;
+    };
+    if block.height != tip.height.wrapping_add(1) || block.prev_hash != tip.hash {
+        return false;
+    }
+    if block.timestamp <= tip.timestamp
+        || block.timestamp > now.wrapping_add(HEARTBEAT_MAX_FUTURE_DRIFT_SECONDS)
+    {
+        return false;
+    }
+    chain.next_difficulty(block.timestamp) == Some(block.difficulty)
+}

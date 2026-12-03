@@ -1,0 +1,971 @@
+//! The work server for miners of other makes.
+//!
+//! On a network that mines with RandomX, the node offers mining work over a
+//! small text protocol (the "stratum" protocol that RandomX mining software
+//! such as XMRig already speaks). A miner connects, is given a mining blob,
+//! a target and a key, and sends back any nonce that meets the target. The
+//! node then puts the block together and checks it exactly as it checks
+//! every other block; the miner is never trusted.
+//!
+//! By default the server listens on this machine only, for a miner running
+//! beside the node. While such a miner is connected the built-in miner
+//! stands by, so that the two do not compete for the same processor.
+//!
+//! This is the Go program's `stratum.go` as a node that mines for itself
+//! runs it, with the limits on connections and on answers without the work
+//! that `pool.go` keeps for it (`poolAdmit`, `poolRelease`,
+//! `poolNoteBadWork`). What a pool adds (a miner's own difficulty, shares,
+//! the reward divided in the block) is not here yet.
+//!
+//! Where the Go program has variables its tests change, the figures are in
+//! [`WorkSettings`]. What the Go program prints or lists is handed to the
+//! caller as a [`WorkSaid`].
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use cvn_core::address::{
+    ADDRESS_BODY_DIGITS, ADDRESS_PREFIX, ADDRESS_SUM_DIGITS, looks_like_address,
+};
+use cvn_core::block::{
+    EMPTY_UNCLE_HASH, EMPTY_UNCLE_MINER, block_hash_with_digest, transactions_digest,
+};
+use cvn_core::economics::TX_MAX_PER_BLOCK;
+use cvn_core::hash::{decode_hex, hex_lower};
+use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_leniently};
+use cvn_core::network::PowAlgorithm;
+use cvn_core::pow::{job_target_hex, pow_blob};
+use cvn_core::wire::Block;
+use cvn_net::room::address_key;
+use cvn_net::wire::ReadUntil;
+
+use crate::built_in_miner::MinerSwitches;
+use crate::keeper::Keeper;
+use crate::miner::{build_block_contents, miner_block_date, must_wait_for_clock};
+
+const PICK: char = char::from_u32(0x26cf).unwrap();
+const WARNING: char = char::from_u32(0x26a0).unwrap();
+const PARTY: char = char::from_u32(0x1f389).unwrap();
+/// What makes the sign before it a picture.
+const AS_PICTURE: char = char::from_u32(0xfe0f).unwrap();
+
+/// A new job at least this often, so that its date stays current.
+pub const JOB_REFRESH: Duration = Duration::from_secs(15);
+/// How often the newest block is looked at for a miner.
+pub const TIP_POLL: Duration = Duration::from_millis(250);
+/// How many jobs are remembered for one miner.
+pub const JOBS_KEPT: usize = 8;
+/// The longest line a miner may send.
+pub const LINE_LIMIT: usize = 16 * 1024;
+/// How long a miner that has logged in may say nothing.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// How long one answer to a miner may take to go out.
+pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
+/// The answer to a nonce whose proof does not meet the target.
+pub const BAD_WORK: &str = "low difficulty share";
+/// How many such answers one connection may be given.
+pub const BAD_WORK_LIMIT: usize = 30;
+/// One address on the internet may hold this many connections.
+pub const CONNECTIONS_PER_HOST: usize = 32;
+/// And all of them together this many.
+pub const MINERS_AT_MOST: usize = 2000;
+
+/// The figures the Go program keeps in variables, so that its tests need
+/// not wait. Every node uses `WorkSettings::default()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkSettings {
+    /// How long a connection has to log in, from when it opened.
+    pub login_within: Duration,
+    /// How often one miner may be built fresh work when it asks for it.
+    pub job_at_most_every: Duration,
+    /// An address that sends this many answers without the work...
+    pub strikes_allowed: usize,
+    /// ...within this long, across all its connections...
+    pub strikes_over: Duration,
+    /// ...is refused for this long.
+    pub strikeout_for: Duration,
+}
+
+impl Default for WorkSettings {
+    fn default() -> Self {
+        WorkSettings {
+            login_within: Duration::from_secs(30),
+            job_at_most_every: Duration::from_secs(1),
+            strikes_allowed: 100,
+            strikes_over: Duration::from_secs(10 * 60),
+            strikeout_for: Duration::from_secs(10 * 60),
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// ---------------------------------------------------------------------------
+// The limits on miners that are not on this machine
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Strikes {
+    count: usize,
+    /// When the count began. Nothing is the Go program's moment nought,
+    /// which is before every moment.
+    since: Option<Instant>,
+    /// Until when the address is refused.
+    till: Option<Instant>,
+}
+
+/// How many connections there are, how many from each address, and how many
+/// answers without the work each address has sent (Go: `poolConnections`
+/// and `poolStrikes`).
+#[derive(Debug, Default)]
+pub struct MinerLimits {
+    connections: Mutex<(HashMap<String, usize>, usize)>,
+    strikes: Mutex<HashMap<String, Strikes>>,
+}
+
+impl MinerLimits {
+    /// Whether an address is refused for now.
+    pub fn struck_out(&self, host: &str, now: Instant) -> bool {
+        locked(&self.strikes)
+            .get(host)
+            .and_then(|strikes| strikes.till)
+            .is_some_and(|till| now < till)
+    }
+
+    /// Counts an answer without the work from an address, and says whether
+    /// that address is now refused (Go: `poolNoteBadWork`).
+    pub fn note_bad_work(&self, host: &str, now: Instant, settings: &WorkSettings) -> bool {
+        let mut table = locked(&self.strikes);
+        let long_past = |strikes: &Strikes| {
+            strikes
+                .since
+                .is_none_or(|since| now.saturating_duration_since(since) > settings.strikes_over)
+        };
+        let mut strikes = table.get(host).copied().unwrap_or_default();
+        if long_past(&strikes) {
+            strikes = Strikes {
+                count: 0,
+                since: Some(now),
+                till: None,
+            };
+        }
+        strikes.count += 1;
+        if strikes.count >= settings.strikes_allowed {
+            strikes.till = Some(now + settings.strikeout_for);
+        }
+        table.insert(host.to_string(), strikes);
+        // The table is kept small: what is long past is forgotten.
+        if table.len() > 4 * MINERS_AT_MOST {
+            table.retain(|_, counted| {
+                !(long_past(counted) && counted.till.is_none_or(|till| now > till))
+            });
+        }
+        strikes.till.is_some_and(|till| now < till)
+    }
+
+    /// Takes a place for a connection from an address, or refuses it (Go:
+    /// `poolAdmit`).
+    pub fn admit(&self, host: &str, now: Instant) -> bool {
+        if self.struck_out(host, now) {
+            return false;
+        }
+        let mut connections = locked(&self.connections);
+        let (by_host, all) = &mut *connections;
+        if *all >= MINERS_AT_MOST || by_host.get(host).copied().unwrap_or(0) >= CONNECTIONS_PER_HOST
+        {
+            return false;
+        }
+        *by_host.entry(host.to_string()).or_insert(0) += 1;
+        *all += 1;
+        true
+    }
+
+    /// Gives a connection's place back (Go: `poolRelease`).
+    pub fn release(&self, host: &str) {
+        let mut connections = locked(&self.connections);
+        let (by_host, all) = &mut *connections;
+        match by_host.get_mut(host) {
+            Some(count) if *count > 1 => *count -= 1,
+            _ => {
+                by_host.remove(host);
+            }
+        }
+        *all = all.saturating_sub(1);
+    }
+
+    /// How many connections are held in all, and by one address.
+    pub fn held(&self, host: &str) -> (usize, usize) {
+        let connections = locked(&self.connections);
+        (connections.1, connections.0.get(host).copied().unwrap_or(0))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What is said
+// ---------------------------------------------------------------------------
+
+/// One thing the work server tells the owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkSaid {
+    /// Shown, and kept in the list of events of the node's window.
+    Announced(String),
+    /// Written to the log only.
+    Noted(String),
+    /// A block a miner found was stored. This goes into the window's list
+    /// alone, with the time of day before it, which is the caller's to
+    /// write.
+    Solved { height: i64, hash: String },
+}
+
+impl WorkSaid {
+    /// The line as the Go program writes it. For a block the caller gives
+    /// the time of day, as `15:04:05`.
+    pub fn printed(&self, time_of_day: &str) -> String {
+        match self {
+            WorkSaid::Announced(line) | WorkSaid::Noted(line) => line.clone(),
+            WorkSaid::Solved { height, hash } => format!(
+                "[{time_of_day}] {PARTY} [SUCCESS] External miner solved valid block #{height:<3} | Hash: {}",
+                hash.get(..16).unwrap_or(hash)
+            ),
+        }
+    }
+}
+
+/// What an address looks like on this network, in words for a person (Go:
+/// `addressFormDescription`).
+pub fn address_form_description() -> String {
+    format!(
+        "{ADDRESS_PREFIX} followed by {} characters, each a digit or a letter from a to f; the last {ADDRESS_SUM_DIGITS} are a check on the rest",
+        ADDRESS_BODY_DIGITS + ADDRESS_SUM_DIGITS
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Work
+// ---------------------------------------------------------------------------
+
+/// One piece of work handed to a miner.
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub id: String,
+    /// The block, complete but for its nonce and its identifier.
+    pub template: Block,
+    pub tx_digest: String,
+    pub commitment: String,
+    pub key: Vec<u8>,
+    pub tip_hash: String,
+}
+
+impl Job {
+    /// The job as it is sent to a miner, as JSON. The names are in the
+    /// order of the alphabet, as the Go program writes them.
+    pub fn described(&self) -> String {
+        let blob = pow_blob(&self.commitment, 0)
+            .map(|blob| hex_lower(&blob))
+            .unwrap_or_default();
+        format!(
+            r#"{{"algo":"rx/0","blob":{},"height":{},"job_id":{},"seed_hash":{},"target":{}}}"#,
+            quoted(&blob),
+            self.template.height,
+            quoted(&self.id),
+            quoted(&hex_lower(&self.key)),
+            quoted(&job_target_hex(self.template.difficulty)),
+        )
+    }
+}
+
+/// The work server: what its connections share.
+pub struct WorkServer {
+    pub keeper: Arc<Keeper>,
+    pub switches: Arc<MinerSwitches>,
+    pub limits: MinerLimits,
+    pub settings: WorkSettings,
+    /// The address this node mines to, which a connection starts with (Go:
+    /// `CustomMinerAddress`).
+    pub own_address: String,
+    serial: AtomicI64,
+    say: Box<dyn Fn(WorkSaid) + Send + Sync>,
+}
+
+/// Whether a network mines with RandomX at any height (Go:
+/// `networkUsesRandomX`).
+pub fn network_uses_randomx(network: &cvn_core::network::Network) -> bool {
+    network
+        .pow_schedule
+        .iter()
+        .any(|era| era.algorithm == PowAlgorithm::RandomX)
+}
+
+/// Whether a connection's address is this machine's own (Go:
+/// `isThisMachine`).
+pub fn is_this_machine(host: IpAddr) -> bool {
+    host.to_canonical().is_loopback()
+}
+
+impl WorkServer {
+    pub fn new(
+        keeper: Arc<Keeper>,
+        switches: Arc<MinerSwitches>,
+        own_address: &str,
+        settings: WorkSettings,
+        say: Box<dyn Fn(WorkSaid) + Send + Sync>,
+    ) -> Arc<Self> {
+        Arc::new(WorkServer {
+            keeper,
+            switches,
+            limits: MinerLimits::default(),
+            settings,
+            own_address: own_address.trim().to_string(),
+            serial: AtomicI64::new(0),
+            say,
+        })
+    }
+
+    fn next_serial(&self) -> i64 {
+        self.serial.fetch_add(1, Ordering::SeqCst).wrapping_add(1)
+    }
+
+    /// Whether no work is handed out because this node's newest block is
+    /// dated ahead of the clock. That ends by itself, within two minutes of
+    /// the block's arrival (Go: `workWaitsForClock`).
+    pub fn work_waits_for_clock(&self) -> bool {
+        let tip = self.keeper.tip_while_still();
+        let now = self.keeper.clock.unix();
+        !tip.hash.is_empty()
+            && must_wait_for_clock(
+                miner_block_date(tip.timestamp, now, |date| self.difficulty_on(&tip, date)),
+                now,
+            )
+    }
+
+    /// The difficulty a block on `tip` would need at a date. A file that
+    /// cannot be read gives the largest there is, so that no date looks
+    /// like a gain.
+    fn difficulty_on(&self, tip: &Block, date: i64) -> i64 {
+        self.keeper
+            .with_chain(|chain| chain.next_difficulty_after(tip, date))
+            .unwrap_or(i64::MAX)
+    }
+
+    /// Prepares work on top of the newest block that pays `address` (Go:
+    /// `buildStratumJob`). Nothing while the node is catching up or the
+    /// miner is held back, where the next block is not mined with RandomX,
+    /// while the newest block is dated ahead of the clock, and where the
+    /// block that gives the key is not held.
+    pub fn build_job(&self, address: &str) -> Option<Job> {
+        let keeper = &self.keeper;
+        if keeper.is_changing() || self.switches.hold.load(Ordering::SeqCst) {
+            return None;
+        }
+        let network = keeper.network();
+        let tip = keeper.tip_while_still();
+        let next_height = tip.height.wrapping_add(1);
+        if tip.hash.is_empty() || network.pow_algorithm_at(next_height) != PowAlgorithm::RandomX {
+            return None;
+        }
+        let timestamp = miner_block_date(tip.timestamp, keeper.clock.unix(), |date| {
+            self.difficulty_on(&tip, date)
+        });
+        if must_wait_for_clock(timestamp, keeper.clock.unix()) {
+            return None;
+        }
+        let key = decode_hex(&keeper.hash_at(network.pow_key_height(next_height)))
+            .filter(|key| !key.is_empty())?;
+        let serial = self.next_serial();
+        let difficulty = keeper.with_chain(|chain| chain.next_difficulty_after(&tip, timestamp))?;
+        let (transfers, fee_units) = keeper.transfers_for_block_on(&tip.hash, TX_MAX_PER_BLOCK - 1);
+        let vault_units = keeper.with_chain(|chain| chain.vault_units_after(&tip));
+        let contents = GoList::from(build_block_contents(
+            network,
+            next_height,
+            address,
+            timestamp,
+            &format!("external-{serial}-{}", keeper.clock.unix_nanos()),
+            transfers,
+            fee_units,
+            vault_units,
+            None,
+        ));
+        let tx_digest = transactions_digest(network, next_height, &contents);
+        let template = Block {
+            version: 1,
+            height: next_height,
+            timestamp,
+            transactions: contents,
+            prev_hash: tip.hash.clone(),
+            hash: String::new(),
+            difficulty,
+            nonce: 0,
+            guard_matrix: String::new(),
+            uncle_hash: EMPTY_UNCLE_HASH.to_string(),
+            uncle_miner: EMPTY_UNCLE_MINER.to_string(),
+        };
+        let commitment = block_hash_with_digest(&template, &tx_digest);
+        Some(Job {
+            id: format!("{serial:x}"),
+            template,
+            tx_digest,
+            commitment,
+            key,
+            tip_hash: tip.hash,
+        })
+    }
+
+    /// Checks a nonce a miner found and, if it makes a valid block, adds
+    /// that block to the chain. An empty answer is success (Go: `submit`).
+    fn submit(&self, client: &Client, job_id: &str, nonce_hex: &str) -> &'static str {
+        // While the node is replacing or extending its chain from another
+        // node, the newest block is not settled.
+        if self.keeper.is_changing() {
+            return "stale job: the node is catching up with the network";
+        }
+        let Some(job) = client.find_job(job_id) else {
+            return "unknown or expired job";
+        };
+        let Some(raw) = decode_hex(nonce_hex).filter(|raw| raw.len() == 4) else {
+            return "malformed nonce";
+        };
+        // The four bytes are given in the order they sit in the blob:
+        // lowest first.
+        let nonce = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        let mut block = job.template.clone();
+        block.nonce = i64::from(nonce);
+        block.hash = block_hash_with_digest(&block, &job.tx_digest);
+        let proven = self
+            .keeper
+            .with_chain(|chain| chain.candidate_block_proof_valid(&block, &self.keeper.proofs));
+        if !proven {
+            return BAD_WORK;
+        }
+        if self.keeper.tip_while_still().hash != job.tip_hash {
+            return "stale job: the chain has moved on";
+        }
+        // Checked and stored with the chain held still, as a block from
+        // another node is: the newest block cannot change in between.
+        if !self.keeper.place_on_tip(&block) {
+            return "block rejected";
+        }
+        (self.say)(WorkSaid::Solved {
+            height: block.height,
+            hash: block.hash,
+        });
+        ""
+    }
+
+    /// Serves every miner that connects, each on a thread of its own, until
+    /// the listener is closed (Go: `serveMiningWork`).
+    pub fn serve(self: &Arc<Self>, listener: TcpListener) {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let server = Arc::clone(self);
+            let started = std::thread::Builder::new().spawn(move || server.handle(stream));
+            // A machine that will not start one more thread turns the
+            // miner away.
+            drop(started);
+        }
+    }
+
+    /// Serves one miner until it leaves or is turned away (Go:
+    /// `handleStratumClient`).
+    pub fn handle(self: &Arc<Self>, stream: TcpStream) {
+        let Ok(remote) = stream.peer_addr() else {
+            return;
+        };
+        let from = remote.ip().to_canonical();
+        // A caller that came over IPv4 to a listener that takes both is
+        // named by its IPv4 address, as the Go program names it.
+        let remote = SocketAddr::new(from, remote.port());
+        // An address with a zone (one that is good on one network link
+        // only) keeps its zone in the name the limits know it by, as in the
+        // Go program, which then takes each such address for itself. The Go
+        // program writes the zone as the link's name; here it is the link's
+        // number.
+        let zone = match stream.peer_addr() {
+            Ok(SocketAddr::V6(v6)) if v6.scope_id() != 0 => format!("%{}", v6.scope_id()),
+            _ => String::new(),
+        };
+        let client = Arc::new(Client {
+            stream,
+            writing: Mutex::new(()),
+            remote,
+            host: address_key(&format!("{from}{zone}")),
+            address: Mutex::new(self.own_address.clone()),
+            session: Mutex::new(String::new()),
+            jobs: Mutex::new((Vec::new(), None)),
+            done: AtomicBool::new(false),
+        });
+        // A node that mines for itself holds every miner that is not on
+        // this machine to limits: its owner may have opened the work port
+        // to others. The owner's miner on this machine itself is not
+        // counted.
+        let limited = !is_this_machine(from);
+        if limited && !self.limits.admit(&client.host, self.keeper.clock.instant()) {
+            let _ = client.stream.shutdown(Shutdown::Both);
+            return;
+        }
+        let logged_in = self.converse(&client, limited);
+        client.done.store(true, Ordering::SeqCst);
+        if logged_in {
+            let remaining = self.switches.external_miners.fetch_sub(1, Ordering::SeqCst) - 1;
+            (self.say)(WorkSaid::Noted(format!(
+                "{PICK}{AS_PICTURE} [WORK SERVER] External miner disconnected: {remote}"
+            )));
+            // The owner is told when the last one leaves, not about each.
+            if remaining == 0 {
+                (self.say)(WorkSaid::Announced(format!(
+                    "{PICK}{AS_PICTURE} [WORK SERVER] No external miner is connected any more. The built-in miner takes over."
+                )));
+            }
+        }
+        if limited {
+            self.limits.release(&client.host);
+        }
+        let _ = client.stream.shutdown(Shutdown::Both);
+    }
+
+    /// The conversation with one miner. It says whether the miner logged
+    /// in.
+    fn converse(self: &Arc<Self>, client: &Arc<Client>, limited: bool) -> bool {
+        let clock = &self.keeper.clock;
+        let mut logged_in = false;
+        let mut bad_work = 0;
+        let opened = Instant::now();
+        let mut lines = Lines::default();
+        loop {
+            // A connection that has not logged in is given so long from when
+            // it opened, however much else it sends: a stranger cannot hold
+            // a place by saying it is still there.
+            let until = if logged_in {
+                Instant::now() + IDLE_TIMEOUT
+            } else {
+                opened + self.settings.login_within
+            };
+            let Some(line) = lines.next(&client.stream, until) else {
+                return logged_in;
+            };
+            let Ok(request) = read_request(&line) else {
+                return logged_in;
+            };
+            let id = request.id.as_deref();
+            match request.method.as_str() {
+                "login" => {
+                    let params = request.params.as_deref().unwrap_or(b"");
+                    let login = read_texts_leniently(params, &["login"]).remove(0);
+                    // The login is the address to pay. Mining software often
+                    // adds a suffix after a dot or a plus sign; only the
+                    // address is kept.
+                    let mut login = login.trim();
+                    if let Some(cut) = login.find(['.', '+']).filter(|cut| *cut > 0) {
+                        login = &login[..cut];
+                    }
+                    // Anything that is not an address is refused outright:
+                    // paying this node's own address instead would take the
+                    // miner's work without telling them, and paying the text
+                    // as given would burn it.
+                    if !looks_like_address(login) {
+                        client.reply_error(
+                            id,
+                            &format!(
+                                "log in with a CVN wallet address: {}",
+                                address_form_description()
+                            ),
+                        );
+                        return logged_in;
+                    }
+                    // One connection works for one address.
+                    let address = locked(&client.address).clone();
+                    if logged_in && login != address {
+                        if !client.reply_error(
+                            id,
+                            &format!(
+                                "this connection is already logged in as {address}; connect again to mine for another address"
+                            ),
+                        ) {
+                            return logged_in;
+                        }
+                        continue;
+                    }
+                    // Logging in again as the same address is answered with
+                    // the work last given, within the same limit as a
+                    // request for fresh work.
+                    if logged_in
+                        && let Some(newest) =
+                            client.newest_job_if_fresh(clock.instant(), &self.settings)
+                    {
+                        let session = locked(&client.session).clone();
+                        if !client.reply(id, &login_result(&session, &newest)) {
+                            return logged_in;
+                        }
+                        continue;
+                    }
+                    *locked(&client.address) = login.to_string();
+                    let Some(job) = self.new_job(client) else {
+                        client.reply_error(id, "the node is not ready to hand out work yet");
+                        return logged_in;
+                    };
+                    let session = format!("{:x}", self.next_serial());
+                    *locked(&client.session) = session.clone();
+                    if !client.reply(id, &login_result(&session, &job)) {
+                        return logged_in;
+                    }
+                    if !logged_in {
+                        logged_in = true;
+                        // The owner is told when the first one arrives, not
+                        // about each.
+                        let connected =
+                            self.switches.external_miners.fetch_add(1, Ordering::SeqCst) + 1;
+                        let line = format!(
+                            "{PICK}{AS_PICTURE} [WORK SERVER] External miner connected from {}, paying {login}.",
+                            client.remote
+                        );
+                        if connected == 1 {
+                            (self.say)(WorkSaid::Announced(format!(
+                                "{line} The built-in miner is paused."
+                            )));
+                        } else {
+                            (self.say)(WorkSaid::Noted(line));
+                        }
+                        let (server, pushed_to) = (Arc::clone(self), Arc::clone(client));
+                        let last_tip = job.tip_hash.clone();
+                        let _ = std::thread::Builder::new()
+                            .spawn(move || server.push_jobs(&pushed_to, last_tip));
+                    }
+                }
+                "submit" => {
+                    if !logged_in {
+                        client.reply_error(id, "log in first");
+                        return logged_in;
+                    }
+                    let params = request.params.as_deref().unwrap_or(b"");
+                    let given = read_texts_leniently(params, &["job_id", "nonce"]);
+                    let refused = self.submit(client, &given[0], &given[1]);
+                    if refused.is_empty() {
+                        if !client.reply(id, r#"{"status":"OK"}"#) {
+                            return logged_in;
+                        }
+                        continue;
+                    }
+                    if !client.reply_error(id, refused) {
+                        return logged_in;
+                    }
+                    // Every answer that does not carry the work costs this
+                    // node a proof check. A miner that keeps sending them is
+                    // faulty or hostile, and is disconnected. Answers that
+                    // were good but arrived after the chain moved on are not
+                    // counted.
+                    if refused == BAD_WORK {
+                        if limited
+                            && self.limits.note_bad_work(
+                                &client.host,
+                                clock.instant(),
+                                &self.settings,
+                            )
+                        {
+                            (self.say)(WorkSaid::Noted(format!(
+                                "{PICK}{AS_PICTURE} [WORK SERVER] Refusing {} for a while: too many answers without the work.",
+                                client.host
+                            )));
+                            return logged_in;
+                        }
+                        bad_work += 1;
+                        if bad_work >= BAD_WORK_LIMIT {
+                            (self.say)(WorkSaid::Noted(format!(
+                                "{PICK}{AS_PICTURE} [WORK SERVER] Disconnecting {}: too many answers without the work.",
+                                client.remote
+                            )));
+                            return logged_in;
+                        }
+                    }
+                }
+                "keepalived" => {
+                    if !client.reply(id, r#"{"status":"KEEPALIVED"}"#) {
+                        return logged_in;
+                    }
+                }
+                "getjob" => {
+                    // Fresh work is built at most once a second for one
+                    // miner. Asked more often, it is sent the work it was
+                    // given last.
+                    if let Some(newest) =
+                        client.newest_job_if_fresh(clock.instant(), &self.settings)
+                    {
+                        client.reply(id, &newest.described());
+                    } else if let Some(job) = self.new_job(client) {
+                        client.reply(id, &job.described());
+                    } else {
+                        client.reply_error(id, "no work available");
+                    }
+                }
+                _ => {
+                    if !client.reply_error(id, "unknown method") {
+                        return logged_in;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Builds fresh work for a miner and remembers it (Go: `newJob`).
+    fn new_job(&self, client: &Client) -> Option<Arc<Job>> {
+        let address = locked(&client.address).clone();
+        let job = Arc::new(self.build_job(&address)?);
+        let mut jobs = locked(&client.jobs);
+        jobs.1 = Some(self.keeper.clock.instant());
+        jobs.0.push(Arc::clone(&job));
+        if jobs.0.len() > JOBS_KEPT {
+            let extra = jobs.0.len() - JOBS_KEPT;
+            jobs.0.drain(..extra);
+        }
+        Some(job)
+    }
+
+    /// Sends a miner new work whenever the newest block changes, and at
+    /// least every `JOB_REFRESH`, so that the block's date stays current
+    /// (Go: `pushJobs`).
+    fn push_jobs(&self, client: &Client, mut last_tip: String) {
+        let clock = &self.keeper.clock;
+        let mut last_sent = clock.instant();
+        loop {
+            std::thread::sleep(TIP_POLL);
+            if client.done.load(Ordering::SeqCst) {
+                return;
+            }
+            let tip_hash = self.keeper.tip_while_still().hash;
+            if tip_hash == last_tip
+                && clock.instant().saturating_duration_since(last_sent) < JOB_REFRESH
+            {
+                continue;
+            }
+            let Some(job) = self.new_job(client) else {
+                continue;
+            };
+            last_tip = job.tip_hash.clone();
+            last_sent = clock.instant();
+            let pushed = format!(
+                r#"{{"jsonrpc":"2.0","method":"job","params":{}}}"#,
+                job.described()
+            );
+            if !client.send(&pushed) {
+                return;
+            }
+        }
+    }
+
+    /// Starts the work server if this network mines with RandomX and has a
+    /// port for it, and gives the address it listens on (Go:
+    /// `StartMiningWorkServer`). `port` is the network's port for mining
+    /// work; `args` is the command line, where `--mining-listen ADDRESS`
+    /// opens the server to other machines.
+    pub fn start(self: &Arc<Self>, port: i64, args: &[String]) -> Option<SocketAddr> {
+        if port <= 0 || !network_uses_randomx(self.keeper.network()) {
+            return None;
+        }
+        let mut host = "127.0.0.1";
+        for (place, arg) in args.iter().enumerate() {
+            if arg == "--mining-listen" && place + 1 < args.len() {
+                host = &args[place + 1];
+            }
+        }
+        let listener = match TcpListener::bind(join_host_port(host, port)) {
+            Ok(listener) => listener,
+            Err(fault) => {
+                (self.say)(WorkSaid::Announced(format!(
+                    "{WARNING}{AS_PICTURE} [WORK SERVER] Could not listen on port {port}: {fault}"
+                )));
+                return None;
+            }
+        };
+        let address = listener.local_addr().ok()?;
+        let server = Arc::clone(self);
+        std::thread::Builder::new()
+            .spawn(move || server.serve(listener))
+            .ok()?;
+        (self.say)(WorkSaid::Announced(format!(
+            "{PICK}{AS_PICTURE} [WORK SERVER] External miners can connect to {address}."
+        )));
+        Some(address)
+    }
+}
+
+/// A host and a port as one address. A host with a colon in it is put in
+/// square brackets (Go: `net.JoinHostPort`).
+fn join_host_port(host: &str, port: i64) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// What a login is answered with.
+fn login_result(session: &str, job: &Job) -> String {
+    format!(
+        r#"{{"extensions":["algo"],"id":{},"job":{},"status":"OK"}}"#,
+        quoted(session),
+        job.described()
+    )
+}
+
+// ---------------------------------------------------------------------------
+// One miner
+// ---------------------------------------------------------------------------
+
+struct Client {
+    stream: TcpStream,
+    /// Held while a line is written, so that work pushed to the miner and
+    /// an answer to it do not run into each other.
+    writing: Mutex<()>,
+    remote: SocketAddr,
+    /// The name the limits keep for the address it connected from.
+    host: String,
+    /// The address its work pays.
+    address: Mutex<String>,
+    session: Mutex<String>,
+    /// The work it was given, oldest first, and when the last was built.
+    jobs: Mutex<(Vec<Arc<Job>>, Option<Instant>)>,
+    /// Set when the conversation is over.
+    done: AtomicBool,
+}
+
+impl Client {
+    /// Writes one line within the time allowed.
+    fn send(&self, message: &str) -> bool {
+        self.send_bytes(message.as_bytes())
+    }
+
+    fn send_bytes(&self, message: &[u8]) -> bool {
+        let _writing = locked(&self.writing);
+        let mut line = Vec::with_capacity(message.len() + 1);
+        line.extend_from_slice(message);
+        line.push(b'\n');
+        let until = Instant::now() + WRITE_WITHIN;
+        let mut gone = 0;
+        let mut stream = &self.stream;
+        while gone < line.len() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || stream.set_write_timeout(Some(left)).is_err() {
+                return false;
+            }
+            match stream.write(&line[gone..]) {
+                Ok(0) => return false,
+                Ok(count) => gone += count,
+                Err(fault) if fault.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    /// The number a request came with, as it is written back.
+    /// The number a request came with, as it is written back: without
+    /// blank space, and byte for byte otherwise, bytes that are no text
+    /// among them.
+    fn id_written(id: Option<&[u8]>) -> Vec<u8> {
+        id.and_then(compacted).unwrap_or_else(|| b"null".to_vec())
+    }
+
+    /// An answer: what stands before the request's number, the number, and
+    /// what stands after it.
+    fn answer(&self, before: &str, id: Option<&[u8]>, after: &str) -> bool {
+        let mut message = before.as_bytes().to_vec();
+        message.extend(Client::id_written(id));
+        message.extend_from_slice(after.as_bytes());
+        self.send_bytes(&message)
+    }
+
+    fn reply(&self, id: Option<&[u8]>, result: &str) -> bool {
+        self.answer(
+            r#"{"error":null,"id":"#,
+            id,
+            &format!(r#","jsonrpc":"2.0","result":{result}}}"#),
+        )
+    }
+
+    fn reply_error(&self, id: Option<&[u8]>, message: &str) -> bool {
+        self.answer(
+            &format!(
+                r#"{{"error":{{"code":-1,"message":{}}},"id":"#,
+                quoted(message)
+            ),
+            id,
+            r#","jsonrpc":"2.0","result":null}"#,
+        )
+    }
+
+    fn find_job(&self, id: &str) -> Option<Arc<Job>> {
+        locked(&self.jobs)
+            .0
+            .iter()
+            .find(|job| job.id == id)
+            .cloned()
+    }
+
+    /// The work this miner was given last, if that was less than the
+    /// allowed span ago.
+    fn newest_job_if_fresh(&self, now: Instant, settings: &WorkSettings) -> Option<Arc<Job>> {
+        let jobs = locked(&self.jobs);
+        let newest = jobs.0.last()?;
+        let last = jobs.1?;
+        (now.saturating_duration_since(last) < settings.job_at_most_every)
+            .then(|| Arc::clone(newest))
+    }
+}
+
+/// Reads a connection a line at a time, as Go's `bufio.Reader.ReadLine`
+/// does with a buffer of `LINE_LIMIT` bytes: a line ends at a newline, with
+/// a carriage return before it taken off; what is left at the end without a
+/// newline is a line; and a line that does not fit the buffer ends the
+/// reading.
+#[derive(Default)]
+struct Lines {
+    held: Vec<u8>,
+    ended: bool,
+}
+
+impl Lines {
+    fn next(&mut self, stream: &TcpStream, until: Instant) -> Option<Vec<u8>> {
+        loop {
+            let within = &self.held[..self.held.len().min(LINE_LIMIT)];
+            if let Some(end) = within.iter().position(|byte| *byte == b'\n') {
+                let mut line: Vec<u8> = self.held.drain(..=end).collect();
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                return Some(line);
+            }
+            if self.held.len() >= LINE_LIMIT {
+                return None;
+            }
+            if self.ended {
+                if self.held.is_empty() {
+                    return None;
+                }
+                return Some(std::mem::take(&mut self.held));
+            }
+            let mut piece = [0u8; 4096];
+            let room = (LINE_LIMIT - self.held.len()).min(piece.len());
+            match ReadUntil::new(stream, until).read(&mut piece[..room]) {
+                Ok(0) => self.ended = true,
+                Ok(count) => self.held.extend_from_slice(&piece[..count]),
+                Err(fault) if fault.kind() == std::io::ErrorKind::Interrupted => {}
+                // Whatever stops the reading, what has come of a line so
+                // far is a line, as it is for Go's reader: a request sent
+                // without its newline is answered when the time for
+                // reading runs out.
+                Err(_) => {
+                    if self.held.is_empty() {
+                        return None;
+                    }
+                    return Some(std::mem::take(&mut self.held));
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,5056 @@
+{
+ "about": "Private and public nodes, and the connections a node keeps: which of the two a node is and what it says of itself, the marks of a private node, whom a node trusts and may call, the list it passes on, whom it calls back, and whole conversations on a connection the node opened itself, with what it holds after each message.",
+ "network": "devnet",
+ "made_from_commit": "9d146349f5082da6b6766261ff6cf62e33322371",
+ "answers": {
+  "calls_back": [
+   {
+    "name": "a node is called back once in a while",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "own_hosts": [],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "minutes",
+      "minutes": 9,
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "minutes",
+      "minutes": 2,
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "who is never called back",
+    "seeds": [
+     "198.51.100.7",
+     "seed.example"
+    ],
+    "own_hosts": [
+     "203.0.113.50"
+    ],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "hello",
+      "address": "198.51.100.7:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "198.51.100.7:9999",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "seed.example:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.50:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.50:9999",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "127.0.0.1:28080",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "[::1]:28080",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "127.0.0.2:28080",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "not an address",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 2
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "a node that lives at one loopback address calls its neighbours on the machine",
+    "seeds": [],
+    "own_hosts": [
+     "127.0.0.5"
+    ],
+    "listen_host": "127.0.0.5",
+    "events": [
+     {
+      "do": "hello",
+      "address": "127.0.0.1:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "127.0.0.6:28080",
+      "called": true,
+      "calls_under_way": 2
+     },
+     {
+      "do": "hello",
+      "address": "127.0.0.5:28080",
+      "called": false,
+      "calls_under_way": 2
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "a private node calls nobody back",
+    "private": true,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "own_hosts": [],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "one that answered a call lately is not called",
+    "seeds": [],
+    "own_hosts": [],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "answered",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "minutes",
+      "minutes": 9,
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "minutes",
+      "minutes": 2,
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "the many addresses of one owner are called as one",
+    "seeds": [],
+    "own_hosts": [],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "hello",
+      "address": "[2001:db8:1:2::1]:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "[2001:db8:1:2::2]:28080",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "[2001:db8:1:3::1]:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28081",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   },
+   {
+    "name": "eight calls back at once and no ninth",
+    "seeds": [],
+    "own_hosts": [],
+    "listen_host": "",
+    "events": [
+     {
+      "do": "hello",
+      "address": "203.0.113.1:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.2:28080",
+      "called": true,
+      "calls_under_way": 2
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.3:28080",
+      "called": true,
+      "calls_under_way": 3
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.4:28080",
+      "called": true,
+      "calls_under_way": 4
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.5:28080",
+      "called": true,
+      "calls_under_way": 5
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.6:28080",
+      "called": true,
+      "calls_under_way": 6
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.7:28080",
+      "called": true,
+      "calls_under_way": 7
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.8:28080",
+      "called": true,
+      "calls_under_way": 8
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": false,
+      "calls_under_way": 8
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.10:28080",
+      "called": false,
+      "calls_under_way": 8
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.9:28080",
+      "called": true,
+      "calls_under_way": 1
+     },
+     {
+      "do": "hello",
+      "address": "203.0.113.1:28080",
+      "called": false,
+      "calls_under_way": 1
+     },
+     {
+      "do": "end",
+      "called": false,
+      "calls_under_way": 0
+     }
+    ]
+   }
+  ],
+  "chain": [
+   {
+    "height": 0,
+    "block": "{\"version\":1,\"current_height\":0,\"timestamp\":1794614400,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_GENESIS\",\"inputs\":[],\"outputs\":[{\"recipient\":\"NOBODY\",\"amount\":0}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614400,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"NOBODY\"}],\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"block_hash\":\"4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01\",\"difficulty\":2,\"nonce\":0,\"guard_matrix\":\"CVN genesis | network devnet | development network, no anchor, no value\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "256"
+   },
+   {
+    "height": 1,
+    "block": "{\"version\":1,\"current_height\":1,\"timestamp\":1794614545,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_COINBASE_H1_1\",\"inputs\":[],\"outputs\":[{\"recipient\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\",\"amount\":5000000000}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614545,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\"}],\"prev_hash\":\"4b2bc687d1b5de632f09f12e352c5f17af68cf5671d2e09b09ea38caa1b8ba01\",\"block_hash\":\"00006ebea5b1d4f1ee4da89c46ff0b1423d19aff9ff7c78b2463e251714e917b\",\"difficulty\":65536,\"nonce\":134171,\"guard_matrix\":\"\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "65792"
+   },
+   {
+    "height": 2,
+    "block": "{\"version\":1,\"current_height\":2,\"timestamp\":1794614590,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_COINBASE_H2_2\",\"inputs\":[],\"outputs\":[{\"recipient\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\",\"amount\":5000000000}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614590,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\"}],\"prev_hash\":\"00006ebea5b1d4f1ee4da89c46ff0b1423d19aff9ff7c78b2463e251714e917b\",\"block_hash\":\"0000ce7bcbf8e2c4ab742916d3dd81f63c4d41653cf7c50a65064437b31e6493\",\"difficulty\":65536,\"nonce\":5567,\"guard_matrix\":\"\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "131328"
+   },
+   {
+    "height": 3,
+    "block": "{\"version\":1,\"current_height\":3,\"timestamp\":1794614635,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_COINBASE_H3_3\",\"inputs\":[],\"outputs\":[{\"recipient\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\",\"amount\":5000000000}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614635,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\"}],\"prev_hash\":\"0000ce7bcbf8e2c4ab742916d3dd81f63c4d41653cf7c50a65064437b31e6493\",\"block_hash\":\"0000912e41dd5f1ae3013b829da647fa932547b3566f3e0c50336cf673c90a64\",\"difficulty\":65536,\"nonce\":126533,\"guard_matrix\":\"\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "196864"
+   },
+   {
+    "height": 4,
+    "block": "{\"version\":1,\"current_height\":4,\"timestamp\":1794614680,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_COINBASE_H4_4\",\"inputs\":[],\"outputs\":[{\"recipient\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\",\"amount\":5000000000}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614680,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\"}],\"prev_hash\":\"0000912e41dd5f1ae3013b829da647fa932547b3566f3e0c50336cf673c90a64\",\"block_hash\":\"0000b1938decb5e04e050bae33d79ae2470f1d80dcb77291e3752141459929ce\",\"difficulty\":65536,\"nonce\":34801,\"guard_matrix\":\"\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "262400"
+   },
+   {
+    "height": 5,
+    "block": "{\"version\":1,\"current_height\":5,\"timestamp\":1794614725,\"transactions\":[{\"version\":1,\"tx_id\":\"TX_COINBASE_H5_5\",\"inputs\":[],\"outputs\":[{\"recipient\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\",\"amount\":5000000000}],\"signature\":\"NO_SIGNATURE_BLOCK_REWARD\",\"public_key\":\"NO_KEY_BLOCK_REWARD\",\"timestamp\":1794614725,\"free_will_offering\":0,\"data_size_kb\":0,\"witness\":\"CVN_50f9590791e110c8b378363a3e381f22ca325527d7f413f8\"}],\"prev_hash\":\"0000b1938decb5e04e050bae33d79ae2470f1d80dcb77291e3752141459929ce\",\"block_hash\":\"0000650b267dbfccb35156ece52082ee7fcedf14aa43f0afce25fded4c3b254d\",\"difficulty\":65536,\"nonce\":21330,\"guard_matrix\":\"\",\"uncle_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"uncle_miner\":\"NONE\"}",
+    "work_through": "327936"
+   }
+  ],
+  "conversations": [
+   {
+    "name": "a node opens a connection, and the far end says it will push blocks",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a612d6661722d6e6f6465",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-far-node",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a20616e6f74686572206e616d65200a",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b223230332e302e3131332e353a3c706f72743e222c223230332e302e3131332e363a3c706f72743e222c223230332e302e3131332e363a3c706f72743e222c223230332e302e3131332e373a39222c223132372e302e302e313a3c706f72743e222c226e6f7420616e2061646472657373225d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>",
+       "203.0.113.6:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f46454154555245533a616e6e6f756e6365",
+      "millis": 250,
+      "heard": [
+       "424c4f434b5f414e4e4f554e43453a7b22686569676874223a352c2268617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464227d"
+      ],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": true,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>",
+       "203.0.113.6:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": true,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>",
+       "203.0.113.6:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f46454154555245533a61736b",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "another name",
+      "announces": true,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>",
+       "203.0.113.6:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a private node opens a connection to a seed",
+    "private": true,
+    "the_far_end_is_a_seed": true,
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f524551554553543a50524956415445"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a612d73656564",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-seed",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b223230332e302e3131332e353a3c706f72743e225d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-seed",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "the far end is this node itself",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b5d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a616162626363646465656666303031313232333334343535",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": true,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": true,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   },
+   {
+    "name": "the far end turns out to be a private node",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b5d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b22646f2d6e6f742d6c697374222c223230332e302e3131332e353a3c706f72743e225d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [
+       "203.0.113.5:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b2220646f2d6e6f742d6c69737420225d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [
+       "203.0.113.5:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b223230332e302e3131332e353a3c706f72743e222c22646f2d6e6f742d6c697374225d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [
+       "203.0.113.5:<port>"
+      ],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a list that cannot be read",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a6e6f6e73656e7365",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a5b312c325d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f4c4953543a6e756c6c",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": true,
+      "remembered": false,
+      "may_be_passed_on": true,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "the far end says it understands announcements before anything else",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f46454154555245533a756e616e6e6f756e636564",
+      "millis": 250,
+      "heard": [
+       "424c4f434b5f414e4e4f554e43453a7b22686569676874223a352c2268617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464227d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": true,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f46454154555245533a616e6e6f756e6365",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": true,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "questions about the chain, and blocks asked for and announced",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f41534b3a313a746970",
+      "millis": 250,
+      "heard": [
+       "434841494e5f414e535745523a313a7b22626c6f636b5f68617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464222c2263757272656e745f686569676874223a352c22746f74616c5f776f726b223a22333237393336227d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f41534b3a323a686173683a33",
+      "millis": 250,
+      "heard": [
+       "434841494e5f414e535745523a323a30303030393132653431646435663161653330313362383239646136343766613933323534376233353636663365306335303333366366363733633930613634"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f41534b3a333a686173683a3434",
+      "millis": 250,
+      "heard": [
+       "434841494e5f414e535745523a333a6e6f6e65"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f41534b3a343a626c6f636b733a35",
+      "millis": 250,
+      "heard": [
+       "434841494e5f414e535745523a343a5b7b2276657273696f6e223a312c2263757272656e745f686569676874223a352c2274696d657374616d70223a313739343631343732352c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48355f35222c22696e70757473223a5b5d2c226f757470757473223a5b7b22726563697069656e74223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638222c22616d6f756e74223a353030303030303030307d5d2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343732352c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638227d5d2c22707265765f68617368223a2230303030623139333864656362356530346530353062616533336437396165323437306631643830646362373732393165333735323134313435393932396365222c22626c6f636b5f68617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464222c22646966666963756c7479223a36353533362c226e6f6e6365223a32313333302c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d5d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f41534b3a6162633a746970",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f524551554553543a7b22686569676874223a352c2268617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464227d",
+      "millis": 250,
+      "heard": [
+       "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a352c2274696d657374616d70223a313739343631343732352c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48355f35222c22696e70757473223a5b5d2c226f757470757473223a5b7b22726563697069656e74223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638222c22616d6f756e74223a353030303030303030307d5d2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343732352c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638227d5d2c22707265765f68617368223a2230303030623139333864656362356530346530353062616533336437396165323437306631643830646362373732393165333735323134313435393932396365222c22626c6f636b5f68617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464222c22646966666963756c7479223a36353533362c226e6f6e6365223a32313333302c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f524551554553543a7b22686569676874223a352c2268617368223a2230303030623139333864656362356530346530353062616533336437396165323437306631643830646362373732393165333735323134313435393932396365227d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f414e4e4f554e43453a7b22686569676874223a352c2268617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464227d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f414e4e4f554e43453a7b22686569676874223a392c2268617368223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d",
+      "millis": 250,
+      "heard": [
+       "424c4f434b5f524551554553543a7b22686569676874223a392c2268617368223a2261616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161227d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     },
+     {
+      "send": "424c4f434b5f414e4e4f554e43453a7b22686569676874223a302c2268617368223a2262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262227d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     },
+     {
+      "send": "424c4f434b5f414e4e4f554e43453a6e6f6e73656e7365",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "what a node does not answer on a connection it opened",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "504545525f50494e473a444953434f564552595f52455155455354",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f5355425343524942453a612d6661722d6e6f6465",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "434841494e5f414e535745523a313a6e6f626f64792061736b6564",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "202020",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "4e4f5448494e475f415f4e4f44455f534159533a78",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "72656c61795f61636b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "202052454c41595f41434b3a7769746820626c616e6b207370616365206265666f7265200d0a",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "with blank space before",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "messages that cannot be read count for nothing on a connection a node opened",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "54585f42524f4144434153543a6e6f6e73656e7365",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a6e6f6e73656e7365",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b7d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "54585f42524f4144434153543a5b312c322c335d",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a7374696c6c2d68657265",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "still-here",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "blocks that come down a connection a node opened",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a332c2274696d657374616d70223a313739343631343633352c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48335f33222c22696e70757473223a5b5d2c226f757470757473223a5b7b22726563697069656e74223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638222c22616d6f756e74223a353030303030303030307d5d2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343633352c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f353066393539303739316531313063386233373833363361336533383166323263613332353532376437663431336638227d5d2c22707265765f68617368223a2230303030636537626362663865326334616237343239313664336464383166363363346434313635336366376335306136353036343433376233316536343933222c22626c6f636b5f68617368223a2230303030393132653431646435663161653330313362383239646136343766613933323534376233353636663365306335303333366366363733633930613634222c22646966666963756c7479223a36353533362c226e6f6e6365223a3132363533332c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d",
+      "millis": 700,
+      "block": "a block of this node's own chain",
+      "passes_the_first_look": true,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a362c2274696d657374616d70223a313739343631343737302c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48365f36222c22696e70757473223a5b5d2c226f757470757473223a5b7b22726563697069656e74223a2243564e5f646238373739363736636662316234393062666531636464396634383165366464356639356462323338396331356266222c22616d6f756e74223a353030303030303030307d5d2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343737302c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f646238373739363736636662316234393062666531636464396634383165366464356639356462323338396331356266227d5d2c22707265765f68617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464222c22626c6f636b5f68617368223a2230303030393339376636373435363839363739653964343137643966643037393339623762633964616230366665336561653337333930663134626262653030222c22646966666963756c7479223a36353533362c226e6f6e6365223a31333637332c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d",
+      "millis": 700,
+      "block": "the next block with its identifier spoiled",
+      "carries_bad_work": true,
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 1,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a302c2274696d657374616d70223a313739343631343430302c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f47454e45534953222c22696e70757473223a5b5d2c226f757470757473223a5b7b22726563697069656e74223a224e4f424f4459222c22616d6f756e74223a307d5d2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343430302c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a224e4f424f4459227d5d2c22707265765f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22626c6f636b5f68617368223a2234623262633638376431623564653633326630396631326533353263356631376166363863663536373164326530396230396561333863616131623862613031222c22646966666963756c7479223a322c226e6f6e6365223a302c2267756172645f6d6174726978223a2243564e2067656e65736973207c206e6574776f726b206465766e6574207c20646576656c6f706d656e74206e6574776f726b2c206e6f20616e63686f722c206e6f2076616c7565222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d",
+      "millis": 700,
+      "block": "the first block of the chain",
+      "heard": [],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 1,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a372c2274696d657374616d70223a313739343631343831352c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48375f393037222c22696e70757473223a5b5d2c226f757470757473223a6e756c6c2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343831352c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f646238373739363736636662316234393062666531636464396634383165366464356639356462323338396331356266227d5d2c22707265765f68617368223a2265656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565222c22626c6f636b5f68617368223a2230303030626233666330323261343830666161376663376132656261626534383338383062373431346538396630613065336130373138336237666235656164222c22646966666963756c7479223a36353533362c226e6f6e6365223a33383738332c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d",
+      "millis": 700,
+      "block": "a block two above the newest, on a parent this node does not hold",
+      "passes_the_first_look": true,
+      "heard": [
+       "424c4f434b5f524551554553543a7b22686569676874223a362c2268617368223a2265656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565227d"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 1,
+      "refused": false,
+      "blocks_followed": [
+       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ]
+     },
+     {
+      "send": "52454c41595f41434b3a7374696c6c2d68657265",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "still-here",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 1,
+      "refused": false,
+      "blocks_followed": [
+       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ]
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a block that claims a difficulty that is not asked of it ends the connection",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a612d6661722d6e6f6465",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-far-node",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "424c4f434b5f42524f4144434153543a7b2276657273696f6e223a312c2263757272656e745f686569676874223a362c2274696d657374616d70223a313739343631343737302c227472616e73616374696f6e73223a5b7b2276657273696f6e223a312c2274785f6964223a2254585f434f494e424153455f48365f393036222c22696e70757473223a5b5d2c226f757470757473223a6e756c6c2c227369676e6174757265223a224e4f5f5349474e41545552455f424c4f434b5f524557415244222c227075626c69635f6b6579223a224e4f5f4b45595f424c4f434b5f524557415244222c2274696d657374616d70223a313739343631343737302c22667265655f77696c6c5f6f66666572696e67223a302c22646174615f73697a655f6b62223a302c227769746e657373223a2243564e5f646238373739363736636662316234393062666531636464396634383165366464356639356462323338396331356266227d5d2c22707265765f68617368223a2230303030363530623236376462666363623335313536656365353230383265653766636564663134616134336630616663653235666465643463336232353464222c22626c6f636b5f68617368223a2230303030326438616666613338633161393630643162613636313531303933346362393731336532666139346136356437633932343730313462323264303836222c22646966666963756c7479223a3133313037322c226e6f6e6365223a3139343232312c2267756172645f6d6174726978223a22222c22756e636c655f68617368223a2230303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030222c22756e636c655f6d696e6572223a224e4f4e45227d",
+      "millis": 700,
+      "block": "the next block at twice the difficulty",
+      "passes_the_first_look": true,
+      "carries_bad_work": true,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": true,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": true,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 600,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   },
+   {
+    "name": "a message that is not signed ends the connection, and a stranger is left alone for two minutes",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "unsigned": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 120,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   },
+   {
+    "name": "a message that is not signed from a seed, which is left alone for twenty seconds",
+    "the_far_end_is_a_seed": true,
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "unsigned": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 20,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   },
+   {
+    "name": "a message that is not signed after one that was: the address is not left alone",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a612d6661722d6e6f6465",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-far-node",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "unsigned": "52454c41595f41434b3a78",
+      "millis": 250,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   },
+   {
+    "name": "a far end that takes the call and says nothing",
+    "the_far_end_says_nothing": true,
+    "steps": null,
+    "said": [],
+    "left_alone_seconds": 120,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a seed that takes the call and says nothing",
+    "the_far_end_is_a_seed": true,
+    "the_far_end_says_nothing": true,
+    "steps": null,
+    "said": [],
+    "left_alone_seconds": 20,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a hello goes up the connection every fifteen seconds",
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "millis": 15500,
+      "heard": [
+       "504545525f50494e473a444953434f564552595f52455155455354"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [],
+    "left_alone_seconds": 120,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": false
+   },
+   {
+    "name": "a private node whose seeds are quiet calls another node, and hangs up when a seed answers again",
+    "private": true,
+    "another_seed": "198.51.100.7",
+    "seeds_quiet_for_seconds": 200,
+    "steps": [
+     {
+      "millis": 300,
+      "heard": [
+       "52454c41595f5355425343524942453a616162626363646465656666303031313232333334343535",
+       "52454c41595f46454154555245533a616e6e6f756e63652c61736b",
+       "504545525f50494e473a444953434f564552595f524551554553543a50524956415445"
+      ],
+      "closed": false,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "send": "52454c41595f41434b3a612d6661722d6e6f6465",
+      "millis": 250,
+      "heard": [],
+      "closed": false,
+      "live": true,
+      "taken_for_this_node_itself": false,
+      "identity": "a-far-node",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     },
+     {
+      "millis": 16000,
+      "the_seeds_answer_again": true,
+      "heard": [],
+      "closed": true,
+      "live": false,
+      "taken_for_this_node_itself": false,
+      "identity": "",
+      "announces": false,
+      "listed_as_heard_from": false,
+      "remembered": false,
+      "may_be_passed_on": false,
+      "candidates": [],
+      "faults": 0,
+      "refused": false,
+      "blocks_followed": []
+     }
+    ],
+    "said": [
+     "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
+     "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
+    ],
+    "left_alone_seconds": 0,
+    "still_noted_as_open": false,
+    "the_node_ended_the_connection": true
+   }
+  ],
+  "hellos": [
+   {
+    "text": "504545525f50494e473a444953434f564552595f52455155455354",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "504545525f50494e473a444953434f564552595f524551554553543a50524956415445",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "504545525f50494e473a444953434f564552595f524551554553543a50524956415445200d0a",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "2020504545525f50494e473a444953434f564552595f524551554553543a50524956415445",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "504545525f50494e473a444953434f564552595f524551554553543a70726976617465",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "3a50524956415445",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "50524956415445",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "504545525f50494e473a444953434f564552595f524551554553543a505249564154453a",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "504545525f50494e473a3a50524956415445c2a0",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "504545525f50494e473a3a50524956415445e2808b",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "504545525f50494e473a3a5052495641544500",
+    "asks_not_to_be_listed": false
+   },
+   {
+    "text": "616e797468696e6720617420616c6c3a50524956415445",
+    "asks_not_to_be_listed": true
+   },
+   {
+    "text": "504545525f50494e473a444953434f564552595f524551554553543a50524956415445ff",
+    "asks_not_to_be_listed": false
+   }
+  ],
+  "lists": [
+   {
+    "list": [],
+    "asks_not_to_be_listed": false
+   },
+   {
+    "list": [
+     "do-not-list"
+    ],
+    "asks_not_to_be_listed": true
+   },
+   {
+    "list": [
+     " do-not-list \n"
+    ],
+    "asks_not_to_be_listed": true
+   },
+   {
+    "list": [
+     "do-not-list",
+     "198.51.100.7:28080"
+    ],
+    "asks_not_to_be_listed": true
+   },
+   {
+    "list": [
+     "198.51.100.7:28080",
+     "do-not-list"
+    ],
+    "asks_not_to_be_listed": false
+   },
+   {
+    "list": [
+     "Do-Not-List"
+    ],
+    "asks_not_to_be_listed": false
+   },
+   {
+    "list": [
+     "do-not-list:"
+    ],
+    "asks_not_to_be_listed": false
+   },
+   {
+    "list": [
+     ""
+    ],
+    "asks_not_to_be_listed": false
+   },
+   {
+    "list": [
+     "do-not-list "
+    ],
+    "asks_not_to_be_listed": true
+   },
+   {
+    "list": [
+     "do not list"
+    ],
+    "asks_not_to_be_listed": false
+   }
+  ],
+  "name": "aabbccddeeff001122334455",
+  "passed_on": [
+   {
+    "name": "nobody heard from",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [],
+    "answered_minutes_ago": {},
+    "list": [
+     "198.51.100.7:28080"
+    ]
+   },
+   {
+    "name": "nodes heard from that answered a call, in the order of their names",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [
+     "203.0.113.9:28080",
+     "203.0.113.10:28080",
+     "[2001:db8::9]:28080",
+     "203.0.113.2:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.113.10:28080": 5,
+     "203.0.113.2:28080": 0,
+     "203.0.113.9:28080": 1,
+     "[2001:db8::9]:28080": 25
+    },
+    "list": [
+     "198.51.100.7:28080",
+     "203.0.113.10:28080",
+     "203.0.113.2:28080",
+     "203.0.113.9:28080",
+     "[2001:db8::9]:28080"
+    ]
+   },
+   {
+    "name": "one that answered too long ago, one that never did, one not heard from",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [
+     "203.0.113.9:28080",
+     "203.0.113.10:28080",
+     "203.0.113.11:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.113.11:28080": 20,
+     "203.0.113.12:28080": 1,
+     "203.0.113.9:28080": 35
+    },
+    "list": [
+     "198.51.100.7:28080",
+     "203.0.113.11:28080"
+    ]
+   },
+   {
+    "name": "a seed that was heard from and answered is named once",
+    "seeds": [
+     "198.51.100.7",
+     "198.51.100.8"
+    ],
+    "heard_from": [
+     "198.51.100.8:28080",
+     "203.0.113.9:28080"
+    ],
+    "answered_minutes_ago": {
+     "198.51.100.8:28080": 1,
+     "203.0.113.9:28080": 1
+    },
+    "list": [
+     "198.51.100.7:28080",
+     "198.51.100.8:28080",
+     "203.0.113.9:28080"
+    ]
+   },
+   {
+    "name": "a seed at another port is another node",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [
+     "198.51.100.7:9999"
+    ],
+    "answered_minutes_ago": {
+     "198.51.100.7:9999": 1
+    },
+    "list": [
+     "198.51.100.7:28080",
+     "198.51.100.7:9999"
+    ]
+   },
+   {
+    "name": "a private node gives its seeds under the mark, whoever answered",
+    "private": true,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [
+     "203.0.113.9:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.113.9:28080": 1
+    },
+    "list": [
+     "do-not-list",
+     "198.51.100.7:28080"
+    ]
+   },
+   {
+    "name": "a private node with no seeds gives the mark alone",
+    "private": true,
+    "seeds": [],
+    "heard_from": [
+     "203.0.113.9:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.113.9:28080": 1
+    },
+    "list": [
+     "do-not-list"
+    ]
+   },
+   {
+    "name": "no seeds",
+    "seeds": [],
+    "heard_from": [
+     "203.0.113.9:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.113.9:28080": 1
+    },
+    "list": [
+     "203.0.113.9:28080"
+    ]
+   },
+   {
+    "name": "more nodes than a list holds",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "heard_from": [
+     "203.0.100.1:28080",
+     "203.0.100.2:28080",
+     "203.0.100.3:28080",
+     "203.0.100.4:28080",
+     "203.0.100.5:28080",
+     "203.0.100.6:28080",
+     "203.0.100.7:28080",
+     "203.0.100.8:28080",
+     "203.0.100.9:28080",
+     "203.0.100.10:28080",
+     "203.0.100.11:28080",
+     "203.0.100.12:28080",
+     "203.0.100.13:28080",
+     "203.0.100.14:28080",
+     "203.0.100.15:28080",
+     "203.0.100.16:28080",
+     "203.0.100.17:28080",
+     "203.0.100.18:28080",
+     "203.0.100.19:28080",
+     "203.0.100.20:28080",
+     "203.0.100.21:28080",
+     "203.0.100.22:28080",
+     "203.0.100.23:28080",
+     "203.0.100.24:28080",
+     "203.0.100.25:28080",
+     "203.0.100.26:28080",
+     "203.0.100.27:28080",
+     "203.0.100.28:28080",
+     "203.0.100.29:28080",
+     "203.0.100.30:28080",
+     "203.0.100.31:28080",
+     "203.0.100.32:28080",
+     "203.0.100.33:28080",
+     "203.0.100.34:28080",
+     "203.0.100.35:28080",
+     "203.0.100.36:28080",
+     "203.0.100.37:28080",
+     "203.0.100.38:28080",
+     "203.0.100.39:28080",
+     "203.0.100.40:28080",
+     "203.0.100.41:28080",
+     "203.0.100.42:28080",
+     "203.0.100.43:28080",
+     "203.0.100.44:28080",
+     "203.0.100.45:28080",
+     "203.0.100.46:28080",
+     "203.0.100.47:28080",
+     "203.0.100.48:28080",
+     "203.0.100.49:28080",
+     "203.0.100.50:28080",
+     "203.0.100.51:28080",
+     "203.0.100.52:28080",
+     "203.0.100.53:28080",
+     "203.0.100.54:28080",
+     "203.0.100.55:28080",
+     "203.0.100.56:28080",
+     "203.0.100.57:28080",
+     "203.0.100.58:28080",
+     "203.0.100.59:28080",
+     "203.0.100.60:28080",
+     "203.0.100.61:28080",
+     "203.0.100.62:28080",
+     "203.0.100.63:28080",
+     "203.0.100.64:28080",
+     "203.0.100.65:28080",
+     "203.0.100.66:28080",
+     "203.0.100.67:28080",
+     "203.0.100.68:28080",
+     "203.0.100.69:28080",
+     "203.0.100.70:28080",
+     "203.0.100.71:28080",
+     "203.0.100.72:28080",
+     "203.0.100.73:28080",
+     "203.0.100.74:28080",
+     "203.0.100.75:28080",
+     "203.0.100.76:28080",
+     "203.0.100.77:28080",
+     "203.0.100.78:28080",
+     "203.0.100.79:28080",
+     "203.0.100.80:28080",
+     "203.0.100.81:28080",
+     "203.0.100.82:28080",
+     "203.0.100.83:28080",
+     "203.0.100.84:28080",
+     "203.0.100.85:28080",
+     "203.0.100.86:28080",
+     "203.0.100.87:28080",
+     "203.0.100.88:28080",
+     "203.0.100.89:28080",
+     "203.0.100.90:28080",
+     "203.0.100.91:28080",
+     "203.0.100.92:28080",
+     "203.0.100.93:28080",
+     "203.0.100.94:28080",
+     "203.0.100.95:28080",
+     "203.0.100.96:28080",
+     "203.0.100.97:28080",
+     "203.0.100.98:28080",
+     "203.0.100.99:28080",
+     "203.0.100.100:28080",
+     "203.0.100.101:28080",
+     "203.0.100.102:28080",
+     "203.0.100.103:28080",
+     "203.0.100.104:28080",
+     "203.0.100.105:28080",
+     "203.0.100.106:28080",
+     "203.0.100.107:28080",
+     "203.0.100.108:28080",
+     "203.0.100.109:28080",
+     "203.0.100.110:28080",
+     "203.0.100.111:28080",
+     "203.0.100.112:28080",
+     "203.0.100.113:28080",
+     "203.0.100.114:28080",
+     "203.0.100.115:28080",
+     "203.0.100.116:28080",
+     "203.0.100.117:28080",
+     "203.0.100.118:28080",
+     "203.0.100.119:28080",
+     "203.0.100.120:28080",
+     "203.0.100.121:28080",
+     "203.0.100.122:28080",
+     "203.0.100.123:28080",
+     "203.0.100.124:28080",
+     "203.0.100.125:28080",
+     "203.0.100.126:28080",
+     "203.0.100.127:28080",
+     "203.0.100.128:28080",
+     "203.0.100.129:28080",
+     "203.0.100.130:28080",
+     "203.0.100.131:28080",
+     "203.0.100.132:28080",
+     "203.0.100.133:28080",
+     "203.0.100.134:28080",
+     "203.0.100.135:28080",
+     "203.0.100.136:28080",
+     "203.0.100.137:28080",
+     "203.0.100.138:28080",
+     "203.0.100.139:28080",
+     "203.0.100.140:28080",
+     "203.0.100.141:28080",
+     "203.0.100.142:28080",
+     "203.0.100.143:28080",
+     "203.0.100.144:28080",
+     "203.0.100.145:28080",
+     "203.0.100.146:28080",
+     "203.0.100.147:28080",
+     "203.0.100.148:28080",
+     "203.0.100.149:28080",
+     "203.0.100.150:28080",
+     "203.0.100.151:28080",
+     "203.0.100.152:28080",
+     "203.0.100.153:28080",
+     "203.0.100.154:28080",
+     "203.0.100.155:28080",
+     "203.0.100.156:28080",
+     "203.0.100.157:28080",
+     "203.0.100.158:28080",
+     "203.0.100.159:28080",
+     "203.0.100.160:28080",
+     "203.0.100.161:28080",
+     "203.0.100.162:28080",
+     "203.0.100.163:28080",
+     "203.0.100.164:28080",
+     "203.0.100.165:28080",
+     "203.0.100.166:28080",
+     "203.0.100.167:28080",
+     "203.0.100.168:28080",
+     "203.0.100.169:28080",
+     "203.0.100.170:28080",
+     "203.0.100.171:28080",
+     "203.0.100.172:28080",
+     "203.0.100.173:28080",
+     "203.0.100.174:28080",
+     "203.0.100.175:28080",
+     "203.0.100.176:28080",
+     "203.0.100.177:28080",
+     "203.0.100.178:28080",
+     "203.0.100.179:28080",
+     "203.0.100.180:28080",
+     "203.0.100.181:28080",
+     "203.0.100.182:28080",
+     "203.0.100.183:28080",
+     "203.0.100.184:28080",
+     "203.0.100.185:28080",
+     "203.0.100.186:28080",
+     "203.0.100.187:28080",
+     "203.0.100.188:28080",
+     "203.0.100.189:28080",
+     "203.0.100.190:28080",
+     "203.0.100.191:28080",
+     "203.0.100.192:28080",
+     "203.0.100.193:28080",
+     "203.0.100.194:28080",
+     "203.0.100.195:28080",
+     "203.0.100.196:28080",
+     "203.0.100.197:28080",
+     "203.0.100.198:28080",
+     "203.0.100.199:28080",
+     "203.0.100.200:28080",
+     "203.0.101.1:28080",
+     "203.0.101.2:28080",
+     "203.0.101.3:28080",
+     "203.0.101.4:28080",
+     "203.0.101.5:28080",
+     "203.0.101.6:28080",
+     "203.0.101.7:28080"
+    ],
+    "answered_minutes_ago": {
+     "203.0.100.100:28080": 12,
+     "203.0.100.101:28080": 13,
+     "203.0.100.102:28080": 14,
+     "203.0.100.103:28080": 15,
+     "203.0.100.104:28080": 16,
+     "203.0.100.105:28080": 17,
+     "203.0.100.106:28080": 18,
+     "203.0.100.107:28080": 19,
+     "203.0.100.108:28080": 20,
+     "203.0.100.109:28080": 21,
+     "203.0.100.10:28080": 9,
+     "203.0.100.110:28080": 22,
+     "203.0.100.111:28080": 23,
+     "203.0.100.112:28080": 24,
+     "203.0.100.113:28080": 25,
+     "203.0.100.114:28080": 26,
+     "203.0.100.115:28080": 27,
+     "203.0.100.116:28080": 28,
+     "203.0.100.117:28080": 0,
+     "203.0.100.118:28080": 1,
+     "203.0.100.119:28080": 2,
+     "203.0.100.11:28080": 10,
+     "203.0.100.120:28080": 3,
+     "203.0.100.121:28080": 4,
+     "203.0.100.122:28080": 5,
+     "203.0.100.123:28080": 6,
+     "203.0.100.124:28080": 7,
+     "203.0.100.125:28080": 8,
+     "203.0.100.126:28080": 9,
+     "203.0.100.127:28080": 10,
+     "203.0.100.128:28080": 11,
+     "203.0.100.129:28080": 12,
+     "203.0.100.12:28080": 11,
+     "203.0.100.130:28080": 13,
+     "203.0.100.131:28080": 14,
+     "203.0.100.132:28080": 15,
+     "203.0.100.133:28080": 16,
+     "203.0.100.134:28080": 17,
+     "203.0.100.135:28080": 18,
+     "203.0.100.136:28080": 19,
+     "203.0.100.137:28080": 20,
+     "203.0.100.138:28080": 21,
+     "203.0.100.139:28080": 22,
+     "203.0.100.13:28080": 12,
+     "203.0.100.140:28080": 23,
+     "203.0.100.141:28080": 24,
+     "203.0.100.142:28080": 25,
+     "203.0.100.143:28080": 26,
+     "203.0.100.144:28080": 27,
+     "203.0.100.145:28080": 28,
+     "203.0.100.146:28080": 0,
+     "203.0.100.147:28080": 1,
+     "203.0.100.148:28080": 2,
+     "203.0.100.149:28080": 3,
+     "203.0.100.14:28080": 13,
+     "203.0.100.150:28080": 4,
+     "203.0.100.151:28080": 5,
+     "203.0.100.152:28080": 6,
+     "203.0.100.153:28080": 7,
+     "203.0.100.154:28080": 8,
+     "203.0.100.155:28080": 9,
+     "203.0.100.156:28080": 10,
+     "203.0.100.157:28080": 11,
+     "203.0.100.158:28080": 12,
+     "203.0.100.159:28080": 13,
+     "203.0.100.15:28080": 14,
+     "203.0.100.160:28080": 14,
+     "203.0.100.161:28080": 15,
+     "203.0.100.162:28080": 16,
+     "203.0.100.163:28080": 17,
+     "203.0.100.164:28080": 18,
+     "203.0.100.165:28080": 19,
+     "203.0.100.166:28080": 20,
+     "203.0.100.167:28080": 21,
+     "203.0.100.168:28080": 22,
+     "203.0.100.169:28080": 23,
+     "203.0.100.16:28080": 15,
+     "203.0.100.170:28080": 24,
+     "203.0.100.171:28080": 25,
+     "203.0.100.172:28080": 26,
+     "203.0.100.173:28080": 27,
+     "203.0.100.174:28080": 28,
+     "203.0.100.175:28080": 0,
+     "203.0.100.176:28080": 1,
+     "203.0.100.177:28080": 2,
+     "203.0.100.178:28080": 3,
+     "203.0.100.179:28080": 4,
+     "203.0.100.17:28080": 16,
+     "203.0.100.180:28080": 5,
+     "203.0.100.181:28080": 6,
+     "203.0.100.182:28080": 7,
+     "203.0.100.183:28080": 8,
+     "203.0.100.184:28080": 9,
+     "203.0.100.185:28080": 10,
+     "203.0.100.186:28080": 11,
+     "203.0.100.187:28080": 12,
+     "203.0.100.188:28080": 13,
+     "203.0.100.189:28080": 14,
+     "203.0.100.18:28080": 17,
+     "203.0.100.190:28080": 15,
+     "203.0.100.191:28080": 16,
+     "203.0.100.192:28080": 17,
+     "203.0.100.193:28080": 18,
+     "203.0.100.194:28080": 19,
+     "203.0.100.195:28080": 20,
+     "203.0.100.196:28080": 21,
+     "203.0.100.197:28080": 22,
+     "203.0.100.198:28080": 23,
+     "203.0.100.199:28080": 24,
+     "203.0.100.19:28080": 18,
+     "203.0.100.1:28080": 0,
+     "203.0.100.200:28080": 25,
+     "203.0.100.20:28080": 19,
+     "203.0.100.21:28080": 20,
+     "203.0.100.22:28080": 21,
+     "203.0.100.23:28080": 22,
+     "203.0.100.24:28080": 23,
+     "203.0.100.25:28080": 24,
+     "203.0.100.26:28080": 25,
+     "203.0.100.27:28080": 26,
+     "203.0.100.28:28080": 27,
+     "203.0.100.29:28080": 28,
+     "203.0.100.2:28080": 1,
+     "203.0.100.30:28080": 0,
+     "203.0.100.31:28080": 1,
+     "203.0.100.32:28080": 2,
+     "203.0.100.33:28080": 3,
+     "203.0.100.34:28080": 4,
+     "203.0.100.35:28080": 5,
+     "203.0.100.36:28080": 6,
+     "203.0.100.37:28080": 7,
+     "203.0.100.38:28080": 8,
+     "203.0.100.39:28080": 9,
+     "203.0.100.3:28080": 2,
+     "203.0.100.40:28080": 10,
+     "203.0.100.41:28080": 11,
+     "203.0.100.42:28080": 12,
+     "203.0.100.43:28080": 13,
+     "203.0.100.44:28080": 14,
+     "203.0.100.45:28080": 15,
+     "203.0.100.46:28080": 16,
+     "203.0.100.47:28080": 17,
+     "203.0.100.48:28080": 18,
+     "203.0.100.49:28080": 19,
+     "203.0.100.4:28080": 3,
+     "203.0.100.50:28080": 20,
+     "203.0.100.51:28080": 21,
+     "203.0.100.52:28080": 22,
+     "203.0.100.53:28080": 23,
+     "203.0.100.54:28080": 24,
+     "203.0.100.55:28080": 25,
+     "203.0.100.56:28080": 26,
+     "203.0.100.57:28080": 27,
+     "203.0.100.58:28080": 28,
+     "203.0.100.59:28080": 0,
+     "203.0.100.5:28080": 4,
+     "203.0.100.60:28080": 1,
+     "203.0.100.61:28080": 2,
+     "203.0.100.62:28080": 3,
+     "203.0.100.63:28080": 4,
+     "203.0.100.64:28080": 5,
+     "203.0.100.65:28080": 6,
+     "203.0.100.66:28080": 7,
+     "203.0.100.67:28080": 8,
+     "203.0.100.68:28080": 9,
+     "203.0.100.69:28080": 10,
+     "203.0.100.6:28080": 5,
+     "203.0.100.70:28080": 11,
+     "203.0.100.71:28080": 12,
+     "203.0.100.72:28080": 13,
+     "203.0.100.73:28080": 14,
+     "203.0.100.74:28080": 15,
+     "203.0.100.75:28080": 16,
+     "203.0.100.76:28080": 17,
+     "203.0.100.77:28080": 18,
+     "203.0.100.78:28080": 19,
+     "203.0.100.79:28080": 20,
+     "203.0.100.7:28080": 6,
+     "203.0.100.80:28080": 21,
+     "203.0.100.81:28080": 22,
+     "203.0.100.82:28080": 23,
+     "203.0.100.83:28080": 24,
+     "203.0.100.84:28080": 25,
+     "203.0.100.85:28080": 26,
+     "203.0.100.86:28080": 27,
+     "203.0.100.87:28080": 28,
+     "203.0.100.88:28080": 0,
+     "203.0.100.89:28080": 1,
+     "203.0.100.8:28080": 7,
+     "203.0.100.90:28080": 2,
+     "203.0.100.91:28080": 3,
+     "203.0.100.92:28080": 4,
+     "203.0.100.93:28080": 5,
+     "203.0.100.94:28080": 6,
+     "203.0.100.95:28080": 7,
+     "203.0.100.96:28080": 8,
+     "203.0.100.97:28080": 9,
+     "203.0.100.98:28080": 10,
+     "203.0.100.99:28080": 11,
+     "203.0.100.9:28080": 8,
+     "203.0.101.1:28080": 26,
+     "203.0.101.2:28080": 27,
+     "203.0.101.3:28080": 28,
+     "203.0.101.4:28080": 0,
+     "203.0.101.5:28080": 1,
+     "203.0.101.6:28080": 2,
+     "203.0.101.7:28080": 3
+    },
+    "list": [
+     "198.51.100.7:28080",
+     "203.0.100.100:28080",
+     "203.0.100.101:28080",
+     "203.0.100.102:28080",
+     "203.0.100.103:28080",
+     "203.0.100.104:28080",
+     "203.0.100.105:28080",
+     "203.0.100.106:28080",
+     "203.0.100.107:28080",
+     "203.0.100.108:28080",
+     "203.0.100.109:28080",
+     "203.0.100.10:28080",
+     "203.0.100.110:28080",
+     "203.0.100.111:28080",
+     "203.0.100.112:28080",
+     "203.0.100.113:28080",
+     "203.0.100.114:28080",
+     "203.0.100.115:28080",
+     "203.0.100.116:28080",
+     "203.0.100.117:28080",
+     "203.0.100.118:28080",
+     "203.0.100.119:28080",
+     "203.0.100.11:28080",
+     "203.0.100.120:28080",
+     "203.0.100.121:28080",
+     "203.0.100.122:28080",
+     "203.0.100.123:28080",
+     "203.0.100.124:28080",
+     "203.0.100.125:28080",
+     "203.0.100.126:28080",
+     "203.0.100.127:28080",
+     "203.0.100.128:28080",
+     "203.0.100.129:28080",
+     "203.0.100.12:28080",
+     "203.0.100.130:28080",
+     "203.0.100.131:28080",
+     "203.0.100.132:28080",
+     "203.0.100.133:28080",
+     "203.0.100.134:28080",
+     "203.0.100.135:28080",
+     "203.0.100.136:28080",
+     "203.0.100.137:28080",
+     "203.0.100.138:28080",
+     "203.0.100.139:28080",
+     "203.0.100.13:28080",
+     "203.0.100.140:28080",
+     "203.0.100.141:28080",
+     "203.0.100.142:28080",
+     "203.0.100.143:28080",
+     "203.0.100.144:28080",
+     "203.0.100.145:28080",
+     "203.0.100.146:28080",
+     "203.0.100.147:28080",
+     "203.0.100.148:28080",
+     "203.0.100.149:28080",
+     "203.0.100.14:28080",
+     "203.0.100.150:28080",
+     "203.0.100.151:28080",
+     "203.0.100.152:28080",
+     "203.0.100.153:28080",
+     "203.0.100.154:28080",
+     "203.0.100.155:28080",
+     "203.0.100.156:28080",
+     "203.0.100.157:28080",
+     "203.0.100.158:28080",
+     "203.0.100.159:28080",
+     "203.0.100.15:28080",
+     "203.0.100.160:28080",
+     "203.0.100.161:28080",
+     "203.0.100.162:28080",
+     "203.0.100.163:28080",
+     "203.0.100.164:28080",
+     "203.0.100.165:28080",
+     "203.0.100.166:28080",
+     "203.0.100.167:28080",
+     "203.0.100.168:28080",
+     "203.0.100.169:28080",
+     "203.0.100.16:28080",
+     "203.0.100.170:28080",
+     "203.0.100.171:28080",
+     "203.0.100.172:28080",
+     "203.0.100.173:28080",
+     "203.0.100.174:28080",
+     "203.0.100.175:28080",
+     "203.0.100.176:28080",
+     "203.0.100.177:28080",
+     "203.0.100.178:28080",
+     "203.0.100.179:28080",
+     "203.0.100.17:28080",
+     "203.0.100.180:28080",
+     "203.0.100.181:28080",
+     "203.0.100.182:28080",
+     "203.0.100.183:28080",
+     "203.0.100.184:28080",
+     "203.0.100.185:28080",
+     "203.0.100.186:28080",
+     "203.0.100.187:28080",
+     "203.0.100.188:28080",
+     "203.0.100.189:28080",
+     "203.0.100.18:28080",
+     "203.0.100.190:28080",
+     "203.0.100.191:28080",
+     "203.0.100.192:28080",
+     "203.0.100.193:28080",
+     "203.0.100.194:28080",
+     "203.0.100.195:28080",
+     "203.0.100.196:28080",
+     "203.0.100.197:28080",
+     "203.0.100.198:28080",
+     "203.0.100.199:28080",
+     "203.0.100.19:28080",
+     "203.0.100.1:28080",
+     "203.0.100.200:28080",
+     "203.0.100.20:28080",
+     "203.0.100.21:28080",
+     "203.0.100.22:28080",
+     "203.0.100.23:28080",
+     "203.0.100.24:28080",
+     "203.0.100.25:28080",
+     "203.0.100.26:28080",
+     "203.0.100.27:28080",
+     "203.0.100.28:28080",
+     "203.0.100.29:28080",
+     "203.0.100.2:28080",
+     "203.0.100.30:28080",
+     "203.0.100.31:28080",
+     "203.0.100.32:28080",
+     "203.0.100.33:28080",
+     "203.0.100.34:28080",
+     "203.0.100.35:28080",
+     "203.0.100.36:28080",
+     "203.0.100.37:28080",
+     "203.0.100.38:28080",
+     "203.0.100.39:28080",
+     "203.0.100.3:28080",
+     "203.0.100.40:28080",
+     "203.0.100.41:28080",
+     "203.0.100.42:28080",
+     "203.0.100.43:28080",
+     "203.0.100.44:28080",
+     "203.0.100.45:28080",
+     "203.0.100.46:28080",
+     "203.0.100.47:28080",
+     "203.0.100.48:28080",
+     "203.0.100.49:28080",
+     "203.0.100.4:28080",
+     "203.0.100.50:28080",
+     "203.0.100.51:28080",
+     "203.0.100.52:28080",
+     "203.0.100.53:28080",
+     "203.0.100.54:28080",
+     "203.0.100.55:28080",
+     "203.0.100.56:28080",
+     "203.0.100.57:28080",
+     "203.0.100.58:28080",
+     "203.0.100.59:28080",
+     "203.0.100.5:28080",
+     "203.0.100.60:28080",
+     "203.0.100.61:28080",
+     "203.0.100.62:28080",
+     "203.0.100.63:28080",
+     "203.0.100.64:28080",
+     "203.0.100.65:28080",
+     "203.0.100.66:28080",
+     "203.0.100.67:28080",
+     "203.0.100.68:28080",
+     "203.0.100.69:28080",
+     "203.0.100.6:28080",
+     "203.0.100.70:28080",
+     "203.0.100.71:28080",
+     "203.0.100.72:28080",
+     "203.0.100.73:28080",
+     "203.0.100.74:28080",
+     "203.0.100.75:28080",
+     "203.0.100.76:28080",
+     "203.0.100.77:28080",
+     "203.0.100.78:28080",
+     "203.0.100.79:28080",
+     "203.0.100.7:28080",
+     "203.0.100.80:28080",
+     "203.0.100.81:28080",
+     "203.0.100.82:28080",
+     "203.0.100.83:28080",
+     "203.0.100.84:28080",
+     "203.0.100.85:28080",
+     "203.0.100.86:28080",
+     "203.0.100.87:28080",
+     "203.0.100.88:28080",
+     "203.0.100.89:28080",
+     "203.0.100.8:28080",
+     "203.0.100.90:28080",
+     "203.0.100.91:28080",
+     "203.0.100.92:28080",
+     "203.0.100.93:28080",
+     "203.0.100.94:28080",
+     "203.0.100.95:28080",
+     "203.0.100.96:28080",
+     "203.0.100.97:28080",
+     "203.0.100.98:28080",
+     "203.0.100.99:28080",
+     "203.0.100.9:28080"
+    ]
+   }
+  ],
+  "requested": [
+   {
+    "args": [],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public"
+    ],
+    "serves_the_network": false,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--private"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--private"
+    ],
+    "serves_the_network": true,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public",
+     "--private"
+    ],
+    "serves_the_network": false,
+    "private": false,
+    "refused": "--public and --private were both given. Give one of the two"
+   },
+   {
+    "args": [
+     "--public",
+     "--private"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": "--public and --private were both given. Give one of the two"
+   },
+   {
+    "args": [
+     "--private",
+     "--public"
+    ],
+    "serves_the_network": false,
+    "private": false,
+    "refused": "--public and --private were both given. Give one of the two"
+   },
+   {
+    "args": [
+     "--private",
+     "--public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": "--public and --private were both given. Give one of the two"
+   },
+   {
+    "args": [
+     "--Public"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--Public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public=1"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public=1"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "-public"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "-public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "x",
+     "--private",
+     "y"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     "x",
+     "--private",
+     "y"
+    ],
+    "serves_the_network": true,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     " --public"
+    ],
+    "serves_the_network": false,
+    "private": true,
+    "refused": ""
+   },
+   {
+    "args": [
+     " --public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public",
+     "--public"
+    ],
+    "serves_the_network": false,
+    "private": false,
+    "refused": ""
+   },
+   {
+    "args": [
+     "--public",
+     "--public"
+    ],
+    "serves_the_network": true,
+    "private": false,
+    "refused": ""
+   }
+  ],
+  "says": [
+   {
+    "private": false,
+    "serves_the_network": false,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "named_with_connect": [],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address. To keep its address to the seeds, start it with --private.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [
+     "198.51.100.7:28080"
+    ],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": false,
+    "seeds": [],
+    "named_with_connect": [],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address. To keep its address to the seeds, start it with --private.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": false,
+    "seeds": [],
+    "named_with_connect": [
+     "203.0.113.9:28081"
+    ],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address. To keep its address to the seeds, start it with --private.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": false,
+    "seeds": [
+     "198.51.100.7",
+     "2001:db8::7"
+    ],
+    "named_with_connect": [
+     "http://203.0.113.9:28081"
+    ],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address. To keep its address to the seeds, start it with --private.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [
+     "198.51.100.7:28080",
+     "[2001:db8::7]:28080"
+    ],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": true,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "named_with_connect": [],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [
+     "198.51.100.7:28080"
+    ],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": true,
+    "seeds": [],
+    "named_with_connect": [],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": true,
+    "seeds": [],
+    "named_with_connect": [
+     "203.0.113.9:28081"
+    ],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [],
+    "asks_its_router": true
+   },
+   {
+    "private": false,
+    "serves_the_network": true,
+    "seeds": [
+     "198.51.100.7",
+     "2001:db8::7"
+    ],
+    "named_with_connect": [
+     "http://203.0.113.9:28081"
+    ],
+    "line": "🌍 [PUBLIC] This node is public. Other nodes may connect to it and are told its address.",
+    "hello": "PEER_PING:DISCOVERY_REQUEST",
+    "list_with_nobody_heard_from": [
+     "198.51.100.7:28080",
+     "[2001:db8::7]:28080"
+    ],
+    "asks_its_router": true
+   },
+   {
+    "private": true,
+    "serves_the_network": false,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "named_with_connect": [],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list",
+     "198.51.100.7:28080"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": false,
+    "seeds": [],
+    "named_with_connect": [],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and would connect to the seeds only, but this network has none and its owner named no node, so it connects to whichever nodes it knows of. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": false,
+    "seeds": [],
+    "named_with_connect": [
+     "203.0.113.9:28081"
+    ],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": false,
+    "seeds": [
+     "198.51.100.7",
+     "2001:db8::7"
+    ],
+    "named_with_connect": [
+     "http://203.0.113.9:28081"
+    ],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list",
+     "198.51.100.7:28080",
+     "[2001:db8::7]:28080"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": true,
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "named_with_connect": [],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list",
+     "198.51.100.7:28080"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": true,
+    "seeds": [],
+    "named_with_connect": [],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and would connect to the seeds only, but this network has none and its owner named no node, so it connects to whichever nodes it knows of. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": true,
+    "seeds": [],
+    "named_with_connect": [
+     "203.0.113.9:28081"
+    ],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list"
+    ],
+    "asks_its_router": false
+   },
+   {
+    "private": true,
+    "serves_the_network": true,
+    "seeds": [
+     "198.51.100.7",
+     "2001:db8::7"
+    ],
+    "named_with_connect": [
+     "http://203.0.113.9:28081"
+    ],
+    "line": "🔒 [PRIVATE] This node is private. It does not ask the router to open ports, asks other nodes not to pass its address on, and connects only to the seeds and to any node its owner named. To let other nodes connect to it and help the network, start it with --public (on Windows: LaunchMinerPublic.bat).",
+    "hello": "PEER_PING:DISCOVERY_REQUEST:PRIVATE",
+    "list_with_nobody_heard_from": [
+     "do-not-list",
+     "198.51.100.7:28080",
+     "[2001:db8::7]:28080"
+    ],
+    "asks_its_router": false
+   }
+  ],
+  "trust": [
+   {
+    "name": "two seeds by number",
+    "seeds": [
+     "198.51.100.7",
+     "2001:db8::7"
+    ],
+    "owner_named": [
+     "198.51.100.7:28080",
+     "[2001:db8::7]:28080"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "a seed by name",
+    "seeds": [
+     "seed.example"
+    ],
+    "owner_named": [
+     "seed.example:28080"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "a seed, and a node named with a port of its own",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "owner_named": [
+     "198.51.100.7:28080",
+     "node.example:7000"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "a seed, and a node named as a web address",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "owner_named": [
+     "198.51.100.7:28080",
+     "http://203.0.113.9:28081"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "a seed, and a further download address of the network",
+    "seeds": [
+     "198.51.100.7"
+    ],
+    "owner_named": [
+     "198.51.100.7:28080",
+     "http://203.0.113.9:4000"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "no seed, and a node named",
+    "seeds": [],
+    "owner_named": [
+     "203.0.113.9:28080"
+    ],
+    "has_trusted_nodes": true,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": true,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": false,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   },
+   {
+    "name": "no seed and no node named",
+    "seeds": [],
+    "owner_named": [],
+    "has_trusted_nodes": false,
+    "cases": [
+     {
+      "address": "198.51.100.7:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:9999",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " 198.51.100.7:28080 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://198.51.100.7:9999/x",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "https://198.51.100.7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.8:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28081",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://203.0.113.9:4000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "203.0.113.9",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "2001:db8::7",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8::7]:1",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "[2001:db8:0::7]:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "SEED.example:28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "seed.example:5",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": ":28080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "198.51.100.7:028080",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7000",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": " node.example:7000 ",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example:7001",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     },
+     {
+      "address": "http://node.example",
+      "trusted": false,
+      "a_public_node_may_call": true,
+      "a_private_node_may_call": true,
+      "a_private_node_may_call_when_the_seeds_are_quiet": true
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -317,8 +317,9 @@ The same as the Go program, to the byte:
 - **The hello**, `PEER_PING:DISCOVERY_REQUEST`, with `:PRIVATE` at its end
   from a node that asks not to be listed, and the mark `do-not-list` that
   begins such a node's own list.
-- **What a node says it understands**: `announce` and `ask`, each read as
-  a whole word between commas.
+- **What a node says it understands**: `announce` and `ask`. `ask` is
+  read as a whole word between commas. `announce` is looked for anywhere
+  in the message (number 52 of the odd things below).
 - **The announcement of a block and the request for one**: the height and
   the identifier, written as the Go program writes them. One is acted on
   only if the height is above nought and the identifier is 64 small hex
@@ -428,18 +429,743 @@ Not the same, and why:
   node has limits of its own. The Rust code knows it by the address
   alone, so all such nodes on one network share one set of limits. No
   node on the internet calls from such an address.
-- **A call to a name that stands for several addresses** tries each in
-  turn in both programs. The Go program's library shares the time out
-  among them; the Rust code gives each what is left.
+- **A call to a name that stands for several addresses.** The Go
+  program's library counts the looking up of the name in the time a call
+  may take, shares the time out among the addresses, and when a name has
+  addresses of both kinds starts on the second kind a third of a second
+  after the first. The Rust code looks the name up with no limit of its
+  own and then tries each address in turn with what time is left. The
+  seeds and every address another node sends are numbers, so only a node
+  its owner named by name is touched.
+- **A call does not leave from the address a node was told to live at.**
+  The Go program makes its calls from that address when its network names
+  one. No published network does. It is for several nodes on one machine,
+  each at its own loopback address, and there a Rust node's calls would
+  all be seen to come from 127.0.0.1. Rust's own library cannot say where
+  a connection leaves from.
+- **No connection is kept alive by the system.** The Go program's library
+  has the system send a keep-alive every fifteen seconds on an idle
+  connection. Both programs give up a silent connection themselves, after
+  30 or 45 seconds, and say hello every fifteen, so nothing rests on it.
 
 Not here yet: what a node does with a block or a transfer once it has
-passed the first look, the rules of a private node, the connections a
-node opens and keeps to the seeds, and catching up with the network. The
-code asks the rest of the node for each of these through one small list
-of questions, and each comes with its own piece. Three sentences the Go
+passed the first look, and catching up with the network. The code asks
+the rest of the node for each of these through one small list of
+questions, and each comes with its own piece. (The rules of a private
+node and the connections a node keeps came with the piece after this
+one, and are in the next section.) Three sentences the Go
 program tells its owner are with them: that a block was announced and is
 asked for, that a large message was not kept, and that nothing was heard
 from a node for 90 seconds.
+
+## What a private and a public node do must match
+
+A node is private or public, decided when it starts. A private node keeps
+its address to the seeds; a public node lets others connect and is passed
+on. And every node keeps a few connections open to the seeds and to public
+nodes, which is how a node behind a home router is sent blocks at all.
+None of this is a rule of the chain. But it decides who learns a miner's
+address, and whether a block a miner finds reaches the network.
+
+The same as the Go program, to the character:
+
+- **What a node says of itself when it starts**, in its three forms, and
+  the refusal when both `--public` and `--private` are given.
+- **What a private node tells its owner** when its seeds go quiet and when
+  one answers again.
+- **What a node tells its owner about its connections**: that a feed of
+  blocks is open (the first as news, the others as a note), that one has
+  closed, and that a node asked to be pushed blocks.
+
+The same as the Go program, answer for answer:
+
+- **Which of the two a node is.** Private unless started with `--public`.
+  A node that serves the network, a seed or a pool, is public unless
+  started with `--private`.
+- **What a private node does.** Its hello carries the mark. The list it
+  gives is the mark and then the seeds. It does not ask its router for
+  anything. It calls the seeds and the nodes its owner named, and no
+  other, until no seed has answered for ninety seconds; then it calls the
+  nodes it knows of as well. On a network with no seeds, where its owner
+  named nobody, it calls whom it knows.
+- **Whom a node trusts**: a seed at the network's two ports, and a node
+  its owner named, at those ports by its host or at any other port as the
+  owner wrote it.
+- **The list a public node passes on**: the seeds, then the nodes it has
+  heard from that answered a call of its own in the last thirty minutes,
+  in the order of their names, 200 at most.
+- **Whom a public node calls back** to see whether it accepts
+  connections: not a seed, not itself, not a program on the same machine;
+  one address once in ten minutes, the many IPv6 addresses of one owner
+  as one; not within ten minutes of an answer; eight calls at once; 400
+  calls and 400 answers remembered.
+- **Whom a node keeps a connection open to**: the seeds, the nodes it
+  remembers, the nodes it has heard from, and for ten minutes the nodes
+  another node's list named, 200 at most. Eight connections at once. Not
+  to itself, not to a node it may not call, not to one that is shut out.
+- **How long a node that could not be called is left alone**: two
+  minutes, or twenty seconds for a seed or a node the owner named. Only a
+  far end that never sent a message signed for the network counts as one
+  that could not be called. A node that sent a block with false work is
+  left alone for the ten minutes it is shut out.
+- **What a node says when it opens a connection**: that it wants blocks
+  pushed down it, with the name it made up for itself; what it
+  understands; and its hello. Then a hello every fifteen seconds.
+- **What is made of each message on such a connection**, with what
+  differs from a connection another node opened: a whole message has 45
+  seconds to come; questions about the chain are answered here and
+  nowhere else; the newest block is told to a far end that says it
+  understands announcements, once; large messages that find no room never
+  end the connection; and the four things in numbers 54 and 55 of the odd
+  things below.
+- **A private node that called a stranger while its seeds were quiet**
+  hangs up within fifteen seconds of a seed answering again.
+- **A far end that turns out to be this node itself** is noted, and not
+  called again.
+
+Not the same, and why:
+
+- **The moment is handed in** to the tables, as in the pieces before. For
+  who answered a call and who was called back, a node hands in the
+  machine's clock, where the Go program goes by a clock that never runs
+  backwards. The two differ only while the machine's clock is being set:
+  set back an hour, nobody is called back for an hour; set forward half
+  an hour, every node must answer a call again before it is passed on.
+- **In which order the nodes named in other nodes' lists are called**
+  when there are more than there are free connections. The Go program
+  takes them as its table gives them, which changes from run to run. The
+  Rust code takes them in the order of their names.
+- **A read that is waiting when this end closes a connection** ends
+  within a tenth of a second (measured on this machine: 33 thousandths).
+  In the Go program it ends at once.
+
+Not here yet: reading the owner's own list of nodes from
+`miner_config.json`. The list is handed to this code, and whoever starts
+the node reads the file. Starting the node as private or public, and the
+work that looks every twenty seconds whether the seeds are quiet, are the
+node's as well; what each decides is here.
+
+## Whom a node catches up from must match
+
+A node compares its chain with another node's and follows the other if it
+proves more work. Before anything is changed, the node decides whom to
+ask, and asks. That part is here; the pass that changes the chain is the
+part after it. None of this is a rule of the chain. But the questions go
+to Go nodes and their answers are read here, and whom a node will not ask
+is what keeps one lying node from holding it.
+
+The same as the Go program, to the byte:
+
+- **The three requests**: `/tip`, with `/block` for an older node;
+  `/blockhash?height=N`, with the blocks themselves for an older node;
+  and `/blocks/batch?start=N`. One stroke at the end of a node's address
+  is taken off first.
+- **What the owner is told when a source is set aside.**
+
+The same as the Go program, answer for answer:
+
+- **What is made of an answer.** The first record of it is read and what
+  follows is not looked at; the word `null` is a record with nothing in
+  it; names are read whatever their capitals. Two megabytes are read of
+  an answer about a chain, 4,096 bytes of an answer about one block, and
+  24 megabytes of an answer full of blocks, of which 512 blocks are
+  taken. Work is a whole number above nought of at most eighty
+  characters.
+- **Which answers send a node to the older way of asking**: "not found",
+  and for one block's identifier also a request that failed. Any other
+  answer than "done" is no answer.
+- **Sources set aside**: for ten minutes after a pass in which a source
+  did not deliver the better chain it claimed. One that sent no blocks is
+  let off once in ten minutes.
+- **Sources remembered for delivering**: eight, for a day.
+- **The order in which nodes are asked**: the nodes the owner named and
+  the seeds; then those that delivered before and those remembered from
+  earlier runs; then those heard from in the last thirty seconds, the
+  ones that answered a call first, sixteen at most; then each node that
+  can be asked down an open connection, by itself. A later kind is asked
+  only when no node of an earlier kind claims a better chain. A private
+  node asks only whom it may call, and nobody asks a node that is shut
+  out; the first kind is asked whatever.
+- **Which node is chosen**: the one claiming the most work; among those
+  claiming the very same work, the one that answered soonest; a node that
+  does not say its work, by its height, and never over one that did.
+- **Where two chains part**: found by halving, each height asked a second
+  time before a node counts as silent.
+- **How much of its own chain a node may replace**: 100 blocks, not
+  counting the blocks of a first download that nobody but the seeds has
+  yet vouched for.
+- **When a pass may be started** for a block that fits nowhere: once in
+  thirty seconds; and for a block dropped while a pass ran: at once, and
+  then three seconds apart.
+- **The blocks a node sends in one answer**: up to 512, stopping once
+  they add up to four megabytes by the rules' measure.
+
+Not the same, and why:
+
+- **The moment is handed in**, as in the pieces before, and so is how
+  long each node took to answer.
+- **In which order nodes of one kind are asked**, where the Go program
+  takes them as its tables give them. It changes which is asked first; it
+  does not change which is chosen, unless two claim the very same work
+  and answer in the very same time.
+- **An answer that sends the node elsewhere is not followed.** The Go
+  program's library follows such an answer, up to ten times. No Go node
+  sends one. The Rust code takes it for no answer.
+- **The machine's settings for a web proxy are not used.** The Go
+  program's library uses them for these requests. A node talks to other
+  nodes over connections no web proxy carries, so a node that needs one
+  cannot run in either program.
+- **An answer sent in pieces whose last piece is cut short** is taken by
+  the Rust code's library and refused by the Go program's. Only a broken
+  node sends one.
+
+The pass itself, the download when a node starts, settling a first
+download, and working proofs out on several cores are in the next
+section.
+
+## What a pass does must match
+
+A pass compares this node's chain with the chain of the node it chose,
+and follows the other if it proves more work. It is the one part of a
+node that takes the node's own blocks off. None of it is a rule of the
+chain: every block a pass adds is judged by the rules, exactly as a block
+from a neighbour is. But a pass decides which chain a node is on and whom
+it stops asking, so a Rust node and a Go node must come out of the same
+pass the same.
+
+The same as the Go program, to the byte:
+
+- **What the owner is told**: every sentence of a pass, of a download
+  and of a node whose own file is in the way, in the order they are
+  said. Four kinds of sentence are left out of this, under "not the
+  same" below.
+
+The same as the Go program, answer for answer:
+
+- **Where a pass ends**: the node's newest block and the work its chain
+  holds.
+- **What it asks, and how often**: each other node was asked for its
+  height, for an identifier and for blocks as many times by the Rust
+  node as by the Go node, in every case played.
+- **How far back it looks**: no further than the node may replace its
+  own blocks. A branch that parts further back is not followed; a node
+  that shares no block at all is on another chain.
+- **What it compares against**: the node's newest block as it was when
+  the comparing began. If a block arrived meanwhile the chains are
+  compared again, three times at most.
+- **When the node's own blocks come off**: only when the other branch
+  has shown more work than they hold, and only if the newest block is
+  still the one measured against. They come off all of them or none.
+  If the node ends the pass with less work than it began with, they are
+  put back.
+- **How blocks are taken**: one answer at a time, up to the height the
+  source claimed. A block of another height than the next is passed
+  over, and so is a block the node already holds. An answer with no
+  blocks is asked for once more if the source still claims the block.
+  A block that fails the check ends the pass; the sound ones before it
+  stay.
+- **What becomes of the source.** If the chain holds more work at the
+  end than at the start, the source is remembered for delivering. If
+  not, it is set aside for ten minutes, unless the pass ended without a
+  verdict (the source stopped answering while chains were compared; the
+  newest block moved; the trouble was in this node's own file; a block
+  was dated from 121 to 240 seconds ahead of this node's clock), or it
+  gave no answer down its own connection, or it sent no blocks and is
+  let off, once.
+- **When the node stands still**: only once blocks are about to come
+  off or go on. Comparing and measuring disturb nothing.
+- **A block that arrives meanwhile**: placed if the chain is not being
+  changed, dropped and remembered if it is. If it is one of the blocks
+  on their way the pass goes on; if it is not, the pass ends and nobody
+  is blamed.
+- **A node whose own file is in the way**: it keeps its chain, blames
+  nobody, says so once in ten minutes for each kind of trouble, and
+  waits ten minutes before it tries the same thing again: on the same
+  newest block, or back to the same block or below.
+- **The download when a node starts**: passes for as long as a seed or
+  a node the owner named claims better and each pass gains; then three
+  more at most for the other nodes. It is settled by a node that is not
+  a seed and holds the same block two below the newest; for a private
+  node by two seeds; and at once when nothing came and nothing was
+  replaced. Until then the height it began from is kept in the file.
+
+Worked out by hand from the Go code, not asked of the Go program:
+
+- **The limits of time**: ten minutes to the nanosecond; a block dated
+  121 and 240 seconds ahead, and 120 and 241; the five minutes a pass
+  may take.
+- **One pass at a time**, and what becomes of a request for a pass
+  while one runs.
+- **The look for a node that is ahead**: three blocks, or more work at
+  no greater height.
+- **Proofs worked out ahead**: four to a core, the proofs under one key
+  together, nothing unless the first block follows the newest and
+  carries the difficulty required, nothing more after a group in which
+  a proof fell short; and 4,096 answers kept for repeat checks.
+
+Not the same, and why:
+
+- **The moment is handed in**, as in the pieces before. A node has one
+  clock, and a test can set it.
+- **Four kinds of sentence.** The reason a file gives for not being
+  readable is each program's own wording, so three sentences agree up
+  to that reason and no further. And the sentence for a block that was
+  not stored ("STORAGE REFUSAL") is worded by the Rust store; the Go
+  program prints its own and does not log it.
+- **A pass that comes to a sudden end gives back what it holds**: "a
+  pass is running" and "the chain is being changed". In the Go program
+  a sudden end stops the whole program. In the Rust program the thread
+  ends, and without this no pass would ever run again and the miner
+  would never start again.
+- **The newest block is read once** at the start of each round of
+  asking for blocks, where the Go program reads it twice in a row. A
+  block that arrived between the two readings would have the Go program
+  check blocks against a parent it no longer holds on top, and blame
+  the source.
+- **While another branch is measured**, the Rust node reads its own
+  file as it stood when the measuring began. The Go program reads it
+  afresh for each key it needs. They differ only if the chain changes
+  meanwhile, and then the pass ends without a verdict in both.
+- **A pass that is to follow in three seconds** waits on a thread of
+  its own, where the Go program sets a timer.
+- **Single proofs.** The Go program works out one proof at a time for
+  the whole node. The Rust engine can be asked by several threads at
+  once. Which proofs are worked out, and what is kept, is the same.
+- **What the owner is told is kept until something shows it**, 1,024
+  sentences at most, the oldest let go first. The Go program writes each
+  line out at once and keeps none.
+- **A file that cannot be read at all** when another branch is to be
+  measured: the Rust node asks the other node for nothing, the Go node
+  asks for the first answer and then finds it cannot go on. Both keep
+  their chain and set the source aside.
+- **In which order sources of one kind are remembered**, as in the
+  section before.
+
+Not here yet: what the rest of the node does when blocks come off or
+go on (waiting transfers, balances, passing a block on). The pass hands
+that over through two calls, which nothing yet takes: of blocks taken
+off on a thread of its own, as the Go program does it, and of a block
+stored at once. Nor what becomes of a block that arrives from another
+node, beyond placing it on the newest block.
+
+## What a node keeps waiting must match
+
+A transfer waits in a node from the moment the node takes it until a
+block carries it. Which transfers a node lets in decides what it passes
+on to other nodes, and the words it refuses one with are what a wallet
+shows. Which of them a miner puts in a block is the miner's own choice,
+and cannot be seen from the block; it is ported as it is all the same,
+so that a Rust miner fills a block as a Go miner does.
+
+One thing here is a rule of the chain, and was ported with the rules:
+the transfers that pay a fee may take at most four fifths of a block.
+
+The same as the Go program, to the byte:
+
+- **The words a transfer is refused with.**
+
+The same as the Go program, answer for answer:
+
+- **Which transfer is let in**: one that could be mined on the chain as
+  it stands, is not held already, and is no larger than the room a block
+  has for transfers.
+- **Putting a waiting transfer aside for one that pays more**: a
+  transfer that spends a coin some waiting transfers spend takes the
+  place of all of them, if its fee is more than theirs added together.
+- **Which transfers count as settled**: those that pay no fee and spend
+  only coins at least a day of blocks old, on a network that sweeps.
+- **Who makes way in a full table.** One that has waited too long goes
+  first. A transfer without a fee that spends young coins never pushes
+  anything out and is the first to go. A fifth of the table is kept for
+  settled ones: while they hold less, one of them takes the place of the
+  cheapest paying transfer; while they hold more, a paying transfer takes
+  the place of the newest of them. Otherwise a paying transfer takes the
+  place of a cheaper one, the later of two that pay the same.
+- **What a miner takes**: four fifths of the places and bytes for the
+  highest fees; a fifth for settled transfers without a fee, longest
+  waiting first; what either leaves goes to the other as far as the rule
+  allows; and whatever is still free takes transfers of young coins.
+  Two transfers that spend one coin never go in together. On a network
+  that does not sweep it is the highest fee first.
+- **What is dropped on the way**: a transfer that has waited two hours,
+  or is no longer valid.
+- **One choice for a newest block**, used again for five seconds.
+- **A stored block takes its transfers out, and the transfers of blocks
+  taken off go back**, as far as they are still let in.
+- **One look at the coins.** Every coin a transfer names is read from
+  the file as it stood at one moment, and so is every coin of every
+  waiting transfer when a miner asks. A block stored meanwhile is seen
+  whole or not at all.
+- **Which height the next block is taken to have**: one above the newest
+  block as it is read, and 1 if the newest block cannot be read.
+- **A file whose coins cannot be looked at**: a transfer is refused with
+  "coin database missing", and a miner is given nothing while nothing is
+  dropped.
+
+Worked out by hand from the Go code, not asked of the Go program: two
+hours to the nanosecond; a fifth of the table rounded down; two that
+arrived at the very same moment; five seconds to the nanosecond; a
+transfer exactly as large as a block's room.
+
+Not the same, and why:
+
+- **The moment is handed in**, and the coins are asked for through a
+  function.
+- **Which of several transfers that have waited too long makes way**:
+  the Go program takes whichever its table gives first, the Rust code the
+  one whose identifier comes first. One goes for each transfer that
+  arrives, so in the end all of them go in both.
+- **Listing the waiting transfers**: the Rust table can list them, in
+  the order of their identifiers, for its tests. No part of the Go
+  program lists them.
+- **"node is not ready" is never said.** The Go program refuses a
+  transfer with those words while its file is not open. A Rust node has
+  its file open before anything can hand it a transfer.
+- **The moment a transfer arrived is read before the table is locked**,
+  where the Go program reads it under the lock. Two transfers that reach
+  two threads within microseconds may be noted in the other order than
+  they were let in. Which of them counts as having waited longer is as
+  much chance in the Go program.
+- **If the machine will not start one more thread**, the transfers of
+  blocks taken off are put back at once by the thread that took the
+  blocks off. The Go program's goroutine cannot be refused.
+
+## What a node answers over HTTP must match
+
+Other nodes ask a node for its blocks over HTTP when they catch up.
+Wallets ask it for an address's coins and hand it transfers. The block
+explorer, exchanges and anyone with a browser read its pages. All of them
+were written against the Go program, and none of them is asked to change
+when the node behind an address becomes a Rust node. So here the measure
+is not "an answer a careful client would accept" but the Go program's own
+answer.
+
+The same as the Go program, to the byte:
+
+- **Every page of the first set** (`/`, `/index.html`, `/addresses`,
+  `/peers`, `/blocks/batch`, `/tip`, `/blockhash`, `/block`,
+  `/transaction`, `/utxos`, `/audit`, and `/pool.json` and `/pool` as a
+  node that runs no pool answers them) and the one page of the second
+  (`/status`): the status, every header a page sets, and the body. That
+  includes the names in an answer and their order, the newline that ends
+  it, how an amount in CVN is written (0.00000101, and 9.9e-7 below a
+  millionth), `null` for no blocks, an empty value for
+  `Access-Control-Allow-Origin` where the Go program sends one, and the
+  words of every refusal.
+- **Which page a path leads to.** A path is matched part by part with
+  its escapes undone, so `/t%69p` is `/tip` and `/blocks%2Fbatch` is no
+  page. A path that is not tidy (`//tip`, `/./tip`, `/a/../tip`) is sent
+  on with status 307 to the tidy one, with the question after it as it
+  came, and for GET with the small page the Go library writes.
+- **How a question is read**: the first value given for a name; a pair
+  with a `;` in it or with something that is no escape passed over; `+`
+  for a space; a height or a start that is digits with a sign before
+  them if any, and nothing else.
+- **What the web server itself answers**, before any page is asked: 400
+  for a request it cannot read, with the Go library's words where it
+  adds some (a missing or malformed `Host`, a header name with a space),
+  431 for lines of more than 69,632 bytes before a body, 501 for a body
+  sent in a way it does not know, 505 for a version it does not speak,
+  417 for something expected that it does not do, and nothing at all for
+  a caller that sent nothing, or that sent fewer than four bytes of a
+  second request and stopped.
+- **When a connection is kept and when it ends**: by the version the
+  caller speaks and what it says in `Connection`; after a body that was
+  larger than a page would read, or of which a quarter of a megabyte or
+  more was left unread; after a body in pieces that was not as pieces
+  are written; and after a caller that asked whether to go on and was
+  not told to.
+- **How an answer is sent**: its first line, the headers in the order of
+  their names and then `Date`, `Content-Length`, `Connection` and
+  `Transfer-Encoding`; with its length if it is no longer than 2,048
+  bytes and in one piece otherwise; without a body for HEAD; and
+  `100 Continue` before a body is read from a caller that asked.
+
+Worked out by hand from the Go code, not asked of the Go program: the ten
+coin lists a caller may have at once and the one every two seconds after;
+the four lists made at once; the ten seconds between two fresh counts of
+the balances made for a caller; the 4,096 heights of races remembered;
+and the limits of time on a connection (ten seconds for the lines of a
+request, thirty for all of it, two minutes for an answer, two minutes
+idle).
+
+Not the same, and why:
+
+- **The date in an answer** is the moment it was given.
+- **So many connections are served at once, and one more waits to be let
+  in** (1,024 unless a node is told otherwise). The Go program has no
+  such limit. A connection costs it a few kilobytes and costs the Rust
+  program a thread, so without a limit a stranger could tie up far more
+  of a Rust node for the same effort. A caller past the limit is not
+  refused: it is let in when another connection ends.
+- **The lines before a body are counted from the first byte of the
+  request.** The Go library counts what it reads from the connection
+  while it reads them, so a second request that was already read off the
+  connection with the first may be a little longer than 69,632 bytes
+  there. Nobody sends such a request.
+- **After every refusal the server waits up to half a second for the
+  caller to hang up**, and only then hangs up. The Go library does so
+  only after a request that was too large. A caller that is refused
+  while it is still sending is therefore more likely to read why. No
+  byte that is sent differs.
+- **An answer is handed to the system 64 KiB at a time**, so that the
+  time allowed for it is looked at again between the pieces.
+- **The allowances of coin lists are kept in a table of their own**,
+  with room for 16,384 callers. The Go program keeps them in the same
+  table as the allowances of messages between nodes, with room for
+  16,384 in all.
+- **How long a caller's allowance has had to fill again** is measured by
+  the node's clock, which a test can set.
+- **Where the program's own folder is** cannot be hidden from the Rust
+  program in a test, so "the explorer page is nowhere and the folder is
+  not known" is not tried.
+- **Not there yet**: the pages of a node that runs a pool, and the
+  miner's address on the small page of a node that mines (the page is
+  there; nothing sets the address yet).
+
+## How Bitcoin's headers are followed must match
+
+A network that is to start from a Bitcoin block of a named height waits
+until Bitcoin reaches that height, and every node must then take the same
+block for it. A node works the height of a header out for itself, by
+following Bitcoin's headers from one that is fixed in the program. Two
+nodes that followed them differently could start two networks.
+
+The same as the Go program, answer for answer:
+
+- **Which starting block is taken**, and the words one is refused with.
+- **Which headers are taken**: each must name the one before it, state
+  the target Bitcoin's rules give at its height, carry the work it
+  states, be dated later than the middle one of the eleven before it,
+  and not be dated more than two hours ahead of the node's clock. The
+  words a header is refused with are the Go program's.
+- **What becomes of a run of headers**: those that belong elsewhere at
+  its beginning are passed over, those held already are not looked at
+  again, checking stops at the first that fails and the ones before it
+  are used, and one header of the wrong length refuses the whole run.
+- **Which of two branches is kept**: the one with more work from where
+  they part, and the one held if they have the same.
+- **Which blocks are named when more are asked for**: the newest ten, and
+  then every second, fourth, eighth and so on back to the starting
+  block.
+
+Not the same, and why:
+
+- **The moment is handed in**, and so are Bitcoin's figures (2,016
+  blocks, two weeks, the easiest target), which the Go program keeps in
+  variables that its tests change.
+
+Asking computers on the Bitcoin network and block explorers for the
+headers, and waiting for the block a network starts from, are the next
+section.
+
+## How Bitcoin's headers are fetched, and the wait for the anchor, must match
+
+Following Bitcoin's headers needs the headers. A node asks computers on
+the Bitcoin network for them, and public block explorers when those bring
+nothing new. None of them is believed: what they send goes through the
+checks of the section before. So a difference here cannot make a node take
+a wrong block. It can make one node wait where another starts, and a
+network is meant to start on every node within seconds.
+
+The same as the Go program, answer for answer:
+
+- **What is said to a computer on the Bitcoin network**, byte for byte
+  but for the moment and the dice in the greeting: the greeting, its
+  acknowledgement, the question for headers with the blocks it names, and
+  the answer to a ping.
+- **What is made of what comes back**: a message with another network's
+  mark, one larger than a megabyte, or one whose sum does not fit is the
+  end of that computer. The greeting must be done within twenty
+  messages, and the headers must come within fifty. A reply of more than
+  2,000 headers, or of fewer bytes than its count needs, cannot be read.
+- **A follower's round**: three connections are kept, and twice as many
+  addresses are tried as are missing. The names are looked up at most
+  once a minute. A computer whose headers fail a check is not asked
+  again. The explorers are asked only when the Bitcoin network brought
+  nothing new, a page of ten blocks at a time, at most sixty pages in a
+  round, and one page lower once when a page does not join what the node
+  holds. Who is said to have been reached is the same in every case tried.
+- **How a text from an explorer is read**: blank space at both ends is
+  taken off as Go takes it off, a height is a whole number as Go reads
+  one, a page of blocks is read with the Go reader's habits (see
+  "What must be the same to the last character"), and a block whose
+  hashes cannot be read is left out without spoiling the page.
+- **One block asked of several explorers**: a header is taken when two
+  give it and no other header has two, and as soon as the explorers still
+  to answer could not change that.
+- **Settling the anchor before a node starts**: the header released with
+  the program, then `--genesis-anchor`, then the anchor file, and the
+  words each refusal is given in.
+- **The wait**: what a waiting node tells its owner, word for word, and
+  when; when it starts; what it writes into the anchor file; that a node
+  which has itself seen Bitcoin short of the height takes only a block
+  dated within three hours of its clock; and when it looks often.
+- **The watch afterwards**: an anchor is settled six blocks deep, and the
+  words a node warns in when Bitcoin has replaced the block it started
+  from, or when seeds hold another first block.
+
+Not the same, and why:
+
+- **What the Go program keeps in variables is handed in**: where
+  computers are found, which explorers there are and how one is asked,
+  Bitcoin's figures and starting block, the clock, the folder of the
+  anchor file, and how long each thing is waited for.
+- **What the owner is told is handed to the caller** and not printed. The
+  time of day the Go program writes before some lines is the caller's to
+  write.
+- **Blocks of one height in one page.** The Go program sorts a page by
+  height in a way that does not promise to keep blocks of one height in
+  the order they came, once a page holds more than twelve blocks. The
+  Rust code keeps them in the order they came. No honest explorer sends
+  two blocks of one height in a page, and whichever comes first, both are
+  checked like any other header.
+- **The order by dice.** Which explorers are asked first, and which
+  three computers are kept when more answer, is by chance in both
+  programs.
+- **The real fetch from an explorer** is not the Go library's. It cannot
+  yet ask an address that begins `https://`, and every explorer the
+  program names does: see the follow-ups in `PORTING.md`. It also names
+  itself otherwise to the explorer, and does not ask for a compressed
+  answer.
+- **Looking the names up**: the Go program gives each name five seconds;
+  the Rust code gives all of them five seconds together. They are looked
+  up at the same moment, so it comes to the same. One thing does not: a
+  look-up that is never answered is not stopped when its time is over,
+  and stays behind until the system gives up on it.
+- **A network's name in capitals** in the first lines a waiting node
+  shows is made with Rust's own table of letters. The names are the
+  program's own and are plain letters.
+
+## What a miner decides must match
+
+None of this is a rule of the chain: a block built another way is as good
+if it keeps the rules. But a miner that dates its blocks otherwise, or
+holds back at other moments, does not earn what the Go miner earns on the
+same machine, and the choices were made on purpose (one closes a way of
+taking about one part in a hundred more than one's share). So the Rust
+miner chooses as the Go miner does.
+
+The same as the Go program, answer for answer:
+
+- **What a block holds**: the reward transaction first, with the name
+  the Go program gives it, then the waiting transfers a miner is given.
+  The reward pays the new coins, the vault's payout and all the fees to
+  the miner, or as a pool divides them; an amount too small to be a coin
+  is not paid at all.
+- **The date a miner gives its block**: its clock, or a second after the
+  block before; and the moment a halving for a late block begins, when
+  dating the block ahead by no more than a miner will go reaches that
+  moment and the true time does not.
+- **When a miner waits for its clock**: when its block would be dated
+  more than 110 seconds ahead.
+- **When a miner holds back**, and the words the owner is told it in:
+  never in the first twenty blocks of a chain; behind a node that says
+  it is ahead, for two minutes at one height and no longer; with nobody
+  answering, for two minutes.
+- **What a miner shows of itself** in its window: mining, catching up
+  with how far it has got, or waiting and why.
+- **The worker**: each worker's nonces begin a hundred million apart; a
+  block is given up when the newest block changes, which is looked at at
+  every hash under SHA-256 and at every fourth under RandomX; a block is
+  rebuilt after a hundred thousand tries, and under RandomX after ten
+  seconds; and of several workers that find a block at one height, one
+  stores it.
+
+Not the same, and why:
+
+- **Asking the other nodes how far they are is handed in.** The Go
+  program asks the seeds over the network from inside the check.
+- **A worker can be told to stop.** The Go program's run until it ends.
+- **A worker is not tied to one processor thread**, which the Go
+  program does for the sake of speed.
+- **The RandomX engine is handed in.** The checking engine of
+  `cvn-randomx` is right and slow: a miner that is to earn anything needs
+  the fast form, which is not ported.
+- **A worker whose node cannot read its own chain file waits.** The Go
+  worker goes on with whatever difficulty it comes to, and its block is
+  refused when it is checked.
+- **What the Go program prints is handed to the caller.** The line for
+  the miner's window names the speed of mining, which is the window's
+  to add.
+
+## What the work server says must match
+
+Mining software made by others talks to a node through the work server.
+It is written to the Go server's habits, so a Rust node must answer as
+the Go node does, or that software will not work with it.
+
+The same as the Go program, answer for answer:
+
+- **Every line the server sends**: the answer to a login, to a request
+  for work, to a nonce and to a keep-alive, work pushed without being
+  asked, and each refusal in the Go program's words. The names in each
+  answer come in the order of the alphabet, as Go writes them.
+- **A request's number is sent back as it came**, without blank space,
+  and with the characters a web page could misread written as escapes.
+- **What ends a connection**: a line that is no JSON or is too long (more
+  than 16,383 bytes), a method that is not a text, a login that names no
+  address, a nonce before a login, no login within thirty seconds,
+  nothing said for ten minutes, and thirty nonces without the work.
+- **The numbers of jobs and of sessions**, which come from one counter.
+- **When work is built afresh**: at a login, when asked and the last was
+  built a second or more ago, when the newest block changes, and every
+  fifteen seconds. Eight jobs are remembered for a miner.
+- **The limits** for miners that are not on the node's own machine: 32
+  connections from one address and 2,000 in all, and an address refused
+  for ten minutes after a hundred answers without the work in ten
+  minutes.
+
+Not the same, and why:
+
+- **What a pool adds is not there yet.**
+- **The words of the system when the port cannot be opened** are Rust's
+  where the Go program shows Go's.
+- **Listening on `::`, on an empty host or on a name** follows the system
+  and not Go's library: on Windows `--mining-listen ::` takes callers
+  over IPv6 only, where the Go node takes IPv4 callers too; an empty
+  host is not "every address"; and a name may be taken to its IPv6
+  address first. `0.0.0.0` and an address written out are the same in
+  both.
+- **The zone of an address good on one link only** is written as the
+  link's number where the Go program writes its name. It is only the
+  name the limits keep for such an address.
+- **What the owner is told is handed to the caller.**
+
+## What the wallet makes of a key must match
+
+A key written as words by one program must be read back by the other, and
+what one wallet takes as a key the other must take.
+
+The same as the Go program, answer for answer:
+
+- **A key as 24 words and the words as a key**, with the word list and
+  the check of Bitcoin's BIP39; capitals and extra blank space do not
+  matter; and the words each refusal is given in.
+- **A key written short**, with an odd number of digits, in capitals or
+  with blank space round it.
+- **What a person may type** where a wallet asks for a key: the words,
+  the key, or the password of a saved key; with a key saved, anything
+  but the words is tried as the password first, and only a text of 56
+  to 64 hex digits is then taken as a key.
+- **A key at or above the order of the curve** has the public key of the
+  number it leaves when divided by the order. (It cannot sign.)
+- **The file of a saved key**: its fields, how it is written to the
+  byte, and what is refused before the lock is tried (another method,
+  rounds below 1 or above fifty million, hex that is no hex, a nonce
+  that is not twelve bytes).
+
+Not the same, and why:
+
+- **The lock is not there yet**: see `PORTING.md`.
+- **A lock that cannot be made at all.** The Go program then says what
+  Go's library says. The Rust code says "the key could not be locked"
+  when saving and "that is not the password" when opening, since the
+  lock that is handed in answers only yes or no. In the Go program this
+  happens only where Go's library is set to refuse the lock outright
+  (`GODEBUG=fips140=only`). Found by a reviewer.
+- **A code that stands for no character**, inside a word that is
+  refused, is shown as it is where Go writes an escape.
 
 ## What the public pages promise
 
@@ -799,6 +1525,205 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     asked for again.
 51. On one call seventeen blocks are handed over, not sixteen: the count
     is compared with "at most 16" before each block and not after.
+52. A node is taken to understand announcements when the word `announce`
+    stands anywhere in what it says it understands: `unannounced` will
+    do. The other word, `ask`, must stand alone between commas.
+53. When a seed last answered a private node is kept in whole seconds, and
+    the ninety seconds of quiet are counted from the start of that
+    second. An answer that came late in a second is up to a second older
+    in the count than it is, so the seeds can be taken for quiet 89
+    seconds and a little after they answered.
+54. On a connection a node opened itself, an empty message uses one of the
+    address's allowance of messages. On a connection another node opened
+    it is passed over before the allowance is looked at.
+55. On a connection a node opened itself, a block or a transfer that
+    cannot be read counts for nothing against its sender, and a message
+    that is not signed ends the connection without a point. On a
+    connection another node opened each costs a point.
+56. When 200 nodes that other nodes named are noted as ones to call, a
+    node named again is not noted afresh, so it stops being one to call
+    ten minutes after it was first named, however often it is named.
+57. Whether an address is a seed's or a node's its owner named goes by
+    the port only when the address is written as a host and a port. Any
+    port of a seed's machine written that way is not the seed
+    (`198.51.100.7:9999`), but the same port written as a web address is
+    (`http://198.51.100.7:9999/x`). No list from another node is read as
+    web addresses, so a stranger cannot use it; an owner can.
+
+58. A far end that sends one message signed for the network and then
+    nothing counts as a node that connected. When its connection is given
+    up after 45 seconds it is not left alone, and is called again within
+    ten seconds. So it holds one of a node's eight connections most of
+    the time, for the price of one message. The key messages are signed
+    with is in the program, so anyone can sign one.
+59. Two of a node's tables are never cleared while it runs: the moments
+    before which an address is not called again, and the addresses that
+    turned out to be the node itself. Each address another node's list
+    names that cannot be called adds one entry, up to 200 names in ten
+    minutes, for as long as the node runs.
+60. A node says that another "subscribed to live block pushes" also when
+    256 are held already and this one was not taken, and says it again
+    each time that one asks.
+61. When a node called up with a large block takes more than a second
+    over the start of its answer, the caller sends the whole block and
+    goes on reading from the middle of that answer. What it reads then is
+    no message, and the call ends.
+
+62. A node that asks another for one block's identifier, and gets no
+    answer at all, asks it the older way as well, for the block itself.
+    The comment in the Go program says this is for an older node that
+    answers "not found". So a node that takes the call and says nothing
+    costs four seconds and then thirty, at every height asked.
+63. A node remembers a source "for delivering" whenever its chain holds
+    more work at the end of a pass than at the start, whoever the blocks
+    came from. A source that sent nothing, while a neighbour handed this
+    node three blocks, is remembered as having delivered, and for a day
+    is asked before nodes that merely connected. (An address's good
+    record is kept to blocks that were fetched from it and stored. This
+    list is not.)
+64. A source whose chain breaks a rule part-way is not set aside in the
+    pass that finds it out, if it sent at least one sound block first:
+    the chain grew, so it "delivered". It is chosen again at the next
+    pass, sends the bad block again, and is set aside then.
+65. In a pass, a block that fails the check and carries no identifier,
+    at a height where this node holds no block, is passed over as a
+    block the node already holds: "no identifier" is taken to equal "no
+    block". Nothing comes of it. No later block can be placed, the pass
+    ends, and the source is set aside.
+66. If a node's records of its own work ran backwards (less work through
+    its newest block than through the block it shares with another
+    node), any branch would count as proving more, even a branch of no
+    blocks. The node would take its own blocks off, find nothing better,
+    and put them back. A node writes these records itself, and written
+    so they never run backwards.
+
+67. Whether a waiting transfer spends settled coins is decided when it
+    arrives and never again. One that arrived a block too early is the
+    first to make way in a full table for as long as it waits, though its
+    coins have long since settled. A miner asks afresh, and puts it in
+    the free lane.
+68. When a new transfer is checked, the Go program hands the check a
+    list of the coins that waiting transfers are about to spend. It
+    leaves out every waiting transfer that shares a coin with the new
+    one, so the list can never hold a coin the new transfer spends, and
+    refuses nothing. Two transfers that spend one coin are told apart
+    before that, by the fee.
+69. On a network that does not sweep, transfers that pay the same fee
+    are put in a block in the order of their identifiers, not by which
+    waited longest. That holds for those that pay nothing too.
+
+70. A coin whose amount is not written as a node writes one (a figure
+    below nought, one with a fraction, one in quotes, one past the most
+    there can be) is counted as a coin of nought. Its address is then
+    "there" for the page of one address's balance, with a balance of
+    nought. A record that is no record at all is passed over.
+71. The page of one address's balance looks the address up as it is
+    written, to the letter. The balances themselves are counted with the
+    spaces round an address taken off, and so is the list of an
+    address's coins. An address asked about with a space after it is
+    "not there", though its coins are listed.
+72. The page of one address's balance, and the small page, send
+    `Access-Control-Allow-Origin` with nothing after it.
+73. A caller that asks for coin lists too often, or while four are being
+    made, is sent the refusal as JSON under the label of plain text: the
+    Go library's `http.Error` puts its own label in place of the page's.
+74. Most pages do not look at how they were asked. `POST /tip` and
+    `DELETE /tip` are answered like `GET /tip`.
+75. A coin with no address at all is listed on the page of addresses
+    under an empty name.
+
+76. Of two branches of Bitcoin's headers the one with more work is kept,
+    as in Bitcoin. A branch can hold more work in fewer blocks, and when
+    such a branch is taken the height a node has followed Bitcoin to
+    goes down. In the answers it goes from 820 to 813.
+77. A run of no headers at all is answered as headers that do not
+    connect to any block the node has followed.
+
+78. A node that gets Bitcoin's headers from explorers alone does not
+    always move over when Bitcoin replaces a block. It asks for the page
+    of ten blocks above its newest. If that page does not join what it
+    holds, because the explorer is on another branch, it asks once for
+    the page that ends at its own height. A branch that is no longer
+    than its own is not taken, so nothing changes, and the next round
+    goes the same way. In the answers a node at block 846 whose last
+    three blocks were replaced stays there while the explorer is 24
+    blocks further on. A node within ten blocks of the explorer's newest
+    block does move over, and so does any node that reaches a computer
+    on the Bitcoin network. This one is for Nikola: a node behind a
+    network that blocks Bitcoin's port, which fell ten blocks behind
+    while its newest Bitcoin block was replaced, would wait for its
+    anchor for ever unless its owner supplies the header.
+79. What a waiting node tells its owner once a minute is measured at
+    three moments within one look: when the anchor file is read, when a
+    block is found unusable, and when the state of the wait is told. The
+    minute can run out between them, and a warning about the file then
+    misses its turn until the next minute.
+80. A computer on the Bitcoin network is read leniently. A greeting sent
+    twice is acknowledged twice. The count after each header in a reply
+    is not looked at, nor are bytes after the last header. And the count
+    of blocks named in a question is written in three bytes whatever its
+    size, which would be wrong above 65,535 and is never reached.
+81. A height an explorer gives that is too large for 64 bits is taken as
+    the largest number there is when one block is asked of several
+    explorers, and is no answer at all in a follower's round. It is so
+    even with other bytes after the digits: Go's reader stops where the
+    number grows too large and does not look further. A waiting node
+    then says Bitcoin has reached the height.
+
+82. Giving back the place of a connection from an address that holds
+    none still lowers the count of all connections by one.
+83. An address refused for sending answers without the work is counted
+    afresh once ten minutes have passed since its count began, and the
+    fresh count forgets that it was refused: a refusal that began late
+    in those ten minutes ends early.
+84. A request for work is answered before a miner has logged in, with
+    work that pays the node's own address. A nonce written in capital
+    hex is taken as written. And `null` or `{}` in place of a request
+    is answered "unknown method".
+
+Numbers 82 to 84 were found while porting the work server, by asking the
+Go program, and are in `work.json`. All three are kept.
+
+Numbers 78 to 81 were found while porting where Bitcoin's headers come
+from, by asking the Go program, and are in `fetching.json`. All four are
+kept. Number 78 is the only one a person running a node could meet.
+
+Numbers 76 and 77 were found while porting how Bitcoin's headers are
+followed, by asking the Go program, and are in `bitcoin_following.json`.
+Both are kept.
+
+Numbers 70 to 75 were found while porting what a node answers over HTTP,
+by asking the Go program, and are in `pages.json` (of number 73, the
+refusal while four lists are being made is held by a test worked out by
+hand). All six are kept: the Rust pages answer the same.
+
+Numbers 67 to 69 were found while porting the transfers a node keeps
+waiting, by reading and by asking the Go program. All three are kept.
+Number 69 is in `waiting.json` ("a network that does not sweep"); 67 and
+68 are done the same way in the Rust code and have no test of their own.
+
+Numbers 63 to 66 were found while porting the pass that changes the
+chain: 63 and 64 by asking the Go program, 65 and 66 by reading. All four
+are kept. Numbers 63 and 64 are in `pass.json` ("a pass gives up
+comparing when blocks keep arriving", and "a block that breaks a rule
+after sound ones leaves the sound ones in place"). Number 66 is held by
+a test worked out by hand, which spoils one record of work in the node's
+file. Number 65 has no test of its own.
+
+Number 62 was found by the reviewer of whom a node catches up from, by
+reading, and is kept. It is in `sync.json` ("nobody listens").
+
+Numbers 52 to 57 were found while porting private and public nodes and
+the connections a node keeps, by asking the Go program and by reading.
+All six are kept. Numbers 52, 55 and 57 are in `uplink.json` or
+`mesh.json`; 53, 54 and 56 are held by tests worked out by hand.
+
+Numbers 58 to 61 were found by the reviewer of that piece, by reading.
+The Rust program does as the Go program does in all four, and none has a
+test of its own. Number 58 lets a stranger hold a node's connections, and
+number 59 lets a node's memory grow without end: both are worth mending
+in whichever program is run, and both change only what a node does by
+itself, not what nodes say to each other.
 
 Numbers 48 to 51 were found by the reviewer of how a block and a transfer
 travel, by reading. The Rust program does as the Go program does in all
@@ -858,6 +1783,17 @@ where it came from, and `answers` holds the cases.
 | `standing.json` | What a node remembers of the addresses it deals with: names of addresses, addresses with a port, lists of nodes, who is never refused, runs of faults, refusals and good records, the three files, known nodes, a node's own addresses, and places for nodes that connect | 4,023 answers |
 | `relay.json` | How a block travels and how one node asks another about its chain: the figures and the words, announcements and messages as they are read, answers to questions about a chain of six blocks, which block is handed over, what is held of announced blocks after each of 877 events, which open connections a block goes down, who may be asked down a connection, and what is made of answers that come back | 9,448 answers |
 | `mesh.json` | Whole conversations with a Go node on real connections: what it answers to each message down a connection another node opened and what it holds afterwards, what it says when it calls with a block or a transfer and how long it keeps the call, and what it makes of the list a hello is answered with | 17 conversations, 11 calls, 13 hellos; 863 answers |
+| `uplink.json` | Private and public nodes, and the connections a node keeps: which of the two a node is and what it says of itself, the marks of a private node, whom a node trusts and may call under seven settings, the list it passes on, whom it calls back, and eighteen conversations with a Go node on a connection that node opened itself, with what it holds after each message | 2,266 answers |
+| `pass.json` | A pass that compares a node's chain with another node's: 48 cases with everything needed to play each again (the blocks the node held, each other node's blocks and how it answered, blocks a neighbour handed over meanwhile, what was spoilt in the node's own file), and after each of 58 steps the newest block, the work, what the owner was told, which nodes were set aside, excused and remembered, the bookkeeping of a download, and how often each node was asked for what | 983 answers |
+| `waiting.json` | The transfers a node keeps waiting: 400 lists of made-up waiting transfers with what a miner chose from each, and six scripts of 102 events on small chains (transfers offered, time passing, blocks stored and taken off) with what the node said and held after each | 400 choices of 3,325 transfers, and 408 answers |
+| `pages.json` | What a node answers over HTTP: a chain of 13 blocks, and then 661 events in order. 359 are requests handed to the pages, with the status, headers and body of each answer; 248 are requests sent down a real connection, with every byte that came back but the date; and 54 are the changes made between them (blocks stored and taken off, addresses refused, coins written straight into the file, races noted) | 607 answers |
+| `bitcoin_following.json` | Following Bitcoin's headers: 14 starting blocks with whether each is taken, and 11 scripts of 56 runs of headers of a small made-up Bitcoin, with what the chain did with each run and what it holds at 26 heights afterwards | 96 answers |
+| `fetching.json` | Where Bitcoin's headers come from: 51 texts as Go reads them, 34 counts, 7 messages written and 18 read, 58 pages of blocks from an explorer, 37 computers that send what they are told to, with what the program wrote to each and made of its bytes, 10 scripts of 47 rounds of a follower with a computer and an explorer that stand in, and 29 times one block was asked of several explorers that were let answer in a given order | 281 answers |
+| `anchor_wait.json` | Waiting for the anchor: 15 scripts of 40 phases, with what a waiting node printed in each and how its network stood when the wait was over, 11 looks of the watch afterwards, and 28 anchors settled before a node starts, from the command line and from the file | 79 answers |
+| `miner.json` | What a miner decides before it tries a nonce: 117 moments a halving for a late block begins, 11 waits for the clock, 1,800 choices of whether to hold back, 576 states of the miner's window, 8 averages, 13 steps of a hold set and lifted with what the owner was told, and four scripts on small chains with 20 blocks a miner built and 238 dates it gave them | 2,783 answers |
+| `work.json` | The work server: 13 conversations of 276 steps with a Go node on a chain that mines with RandomX, with every line it sent (the mining blob written as `<blob>`), whether it hung up, the miners connected, the node's height and what the owner was told after each step; and 552 calls to the limits on connections and on answers without the work | 760 answers compared (one conversation is not yet played) |
+| `recovery.json` | Recovery words and the saved key: 92 keys, 2,362 sets of words, 717 things a person may type with and without a key saved, 36 keys saved, 31 files written and 129 read, with what the Go program made of each | about 3,300 answers |
+| `sync.json` | Whom a node catches up from, and how it asks: the nodes an owner names, the blocks a node sends in one answer, how much of its own chain a node may replace, sources set aside and remembered, the nodes a pass may ask in their order, which is chosen, where two chains part, the seeds that hold a block, and what a node makes of 66 answers another node gives over HTTP | 1,446 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
 | `edges.json` | Edges of the reader of messages and of the signature check that no test tried until a reviewer put faults into the Rust rules and found them unnoticed: a list given again after an empty one, bytes that are not letters inside a text, a character written in two halves that do not go together, one list item more than a message of its length or a block of the largest size may hold, and a signature whose key has a number written below nought | 45 messages, 13 signatures |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
@@ -1016,6 +1952,92 @@ other names, because the Go test helpers number the rewards they make
 from the start of the program. The answers are then as true, but the
 file is not the same file.
 
+The answers about private and public nodes and the connections a node
+keeps (about seventy seconds; two of its conversations wait fifteen
+seconds for a hello):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheUplinkAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_uplink_test.go`. It is run by itself, like
+the two before it.
+
+The answers about whom a node catches up from (two seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheSyncAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_sync_test.go`, run by itself like the others.
+
+The answers about a pass that changes the chain (about two and a half
+minutes; one case mines 640 blocks), and about the transfers a node
+keeps waiting (eight seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteThePassAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteTheWaitingAnswers$' -count=1 ./node/
+
+Those tools are `node\answer_key_pass_test.go` and
+`node\answer_key_waiting_test.go`, each run by itself like the others.
+In the first, the other nodes are web servers of the tool's own on this
+machine, and the file has each server's name between `<` and `>` wherever
+its address would stand. The Go program reads its clock to say how long a
+transfer has waited; in the second, time passes when the tool moves every
+moment the program has noted back by so many seconds.
+
+The answers about what a node answers over HTTP (a few seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteThePagesAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_pages_test.go`. It starts a web server of
+the Go library on this machine, on a port the system gives it, and talks
+to nothing else.
+
+The answers about following Bitcoin's headers (under a second):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheBitcoinFollowingAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_bitcoin_test.go`.
+
+The answers about recovery words and the saved key (about ten seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheRecoveryAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_recovery_test.go`. It uses keys made up for
+it and a saved-key file in a folder of its own; it reads no real wallet.
+
+The answers about the work server (about a minute):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheWorkServerAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_work_test.go`. It mines with the Go
+program's own RandomX and talks to nothing but this machine.
+
+The answers about what a miner decides (about ten seconds):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheMinerAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_miner_test.go`.
+
+The answers about where Bitcoin's headers come from (about twenty
+seconds), and about waiting for the anchor (about seventy seconds, because
+the program tells its owner how a wait stands once a minute, and a minute
+is let pass):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheBitcoinFetchingAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteTheAnchorWaitAnswers$' -count=1 ./node/
+
+Those tools are `node\answer_key_fetch_test.go` and
+`node\answer_key_anchor_test.go`. A computer on the Bitcoin network and
+block explorers are played by the tools on this machine, and nothing else
+is talked to.
+
 The answers about numbers written at great length (a second or two):
 
     CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
@@ -1059,21 +2081,29 @@ Each needs cases before the part of the Rust program that does it is trusted.
   tests translated from Go, in `tests\go_sweep\paid_share.rs`.)
 - A change of mining algorithm part-way through a chain.
 - A branch of more than 20,000 blocks, which is where measuring stops.
-- How deep a node lets its own blocks be replaced. The figure is ported;
-  the place that asks it is in the part that compares chains with other
-  nodes, which is not.
+- A block dated just ahead of the clock in a pass (121 to 240 seconds),
+  the five minutes a pass may take, and two passes at once. The Go
+  program reads its own clock and cannot be asked. They are tried by
+  tests worked out by hand (`crates\cvn-node\tests\by_hand.rs`).
+- A node asked down an open connection as the source of a pass. The Go
+  tool's sources are all web servers. The questions down a connection are
+  in `relay.json` and `mesh.json`; that such a source earns a good record
+  for blocks fetched from it and stored is read from the code and has no
+  test yet.
 - A node's own file found damaged. No answer file tries it: the Go tool
   would have to damage its database as it goes. It is tried instead by the
   Go program's own tests of a damaged file, translated
   (`crates\cvn-store\tests\go_storage`), and by tests added beside them.
-- Which waiting transfers a node keeps and which it puts in a block, and the
-  transfers of blocks taken off going back to waiting.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
 - The wallet: recovery words, the saved key, backups.
-- What a node does between nodes beyond what `relay.json` and
-  `mesh.json` hold: the connections it opens and keeps to the seeds, the
-  rules of a private node, and catching up with the network.
+- What becomes of a block that arrives from another node beyond being
+  placed on the newest block: a rival of the newest block, a block kept
+  for its parent, and what its sender is held to.
+- A node that is remembered or forgotten because of what came down a
+  connection it opened. The Go tool's connections are all to this
+  machine, and a node never remembers its own machine. It is tried by
+  tests worked out by hand.
 - What happens exactly at a limit of time (a refusal at the moment it
   ends, a good record a day old to the second). The Go program reads its
   own clock and cannot be asked. These are tried by tests worked out by
@@ -1105,6 +2135,39 @@ against them is in `PORTING.md`.
   came out the same, byte for byte. At first a few outcomes in
   `relay.json` changed from run to run. The tool now gives each event a
   fixed moment, and they no longer do.
+- `sync.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte, both times cases were
+  added to it.
+- `pass.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte, each of the four times
+  cases were added to it or its heading was put right. Where two nodes
+  would have claimed the very same work, the tool gives one of them a
+  shorter chain: between such two the Go program takes whichever answers
+  sooner, which changes from run to run.
+- `waiting.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte. Every script is
+  written so that only one transfer at a time has waited too long: of
+  several the Go program lets go whichever its table gives first.
+- `pages.json` was written twice from the same code, at the Go commit
+  named in it, and the two files are the same byte for byte.
+- `bitcoin_following.json` was written twice from the same code, at
+  the Go commit named in it, and the two files are the same byte for
+  byte.
+- `recovery.json` was written twice from the same code, at the Go commit
+  named in it, and the two files are the same byte for byte.
+- `work.json` was written twice from the same code, at the Go commit
+  named in it, and the two files are the same byte for byte.
+- `miner.json` was written twice from the same code, at the Go commit
+  named in it, and the two files are the same byte for byte.
+- `fetching.json` was written three times from the same code, at the Go
+  commit named in it, and the three files are the same byte for byte;
+  and twice more after ten texts and two look-ups were added for a
+  reviewer's finding.
+  `anchor_wait.json` was written twice, and the two are the same.
+- `uplink.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte. The port its
+  conversations use changes from run to run, and the file has `<port>`
+  wherever it would stand.
 - `long_numbers.json` was written twice from the same code, at the Go
   commit `9d14634`, and came out the same, byte for byte, both times
   cases were added to it: 205 numbers after review R1, 860 after the

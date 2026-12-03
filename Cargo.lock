@@ -155,6 +155,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cvn-node"
+version = "0.1.0"
+dependencies = [
+ "cvn-core",
+ "cvn-net",
+ "cvn-randomx",
+ "cvn-store",
+ "num-bigint",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cvn-randomx"
 version = "0.1.0"
 dependencies = [

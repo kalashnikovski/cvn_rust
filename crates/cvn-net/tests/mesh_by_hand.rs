@@ -87,6 +87,11 @@ impl Node for TestNode {
     }
     fn note_answer_from(&self, _address: &str) {}
     fn note_peer_answered(&self, _address: &str, _listed: &[String]) {}
+    fn is_trusted_address(&self, _address: &str) -> bool {
+        false
+    }
+    fn remember_reachable_peer(&self, _address: &str) {}
+    fn forget_cached_peer(&self, _address: &str) {}
 }
 
 fn hash(number: u64) -> String {

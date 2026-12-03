@@ -1,0 +1,384 @@
+//! Recovery words, and what a person may type where a wallet asks for a key.
+//!
+//! A private key is 64 characters of 0-9 and a-f. Copied by hand, one wrong
+//! character gives a different key, and nothing says so until the coins
+//! cannot be spent. Two things make a key easier to keep:
+//!
+//! - Recovery words: the same key written as 24 ordinary English words, the
+//!   last of which carries a check. A wrong or misplaced word is noticed at
+//!   once. The words ARE the key, written another way; nothing is derived,
+//!   so every key ever made has its words, and either form opens the
+//!   wallet. The word list and the encoding are those of Bitcoin's BIP39.
+//! - A saved key: the key kept in a file on the owner's computer, locked
+//!   with a password. The file is useless without the password. It is a
+//!   convenience and not a backup: the recovery words on paper are the
+//!   backup.
+//!
+//! Neither changes anything about the network.
+//!
+//! This is the Go program's `recovery_words.go`. One thing is not here: the
+//! lock itself, which is PBKDF2 with SHA-256 and AES-256 in GCM. The Go
+//! program has both in its own library; in Rust they are two more crates,
+//! and taking them in is the owner's decision. Until then the lock is
+//! something handed in ([`KeyLock`]), and everything round it is here: what
+//! the file holds, what is checked before the lock is tried, and what each
+//! refusal says.
+
+use crate::address::address_of_public_key;
+use crate::amount::quoted;
+use crate::hash::{decode_hex, hex_lower, lowercase_as_go, sha256};
+use crate::json::{JsonError, Reader, names_field, read_i64, read_object, read_text};
+use crate::recovery_wordlist::RECOVERY_WORDS_ENGLISH;
+use crate::signature::{curve_order, public_key_of};
+
+/// How many words a key is written as.
+pub const RECOVERY_WORD_COUNT: usize = 24;
+/// The name of the file a key locked with a password is kept in, beside the
+/// program.
+pub const SAVED_KEY_FILE: &str = "wallet_key.json";
+/// How many rounds of PBKDF2 turn the password into the key that locks the
+/// file. It makes each guess at the password slow.
+pub const SAVED_KEY_ROUNDS: i64 = 600_000;
+/// The fewest characters a password may have.
+pub const SAVED_KEY_MIN_PASSWORD: usize = 8;
+/// How the file says it is locked.
+pub const SAVED_KEY_METHOD: &str = "pbkdf2-sha256, aes-256-gcm";
+/// What the file says of itself.
+pub const SAVED_KEY_ABOUT: &str = "A CVN private key, locked with a password. It cannot be opened without the password. It is not a backup: keep your 24 recovery words on paper.";
+/// The fewest characters a text of 0-9 and a-f may have and still be taken
+/// for a whole private key where it might be a password. A key is 64
+/// characters, and older programs wrote it without its leading noughts.
+pub const WHOLE_KEY_AT_LEAST: usize = 56;
+
+/// Why a key, a set of words or a saved key was not taken.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RecoveryError {
+    #[error("that is not a valid private key")]
+    NotAKey,
+    #[error("recovery words come in a set of {RECOVERY_WORD_COUNT}; {0} were given")]
+    WrongCount(usize),
+    #[error("word {place} ({}) is not one of the recovery words. Check its spelling", quoted(.word))]
+    NotAWord { place: usize, word: String },
+    #[error(
+        "these {RECOVERY_WORD_COUNT} words do not belong together: one of them is wrong, or they are out of order"
+    )]
+    CheckFails,
+    #[error("the password must be at least {SAVED_KEY_MIN_PASSWORD} characters")]
+    PasswordTooShort,
+    #[error("no key is saved on this computer")]
+    NoSavedKey,
+    #[error("{SAVED_KEY_FILE} is not a saved key this program can open")]
+    NotOpenable,
+    #[error("{SAVED_KEY_FILE} is damaged")]
+    Damaged,
+    #[error("that is not the password of the key saved on this computer")]
+    WrongPassword,
+    #[error("no private key was given")]
+    NothingGiven,
+    #[error(
+        "that is not a private key (64 characters, 0-9 and a-f) and not {RECOVERY_WORD_COUNT} recovery words"
+    )]
+    NeitherKeyNorWords,
+    /// The lock could not be made or used at all.
+    #[error("the key could not be locked")]
+    LockFailed,
+}
+
+/// The words of the list, in their order.
+pub fn recovery_word_list() -> Vec<&'static str> {
+    RECOVERY_WORDS_ENGLISH.split_whitespace().collect()
+}
+
+/// A private key written in hex, as exactly 32 bytes (Go:
+/// `privateKeyBytes`). Blank space round it does not matter, an odd number
+/// of digits is given a nought in front, and a key of fewer than 32 bytes
+/// is filled up with noughts in front.
+pub fn private_key_bytes(private_key_hex: &str) -> Result<[u8; 32], RecoveryError> {
+    let mut text = private_key_hex.trim().to_string();
+    if text.len() % 2 == 1 {
+        text.insert(0, '0');
+    }
+    let raw = decode_hex(&text)
+        .filter(|raw| !raw.is_empty() && raw.len() <= 32)
+        .ok_or(RecoveryError::NotAKey)?;
+    let mut key = [0u8; 32];
+    key[32 - raw.len()..].copy_from_slice(&raw);
+    Ok(key)
+}
+
+/// A private key as 24 words: its 256 bits, then the first 8 bits of their
+/// SHA-256 hash as a check, cut into 24 groups of 11 bits, each naming one
+/// of the 2,048 words (Go: `recoveryWordsFromKey`).
+pub fn recovery_words_from_key(private_key_hex: &str) -> Result<String, RecoveryError> {
+    let key = private_key_bytes(private_key_hex)?;
+    let mut bits = key.to_vec();
+    bits.push(sha256(&key)[0]);
+    let list = recovery_word_list();
+    let mut words = Vec::with_capacity(RECOVERY_WORD_COUNT);
+    for word in 0..RECOVERY_WORD_COUNT {
+        let mut number = 0usize;
+        for b in 0..11 {
+            let bit = word * 11 + b;
+            number = number << 1 | usize::from(bits[bit / 8] >> (7 - bit % 8) & 1);
+        }
+        words.push(list[number]);
+    }
+    Ok(words.join(" "))
+}
+
+/// 24 recovery words read back into the private key, in hex. Capital
+/// letters and extra spaces do not matter. A word that is not in the list,
+/// or a set of words whose check does not hold, is refused with a message
+/// that says which (Go: `keyFromRecoveryWords`).
+pub fn key_from_recovery_words(text: &str) -> Result<String, RecoveryError> {
+    let lowered = lowercase_as_go(text);
+    let words: Vec<&str> = lowered.split_whitespace().collect();
+    if words.len() != RECOVERY_WORD_COUNT {
+        return Err(RecoveryError::WrongCount(words.len()));
+    }
+    let list = recovery_word_list();
+    let mut bits = [0u8; 33];
+    for (place, word) in words.iter().enumerate() {
+        let Some(number) = list.iter().position(|known| known == word) else {
+            return Err(RecoveryError::NotAWord {
+                place: place + 1,
+                word: word.to_string(),
+            });
+        };
+        for b in 0..11 {
+            if number >> (10 - b) & 1 == 1 {
+                let bit = place * 11 + b;
+                bits[bit / 8] |= 1 << (7 - bit % 8);
+            }
+        }
+    }
+    if sha256(&bits[..32])[0] != bits[32] {
+        return Err(RecoveryError::CheckFails);
+    }
+    Ok(hex_lower(&bits[..32]))
+}
+
+/// The public key that goes with a private key, as the Go program works it
+/// out (`publicKeyFromPrivateKey`). Go's library takes the number modulo
+/// the order of the curve first, so a key at or above the order has the
+/// public key of a smaller one: the order and one opens the same address as
+/// the key 1. Only nought, and the order itself, have none. (Such a key
+/// cannot sign: the Go program refuses it there, and so does this one.)
+pub fn public_key_as_go(key: &[u8; 32]) -> Result<String, RecoveryError> {
+    let reduced = num_bigint::BigUint::from_bytes_be(key) % curve_order();
+    if reduced == num_bigint::BigUint::from(0u8) {
+        return Err(RecoveryError::NotAKey);
+    }
+    public_key_of(&format!("{reduced:064x}")).map_err(|_| RecoveryError::NotAKey)
+}
+
+/// Whether a text is made of hex digits alone, in either case, and is not
+/// empty.
+pub fn looks_like_hex(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Whether a text of hex digits is long enough to be a whole private key.
+pub fn looks_like_whole_key(text: &str) -> bool {
+    looks_like_hex(text) && text.len() >= WHOLE_KEY_AT_LEAST && text.len() <= 64
+}
+
+// ---------------------------------------------------------------------------
+// The saved key
+// ---------------------------------------------------------------------------
+
+/// What the file of a saved key holds.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SavedKey {
+    pub about: String,
+    pub address: String,
+    pub method: String,
+    pub rounds: i64,
+    pub salt: String,
+    pub nonce: String,
+    pub locked_key: String,
+}
+
+/// The lock on a saved key: PBKDF2 with SHA-256 turns the password and the
+/// salt into a key of 32 bytes, in so many rounds, and AES-256 in GCM locks
+/// the private key with it under the nonce, with the address bound in, so
+/// that a file edited to show another address does not open.
+pub trait KeyLock {
+    /// The private key locked. Nothing if the lock cannot be made.
+    fn seal(
+        &self,
+        password: &str,
+        salt: &[u8],
+        rounds: i64,
+        nonce: &[u8],
+        key: &[u8],
+        address: &str,
+    ) -> Option<Vec<u8>>;
+
+    /// What was locked, if the password, the salt, the nonce and the
+    /// address are the ones it was locked with.
+    fn open(
+        &self,
+        password: &str,
+        salt: &[u8],
+        rounds: i64,
+        nonce: &[u8],
+        locked: &[u8],
+        address: &str,
+    ) -> Option<Vec<u8>>;
+}
+
+impl SavedKey {
+    /// Reads the file of a saved key without opening the lock (Go:
+    /// `readSavedKey`). Nothing for a file that cannot be read as one, or
+    /// that holds no locked key.
+    pub fn read(data: &[u8]) -> Option<SavedKey> {
+        let mut record = SavedKey::default();
+        let read = (|| -> Result<(), JsonError> {
+            let mut reader = Reader::new(data)?;
+            read_object(&mut reader, "saved key", |reader, name| {
+                if names_field(name, "about") {
+                    read_text(reader, &mut record.about, "about")
+                } else if names_field(name, "address") {
+                    read_text(reader, &mut record.address, "address")
+                } else if names_field(name, "method") {
+                    read_text(reader, &mut record.method, "method")
+                } else if names_field(name, "rounds") {
+                    read_i64(reader, &mut record.rounds, "rounds")
+                } else if names_field(name, "salt") {
+                    read_text(reader, &mut record.salt, "salt")
+                } else if names_field(name, "nonce") {
+                    read_text(reader, &mut record.nonce, "nonce")
+                } else if names_field(name, "locked_key") {
+                    read_text(reader, &mut record.locked_key, "locked_key")
+                } else {
+                    Ok(())
+                }
+            })
+        })();
+        (read.is_ok() && !record.locked_key.is_empty()).then_some(record)
+    }
+
+    /// The file as the Go program writes it: two spaces to a step, and a
+    /// line feed at the end.
+    pub fn written(&self) -> String {
+        let field = |name: &str, value: &str| {
+            format!(
+                "  {}: {}",
+                crate::json::quoted(name),
+                crate::json::quoted(value)
+            )
+        };
+        format!(
+            "{{\n{},\n{},\n{},\n  \"rounds\": {},\n{},\n{},\n{}\n}}\n",
+            field("about", &self.about),
+            field("address", &self.address),
+            field("method", &self.method),
+            self.rounds,
+            field("salt", &self.salt),
+            field("nonce", &self.nonce),
+            field("locked_key", &self.locked_key),
+        )
+    }
+
+    /// Locks a private key with a password, and gives what is to be written
+    /// to the file (Go: `saveKeyWithPassword`). The salt (16 bytes) and the
+    /// nonce (12 bytes) are dice the caller rolls.
+    pub fn lock(
+        private_key_hex: &str,
+        password: &str,
+        salt: &[u8],
+        nonce: &[u8],
+        rounds: i64,
+        lock: &dyn KeyLock,
+    ) -> Result<SavedKey, RecoveryError> {
+        if password.len() < SAVED_KEY_MIN_PASSWORD {
+            return Err(RecoveryError::PasswordTooShort);
+        }
+        let key = private_key_bytes(private_key_hex)?;
+        let public_key = public_key_as_go(&key)?;
+        let address = address_of_public_key(&public_key)
+            .map_err(|_| RecoveryError::NotAKey)?
+            .trim()
+            .to_string();
+        let locked = lock
+            .seal(password, salt, rounds, nonce, &key, &address)
+            .ok_or(RecoveryError::LockFailed)?;
+        Ok(SavedKey {
+            about: SAVED_KEY_ABOUT.to_string(),
+            address,
+            method: SAVED_KEY_METHOD.to_string(),
+            rounds,
+            salt: hex_lower(salt),
+            nonce: hex_lower(nonce),
+            locked_key: hex_lower(&locked),
+        })
+    }
+
+    /// Unlocks the saved key with the password and gives it in hex (Go:
+    /// `openSavedKey`, once the file is read).
+    ///
+    /// The rounds are read from the file, which anyone who can write to the
+    /// folder can edit. A file asking for an absurd number is refused, so
+    /// that it cannot hang the wallet.
+    pub fn open(&self, password: &str, lock: &dyn KeyLock) -> Result<String, RecoveryError> {
+        if self.method != SAVED_KEY_METHOD || self.rounds < 1 || self.rounds > 50_000_000 {
+            return Err(RecoveryError::NotOpenable);
+        }
+        let (Some(salt), Some(nonce), Some(locked)) = (
+            decode_hex(&self.salt),
+            decode_hex(&self.nonce),
+            decode_hex(&self.locked_key),
+        ) else {
+            return Err(RecoveryError::Damaged);
+        };
+        if nonce.len() != 12 {
+            return Err(RecoveryError::Damaged);
+        }
+        lock.open(password, &salt, self.rounds, &nonce, &locked, &self.address)
+            .filter(|key| key.len() == 32)
+            .map(|key| hex_lower(&key))
+            .ok_or(RecoveryError::WrongPassword)
+    }
+}
+
+/// Works out the private key from what a person typed where a wallet asks
+/// for it (Go: `signingKeyFrom`). That may be the 24 recovery words, the
+/// private key itself in hex, or the password of the key saved on this
+/// computer. `saved` is that key's file as it was read, if there is one. It
+/// gives the private key as 64 hex characters, and its public key.
+pub fn signing_key_from(
+    typed: &str,
+    saved: Option<&SavedKey>,
+    lock: &dyn KeyLock,
+) -> Result<(String, String), RecoveryError> {
+    let typed = typed.trim();
+    let words = typed.split_whitespace().count();
+    let private_key_hex = if typed.is_empty() {
+        return Err(RecoveryError::NothingGiven);
+    } else if words == RECOVERY_WORD_COUNT {
+        key_from_recovery_words(typed)?
+    } else if let Some(saved) = saved {
+        // With a key saved, anything that is not the words is tried as the
+        // password first. A password may itself be made only of the
+        // characters 0-9 and a-f, and must not be taken for a key. If it
+        // does not open the saved key, a text long enough to be a whole key
+        // is taken as one. Anything shorter is refused as a wrong password.
+        match saved.open(typed, lock) {
+            Ok(key) => key,
+            Err(_) if looks_like_whole_key(typed) => typed.to_string(),
+            Err(refused) => return Err(refused),
+        }
+    } else if looks_like_hex(typed) && typed.len() <= 64 {
+        typed.to_string()
+    } else if words > 1 {
+        return Err(key_from_recovery_words(typed)
+            .err()
+            .unwrap_or(RecoveryError::NeitherKeyNorWords));
+    } else {
+        return Err(RecoveryError::NeitherKeyNorWords);
+    };
+    let key = private_key_bytes(&private_key_hex)?;
+    let public_key = public_key_as_go(&key)?;
+    Ok((hex_lower(&key), public_key))
+}

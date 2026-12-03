@@ -45,9 +45,10 @@ use crate::talk::{
     FEATURE_ASK, PEER_LIST, PEER_PING, PING_PRIVATE_MARK, RELAY_ACK, RELAY_FEATURES,
     RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, says_feature, trimmed,
 };
+use crate::uplink::Uplinks;
 use crate::wire::{
-    DEFAULT_READ_TIMEOUT, FRAMES_WITHOUT_ROOM_AT_MOST, FrameError, MessageKey, ReadUntil,
-    looks_like, read_frame_within, read_small_frame,
+    DEFAULT_READ_TIMEOUT, FRAMES_WITHOUT_ROOM_AT_MOST, FrameError, MessageKey, looks_like,
+    read_frame_within, read_small_frame,
 };
 
 /// How many nodes heard from are kept on the list at once.
@@ -85,6 +86,14 @@ pub enum Said {
     NotSigned { ip: String },
     /// What the table of addresses has to say (a refusal, a fault).
     Standing(crate::standing::Said),
+    /// The other end of a connection asked to have blocks pushed down it.
+    Subscribed { ip: String },
+    /// A node this one keeps a connection open to has said it will push
+    /// blocks down it. The first such is news for the owner; the others
+    /// are only noted.
+    FeedOpen { address: String, first: bool },
+    /// Such a connection has closed.
+    FeedClosed { address: String },
 }
 
 impl std::fmt::Display for Said {
@@ -102,6 +111,24 @@ impl std::fmt::Display for Said {
                 "🚫 [NETWORK] {ip} sent a message that is not signed for this network. Closing the connection."
             ),
             Said::Standing(said) => said.fmt(f),
+            Said::Subscribed { ip } => {
+                write!(f, "📡 [RELAY] {ip} subscribed to live block pushes.")
+            }
+            Said::FeedOpen {
+                address,
+                first: true,
+            } => write!(
+                f,
+                "📡 [RELAY] Live block feed open through {address} (no port forwarding needed to receive blocks)."
+            ),
+            Said::FeedOpen {
+                address,
+                first: false,
+            } => write!(f, "📡 [RELAY] Live block feed open through {address}."),
+            Said::FeedClosed { address } => write!(
+                f,
+                "🔌 [RELAY] Live block feed from {address} closed; reconnecting."
+            ),
         }
     }
 }
@@ -179,7 +206,9 @@ pub struct Mesh<N: Node> {
     /// The connections that hold a place, so that one that makes way for
     /// another can be closed.
     placed: Mutex<HashMap<LineId, Arc<Line>>>,
-    limiters: Mutex<RateLimiters>,
+    pub(crate) limiters: Mutex<RateLimiters>,
+    /// The connections this node keeps open to other nodes.
+    pub uplinks: Uplinks,
     /// The room the large messages of strangers share, and the seeds'.
     pub strangers_room: Arc<FrameRoom>,
     pub seeds_room: Arc<FrameRoom>,
@@ -193,7 +222,7 @@ pub struct Mesh<N: Node> {
     said: Mutex<Vec<Said>>,
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -232,6 +261,7 @@ impl<N: Node> Mesh<N> {
             places: Mutex::new(Places::of_a_node()),
             placed: Mutex::default(),
             limiters: Mutex::new(RateLimiters::for_messages(Instant::now())),
+            uplinks: Uplinks::new(),
             strangers_room: Arc::new(FrameRoom::for_strangers()),
             seeds_room: Arc::new(FrameRoom::for_seeds()),
             connections: Mutex::default(),
@@ -242,7 +272,7 @@ impl<N: Node> Mesh<N> {
         }
     }
 
-    fn say(&self, said: Said) {
+    pub(crate) fn say(&self, said: Said) {
         locked(&self.said).push(said);
     }
 
@@ -480,7 +510,7 @@ impl<N: Node> Mesh<N> {
             held = 0;
             // The whole of the next message must have come by one moment,
             // the wait for it to begin included.
-            let mut stream = ReadUntil::within(line.stream(), DEFAULT_READ_TIMEOUT);
+            let mut stream = line.read_within(DEFAULT_READ_TIMEOUT);
             let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
                 Ok(frame) => frame,
                 Err(FrameError::NoRoom) => {
@@ -600,7 +630,11 @@ impl<N: Node> Mesh<N> {
             // node's own name means it called itself.
             let subscriber = trimmed(body);
             if subscriber != self.instance_id.as_bytes() {
-                self.relay.register_subscriber(line, remote_ip);
+                if self.relay.register_subscriber(line, remote_ip) {
+                    self.say(Said::Subscribed {
+                        ip: remote_ip.to_string(),
+                    });
+                }
                 self.relay.note_identity(line.id(), subscriber);
             }
             line.send(&format!("{RELAY_ACK}{}", self.instance_id));
@@ -893,7 +927,7 @@ impl<N: Node> Mesh<N> {
             return;
         }
         line.send(&format!("{RELAY_FEATURES}{FEATURE_ANNOUNCE}"));
-        let mut stream = ReadUntil::within(line.stream(), FRESH_CALL_FEATURE_WAIT);
+        let mut stream = line.read_within(FRESH_CALL_FEATURE_WAIT);
         let understands = read_small_frame(&mut stream).is_ok_and(|answer| {
             self.key.verifies(&answer.payload, &answer.signature)
                 && answer.payload.starts_with(RELAY_FEATURES.as_bytes())
@@ -927,7 +961,7 @@ impl<N: Node> Mesh<N> {
         while answered <= MISSING_PARENT_WALK {
             // A request must have come whole by the moment the call is kept
             // until, however slowly it is sent.
-            let mut stream = ReadUntil::new(line.stream(), until);
+            let mut stream = line.read_until(until);
             let Ok(request) = read_small_frame(&mut stream) else {
                 return;
             };
@@ -969,7 +1003,7 @@ impl<N: Node> Mesh<N> {
         }
         let line = self.dial(address, CALL_TO_GREET_WITHIN)?;
         line.send(&self.node.hello());
-        let mut stream = ReadUntil::within(line.stream(), PEER_LIST_WAIT);
+        let mut stream = line.read_within(PEER_LIST_WAIT);
         let answer = read_small_frame(&mut stream);
         line.close();
         let answer = answer.ok()?;

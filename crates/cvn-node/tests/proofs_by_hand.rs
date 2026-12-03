@@ -1,0 +1,723 @@
+//! Proofs worked out ahead, at their limits, worked out by hand from the Go
+//! code (`proof_ahead.go`, and `randomXVerify` in `pow.go`).
+//!
+//! Real RandomX takes a third of a second for one hash here, so these tests
+//! hand the node an engine that answers at once: the SHA-256 of the key and
+//! the input. The rules ask for a hash and compare it with a target; which
+//! function made the hash is nothing to them, nor to what is tested here,
+//! which is when a hash is worked out, on whose behalf, and what is kept.
+//! The Go program's own tests of this, with the real engine, are in
+//! `go_pass`.
+
+#[path = "../../cvn-core/tests/common/mod.rs"]
+mod common;
+#[path = "go_pass/node.rs"]
+mod node;
+mod support;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use cvn_core::block::{block_hash, pow_commitment};
+use cvn_core::chain::Verdict;
+use cvn_core::difficulty::target_hex;
+use cvn_core::hash::{decode_hex, sha256};
+use cvn_core::network::{Network, PowAlgorithm, PowEra};
+use cvn_core::pow::{POW_NONCE_LIMIT, RandomX, judge_proof, pow_blob};
+use cvn_core::wire::Block;
+use cvn_node::Said;
+use cvn_node::proofs::{PROOFS_AT_ONCE_PER_THREAD, Proofs, Wanted};
+
+use common::{start_test_chain_with, test_address};
+use node::Mined;
+use support::{NOW, StandIn, start_node_with};
+
+/// An engine that answers at once, counts how often it is asked, and can
+/// be told that it has no memory for one key.
+#[derive(Clone, Default)]
+struct QuickEngine {
+    asked: Arc<AtomicUsize>,
+    no_memory_for: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    /// Something a test has done at the n-th time the engine is asked.
+    at_call: AtCall,
+}
+
+type AtCall = Arc<std::sync::Mutex<Option<(usize, Arc<dyn Fn() + Send + Sync>)>>>;
+
+impl RandomX for QuickEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let nth = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        let stir = self
+            .at_call
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(when, _)| *when == nth)
+            .map(|(_, stir)| Arc::clone(stir));
+        if let Some(stir) = stir {
+            stir();
+        }
+        if self.no_memory_for.lock().unwrap().as_deref() == Some(key) {
+            return None;
+        }
+        Some(sha256(&[key, input].concat()))
+    }
+}
+
+/// A network mined with RandomX from its first block, at a difficulty a
+/// test can meet in a few tries, whose key changes every four blocks.
+fn all_random_x(network: &mut Network) {
+    network.pow_schedule = vec![PowEra {
+        from_height: 0,
+        algorithm: PowAlgorithm::RandomX,
+        min_difficulty: 1,
+        start_difficulty: 0,
+    }];
+    network.initial_difficulty = 4;
+    network.key_epoch_blocks = 4;
+    network.key_lag_blocks = 2;
+}
+
+/// A node with so many cores to check proofs on, the engine it asks, and a
+/// chain of `length` blocks that the node holds the first two of.
+fn node_two_blocks_in(
+    threads: usize,
+    length: usize,
+    prepare: impl FnOnce(&mut Network),
+) -> (Mined, QuickEngine, Vec<Block>) {
+    let mut shadow = start_test_chain_with("devnet", prepare);
+    shadow.use_engine(Box::new(QuickEngine::default()));
+    let mut timestamp = shadow.network().genesis_timestamp + 100;
+    let mut chain = vec![shadow.tip()];
+    for _ in 0..length {
+        timestamp += 45;
+        chain.push(shadow.extend_test_chain(timestamp, &test_address("miner"), &[]));
+    }
+    let engine = QuickEngine::default();
+    let node = start_node_with(
+        shadow.network().clone(),
+        "cvn_devnet.db",
+        Box::new(engine.clone()),
+        threads,
+    );
+    node.hold(&chain[1]);
+    node.hold(&chain[2]);
+    (Mined { node, shadow }, engine, chain)
+}
+
+/// What the node would work out for these blocks, by its chain as it
+/// stands.
+fn wanted(mined: &Mined, batch: &[Block], now: i64) -> Option<Vec<Wanted>> {
+    let keeper = &mined.node.keeper;
+    keeper.with_chain(|chain| keeper.proofs.wanted(chain, batch, now))
+}
+
+/// The block with a part of it changed, carrying its own identifier again.
+fn changed(network: &Network, block: &Block, change: impl FnOnce(&mut Block)) -> Block {
+    let mut block = block.clone();
+    change(&mut block);
+    block.hash = block_hash(network, &block);
+    block
+}
+
+/// `proofsAtOnce`: "one go for every core", four proofs to a core, and
+/// nought "where proofs are not worked out ahead at all": on one core, or
+/// on a network that is not mined with RandomX.
+#[test]
+fn so_many_proofs_are_worked_out_together() {
+    assert_eq!(PROOFS_AT_ONCE_PER_THREAD, 4);
+    for (threads, at_once) in [(1, 0), (2, 8), (4, 16), (16, 64)] {
+        let (mined, _, _) = node_two_blocks_in(threads, 2, all_random_x);
+        let keeper = &mined.node.keeper;
+        assert_eq!(
+            keeper.proofs.at_once(keeper.network()),
+            at_once,
+            "{threads} cores"
+        );
+    }
+    // A network mined with SHA-256 throughout.
+    let (mined, _, _) = node_two_blocks_in(4, 2, |_| {});
+    assert_eq!(
+        mined
+            .node
+            .keeper
+            .proofs
+            .at_once(mined.node.keeper.network()),
+        0
+    );
+}
+
+/// `prepareProofs` and `randomXVerify`: the proofs of a download are worked
+/// out once each, ahead; the check and the store that follow each find the
+/// answer ready, and the engine is not asked again.
+#[test]
+fn a_downloads_proofs_are_worked_out_ahead_and_found_ready() {
+    let (mined, engine, chain) = node_two_blocks_in(4, 12, all_random_x);
+    let keeper = &mined.node.keeper;
+    let peer = StandIn::honest("seed", &chain);
+    mined.as_only_seed(&peer);
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+
+    assert!(keeper.run_one_pass());
+    assert_eq!(mined.tip().hash, chain[12].hash);
+    assert_eq!(
+        keeper.proofs.worked_out_ahead(),
+        10,
+        "one for each block that came"
+    );
+    assert_eq!(
+        keeper.proofs.found_ready(),
+        20,
+        "the check of a block and the store of it each find its proof ready"
+    );
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst) - asked_before,
+        10,
+        "the engine is asked once for each block"
+    );
+    assert_eq!(peer.asked("/blocks/batch"), 1);
+
+    // `releaseProofHelp`: when the pass is over, what it worked out ahead
+    // is given back. A proof of the last block asked for now is worked out
+    // by the engine, and is not found ready.
+    let network = mined.network().clone();
+    let key = decode_hex(&chain[8].hash).unwrap();
+    let blob = pow_blob(
+        &pow_commitment(&network, &chain[12]),
+        chain[12].nonce as u32,
+    )
+    .unwrap();
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+    assert!(keeper.proofs.hash(&key, &blob).is_some());
+    assert_eq!(keeper.proofs.found_ready(), 20);
+    assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 1);
+}
+
+/// On one core nothing is worked out ahead: the check asks the engine, and
+/// the store that follows finds the answer the check was given.
+#[test]
+fn on_one_core_each_proof_is_worked_out_when_its_block_is_checked() {
+    let (mined, engine, chain) = node_two_blocks_in(1, 12, all_random_x);
+    let keeper = &mined.node.keeper;
+    mined.as_only_seed(&StandIn::honest("seed", &chain));
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+
+    assert!(keeper.run_one_pass());
+    assert_eq!(mined.tip().hash, chain[12].hash);
+    assert_eq!(keeper.proofs.worked_out_ahead(), 0);
+    assert_eq!(keeper.proofs.found_ready(), 0);
+    assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 10);
+}
+
+/// The pass takes the blocks of one answer "a few at a time": on two cores,
+/// eight. Twenty blocks are three groups, and every block is taken from
+/// the one answer.
+#[test]
+fn the_blocks_of_one_answer_are_taken_a_group_at_a_time() {
+    let (mined, engine, chain) = node_two_blocks_in(2, 22, all_random_x);
+    let keeper = &mined.node.keeper;
+    let peer = StandIn::honest("seed", &chain);
+    mined.as_only_seed(&peer);
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+
+    assert!(keeper.run_one_pass());
+    assert_eq!(mined.tip().hash, chain[22].hash);
+    assert_eq!(keeper.proofs.worked_out_ahead(), 20);
+    assert_eq!(keeper.proofs.found_ready(), 40);
+    assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 20);
+    assert_eq!(
+        peer.asked("/blocks/batch"),
+        1,
+        "no block of the answer was passed over and asked for again"
+    );
+    assert_eq!(keeper.pauses(), 1);
+}
+
+/// `prepareProofs`: nothing on one core, nothing for fewer than two
+/// blocks, nothing on a network without RandomX.
+#[test]
+fn nothing_is_worked_out_for_one_block_or_on_one_core() {
+    let (mined, _, chain) = node_two_blocks_in(4, 6, all_random_x);
+    assert_eq!(wanted(&mined, &chain[3..4], NOW), None, "one block");
+    assert_eq!(
+        wanted(&mined, &chain[3..5], NOW).map(|list| list.len()),
+        Some(2)
+    );
+    let (mined, _, chain) = node_two_blocks_in(1, 6, all_random_x);
+    assert_eq!(wanted(&mined, &chain[3..6], NOW), None, "one core");
+    let (mined, _, chain) = node_two_blocks_in(4, 6, |_| {});
+    assert_eq!(wanted(&mined, &chain[3..6], NOW), None, "no RandomX");
+}
+
+/// `followsOurNewestBlock`: the first block "stands on this node's newest
+/// block, is dated as a block there may be, and claims exactly the
+/// difficulty required of it".
+#[test]
+fn nothing_is_worked_out_unless_the_first_block_follows_the_newest() {
+    let (mined, _, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let network = mined.network().clone();
+    let tip = mined.tip();
+    let none = |what: &str, batch: Vec<Block>, now: i64| {
+        assert_eq!(wanted(&mined, &batch, now), None, "{what}");
+    };
+    none("blocks from one above", chain[4..7].to_vec(), NOW);
+    none("blocks from the newest itself", chain[2..5].to_vec(), NOW);
+    let mut batch = chain[3..6].to_vec();
+    batch[0] = changed(&network, &chain[3], |block| {
+        block.prev_hash = chain[1].hash.clone()
+    });
+    none("a first block on another block", batch, NOW);
+    let mut batch = chain[3..6].to_vec();
+    batch[0] = changed(&network, &chain[3], |block| block.difficulty += 1);
+    none("a first block of another difficulty", batch, NOW);
+
+    // Dated as a block there may be: after the newest block, and no more
+    // than 120 seconds ahead of the clock.
+    let required = |timestamp: i64| -> i64 {
+        mined
+            .node
+            .keeper
+            .with_chain(|chain| chain.next_difficulty(timestamp))
+            .expect("the newest block can be read")
+    };
+    let dated = |timestamp: i64| -> Vec<Block> {
+        let mut batch = chain[3..6].to_vec();
+        batch[0] = changed(&network, &chain[3], |block| {
+            block.timestamp = timestamp;
+            block.difficulty = required(timestamp);
+        });
+        batch
+    };
+    none(
+        "a first block dated as the newest",
+        dated(tip.timestamp),
+        NOW,
+    );
+    assert!(
+        wanted(&mined, &dated(tip.timestamp + 1), NOW).is_some(),
+        "a first block dated a second after the newest"
+    );
+    let date = chain[3].timestamp;
+    assert!(
+        wanted(&mined, &chain[3..6], date - 120).is_some(),
+        "a first block dated 120 seconds ahead of the clock"
+    );
+    none(
+        "a first block dated 121 seconds ahead of the clock",
+        chain[3..6].to_vec(),
+        date - 121,
+    );
+}
+
+/// `prepareProofs`: the key of a block is "the identifier of an earlier
+/// block of the same chain: one of the blocks in this batch, or one this
+/// node already holds"; the blob is the block's mining blob, and the target
+/// the one its own difficulty sets.
+#[test]
+fn each_proof_is_worked_out_under_the_key_of_its_own_chain() {
+    let (mined, _, chain) = node_two_blocks_in(4, 12, all_random_x);
+    let network = mined.network().clone();
+    let batch = &chain[3..13];
+    let list = wanted(&mined, batch, NOW).expect("the blocks follow the newest");
+    assert_eq!(list.len(), 10);
+    for (wanted, block) in list.iter().zip(batch) {
+        // Blocks 3 to 6 are under the first block, which the node holds;
+        // 7 to 10 under block 4 and 11 and 12 under block 8, which came in
+        // the same answer.
+        let key_block = match block.height {
+            3..=6 => 0,
+            7..=10 => 4,
+            _ => 8,
+        };
+        assert_eq!(network.pow_key_height(block.height), key_block);
+        assert_eq!(
+            wanted.key,
+            decode_hex(&chain[key_block as usize].hash).unwrap(),
+            "the key of block #{}",
+            block.height
+        );
+        assert_eq!(
+            wanted.blob,
+            pow_blob(&pow_commitment(&network, block), block.nonce as u32)
+                .unwrap()
+                .to_vec()
+        );
+        assert_eq!(wanted.target, target_hex(block.difficulty));
+    }
+}
+
+/// `prepareProofs`: "Work stops at the first block that does not join on to
+/// the one before, does not carry its own identifier", or that could not
+/// be a block of this chain at all.
+#[test]
+fn the_list_ends_at_the_first_block_that_could_not_be_one_of_the_chain() {
+    let (mined, _, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let network = mined.network().clone();
+    let batch = chain[3..9].to_vec();
+    let ends_after_two = |what: &str, fifth: Block| {
+        let mut batch = batch.clone();
+        batch[2] = fifth;
+        assert_eq!(
+            wanted(&mined, &batch, NOW).map(|list| list.len()),
+            Some(2),
+            "{what}"
+        );
+    };
+    assert_eq!(wanted(&mined, &batch, NOW).map(|list| list.len()), Some(6));
+    ends_after_two(
+        "a block on another block",
+        changed(&network, &chain[5], |block| {
+            block.prev_hash = chain[3].hash.clone()
+        }),
+    );
+    ends_after_two(
+        "a block of another height",
+        changed(&network, &chain[5], |block| block.height = 6),
+    );
+    let mut not_its_own = chain[5].clone();
+    not_its_own.hash = chain[4].hash.clone();
+    ends_after_two(
+        "a block that does not carry its own identifier",
+        not_its_own,
+    );
+    ends_after_two(
+        "a nonce below nought",
+        changed(&network, &chain[5], |block| block.nonce = -1),
+    );
+    ends_after_two(
+        "a nonce too large for the blob",
+        changed(&network, &chain[5], |block| block.nonce = POW_NONCE_LIMIT),
+    );
+    ends_after_two(
+        "a difficulty below the lowest",
+        changed(&network, &chain[5], |block| block.difficulty = 0),
+    );
+    // The largest nonce there can be is taken. (The block after it no
+    // longer joins on, so the list ends one further on.)
+    let mut batch_with = batch.clone();
+    batch_with[2] = changed(&network, &chain[5], |block| {
+        block.nonce = POW_NONCE_LIMIT - 1
+    });
+    assert_eq!(
+        wanted(&mined, &batch_with, NOW).map(|list| list.len()),
+        Some(3)
+    );
+    // A first block that does not carry its own identifier: the blocks
+    // follow the newest, and there is nothing to work out.
+    let mut batch_with = batch.clone();
+    batch_with[0].hash = chain[4].hash.clone();
+    assert_eq!(wanted(&mined, &batch_with, NOW), Some(vec![]));
+}
+
+/// `prepareProofs`: a block of a stretch that is not mined with RandomX
+/// has no proof to work out, and is passed over; its identifier may still
+/// be the key of a later block.
+#[test]
+fn blocks_before_random_x_are_passed_over() {
+    let (mined, _, chain) = node_two_blocks_in(4, 8, |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 5,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 1,
+            start_difficulty: 4,
+        }];
+        network.key_epoch_blocks = 4;
+        network.key_lag_blocks = 2;
+    });
+    let list = wanted(&mined, &chain[3..9], NOW).expect("the blocks follow the newest");
+    assert_eq!(list.len(), 4, "blocks 5 to 8");
+    assert_eq!(list[0].key, decode_hex(&chain[0].hash).unwrap());
+    assert_eq!(
+        list[2].key,
+        decode_hex(&chain[4].hash).unwrap(),
+        "block 7 is under block 4, which is not itself mined with RandomX"
+    );
+}
+
+/// `workOut`: the proofs under one key are worked out together, and
+/// nothing more is worked out after a group in which one "falls short of
+/// the difficulty the block itself claims".
+#[test]
+fn working_ahead_stops_after_a_group_with_a_block_without_the_work() {
+    let (mined, engine, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let network = mined.network().clone();
+    let keeper = &mined.node.keeper;
+    // Block 4 with a nonce that gives it no proof, and the blocks after it
+    // joined on to it again.
+    let mut batch = chain[3..9].to_vec();
+    let key = chain[0].hash.clone();
+    let mut nonce = 0;
+    batch[1] = loop {
+        let tried = changed(&network, &chain[4], |block| block.nonce = nonce);
+        if !judge_proof(&network, &tried, tried.difficulty, &key, &engine).valid {
+            break tried;
+        }
+        nonce += 1;
+    };
+    for at in 2..batch.len() {
+        let before = batch[at - 1].hash.clone();
+        batch[at] = changed(&network, &batch[at], |block| block.prev_hash = before);
+    }
+    let list = wanted(&mined, &batch, NOW).expect("the blocks follow the newest");
+    assert_eq!(list.len(), 6, "nothing here needs a proof");
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+    assert_eq!(
+        keeper.proofs.work_out(&list),
+        4,
+        "the four blocks under the first key, the block without the work among them"
+    );
+    assert_eq!(keeper.proofs.worked_out_ahead(), 4);
+    assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 4);
+
+    // With every proof good, the next key's group follows.
+    let good = wanted(&mined, &chain[3..9], NOW).unwrap();
+    assert_eq!(keeper.proofs.work_out(&good), 6);
+    assert_eq!(keeper.proofs.worked_out_ahead(), 10);
+}
+
+/// `randomXVerifyTogether`: where no engine can be made for the key,
+/// nothing is prepared and nothing is counted.
+#[test]
+fn nothing_is_prepared_when_there_is_no_memory_for_the_key() {
+    let (mined, engine, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let keeper = &mined.node.keeper;
+    let list = wanted(&mined, &chain[3..9], NOW).unwrap();
+    *engine.no_memory_for.lock().unwrap() = Some(decode_hex(&chain[4].hash).unwrap());
+    assert_eq!(
+        keeper.proofs.work_out(&list),
+        4,
+        "the first key's four; the second key's group is not prepared"
+    );
+    assert_eq!(keeper.proofs.worked_out_ahead(), 4);
+    *engine.no_memory_for.lock().unwrap() = Some(decode_hex(&chain[0].hash).unwrap());
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+    assert_eq!(keeper.proofs.work_out(&list), 0);
+    assert_eq!(keeper.proofs.worked_out_ahead(), 4);
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst) - asked_before,
+        1,
+        "the engine is tried once for a key it has no memory for, not once for every core"
+    );
+}
+
+/// `randomXVerify`: an answer worked out ahead is counted as found ready
+/// each time it is used, and is not asked of the engine. `releaseProofHelp`
+/// lets the answers go; and what was prepared for the blocks before is let
+/// go when the next are prepared, even when there is nothing to work out
+/// for them.
+#[test]
+fn what_was_worked_out_ahead_is_kept_until_it_is_let_go() {
+    let (mined, engine, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let keeper = &mined.node.keeper;
+    let list = wanted(&mined, &chain[3..5], NOW).unwrap();
+    let asked = || engine.asked.load(Ordering::SeqCst);
+    let hash = |wanted: &Wanted| keeper.proofs.hash(&wanted.key, &wanted.blob);
+    let true_hash = |wanted: &Wanted| Some(sha256(&[&wanted.key[..], &wanted.blob[..]].concat()));
+
+    assert_eq!(keeper.proofs.work_out(&list), 2);
+    let before = asked();
+    assert_eq!(hash(&list[0]), true_hash(&list[0]));
+    assert_eq!(hash(&list[0]), true_hash(&list[0]));
+    assert_eq!(keeper.proofs.found_ready(), 2);
+    assert_eq!(asked(), before, "the engine is not asked for what is ready");
+
+    keeper.proofs.release();
+    assert_eq!(hash(&list[0]), true_hash(&list[0]));
+    assert_eq!(asked(), before + 1, "let go: the engine is asked");
+    assert_eq!(keeper.proofs.found_ready(), 2);
+    assert_eq!(hash(&list[0]), true_hash(&list[0]));
+    assert_eq!(
+        asked(),
+        before + 1,
+        "an answer the engine gave is kept for a repeat check"
+    );
+
+    // Preparing the next blocks lets the last ones go.
+    assert_eq!(keeper.proofs.work_out(&list), 2);
+    assert_eq!(hash(&list[1]), true_hash(&list[1]));
+    assert_eq!(keeper.proofs.found_ready(), 3);
+    assert_eq!(keeper.proofs.work_out(&[]), 0);
+    let before = asked();
+    assert_eq!(hash(&list[1]), true_hash(&list[1]));
+    assert_eq!(asked(), before + 1);
+    assert_eq!(keeper.proofs.found_ready(), 3);
+}
+
+/// `randomXVerify`: once more than 4,096 answers are kept for repeat
+/// checks ("len(rxVerifier.results) > 4096"), they are all let go before
+/// the next is kept.
+#[test]
+fn the_answers_kept_for_repeat_checks_are_let_go_past_4096() {
+    let (mined, engine, _) = node_two_blocks_in(1, 2, all_random_x);
+    let proofs = &mined.node.keeper.proofs;
+    let asked = || engine.asked.load(Ordering::SeqCst);
+    let key = b"a key";
+    let input = |number: u32| number.to_le_bytes();
+    // The node's own two blocks are kept already; the table is filled to
+    // 4,097 answers in all.
+    let held = asked();
+    for number in 0..(4097 - held as u32) {
+        proofs.hash(key, &input(number));
+    }
+    let before = asked();
+    proofs.hash(key, &input(0));
+    assert_eq!(asked(), before, "4,097 answers are all still kept");
+    // One more: the table is emptied first.
+    proofs.hash(key, &input(1_000_000));
+    proofs.hash(key, &input(1_000_000));
+    assert_eq!(asked(), before + 1);
+    proofs.hash(key, &input(0));
+    assert_eq!(asked(), before + 2, "the first answer was let go");
+}
+
+/// `TriggerActiveReSyncPass`: "standsOn = GetLatestBlockInternal().Hash" at
+/// the end of each group of blocks. The newest block is looked at again
+/// before each group is checked, against the newest block as the last group
+/// left it. Here the chain goes back to the block the pass began on while the
+/// proofs of the second group are worked out; the pass ends there, without
+/// blaming the source, and another is to follow.
+#[test]
+fn a_newest_block_that_changed_between_two_groups_ends_the_pass_without_blame() {
+    let (mined, engine, chain) = node_two_blocks_in(2, 22, all_random_x);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let peer = StandIn::honest("seed", &chain);
+    let source = mined.as_only_seed(&peer);
+    // The first group is blocks 3 to 10, eight proofs. The ninth is the
+    // first of the second group.
+    let at = engine.asked.load(Ordering::SeqCst) + 9;
+    let node = Arc::downgrade(&keeper);
+    *engine.at_call.lock().unwrap() = Some((
+        at,
+        Arc::new(move || {
+            let keeper = node.upgrade().expect("the node");
+            let _still = keeper.hold_still();
+            assert_eq!(keeper.roll_back_to(2).len(), 8);
+        }),
+    ));
+    keeper.take_said();
+
+    assert!(keeper.run_one_pass());
+    let said = keeper.take_said();
+    assert_eq!(mined.tip().height, 2, "{said:?}");
+    assert!(
+        said.contains(&Said::ChangedOnTheWay {
+            source: source.clone()
+        }),
+        "{said:?}"
+    );
+    assert!(
+        !mined.is_set_aside(&source),
+        "the source was held to a change it did not make: {said:?}"
+    );
+    assert!(keeper.requests.has_missed(), "another pass is asked for");
+}
+
+/// `placeOnTipJudged`: "if block.Index != tip.Index+1 || block.PrevHash !=
+/// tip.Hash { return false, blockNotJudged }". The check comes before the
+/// judging, which under RandomX costs a proof. A block that is dated, built
+/// and named as a good block is, but stands at the newest block's height, or
+/// on another block than the newest, is not judged: the engine is not asked.
+#[test]
+fn a_block_that_does_not_stand_on_the_newest_block_costs_no_proof() {
+    let (mined, engine, chain) = node_two_blocks_in(1, 4, all_random_x);
+    let network = mined.network().clone();
+    let keeper = &mined.node.keeper;
+    let asked_before = engine.asked.load(Ordering::SeqCst);
+
+    // At the newest block's height, naming the newest block as its parent.
+    let at_the_newest_height = changed(&network, &chain[2], |block| {
+        block.prev_hash = chain[2].hash.clone()
+    });
+    assert_eq!(
+        keeper.place_on_tip_judged(&at_the_newest_height),
+        (false, Verdict::NotJudged)
+    );
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst),
+        asked_before,
+        "a proof was worked out for a block at the newest block's height"
+    );
+
+    // One above the newest block, naming another block as its parent.
+    let on_another_block = changed(&network, &chain[3], |block| {
+        block.prev_hash = chain[1].hash.clone()
+    });
+    assert_eq!(
+        keeper.place_on_tip_judged(&on_another_block),
+        (false, Verdict::NotJudged)
+    );
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst),
+        asked_before,
+        "a proof was worked out for a block on another block than the newest"
+    );
+
+    // And the block that does stand on the newest is judged, and costs one.
+    assert_eq!(
+        keeper.place_on_tip_judged(&chain[3]),
+        (true, Verdict::Sound)
+    );
+    assert_eq!(engine.asked.load(Ordering::SeqCst), asked_before + 1);
+}
+
+/// `followsOurNewestBlock`: "block.Index != tip.Index+1 || block.PrevHash !=
+/// tip.Hash". A first block that names the newest block as its parent but is
+/// not the block after it (it is at its height, or two above it, or at a
+/// height far away) is not one the rules could take, and nothing is worked
+/// out for the blocks that follow it.
+#[test]
+fn nothing_is_worked_out_for_a_first_block_that_is_not_one_above_the_newest() {
+    let (mined, _, chain) = node_two_blocks_in(4, 8, all_random_x);
+    let network = mined.network().clone();
+    assert_eq!(chain[2].hash, mined.tip().hash, "set-up");
+    for height in [2, 4, 5, 1_000] {
+        let mut batch = chain[3..6].to_vec();
+        batch[0] = changed(&network, &chain[3], |block| block.height = height);
+        assert_eq!(
+            wanted(&mined, &batch, NOW),
+            None,
+            "a first block naming the newest block as its parent, at height {height}"
+        );
+    }
+}
+
+/// An engine whose answer depends on where the key ends and the blob begins.
+struct SplitEngine {
+    asked: Arc<AtomicUsize>,
+}
+
+impl RandomX for SplitEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Some(sha256(&[&[key.len() as u8][..], key, input].concat()))
+    }
+}
+
+/// `randomXVerify`: "rxVerifier.results[string(key)+string(blob)]". An
+/// answer is kept under the key and then the blob, run together. For the keys
+/// and blobs of real blocks, which are always of the same lengths, that can
+/// never be told from keeping them under the blob and then the key. Only a
+/// key and a blob that are made to run together alike show it: one key and
+/// blob that run together as "abc" find the answer kept for another that do.
+/// (This is the Go program's way, kept as it is.)
+#[test]
+fn an_answer_is_kept_under_the_key_and_then_the_blob_run_together() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let proofs = Proofs::new(
+        Box::new(SplitEngine {
+            asked: Arc::clone(&asked),
+        }),
+        1,
+    );
+    let first = proofs.hash(b"ab", b"c").expect("an answer");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // Key "a" and blob "bc" run together as "abc", as "ab" and "c" do.
+    assert_eq!(proofs.hash(b"a", b"bc"), Some(first));
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "found under the same name");
+
+    // Key "bc" and blob "a" run together as "bca"; blob and then key would
+    // give "abc". They are not found under "abc".
+    let other = proofs.hash(b"bc", b"a").expect("an answer");
+    assert_ne!(other, first);
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "not found under \"abc\"");
+}

@@ -22,8 +22,8 @@ use std::path::Path;
 
 use cvn_core::chain::{
     StoreError, Verdict, balances_of, candidate_proof_valid, coin_before_newest_on,
-    coin_set_digest_of, holds_block, judge_block, measure_branch, next_difficulty_on,
-    plan_roll_back, plan_store, set_aside_of,
+    coin_set_digest_of, holds_block, judge_block, measure_branch, next_difficulty_from,
+    next_difficulty_on, plan_roll_back, plan_store, set_aside_of,
 };
 use cvn_core::network::Network;
 use cvn_core::pow::RandomX;
@@ -37,6 +37,8 @@ use cvn_core::records::{
 use cvn_core::transfer::{Coin, SpentCoin};
 use cvn_core::wire::{Block, decode_stored_block};
 use redb::{Database, ReadableDatabase, ReadableTable, ReadableTableMetadata, TableDefinition};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 type Definition = TableDefinition<'static, &'static [u8], &'static [u8]>;
 type WriteTable<'txn> = redb::Table<'txn, &'static [u8], &'static [u8]>;
@@ -58,6 +60,8 @@ const MAX_COIN_NAME_BYTES: usize = 32_768;
 
 /// The name the height of the newest block is kept under.
 const HEIGHT: &[u8] = b"height";
+/// The name the height an unsettled download began from is kept under.
+const UNSETTLED_DOWNLOAD_FROM: &[u8] = b"unsettled_download_from";
 
 /// One of the tables of a chain file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,6 +371,13 @@ impl<'txn> Tables<WriteTable<'txn>> {
 
 /// A chain kept in a file, and the height of the block this node takes for
 /// its newest.
+///
+/// It can be shared between threads as it is. A reading never waits for a
+/// write: it sees the file as the last finished write left it. Writes are
+/// made one at a time (the Go program's `chainWriteMutex`). Whoever must
+/// have the chain stand still between two readings, or between a reading
+/// and a write, sees to that itself, as the Go program does with its
+/// `StateMutex`.
 #[derive(Debug)]
 pub struct StoredChain {
     network: Network,
@@ -375,7 +386,10 @@ pub struct StoredChain {
     /// was finished. Taking blocks off holds it against the file's own
     /// height first, and takes nothing off if they differ. Storing a block
     /// goes by the file's height alone, which must itself be sound.
-    height: i64,
+    height: AtomicI64,
+    /// Held by whoever is writing, from before the height is read until
+    /// after it is moved.
+    writing: Mutex<()>,
 }
 
 impl StoredChain {
@@ -393,10 +407,11 @@ impl StoredChain {
                 reason: other.to_string(),
             },
         })?;
-        let mut chain = StoredChain {
+        let chain = StoredChain {
             network,
             database,
-            height: 0,
+            height: AtomicI64::new(0),
+            writing: Mutex::new(()),
         };
         // On an error the file is let go as this value is dropped.
         chain
@@ -409,7 +424,7 @@ impl StoredChain {
         Ok(chain)
     }
 
-    fn check_at_start(&mut self) -> Result<(), Damage> {
+    fn check_at_start(&self) -> Result<(), Damage> {
         // A new file is given the first block and its coin of nought.
         self.write(|network, tables| {
             if !tables.blocks.is_empty().map_err(fault)? {
@@ -438,7 +453,7 @@ impl StoredChain {
         let tables = self.reading()?;
         let height = tables.newest_height()?;
         tables.coins_add_up(&self.network, height)?;
-        self.height = height;
+        self.height.store(height, Ordering::SeqCst);
         self.ensure_work_records()
     }
 
@@ -446,8 +461,8 @@ impl StoredChain {
     /// the record for the newest block is missing or belongs to another
     /// block. It writes nothing if a block it needs is missing or cannot be
     /// read: a total with a block left out is never recorded.
-    fn ensure_work_records(&mut self) -> Result<(), Damage> {
-        let height = self.height;
+    fn ensure_work_records(&self) -> Result<(), Damage> {
+        let height = self.height();
         self.write(|_, tables| {
             let Ok(Some(tip)) = tables.block(height) else {
                 return Ok(());
@@ -514,7 +529,7 @@ impl StoredChain {
     /// Does one write to the file. Everything `work` writes is kept if it
     /// ends well and the write can be finished, and none of it otherwise.
     fn write<A, E: From<FileFault>>(
-        &mut self,
+        &self,
         work: impl FnOnce(&Network, &mut Tables<WriteTable<'_>>) -> Result<A, E>,
     ) -> Result<A, E> {
         let txn = self.database.begin_write().map_err(fault)?;
@@ -542,12 +557,17 @@ impl StoredChain {
 
     /// The height of the block this node takes for its newest.
     pub fn height(&self) -> i64 {
-        self.height
+        self.height.load(Ordering::SeqCst)
+    }
+
+    /// Keeps every other write out until what this gives is let go.
+    fn one_writer(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The newest block, if it can be read.
     pub fn tip(&self) -> Option<Block> {
-        self.block_at(self.height)
+        self.block_at(self.height())
     }
 
     /// The block at a height, if the chain holds one there that can be read.
@@ -565,6 +585,46 @@ impl StoredChain {
     /// An unspent coin, by the name it is kept under.
     pub fn coin(&self, key: &str) -> Result<Option<Coin>, Unreadable> {
         self.reading().map_err(|_| Unreadable)?.coin(key)
+    }
+
+    /// One look at the coins. Every coin asked for through what `read` is
+    /// handed comes from the file as it stood at one moment, whatever is
+    /// written meanwhile (Go: one `View` of the database). A coin that
+    /// cannot be read is no coin. It fails only if the file cannot be
+    /// looked at at all.
+    pub fn with_coins<A>(
+        &self,
+        read: impl FnOnce(&dyn Fn(&str) -> Option<Coin>) -> A,
+    ) -> Result<A, FileFault> {
+        let tables = self.reading()?;
+        Ok(read(&|key| tables.coin(key).ok().flatten()))
+    }
+
+    /// Shows every coin that can be read to `visit`, in the order of their
+    /// names as bytes, and gives the height the last block in the file is
+    /// kept under, all from one look at the file (Go: the view that
+    /// `RebuildStateBalanceCacheInternal` and `ListSpendableCoins` read
+    /// in). A coin that cannot be read is passed over, as the Go program
+    /// passes it over there. The coins are shown one at a time and never
+    /// all held at once.
+    pub fn visit_readable_coins(
+        &self,
+        visit: &mut dyn FnMut(&str, &Coin),
+    ) -> Result<Option<i64>, FileFault> {
+        let tables = self.reading()?;
+        let newest = tables
+            .blocks
+            .last()
+            .ok()
+            .flatten()
+            .and_then(|(key, _)| std::str::from_utf8(key.value()).ok()?.parse::<i64>().ok());
+        for entry in tables.coins.iter().map_err(fault)? {
+            let (key, raw) = entry.map_err(fault)?;
+            if let Ok(coin) = coin_from_json(raw.value()) {
+                visit(&String::from_utf8_lossy(key.value()), &coin);
+            }
+        }
+        Ok(newest)
     }
 
     /// Every unspent coin, in the order of their names as bytes.
@@ -585,7 +645,7 @@ impl StoredChain {
     /// such a coin then. It cannot be said without the records kept beside
     /// the newest block.
     pub fn coin_before_newest(&self, key: &str) -> Result<Option<Coin>, Damage> {
-        coin_before_newest_on(&self.network, &self.reading()?, self.height, key)
+        coin_before_newest_on(&self.network, &self.reading()?, self.height(), key)
     }
 
     /// The vault's balance at the newest block. Nought where it cannot be
@@ -614,7 +674,7 @@ impl StoredChain {
 
     /// The total work of the chain.
     pub fn total_work(&self) -> Result<u128, Damage> {
-        self.work_through(self.height)
+        self.work_through(self.height())
     }
 
     /// What the sweep of the block at a height touched, in the order it
@@ -646,14 +706,22 @@ impl StoredChain {
     /// `timestamp`, or nothing if the newest block cannot be read.
     pub fn next_difficulty(&self, timestamp: i64) -> Option<i64> {
         let tables = self.reading().ok()?;
-        next_difficulty_on(&self.network, &tables, self.height, timestamp)
+        next_difficulty_on(&self.network, &tables, self.height(), timestamp)
+    }
+
+    /// The difficulty a block built on `tip` would need if it were dated
+    /// `timestamp`, or nothing if the file cannot be read. A miner asks this
+    /// for the block it took as the newest when it began.
+    pub fn next_difficulty_after(&self, tip: &Block, timestamp: i64) -> Option<i64> {
+        let tables = self.reading().ok()?;
+        Some(next_difficulty_from(&self.network, &tables, tip, timestamp))
     }
 
     /// Checks a block against every rule and says why it failed, if it did.
     /// `now` is this node's clock, in seconds since 1970.
     pub fn judge(&self, block: &Block, now: i64, engine: &dyn RandomX) -> Verdict {
         match self.reading() {
-            Ok(tables) => judge_block(&self.network, &tables, self.height, block, now, engine),
+            Ok(tables) => judge_block(&self.network, &tables, self.height(), block, now, engine),
             Err(_) => Verdict::OwnDamage,
         }
     }
@@ -662,21 +730,35 @@ impl StoredChain {
     /// `cvn_core::chain::plan_store`). It is one write: nothing of a block
     /// is kept unless all of it is, and a block that was to be replaced
     /// stays unless the new one is kept.
-    pub fn store(&mut self, block: Block, engine: &dyn RandomX) -> Result<(), StoreError> {
+    pub fn store(&self, block: Block, engine: &dyn RandomX) -> Result<(), StoreError> {
+        let _one_writer = self.one_writer();
+        self.store_as_the_one_writer(block, engine)
+    }
+
+    fn store_as_the_one_writer(
+        &self,
+        block: Block,
+        engine: &dyn RandomX,
+    ) -> Result<(), StoreError> {
         let height = self.write(|network, tables| {
             let change = plan_store(network, &*tables, block, engine)?;
             tables.make(network, &change).map_err(Damage::from)?;
             Ok::<i64, StoreError>(change.height)
         })?;
-        self.height = height;
+        self.height.store(height, Ordering::SeqCst);
         Ok(())
     }
 
     /// Takes every block above `target` off the chain, newest first, and
     /// returns them oldest first (see `cvn_core::chain::plan_roll_back`).
     /// It is one write: all of them come off or none.
-    pub fn roll_back_to(&mut self, target: i64) -> Result<Vec<Block>, Damage> {
-        let held_height = self.height;
+    pub fn roll_back_to(&self, target: i64) -> Result<Vec<Block>, Damage> {
+        let _one_writer = self.one_writer();
+        self.roll_back_as_the_one_writer(target)
+    }
+
+    fn roll_back_as_the_one_writer(&self, target: i64) -> Result<Vec<Block>, Damage> {
+        let held_height = self.height();
         let removed = self.write(|network, tables| {
             let Some((change, removed)) = plan_roll_back(network, &*tables, held_height, target)?
             else {
@@ -688,7 +770,7 @@ impl StoredChain {
         let Some(removed) = removed else {
             return Ok(Vec::new());
         };
-        self.height = target;
+        self.height.store(target, Ordering::SeqCst);
         Ok(removed)
     }
 
@@ -696,18 +778,19 @@ impl StoredChain {
     /// blocks in its place, one after another. It stops at the first block
     /// that is refused and says why; the blocks before it stay stored.
     pub fn restore(
-        &mut self,
+        &self,
         ancestor_height: i64,
         blocks: Vec<Block>,
         engine: &dyn RandomX,
     ) -> Result<(), StoreError> {
+        let _one_writer = self.one_writer();
         // A rollback that was refused does not end it: the blocks are
         // offered all the same, as the Go program does, and a block already
         // in its place is found to be so. If one is then refused, the
         // refused rollback is the reason given.
-        let refused = self.roll_back_to(ancestor_height).err();
+        let refused = self.roll_back_as_the_one_writer(ancestor_height).err();
         for block in blocks {
-            if let Err(error) = self.store(block, engine) {
+            if let Err(error) = self.store_as_the_one_writer(block, engine) {
                 return Err(refused.map_or(error, StoreError::OwnDamage));
             }
         }
@@ -747,6 +830,24 @@ impl StoredChain {
         }
     }
 
+    /// The height an earlier run's download began from, as that run left it
+    /// in the file, if it ended before its download was settled.
+    pub fn unsettled_download_from(&self) -> Option<Vec<u8>> {
+        self.raw(Table::Meta, UNSETTLED_DOWNLOAD_FROM)
+            .ok()
+            .flatten()
+    }
+
+    /// Keeps the height a download began from, or with nothing forgets it.
+    pub fn set_unsettled_download_from(&self, height: Option<i64>) -> Result<(), FileFault> {
+        let text = height.map(|height| height.to_string());
+        self.raw_set(
+            Table::Meta,
+            UNSETTLED_DOWNLOAD_FROM,
+            text.as_ref().map(|text| text.as_bytes()),
+        )
+    }
+
     /// What is kept under a name in one of the file's tables, exactly as it
     /// is written. For tools that look into a file, and for tests.
     pub fn raw(&self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, FileFault> {
@@ -770,12 +871,8 @@ impl StoredChain {
     /// nothing removes what is there, behind the rules' back. Nothing in a
     /// node calls this. It is how a test makes the damage a disk can do, and
     /// how a tool could mend a file by hand.
-    pub fn raw_set(
-        &mut self,
-        table: Table,
-        key: &[u8],
-        value: Option<&[u8]>,
-    ) -> Result<(), FileFault> {
+    pub fn raw_set(&self, table: Table, key: &[u8], value: Option<&[u8]>) -> Result<(), FileFault> {
+        let _one_writer = self.one_writer();
         let txn = self.database.begin_write().map_err(fault)?;
         {
             let mut table = txn.open_table(table.definition()).map_err(fault)?;

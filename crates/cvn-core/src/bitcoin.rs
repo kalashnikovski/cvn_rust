@@ -22,6 +22,11 @@ pub const BITCOIN_EASIEST_BITS: u32 = 0x1d00_ffff;
 pub const BITCOIN_ANCHOR_EASIEST_BITS: u32 = 0x1708_59cc;
 /// The Bitcoin block the Go program follows Bitcoin's headers from.
 pub const BITCOIN_START_HEIGHT: i64 = 975_744;
+/// That block's header (Go: `bitcoinStart`). It was mined on 12 November
+/// 2026 and is the first block of one of Bitcoin's 2,016-block periods.
+/// Its hash is
+/// 0000000000000000000123e2681e2f82acdcb9430a15eec24cc85b400691d479.
+pub const BITCOIN_START_HEADER: &str = "00800820d8d0cab226457cc80a9c4fdc0aa45c33090948b566d001000000000000000000bf9072bf5d103441e0e44e084403b61cebd2303fbfa75b681273e699076b00a47aebf76a7316021700d87f1c";
 
 /// Turns Bitcoin's compact form of a target into the number, or nothing if
 /// the compact form is not a usable one.

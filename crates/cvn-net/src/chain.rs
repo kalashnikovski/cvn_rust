@@ -57,4 +57,12 @@ pub trait Node: Chain + Send + Sync + 'static {
     /// That list could be read, and this is what it held: the node accepts
     /// connections, unless the list says it is not to be passed on.
     fn note_peer_answered(&self, address: &str, listed: &[String]);
+    /// Whether an address is a seed's or one this node's owner named.
+    fn is_trusted_address(&self, address: &str) -> bool;
+    /// A node answered down a connection this node keeps open to it: it is
+    /// remembered for another day.
+    fn remember_reachable_peer(&self, address: &str);
+    /// A node is not to be remembered: it is this node itself, or a private
+    /// node that happened to be within reach.
+    fn forget_cached_peer(&self, address: &str);
 }

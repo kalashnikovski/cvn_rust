@@ -15,8 +15,9 @@ use cvn_core::records::{swept_from_json, swept_json, vault_json, work_json};
 use cvn_core::transfer::coin_key;
 use cvn_store::Table;
 
-use crate::common::{cvn, test_address};
-use crate::node::{TestNode, start_sweep_node};
+use crate::common::NoRandomX;
+use crate::common::{cvn, generate_key_pair, signed_test_transfer, test_address};
+use crate::node::{TestNode, start_sweep_node, start_test_node};
 
 /// A chain on the network that sweeps every five blocks, with a coin made at
 /// block 1 and swept at block 6, and the newest block at `height`.
@@ -332,4 +333,51 @@ fn a_stored_block_that_says_it_has_the_greatest_height_does_not_stop_the_node() 
         !node.store(next),
         "a block was stored on a newest block that says it is another"
     );
+}
+
+/// The Go program checks a transfer that arrives, and every waiting
+/// transfer when a miner asks, inside one view of its database
+/// (`GlobalBoltEngine.View` in `AdmitTransactionToMempool` and
+/// `SelectMempoolTransactionsForBlock`): a block stored meanwhile is seen
+/// whole or not at all. `with_coins` is that view. Here a block is stored
+/// in the middle of one look, and the look goes on showing the coins as
+/// they stood when it began: the coin the block spends, and not the coin
+/// it makes.
+#[test]
+fn one_look_at_the_coins_shows_them_as_they_stood_when_it_began() {
+    let mut node = start_test_node("devnet");
+    let key = generate_key_pair();
+    let mut timestamp = node.network().genesis_timestamp + 100;
+    let paid = node.mine_next(&mut timestamp, &key.address, &[]);
+    let spent = coin_key(&paid.transactions[0].id, 0);
+    let transfer = signed_test_transfer(node.network(), &key, &paid.transactions[0].id, cvn("49"));
+    let made = coin_key(&transfer.id, 0);
+    let block = node.mine_test_block(timestamp + 45, &test_address("miner"), &[transfer], 0);
+
+    let chain = node.node();
+    chain
+        .with_coins(|lookup| {
+            assert!(lookup(&spent).is_some());
+            assert!(lookup(&made).is_none());
+            chain
+                .store(block.clone(), &NoRandomX)
+                .expect("the block is stored during the look");
+            assert_eq!(chain.height(), 2);
+            assert!(
+                lookup(&spent).is_some(),
+                "the look showed a coin gone that was there when it began"
+            );
+            assert!(
+                lookup(&made).is_none(),
+                "the look showed a coin that was made after it began"
+            );
+        })
+        .expect("the file can be looked at");
+    // A look begun now shows the block.
+    chain
+        .with_coins(|lookup| {
+            assert!(lookup(&spent).is_none());
+            assert!(lookup(&made).is_some());
+        })
+        .expect("the file can be looked at");
 }

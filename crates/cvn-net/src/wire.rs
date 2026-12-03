@@ -18,6 +18,7 @@
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -182,11 +183,31 @@ pub fn looks_like(header: [u8; 4]) -> &'static str {
 pub struct ReadUntil<'a> {
     connection: &'a TcpStream,
     until: Instant,
+    /// Set when this end closes the connection. A read that is waiting is
+    /// then given up, as it is at once in the Go program. (Shutting a
+    /// connection down does not wake a read that waits on it on every
+    /// system, so the read looks at this now and then.)
+    closed: Option<&'a AtomicBool>,
 }
+
+/// How long a read waits before it looks whether this end has closed the
+/// connection.
+const LOOKS_WHETHER_CLOSED_EVERY: Duration = Duration::from_millis(100);
 
 impl<'a> ReadUntil<'a> {
     pub fn new(connection: &'a TcpStream, until: Instant) -> Self {
-        ReadUntil { connection, until }
+        ReadUntil {
+            connection,
+            until,
+            closed: None,
+        }
+    }
+
+    /// The same, for a connection that this end may close while it is
+    /// read: the read then ends as if the stream had.
+    pub fn unless_closed(mut self, closed: &'a AtomicBool) -> Self {
+        self.closed = Some(closed);
+        self
     }
 
     /// The same, the moment being so long from now.
@@ -197,16 +218,36 @@ impl<'a> ReadUntil<'a> {
 
 impl Read for ReadUntil<'_> {
     fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "the time for this message is over",
-            ));
+        loop {
+            if self
+                .closed
+                .is_some_and(|closed| closed.load(Ordering::SeqCst))
+            {
+                return Ok(0);
+            }
+            let left = self.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "the time for this message is over",
+                ));
+            }
+            let wait = match self.closed {
+                Some(_) => left.min(LOOKS_WHETHER_CLOSED_EVERY),
+                None => left,
+            };
+            self.connection.set_read_timeout(Some(wait))?;
+            let mut connection = self.connection;
+            match connection.read(into) {
+                Err(error)
+                    if self.closed.is_some()
+                        && matches!(
+                            error.kind(),
+                            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                        ) => {}
+                other => return other,
+            }
         }
-        self.connection.set_read_timeout(Some(left))?;
-        let mut connection = self.connection;
-        connection.read(into)
     }
 }
 

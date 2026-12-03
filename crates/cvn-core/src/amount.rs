@@ -185,6 +185,28 @@ pub fn parse_cvn(text: &str) -> Result<i64, AmountError> {
     Ok(units)
 }
 
+/// Whether Go's `%q` writes a character as an escape though it is no
+/// control character: a space that is not the plain one, a character that
+/// only steers how others are laid out (a zero-width space, a soft hyphen,
+/// a mark of reading direction, a tag), and one for private use. These
+/// kinds are fixed lists in Unicode and are written out here. One kind is
+/// not: a code that stands for no character yet. Go escapes those by its
+/// own table of the year, and this program shows them as they are.
+fn shown_as_an_escape(c: char) -> bool {
+    matches!(
+        c as u32,
+        // Spaces and separators other than the plain space.
+        0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000
+        // Characters that only steer the layout.
+        | 0xad | 0x600..=0x605 | 0x61c | 0x6dd | 0x70f | 0x890 | 0x891 | 0x8e2 | 0x180e
+        | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2064 | 0x2066..=0x206f | 0xfeff
+        | 0xfff9..=0xfffb | 0x110bd | 0x110cd | 0x13430..=0x1343f | 0x1bca0..=0x1bca3
+        | 0x1d173..=0x1d17a | 0xe0001 | 0xe0020..=0xe007f
+        // Private use.
+        | 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd
+    )
+}
+
 /// A text in double quotes, as the Go program shows one in a message to a
 /// person. Characters that cannot be shown are written as escapes.
 pub(crate) fn quoted(text: &str) -> String {
@@ -204,7 +226,13 @@ pub(crate) fn quoted(text: &str) -> String {
             c if c.is_control() && (c as u32) < 0x80 => {
                 out.push_str(&format!("\\x{:02x}", c as u32))
             }
-            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if c.is_control() || shown_as_an_escape(c) => {
+                if (c as u32) < 0x10000 {
+                    out.push_str(&format!("\\u{:04x}", c as u32))
+                } else {
+                    out.push_str(&format!("\\U{:08x}", c as u32))
+                }
+            }
             c => out.push(c),
         }
     }

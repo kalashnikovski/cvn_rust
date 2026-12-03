@@ -628,6 +628,13 @@ impl Relay {
         )
     }
 
+    /// The connections this node opened itself and keeps open.
+    pub fn uplink_lines(&self) -> Vec<LineId> {
+        let mut lines: Vec<LineId> = self.tables().uplinks.keys().copied().collect();
+        lines.sort();
+        lines
+    }
+
     /// How many blocks are kept waiting for their parents.
     pub fn kept_in_all(&self) -> usize {
         self.tables().kept_in_all

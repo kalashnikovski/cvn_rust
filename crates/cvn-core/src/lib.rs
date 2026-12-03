@@ -8,6 +8,7 @@
 pub mod address;
 pub mod amount;
 pub mod bitcoin;
+pub mod bitcoin_chain;
 pub mod block;
 pub mod chain;
 pub mod difficulty;
@@ -18,6 +19,8 @@ pub mod json;
 pub mod network;
 pub mod pow;
 pub mod records;
+pub mod recovery;
+pub mod recovery_wordlist;
 pub mod signature;
 pub mod transfer;
 pub mod wallet;

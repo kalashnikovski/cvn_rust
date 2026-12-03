@@ -10,10 +10,12 @@
 //! serves it, and it reads the stream itself.
 
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::wire::{MessageKey, send_frame};
+use std::time::{Duration, Instant};
+
+use crate::wire::{MessageKey, ReadUntil, send_frame};
 
 /// The name a connection is kept under in a node's tables: a number no
 /// other connection of this program has had.
@@ -27,16 +29,23 @@ pub struct Line {
     stream: TcpStream,
     key: MessageKey,
     writing: Mutex<()>,
+    /// Whether this end has closed the connection.
+    closed: AtomicBool,
 }
 
 impl Line {
     /// Takes a connection that has just been opened, by either end.
     pub fn open(stream: TcpStream, key: &MessageKey) -> Arc<Line> {
+        // A message goes out when it is written, and is not held back to
+        // be sent together with the next. The Go program's library sets
+        // every connection so, one it opened and one it took alike.
+        let _ = stream.set_nodelay(true);
         Arc::new(Line {
             id: NEXT_LINE.fetch_add(1, Ordering::Relaxed),
             stream,
             key: key.clone(),
             writing: Mutex::new(()),
+            closed: AtomicBool::new(false),
         })
     }
 
@@ -60,7 +69,19 @@ impl Line {
 
     /// Closes the connection. Whoever is reading it finds it ended.
     pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
         let _ = self.stream.shutdown(Shutdown::Both);
+    }
+
+    /// Reads the connection until one moment. If this end closes the
+    /// connection meanwhile, the read ends as if the stream had.
+    pub fn read_until(&self, until: Instant) -> ReadUntil<'_> {
+        ReadUntil::new(&self.stream, until).unless_closed(&self.closed)
+    }
+
+    /// The same, the moment being so long from now.
+    pub fn read_within(&self, limit: Duration) -> ReadUntil<'_> {
+        self.read_until(Instant::now() + limit)
     }
 }
 

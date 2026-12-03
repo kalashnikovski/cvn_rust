@@ -309,6 +309,13 @@ impl TestChain {
         self.engine = Box::new(OwnRandomX::new());
     }
 
+    /// From here on this chain asks this engine for its RandomX hashes. A
+    /// test that is not of RandomX itself can hand in one that answers at
+    /// once.
+    pub fn use_engine(&mut self, engine: Box<dyn RandomX>) {
+        self.engine = engine;
+    }
+
     /// What can be said of a block's proof of work at the difficulty the
     /// block itself states, with the key block this chain holds (Go:
     /// `blockProofJudged(block, block.Difficulty, "")`).

@@ -127,46 +127,81 @@ impl Chain {
     /// The unspent coins of an address, largest first, leaving out any that
     /// a waiting transfer is already spending (`pending` holds their names).
     pub fn spendable_coins(&self, address: &str, pending: &HashSet<String>) -> Vec<SpendableCoin> {
+        self.network().spendable_coins_among(
+            self.coins().map(|(key, coin)| (key.as_str(), coin)),
+            address,
+            pending,
+        )
+    }
+}
+
+impl Network {
+    /// The coins of an address among the coins given, which come in the
+    /// order of their names as bytes: largest first, leaving out any that a
+    /// waiting transfer is already spending (Go: `ListSpendableCoins`).
+    pub fn spendable_coins_among<'a>(
+        &self,
+        all: impl Iterator<Item = (&'a str, &'a Coin)>,
+        address: &str,
+        pending: &HashSet<String>,
+    ) -> Vec<SpendableCoin> {
         let address = address.trim();
         let mut coins = Vec::new();
         if address.is_empty() {
             return coins;
         }
-        for (key, coin) in self.coins() {
-            // What counts is what spending the coin gives. A coin a sweep
-            // has set aside whole has an amount of nought and is still its
-            // owner's to spend.
-            let worth = Amount::from_units(coin.spend_units());
-            if coin.recipient.trim() != address
-                || !coin_record_is_sound(coin)
-                || !worth.is_spendable()
-                || pending.contains(key)
-            {
-                continue;
-            }
-            let Some((tx_id, index)) = key.rsplit_once('_').filter(|(tx_id, _)| !tx_id.is_empty())
-            else {
-                continue;
-            };
-            let Ok(index) = index.parse::<i64>() else {
-                continue;
-            };
-            coins.push(SpendableCoin {
-                tx_id: tx_id.to_string(),
-                index,
-                amount: worth,
-                held_units: coin.held_units,
-                sweep_at: self.network().next_sweep_height(coin),
-            });
+        for (key, coin) in all {
+            coins.extend(self.spendable_coin(key, coin, address, pending));
         }
-        coins.sort_by(|a, b| {
-            b.amount
-                .units()
-                .cmp(&a.amount.units())
-                .then_with(|| a.tx_id.cmp(&b.tx_id))
-        });
+        sort_spendable(&mut coins);
         coins
     }
+
+    /// One coin as an address's wallet is told of it, if it is that
+    /// address's to spend and no waiting transfer is spending it. The
+    /// address is given without spaces round it.
+    pub fn spendable_coin(
+        &self,
+        key: &str,
+        coin: &Coin,
+        address: &str,
+        pending: &HashSet<String>,
+    ) -> Option<SpendableCoin> {
+        // What counts is what spending the coin gives. A coin a sweep has
+        // set aside whole has an amount of nought and is still its owner's
+        // to spend.
+        let worth = Amount::from_units(coin.spend_units());
+        if coin.recipient.trim() != address
+            || !coin_record_is_sound(coin)
+            || !worth.is_spendable()
+            || pending.contains(key)
+        {
+            return None;
+        }
+        let (tx_id, index) = key
+            .rsplit_once('_')
+            .filter(|(tx_id, _)| !tx_id.is_empty())?;
+        let index = index.parse::<i64>().ok()?;
+        Some(SpendableCoin {
+            tx_id: tx_id.to_string(),
+            index,
+            amount: worth,
+            held_units: coin.held_units,
+            sweep_at: self.next_sweep_height(coin),
+        })
+    }
+}
+
+/// Puts an address's coins in the order a wallet is given them: largest
+/// first, and of two of one amount the one whose transaction's name comes
+/// first. They must come in the order of their names as bytes.
+pub fn sort_spendable(coins: &mut [SpendableCoin]) {
+    coins.sort_by(|a, b| {
+        b.amount
+            .units()
+            .cmp(&a.amount.units())
+            .then_with(|| a.tx_id.cmp(&b.tx_id))
+    });
 }
 
 /// Names a coin to spend and states its amount, which the sender signs.

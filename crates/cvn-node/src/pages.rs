@@ -1,0 +1,691 @@
+//! What a node answers over HTTP.
+//!
+//! A node answers two sets of requests (Go: `http_api.go`).
+//!
+//! The first is what other nodes and wallets ask for: blocks in batches
+//! for a node that is catching up, the newest block and the total work
+//! behind it for a node comparing chains, the coins at an address for a
+//! wallet building a transfer, and a finished transfer handed in to be
+//! passed on. A browser asking for the first page gets the block explorer.
+//! Everything here is read from the chain or checked against it; a node
+//! never signs anything for whoever asks.
+//!
+//! The second is one small page that says the node is up and how far it
+//! has got, for a wallet on the same machine and for whoever keeps the
+//! node running.
+//!
+//! Which page a path leads to, and where a request for an untidy path is
+//! sent on to, is decided as the Go library's `ServeMux` decides it. Every
+//! status, header and body here is held to the Go program's own by
+//! `vectors/pages.json`.
+
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use cvn_core::block::block_size_bytes;
+use cvn_core::json::{number, quoted};
+use cvn_core::wallet::{sort_spendable, spendable_coins_to_json};
+use cvn_core::wire::{blocks_to_json, decode_transfer_from_peer, transactions_to_json};
+use cvn_net::chain::Chain;
+use cvn_net::hosts::{is_loopback, parse_ip, split_host_port};
+use cvn_net::room::{RateLimiters, address_key};
+use cvn_net::sync::{SYNC_BATCH_MAX_BYTES, blocks_for_batch};
+
+use crate::keeper::Keeper;
+use crate::races::Races;
+use crate::urls::{clean_path, hex_escape_non_ascii, html_escape, segments};
+use crate::web::{BODY_READ_OFF_AT_MOST, Body, Request, Response, Site, UntilSent, status_text};
+
+/// How many lists of an address's coins are made at once. Finding one
+/// address's coins reads every coin there is (Go: `coinListsInProgress`).
+pub const COIN_LISTS_AT_ONCE: usize = 4;
+
+const UNITS_PER_CVN: f64 = 100_000_000.0;
+
+/// The pages of the first set, by the parts of their paths. Any other path
+/// is the first page's to answer.
+const SYNC_PAGES: &[&[&str]] = &[
+    &["blocks", "batch"],
+    &["tip"],
+    &["blockhash"],
+    &["block"],
+    &["transaction"],
+    &["utxos"],
+    &["audit"],
+    &["pool.json"],
+    &["pool"],
+];
+
+/// The one page of the second set.
+const STATUS_PAGES: &[&[&str]] = &[&["status"]];
+
+/// Where a request is to be answered.
+enum Found {
+    /// It is sent on to a tidier path.
+    SentOn(Response),
+    /// A page, by its place in the list.
+    Page(usize),
+    /// No page of the list: the first page's to answer, in the first set.
+    Other,
+    /// Its path is no path at all.
+    Nowhere,
+}
+
+/// An amount in units as a number of CVN, for display only (Go:
+/// `Amount.CVN`).
+fn cvn(units: i64) -> f64 {
+    units as f64 / UNITS_PER_CVN
+}
+
+/// A whole number as the Go program reads one from a question: digits,
+/// with a sign before them if any, and nothing else (Go:
+/// `strconv.ParseInt(text, 10, 64)`).
+fn whole_number(text: &[u8]) -> Option<i64> {
+    std::str::from_utf8(text).ok()?.parse::<i64>().ok()
+}
+
+/// A text of any bytes as the Go program writes it in an answer: every
+/// byte that is no part of a letter is written as the mark for a letter
+/// that could not be read.
+fn text_of_any_bytes(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len());
+    for piece in bytes.utf8_chunks() {
+        text.push_str(piece.valid());
+        for _ in piece.invalid() {
+            text.push(char::REPLACEMENT_CHARACTER);
+        }
+    }
+    text
+}
+
+/// One name and its value, written as JSON after the names before it.
+fn field(out: &mut String, name: &str, value: &str) {
+    out.push(if out.is_empty() { '{' } else { ',' });
+    out.push_str(&quoted(name));
+    out.push(':');
+    out.push_str(value);
+}
+
+/// The names and values as one JSON object on a line of its own, as the
+/// Go program's encoder ends every answer.
+fn object(fields: &[(&str, String)]) -> Vec<u8> {
+    let mut out = String::new();
+    for (name, value) in fields {
+        field(&mut out, name, value);
+    }
+    if out.is_empty() {
+        out.push('{');
+    }
+    out.push_str("}\n");
+    out.into_bytes()
+}
+
+/// An answer that is an error in plain words (Go: `http.Error`).
+fn error(response: &mut Response, status: u16, words: &str) {
+    response
+        .headers
+        .retain(|(name, _)| name != "Content-Length");
+    response.set("Content-Type", "text/plain; charset=utf-8");
+    response.set("X-Content-Type-Options", "nosniff");
+    response.status = status;
+    response.body = format!("{words}\n").into_bytes();
+}
+
+/// Sends a request on to another path (Go: `http.Redirect` with status
+/// 307).
+fn sent_on(request: &Request, target: &[u8]) -> Response {
+    let mut response = Response::new(307);
+    response.set("Location", hex_escape_non_ascii(target));
+    if request.method == "GET" || request.method == "HEAD" {
+        response.set("Content-Type", "text/html; charset=utf-8");
+    }
+    if request.method == "GET" {
+        let mut body = b"<a href=\"".to_vec();
+        body.extend_from_slice(&html_escape(target));
+        body.extend_from_slice(format!("\">{}</a>.\n\n", status_text(307)).as_bytes());
+        response.body = body;
+    }
+    response
+}
+
+/// Finds the page for a request among those listed (Go:
+/// `ServeMux.findHandler`).
+fn find(pages: &[&[&str]], request: &Request) -> Found {
+    let escaped = request.address.escaped_path();
+    let path = if request.method == "CONNECT" {
+        // A request to be joined through to somewhere is answered under
+        // its path as it came.
+        escaped
+    } else {
+        let cleaned = clean_path(&escaped);
+        if cleaned != escaped {
+            let mut target = cleaned;
+            // A lone `?` at the end of the address is not sent on.
+            if !request.address.raw_query.is_empty() {
+                target.push(b'?');
+                target.extend_from_slice(&request.address.raw_query);
+            }
+            return Found::SentOn(sent_on(request, &target));
+        }
+        cleaned
+    };
+    let Some(parts) = segments(&path) else {
+        return Found::Nowhere;
+    };
+    let page = pages.iter().position(|page| {
+        page.len() == parts.len()
+            && page
+                .iter()
+                .zip(&parts)
+                .all(|(name, part)| name.as_bytes() == part.as_slice())
+    });
+    page.map_or(Found::Other, Found::Page)
+}
+
+/// A place for a list of coins that is being made.
+pub struct ListPlace(Arc<AtomicUsize>);
+
+impl Drop for ListPlace {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The pages of a node.
+pub struct Pages {
+    keeper: Arc<Keeper>,
+    pub races: Arc<Races>,
+    /// Every seed's node-to-node address, as the page of seeds shows them
+    /// (Go: `seedGossipAddresses`).
+    seed_addresses: Vec<String>,
+    /// Each caller's allowance of coin lists: ten at once, then one every
+    /// two seconds (Go: `coinListAllowance`).
+    coin_lists: Mutex<RateLimiters>,
+    lists_in_progress: Arc<AtomicUsize>,
+    /// The address this node mines to (Go: `CustomMinerAddress`).
+    miner_address: RwLock<String>,
+    /// Reads the block explorer's page, if it is there to be read.
+    explorer: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
+}
+
+/// Reads the block explorer's page, `explorer.html`. It is looked for in
+/// the folder the node was started in, and then beside the program's own
+/// file (Go: `explorerPage`). The two are not always the same folder: a
+/// seed set up by the scripts runs in the folder that holds its chain,
+/// while the page stays with the program.
+pub fn explorer_page() -> Option<Vec<u8>> {
+    if let Ok(page) = std::fs::read("explorer.html") {
+        return Some(page);
+    }
+    let program = std::env::current_exe().ok()?;
+    std::fs::read(program.parent()?.join("explorer.html")).ok()
+}
+
+impl Pages {
+    pub fn new(
+        keeper: Arc<Keeper>,
+        races: Arc<Races>,
+        seed_addresses: Vec<String>,
+        explorer: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
+    ) -> Self {
+        let now = keeper.clock.instant();
+        Pages {
+            keeper,
+            races,
+            seed_addresses,
+            coin_lists: Mutex::new(RateLimiters::new(10.0, 0.5, now)),
+            lists_in_progress: Arc::new(AtomicUsize::new(0)),
+            miner_address: RwLock::new(String::new()),
+            explorer,
+        }
+    }
+
+    /// Sets the address this node mines to.
+    pub fn set_miner_address(&self, address: &str) {
+        *self
+            .miner_address
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = address.to_string();
+    }
+
+    /// Gives every caller its whole allowance of coin lists back. For
+    /// tests.
+    pub fn forget_allowances(&self) {
+        let now = self.keeper.clock.instant();
+        *self
+            .coin_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = RateLimiters::new(10.0, 0.5, now);
+    }
+
+    /// Takes one of the places for a list of coins that is being made, if
+    /// one is free. It is given back when what this hands over is let go.
+    pub fn take_list_place(&self) -> Option<ListPlace> {
+        self.lists_in_progress
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |making| {
+                (making < COIN_LISTS_AT_ONCE).then_some(making + 1)
+            })
+            .ok()
+            .map(|_| ListPlace(Arc::clone(&self.lists_in_progress)))
+    }
+
+    /// Answers a request of the first set (Go: `syncAPI`).
+    pub fn answer(&self, request: &Request, body: &mut dyn Body) -> Response {
+        let page = match find(SYNC_PAGES, request) {
+            Found::SentOn(response) => return response,
+            Found::Nowhere => {
+                let mut response = Response::new(200);
+                error(&mut response, 404, "404 page not found");
+                return response;
+            }
+            Found::Other => return self.first_page(request),
+            Found::Page(page) => page,
+        };
+        match page {
+            0 => self.blocks_in_a_batch(request),
+            1 => self.newest_in_short(),
+            2 => self.identifier_of_a_block(request),
+            3 => self.newest_in_full(),
+            4 => self.transfer_handed_in(request, body),
+            5 => self.coins_of_an_address(request),
+            6 => self.balance_of_an_address(request),
+            7 => {
+                // On a node that runs a pool: the pool's record. This node
+                // runs none.
+                let mut response = self.json(404, "*");
+                response.body = object(&[("error", quoted("this node is not a pool"))]);
+                response
+            }
+            _ => {
+                let mut response = Response::new(200);
+                error(&mut response, 404, "This node is not a pool.");
+                response
+            }
+        }
+    }
+
+    /// Answers a request of the second set (Go: `statusAPI`).
+    pub fn status(&self, request: &Request) -> Response {
+        match find(STATUS_PAGES, request) {
+            Found::SentOn(response) => response,
+            Found::Page(_) => self.small_page(request),
+            Found::Other | Found::Nowhere => {
+                let mut response = Response::new(200);
+                error(&mut response, 404, "404 page not found");
+                response
+            }
+        }
+    }
+
+    /// An answer in JSON that any page may read, or only the page's own
+    /// site where `origin` is empty.
+    fn json(&self, status: u16, origin: &str) -> Response {
+        let mut response = Response::new(status);
+        response.set("Access-Control-Allow-Origin", origin);
+        response.set("Content-Type", "application/json");
+        response
+    }
+
+    /// The first page, the page of addresses, the page of seeds, and
+    /// whatever is not there.
+    fn first_page(&self, request: &Request) -> Response {
+        let mut response = Response::new(200);
+        response.set("Access-Control-Allow-Origin", "*");
+        response.set("Access-Control-Allow-Headers", "Content-Type");
+        response.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        if request.method == "OPTIONS" {
+            return response;
+        }
+        match request.address.path.as_slice() {
+            b"/addresses" => {
+                response.set("Content-Type", "application/json");
+                // A full recount reads every coin. Anyone can ask for this
+                // page, as often as they like, so it is recounted at most
+                // every few seconds; the running totals are kept up to
+                // date between recounts as blocks arrive.
+                self.keeper.with_chain(|chain| {
+                    self.keeper
+                        .balances
+                        .recount_if_stale(self.keeper.clock.unix(), chain)
+                });
+                let mut out = String::from("{");
+                for (place, (address, units)) in
+                    self.keeper.balances.holding_something().iter().enumerate()
+                {
+                    if place > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&quoted(address));
+                    out.push(':');
+                    out.push_str(&number(cvn(*units)));
+                }
+                out.push_str("}\n");
+                response.body = out.into_bytes();
+            }
+            b"/peers" => {
+                // The network's seeds, and nothing else. Seeds are public
+                // already. No part of the program reads this page.
+                response.set("Content-Type", "application/json");
+                let seeds: Vec<String> = self.seed_addresses.iter().map(|s| quoted(s)).collect();
+                response.body = format!("[{}]\n", seeds.join(",")).into_bytes();
+            }
+            b"/" | b"/index.html" => {
+                response.set("Content-Type", "text/html; charset=utf-8");
+                response.body = (self.explorer)().unwrap_or_else(|| {
+                    format!(
+                        "<h2>Covenant Standard node</h2><p>Height: #{}. (The explorer page, explorer.html, is not beside the program.)</p>",
+                        self.keeper.tip_while_still().height
+                    )
+                    .into_bytes()
+                });
+            }
+            _ => error(&mut response, 404, "404 page not found"),
+        }
+        response
+    }
+
+    fn blocks_in_a_batch(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "*");
+        let Some(start) =
+            whole_number(&request.address.query_value(b"start")).filter(|start| *start >= 0)
+        else {
+            response.status = 400;
+            return response;
+        };
+        let tip = self.keeper.tip_while_still().height;
+        let network = self.keeper.network();
+        let blocks = blocks_for_batch(
+            start,
+            tip,
+            SYNC_BATCH_MAX_BYTES,
+            |height| self.keeper.block_at(height),
+            |block| block_size_bytes(network, block),
+        );
+        response.body = format!("{}\n", blocks_to_json(&blocks)).into_bytes();
+        response
+    }
+
+    /// Height, identifier and total work of the newest block, without its
+    /// transactions: what a node comparing chains needs, at a fraction of
+    /// the size of the newest block in full.
+    fn newest_in_short(&self) -> Response {
+        let mut response = self.json(200, "*");
+        let latest = self.keeper.tip();
+        response.body = object(&[
+            ("block_hash", quoted(&latest.hash)),
+            ("current_height", latest.height.to_string()),
+            ("timestamp", latest.timestamp.to_string()),
+            (
+                "total_work",
+                quoted(&Chain::work_through(&*self.keeper, latest.height)),
+            ),
+        ]);
+        response
+    }
+
+    /// The identifier of the block at one height: a small answer for a
+    /// node working out where its chain parts from this one.
+    fn identifier_of_a_block(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "*");
+        let Some(height) =
+            whole_number(&request.address.query_value(b"height")).filter(|height| *height >= 0)
+        else {
+            response.status = 400;
+            return response;
+        };
+        match self.keeper.block_at(height) {
+            Some(block) if !block.hash.is_empty() && block.height == height => {
+                response.body = object(&[
+                    ("hash", quoted(&block.hash)),
+                    ("height", height.to_string()),
+                ]);
+            }
+            _ => response.status = 404,
+        }
+        response
+    }
+
+    fn newest_in_full(&self) -> Response {
+        let mut response = self.json(200, "*");
+        let latest = self.keeper.tip();
+        let (races, raced_over, since) = self.races.count(latest.height);
+        response.body = object(&[
+            ("block_hash", quoted(&latest.hash)),
+            ("current_height", latest.height.to_string()),
+            // Units that sweeps have set aside on coins for their owners:
+            // part of the addresses' balances, not of the vault.
+            ("held_units", self.keeper.balances.set_aside().to_string()),
+            // Heights at which this node saw two blocks compete, out of
+            // how many blocks, since it started.
+            ("races", races.to_string()),
+            ("races_blocks", raced_over.to_string()),
+            ("races_since", since.to_string()),
+            ("timestamp", latest.timestamp.to_string()),
+            // Total mining work in this node's chain; other nodes compare
+            // chains by it.
+            (
+                "total_work",
+                quoted(&Chain::work_through(&*self.keeper, latest.height)),
+            ),
+            ("transactions", transactions_to_json(&latest.transactions)),
+            // Units held by the vault (always nought on a network without
+            // one).
+            (
+                "vault_units",
+                self.keeper
+                    .with_chain(|chain| chain.vault_units())
+                    .to_string(),
+            ),
+        ]);
+        response
+    }
+
+    /// A node only ever passes on transfers that arrive already signed by
+    /// the owner of the coins. It never builds or signs one for a caller.
+    fn transfer_handed_in(&self, request: &Request, body: &mut dyn Body) -> Response {
+        let mut response = self.json(200, "*");
+        response.set("Access-Control-Allow-Headers", "Content-Type");
+        if request.method == "OPTIONS" {
+            return response;
+        }
+        if request.method != "POST" {
+            response.status = 405;
+            return response;
+        }
+        let said = |response: &mut Response, status: u16, words: &str| {
+            response.status = status;
+            response.body = object(&[("error", quoted(words))]);
+        };
+        // Nothing is taken from an address that is shut out, by this door
+        // either. A program on this machine is never turned away here.
+        if let Some((host, _)) = split_host_port(&request.remote)
+            && parse_ip(host).is_some_and(|ip| !is_loopback(ip))
+            && self.keeper.others.refuses(host)
+        {
+            said(
+                &mut response,
+                403,
+                "this node takes nothing from this address for a few minutes",
+            );
+            return response;
+        }
+        let transfer = body
+            .read_all(BODY_READ_OFF_AT_MOST)
+            .and_then(|bytes| decode_transfer_from_peer(&bytes).ok());
+        let Some(transfer) = transfer else {
+            said(&mut response, 400, "transaction is not valid JSON");
+            return response;
+        };
+        if let Err(refused) = self.keeper.admit_transfer(transfer.clone()) {
+            said(&mut response, 400, &refused.to_string());
+            return response;
+        }
+        let others = Arc::clone(&self.keeper.others);
+        let (id, passed_on) = (transfer.id.clone(), transfer);
+        self.keeper
+            .in_background(move || others.transfer_taken(&passed_on));
+        response.status = 201;
+        response.body = object(&[("status", quoted("accepted")), ("tx_id", quoted(&id))]);
+        response
+    }
+
+    /// Unspent coins of one address, for wallets building a transfer.
+    fn coins_of_an_address(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "*");
+        // Finding one address's coins reads every coin there is. Anyone
+        // can ask, so each caller has an allowance, and only a few lists
+        // are made at once. A wallet asks once or twice for a transfer.
+        let host = split_host_port(&request.remote).map_or("", |(host, _)| host);
+        let allowed = self
+            .coin_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .allow(&address_key(host), self.keeper.clock.instant());
+        if !allowed {
+            error(
+                &mut response,
+                429,
+                r#"{"error":"too many requests for coins from this address; try again in a few seconds"}"#,
+            );
+            return response;
+        }
+        let Some(place) = self.take_list_place() else {
+            error(
+                &mut response,
+                503,
+                r#"{"error":"the node is busy listing coins for others; try again in a moment"}"#,
+            );
+            return response;
+        };
+        // The place is kept until the list has been sent, as the Go
+        // program keeps it: a caller that is slow to take its list holds
+        // one of the four.
+        response.until_sent = Some(UntilSent(Arc::new(place)));
+        // An address is compared byte for byte, so one that is not
+        // written in letters is nobody's.
+        let asked = request.address.query_value(b"address");
+        let address = std::str::from_utf8(&asked).unwrap_or("").trim();
+        let mut coins = Vec::new();
+        if !address.is_empty() {
+            let pending: HashSet<String> = self.keeper.waiting.pending_spends();
+            let network = self.keeper.network();
+            self.keeper.with_chain(|chain| {
+                let _ = chain.visit_readable_coins(&mut |key, coin| {
+                    coins.extend(network.spendable_coin(key, coin, address, &pending));
+                });
+            });
+            sort_spendable(&mut coins);
+        }
+        response.body = format!("{}\n", spendable_coins_to_json(&coins)).into_bytes();
+        response
+    }
+
+    /// The balance of one address.
+    fn balance_of_an_address(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "");
+        let address = request.address.query_value(b"address");
+        if address.is_empty() {
+            response.status = 400;
+            return response;
+        }
+        // An address is looked up as it is written, to the byte.
+        let balance = std::str::from_utf8(&address)
+            .ok()
+            .and_then(|address| self.keeper.balances.of(address));
+        let units = balance.unwrap_or(0);
+        response.body = object(&[
+            ("account_status", quoted("VALIDATED_ON_CHAIN")),
+            ("address", quoted(&text_of_any_bytes(&address))),
+            // The balance is in CVN, for display; the units are the exact
+            // figure.
+            ("balance", number(cvn(units))),
+            ("balance_units", units.to_string()),
+            ("exists", balance.is_some().to_string()),
+        ]);
+        response
+    }
+
+    fn small_page(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "");
+        let tip = self.keeper.tip_while_still();
+        let (races, raced_over, since) = self.races.count(tip.height);
+        // The address this node mines to is told to programs on this
+        // machine only: the wallet beside it shows that address's balance
+        // by default. On a machine with an internet address of its own,
+        // telling anyone would tie the address coins are paid to to the
+        // machine that mines them, which is what a private node keeps to
+        // itself.
+        let from_this_machine = split_host_port(&request.remote)
+            .is_some_and(|(host, _)| is_this_machine(host))
+            && asked_as_this_machine(&request.host);
+        let miner_address = if from_this_machine {
+            self.miner_address
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .trim()
+                .to_string()
+        } else {
+            String::new()
+        };
+        response.body = object(&[
+            ("height", tip.height.to_string()),
+            ("miner_address", quoted(&miner_address)),
+            ("races", races.to_string()),
+            ("races_blocks", raced_over.to_string()),
+            ("races_since", since.to_string()),
+            ("status", quoted("ONLINE")),
+            ("tip_hash", quoted(&tip.hash)),
+        ]);
+        response
+    }
+}
+
+/// Whether an address is this machine's own loopback address (Go:
+/// `isThisMachine`).
+pub fn is_this_machine(host: &str) -> bool {
+    parse_ip(host).is_some_and(is_loopback)
+}
+
+/// Whether a request named this machine itself as where it was going:
+/// "localhost" or a loopback address (Go: `askedAsThisMachine`). A web
+/// page open in a browser on this machine can point its own name at this
+/// machine and so send a request that arrives from here; such a request
+/// still carries the page's name, and is not one of this machine's own
+/// programs asking.
+pub fn asked_as_this_machine(host_header: &str) -> bool {
+    let host = split_host_port(host_header).map_or(host_header, |(name, _)| name);
+    let host = host.trim_matches(|c| c == '[' || c == ']');
+    is_localhost(host) || is_this_machine(host)
+}
+
+/// Whether a host is "localhost", as the Go program compares the two
+/// (`strings.EqualFold`): in letters large or small, and with the long s
+/// of old print taken for an s, which is how Unicode folds it.
+fn is_localhost(host: &str) -> bool {
+    let long_s = char::from_u32(0x17f);
+    let mut letters = host.chars();
+    "localhost".chars().all(|want| {
+        letters.next().is_some_and(|letter| {
+            letter.eq_ignore_ascii_case(&want) || (want == 's' && Some(letter) == long_s)
+        })
+    }) && letters.next().is_none()
+}
+
+/// The first set of pages, for a web server.
+pub struct SyncPages(pub Arc<Pages>);
+
+impl Site for SyncPages {
+    fn answer(&self, request: &Request, body: &mut dyn Body) -> Response {
+        self.0.answer(request, body)
+    }
+}
+
+/// The second set of pages, for a web server.
+pub struct StatusPages(pub Arc<Pages>);
+
+impl Site for StatusPages {
+    fn answer(&self, request: &Request, _body: &mut dyn Body) -> Response {
+        self.0.status(request)
+    }
+}

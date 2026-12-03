@@ -297,6 +297,11 @@ impl Node for TestNode {
             .expect("the list")
             .push((address.to_string(), listed.to_vec()));
     }
+    fn is_trusted_address(&self, _address: &str) -> bool {
+        false
+    }
+    fn remember_reachable_peer(&self, _address: &str) {}
+    fn forget_cached_peer(&self, _address: &str) {}
 }
 
 /// The networking of a node on the development network, with the seeds

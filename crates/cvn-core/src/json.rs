@@ -328,6 +328,14 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The value that comes next, as it was written, and passes over it.
+    pub(crate) fn raw(&mut self) -> Vec<u8> {
+        self.skip_space();
+        let start = self.at;
+        self.skip();
+        self.data[start..self.at].to_vec()
+    }
+
     /// The text of the number that comes next.
     pub(crate) fn number(&mut self) -> &'a str {
         self.skip_space();
@@ -1021,6 +1029,53 @@ pub fn read_text_and_number_records(
     Ok(list.to_vec())
 }
 
+/// One record of [`read_records`]: its whole numbers and its texts, each in
+/// the order the names were given.
+pub type Record = (Vec<i64>, Vec<String>);
+
+/// Reads a list of records, each holding whole numbers and texts under the
+/// names given, as the Go program reads one: a page of Bitcoin blocks from
+/// a block explorer. The Go reader's habits hold here too: a name is
+/// matched whatever its capitals, a field given twice is read twice, a
+/// field not known is passed over, `null` in place of a number or a text
+/// leaves it as it was, and `null` in place of a record gives noughts and
+/// empty texts. A number with a fraction or an exponent, or one that does
+/// not fit 64 bits, refuses the whole list, as does anything of the wrong
+/// kind.
+pub fn read_records(
+    data: &[u8],
+    number_names: &[&'static str],
+    text_names: &[&'static str],
+) -> Result<Vec<Record>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut list: GoList<Record> = GoList::default();
+    read_list(&mut reader, &mut list, "list", |reader, into| {
+        into.0.resize(number_names.len(), 0);
+        into.1.resize(text_names.len(), String::new());
+        read_object(reader, "list", |reader, name| {
+            if let Some(place) = number_names
+                .iter()
+                .position(|field| names_field(name, field))
+            {
+                read_i64(reader, &mut into.0[place], number_names[place])
+            } else if let Some(place) = text_names.iter().position(|field| names_field(name, field))
+            {
+                read_text(reader, &mut into.1[place], text_names[place])
+            } else {
+                Ok(())
+            }
+        })
+    })?;
+    let mut records = list.to_vec();
+    // A `null` in place of a record leaves it as it was made: with nothing
+    // in it yet.
+    for record in &mut records {
+        record.0.resize(number_names.len(), 0);
+        record.1.resize(text_names.len(), String::new());
+    }
+    Ok(records)
+}
+
 /// Reads one record that holds a whole number and a text under the two
 /// names given, as the Go program reads one: a block's height and
 /// identifier in a few words between nodes, or a chain's height and work.
@@ -1044,6 +1099,134 @@ pub fn read_number_and_text(
         }
     })?;
     Ok(record)
+}
+
+/// Reads one record for the text it holds under one name, as the Go
+/// program reads one: which block a node holds at a height. The same habits
+/// hold as in [`read_number_and_text`].
+pub fn read_text_field(data: &[u8], text_name: &'static str) -> Result<String, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut found = String::new();
+    read_object(&mut reader, "record", |reader, name| {
+        if names_field(name, text_name) {
+            read_text(reader, &mut found, text_name)
+        } else {
+            Ok(())
+        }
+    })?;
+    Ok(found)
+}
+
+/// A request as a miner's software sends one: what it asks for, with its
+/// number and what it hands over kept as they were written.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Request {
+    /// `id`, as written, or nothing if none was given.
+    pub id: Option<Vec<u8>>,
+    /// `method`. Empty if none was given.
+    pub method: String,
+    /// `params`, as written, or nothing if none were given.
+    pub params: Option<Vec<u8>>,
+}
+
+/// Reads a request, as the Go program reads one into a record whose `id`
+/// and `params` are kept as raw JSON. The Go reader's habits hold: a name
+/// is matched whatever its capitals, a field given twice is read twice, a
+/// field not known is passed over, and `null` for the method leaves it
+/// empty. `null` for `id` or `params` is kept as the four letters. A method
+/// that is not a text, or a message that is no object, refuses the whole.
+pub fn read_request(data: &[u8]) -> Result<Request, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut request = Request::default();
+    read_object(&mut reader, "request", |reader, name| {
+        if names_field(name, "id") {
+            request.id = Some(reader.raw());
+            Ok(())
+        } else if names_field(name, "method") {
+            read_text(reader, &mut request.method, "method")
+        } else if names_field(name, "params") {
+            request.params = Some(reader.raw());
+            Ok(())
+        } else {
+            Ok(())
+        }
+    })?;
+    Ok(request)
+}
+
+/// Reads the texts an object holds under the names given, passing over
+/// every fault, as the Go program does where it reads into a record of
+/// texts and does not look whether that went well. A message that is not
+/// well-formed, or is no object, gives empty texts. A field that holds
+/// something other than a text is passed over and leaves what an earlier
+/// field of that name gave; so does `null`.
+pub fn read_texts_leniently(data: &[u8], names: &[&'static str]) -> Vec<String> {
+    let mut found = vec![String::new(); names.len()];
+    let Ok(mut reader) = Reader::new(data) else {
+        return found;
+    };
+    if reader.kind() != Kind::Object {
+        return found;
+    }
+    let _ = reader.fields(|reader, name| {
+        if let Some(place) = names.iter().position(|field| names_field(name, field))
+            && reader.kind() == Kind::Text
+        {
+            found[place] = reader.text();
+        }
+        Ok(())
+    });
+    found
+}
+
+/// A value written again as the Go program writes one it kept as raw JSON:
+/// without the blank space between its parts, and with the three
+/// characters a web page could misread, and the two line separators,
+/// written as escapes. Nothing is returned for a value that is not
+/// well-formed.
+pub fn compacted(raw: &[u8]) -> Option<Vec<u8>> {
+    check_well_formed(raw).ok()?;
+    let mut out = Vec::with_capacity(raw.len());
+    let (mut in_text, mut escaped) = (false, false);
+    let mut at = 0;
+    while at < raw.len() {
+        let c = raw[at];
+        if !in_text && is_space(c) {
+            at += 1;
+            continue;
+        }
+        if matches!(c, b'<' | b'>' | b'&') {
+            out.extend_from_slice(format!("\\u00{c:02x}").as_bytes());
+        } else if c == 0xe2
+            && raw.get(at + 1) == Some(&0x80)
+            && raw.get(at + 2).is_some_and(|last| last & !1 == 0xa8)
+        {
+            out.extend_from_slice(format!("\\u202{:x}", raw[at + 2] & 0xf).as_bytes());
+            at += 2;
+        } else {
+            out.push(c);
+        }
+        if in_text {
+            if escaped {
+                escaped = false;
+            } else if c == b'\\' {
+                escaped = true;
+            } else if c == b'"' {
+                in_text = false;
+            }
+        } else if c == b'"' {
+            in_text = true;
+        }
+        at += 1;
+    }
+    Some(out)
+}
+
+/// A number that may have a fraction, as the Go program writes one.
+pub fn number(value: f64) -> String {
+    let mut out = String::new();
+    write_f64(&mut out, value);
+    out
 }
 
 /// A text in quotes, with the escapes the Go program writes.
