@@ -81,12 +81,12 @@ tests alone.
 | `pow.go` | `pow.rs` | The key height, the mining blob and the check around a RandomX hash. Not RandomX itself, and not mining |
 | `genesis.go` | `genesis.rs`, `bitcoin.rs` | The first block and the check of an anchor header. Settling the anchor before a node starts (`resolveGenesisAnchor`) is in `anchor_wait.rs` of `cvn-node` |
 | `bitcoin_peers.go` | `bitcoin_peers.rs` of `cvn-net` | All of it: a message as Bitcoin writes one, a connection to a computer on the Bitcoin network, and the follower. The look-up of computers, the explorers and the fetch from one are behind a trait |
-| `anchor_wait.go` | `bitcoin_peers.rs` of `cvn-net`, `anchor_wait.rs` of `cvn-node` | All of it. Asking explorers for one block is in `cvn-net`; the anchor file and the wait are in `cvn-node`. What the Go program prints is handed to the caller. An explorer cannot be asked over `https://` yet |
+| `anchor_wait.go` | `bitcoin_peers.rs` of `cvn-net`, `anchor_wait.rs` of `cvn-node` | All of it. Asking explorers for one block is in `cvn-net`; the anchor file and the wait are in `cvn-node`. What the Go program prints is handed to the caller. Explorers are asked over `https://`, and through a proxy by Go's rule (`proxy.rs`) |
 | `genesis_watch.go` | `genesis_watch.rs` of `cvn-node` | All of it but the loop that sleeps five minutes between rounds and shows the warnings, which is the node's |
 | `fast_miner.go` (`argumentValue`, `miningThreads`) | `anchor_wait.rs`, `built_in_miner.rs` of `cvn-node` | What follows a name on the command line, and how many threads mining may use. The rest of the file is the fast miner, not ported |
 | `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it but starting the workers, which is the node's: the block a miner builds, and one worker step for step. A worker can be told to stop, is not tied to a processor thread, and is handed its RandomX engine |
 | `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | The work server as a node that mines for itself runs it. Not what a pool adds to it |
-| `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it but the lock on a saved key (PBKDF2 and AES-GCM), which is handed in until two crates are agreed |
+| `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it, the lock on a saved key included (`PasswordLock`: PBKDF2 and AES-GCM) |
 | `mining_readiness.go` | `miner.rs` of `cvn-node` | All of it but asking the other nodes how far they are, which is handed in, and the loop that looks every five seconds |
 | `bitcoin_headers.go` | `bitcoin.rs`, `bitcoin_chain.rs` | All of it: targets, one header, the next target, and following a run of headers |
 | `decode_limits.go` | `wire.rs` | The limits on a block and a transfer. Not the list of peers |
@@ -252,6 +252,45 @@ None of these changes what a block or a transfer is judged to be.
   lines over the hash the rules already use, so no library was added for
   it. It is held to the standard's published test values and to the Go
   program's own signatures.
+
+Three more, asked for by Nikola by name on 4 December 2026. These are the
+first places where the Rust program does better than the Go program on
+purpose. The Go program still does as `PARITY.md` says under the same
+numbers, and the answer files hold what it does.
+
+- **A node that follows explorers alone moves over when its newest
+  blocks are replaced** (number 78). The Go program asks for the page of
+  ten blocks above its newest; if that does not join what it holds, it
+  asks once for the page that ends at its own height and shows that page
+  alone, and a branch no longer than its own is not taken, so nothing
+  changes, round after round. The Rust program shows the lower page
+  together with what it fetched above it, and goes on looking lower, a
+  page at a time, until the explorer's blocks join what it holds: six
+  pages for one explorer in one round, and never below the block
+  following began from. Every header is still held to Bitcoin's proof of
+  work, and a branch is taken only if it holds more work. (`ask_the_explorers`
+  in `bitcoin_peers.rs`.)
+- **A far end that showed itself a node and whose connection was over
+  within two minutes is left alone** (number 58). The Go program calls
+  it again within ten seconds, so anyone holds one of a node's eight
+  connections most of the time for the price of one message, since the
+  key messages are signed with is in the program. The Rust program
+  leaves such an address alone like one that could not be called: two
+  minutes for a stranger, and twice as long each time it happens again
+  with no lasting connection between, up to an hour; twenty seconds each
+  time for a seed or a node the owner named. A connection that lasted
+  two minutes or more is called again at the next look, as before. What
+  this does not stop: a far end that keeps talking, one small message
+  every forty seconds, holds its place in both programs. That needs a
+  node to have a key of its own, which waits until the Go program is
+  frozen. (`run_uplink` and `Uplinks::ended_early` in `uplink.rs`.)
+- **Two tables that only ever grew are pruned** (number 59). A moment
+  before which an address is not called again is forgotten once it has
+  passed; who is called, and when, is the same. An address that turned
+  out to be the node itself is tried once more after an hour, and at
+  most 200 are kept. How often an address's connections were over early
+  is forgotten two hours after the last time. (`Uplinks::to_open` in
+  `uplink.rs`.)
 
 ## Not ported from the files above
 
@@ -2063,13 +2102,9 @@ a reader of a list of records for a page of blocks (`json.rs`).
 
 Not done:
 
-- **An explorer cannot be asked over `https://` yet.** The fetch uses the
-  `ureq` crate as the rest of `cvn-net` does, without a TLS library, and
-  all five explorers the program names are `https://`. Which TLS library
-  to take is Nikola's to decide (follow-up 12). Until then a Rust node
-  gets its headers from the Bitcoin network alone, which is the ordinary
-  case, and a rehearsal from an old block needs its header from the
-  operator.
+- **Asking an explorer over `https://`** was not done when this was
+  written. It is now: see "Built on Nikola's word on 4 December 2026"
+  below.
 - **The loops are the node's.** Waiting between looks is here
   (`wait_for_genesis_anchor`); the watch's five minutes between rounds,
   and showing its warnings, come with the node that joins the pieces.
@@ -2426,15 +2461,8 @@ which is held to the published list's hash.
 
 Not done:
 
-- **The lock itself.** A saved key is locked with PBKDF2 (SHA-256) and
-  AES-256 in GCM. The Go program has both in its own library. In Rust
-  they are two more crates (`pbkdf2` and `aes-gcm`, of the same family
-  as the `p256` and `sha2` already used), and taking them in is Nikola's
-  to say (follow-up 14). Until then the lock is handed in, and
-  everything round it is ported: what the file holds and how it is
-  written, what is checked before the lock is tried, and what each
-  refusal says. A Rust wallet can therefore not yet open a key the Go
-  wallet saved.
+- **The lock itself** was not done when this was written. It is now:
+  see "Built on Nikola's word on 4 December 2026" below.
 - **Making a new key**, which needs dice of a kind that is safe for keys.
 - **The rest of the wallet** (`wallet.go`): its commands, and talking to
   a node.
@@ -2672,8 +2700,8 @@ here is that the parts are joined.
   no network uses, as the nodes of the Go program's own tests of several
   nodes do. A block one node stores reaches the other and is placed, in
   both directions; a node that is behind catches up from its seed over
-  HTTP; a node catches up down a connection from a node it was never
-  told of; a node on another branch follows the branch with more work
+  HTTP; a node catches up down a connection from a node that serves
+  no pages; a node on another branch follows the branch with more work
   when a block of it arrives; a transfer handed to one node's pages
   reaches the other; a stranger that sends a block that breaks a rule is
   refused, and a seed that sends the same block is not; and each
@@ -2687,11 +2715,11 @@ here is that the parts are joined.
 - **49 faults put in on purpose, one at a time.** All 49 are caught.
   The first run caught 42: six had no test that noticed, and a test was
   written for each; one fault did not build as it was first written.
-- **What the tests live with**: a Rust node's calls do not leave from
-  the address it was given to live at (see `PARITY.md` and follow-up
-  16), so every node's calls are seen to come from 127.0.0.1. A node is
-  still called at its own address. The tests cannot run twice at once
-  on one machine, since the addresses and ports are fixed.
+- **What the tests live with**: they cannot run twice at once on one
+  machine, since the addresses and ports are fixed. (When they were
+  written a Rust node's calls did not leave from the address it was
+  given, so every node was seen at 127.0.0.1. Since 4 December 2026 they
+  do, and each node is told apart by its own address.)
 
 ### The node joined to its networking: read by a reviewer
 
@@ -2722,6 +2750,89 @@ nodes that delivered before and the remembered ones; `Sources::tiers`
 has tests of its own), every answer once the mesh is gone, and what
 `join` does with `serves`, with the network's further download addresses
 and with nodes remembered from earlier runs.
+
+### Built on Nikola's word on 4 December 2026
+
+Six things, each asked for by name: three the port lacked, and three
+where the Rust program is to do better than the Go program (those three
+are under "Changed on purpose").
+
+- **A node's calls leave from the address it was given to live at**
+  (`connect_from` in `mesh.rs`, with the crate `socket2`), as the Go
+  program's do. No published network names such an address; it is for
+  several nodes on one machine, each at a loopback address of its own.
+  With it the tests of joined nodes tell each node apart by its address.
+- **The lock on a saved key** (`PasswordLock` in `recovery.rs`, with the
+  crates `pbkdf2` and `aes-gcm`). It gives the Go lock's bytes: 31 locks
+  and 51 openings of the Go program's own lock, none differing
+  (`tests\lock.rs`, `vectors\lock.json`). The translated Go tests of
+  the saved key use it in place of their stand-in, and hold again what
+  they had to leave out: that the key is nowhere in the file in the
+  clear, and that a file edited to show another address does not open.
+- **Explorers are asked over `https://`** (`get_from_explorer` in
+  `bitcoin_peers.rs`; `ureq` with `rustls`). An explorer's certificate
+  is held to the system's own list of authorities
+  (`rustls-native-certs`), as Go holds it, and neither program asks
+  whether a certificate has been withdrawn. A proxy named in the
+  environment is used by Go's rule (`proxy.rs`: 608 answers of Go's own
+  client, none differing), a SOCKS proxy included. One client is kept
+  for each proxy, so a connection is used again for the next page. On 4
+  December 2026 each of the five explorers the program names was asked
+  once for Bitcoin's height this way, and all five answered the same.
+- **The three mends**: explorers alone, a connection that was over
+  early, and the two tables.
+
+How it was checked:
+
+- **Answers of the Go program**: `lock.json` (82), `proxy.json` (608)
+  and `explorers_only.json` (every page of three moments, with what the
+  Go program does, which the Rust program is held to where it is meant
+  to do the same and held to differ from where it is not).
+- **Where the replays of the Go program now differ, they say so.** The
+  replay of a follower's rounds (`tests\fetching.rs`) leaves two scripts
+  at the step from which the Rust follower moves over (`MENDED_FROM`).
+  The replay of kept connections (`tests\uplink.rs`) expects the Rust
+  wait where the Go program records none, in twelve conversations. Both
+  name number 78 or 58.
+- **Tests by hand**: where a call leaves from, for seven kinds of
+  address; a key saved and opened with the real lock, and a file that
+  was edited; an `https://` address that answers in the clear; a web
+  proxy, a SOCKS proxy and one that cannot be used; being sent elsewhere
+  once and for ever; a node that moves over three blocks and sixteen
+  blocks down; a page with a block missing; a broken explorer asked
+  first; the allowance for looking lower and the starting block; a far
+  end that went silent and one that hung up; the doubling wait and its
+  most; and the three tables that forget.
+- **46 faults put in on purpose, one at a time.** 45 are caught. One changes nothing that can be seen: pages joined though one does not carry the other on, since the chain itself stops at the first header that does not follow the one before. Three had no test that noticed at first, and a test was written for each.
+- **One reviewer read all six.** It found the first form of the mend of
+  number 58 got round for nothing: only a connection given up for
+  silence was left alone, so a far end that hung up a second sooner was
+  called again at once. The rule now goes by how long the connection
+  lasted and not by how it ended. It found that one explorer whose
+  pages never join used up the pages of a whole round, so that the
+  explorers after it were not asked: looking lower now has an allowance
+  of its own. It found that a SOCKS proxy named in the environment was
+  passed over, so that an owner hiding a node's address would have been
+  shown to five explorers: proxies now go by Go's rule. It found that
+  the certificate check first chosen made Windows ask whether a
+  certificate had been withdrawn, which Go does not: the system's list
+  is now read and the check made here. And three addresses a node may be
+  given to live at where Go connects and the first form did not: mended.
+- **Written down and not mended**: a password is text; neither program
+  wipes the key the lock is made with; pages of fewer than ten blocks
+  leave a node that follows explorers alone where it is, in both
+  programs; the list of authorities Mozilla keeps is built in with
+  `rustls` and not used; and `ring`, which `rustls` uses, needs a C
+  compiler when the program is built, which nothing needed before.
+- **What calling from its own address showed.** One test of joined
+  nodes was meant to hold catching up down a connection. Once each
+  node was seen at its own address, the node behind found the other's
+  pages and caught up over HTTP, and the test passed or failed by
+  timing. The node ahead now serves no pages, as a miner behind a
+  router serves none, and the test holds that the catching up went
+  down the connection.
+- **New crates**: 39 more in `Cargo.lock` (148 from 109): one for
+  `socket2`, ten for the lock, and the rest for TLS.
 
 ## The first round of outside review
 
@@ -3027,7 +3138,9 @@ In the order they are meant to be done.
     a wallet lists coins of equal amount, which the two programs may
     sort differently.
 
-12. For Nikola to decide: which TLS library the Rust node asks block
+12. Done on 4 December 2026, on his word "please build, go ahead":
+    `rustls`, with the system's own list of authorities. It was: for
+    Nikola to decide which TLS library the Rust node asks block
     explorers with. Every explorer the program names is `https://`, and
     the Go program uses Go's own library, which Rust has no like of. The
     choices are `rustls` (written in Rust, brings about thirty crates,
@@ -3047,7 +3160,8 @@ In the order they are meant to be done.
     machine's own clock, since a pass compares its moments with the
     mesh's.
 
-16. For Nikola to decide: whether `cvn-net` may take in the crate
+16. Done on 4 December 2026, on his word "go ahead with socket2". It
+    was: for Nikola to decide whether `cvn-net` may take in the crate
     `socket2`, so that a node's calls leave from the address it was given
     to live at, as the Go program's do. Rust's own library cannot say
     where a connection leaves from. No published network names such an
@@ -3062,12 +3176,15 @@ In the order they are meant to be done.
     `Arrivals::block_stored`, and a test of two nodes holds that a block
     one stores reaches the other.
 
-14. For Nikola to decide: whether the Rust wallet may take in the crates
+14. Done on 4 December 2026, on his word "please build, go ahead". It
+    was: for Nikola to decide whether the Rust wallet may take in the crates
     `pbkdf2` and `aes-gcm` (RustCrypto, the family `p256` and `sha2`
     come from) to lock and open a saved key. Without them a Rust wallet
     cannot open `wallet_key.json` as the Go wallet writes it.
 
-13. For Nikola to decide where it is mended: a node that gets Bitcoin's
+13. Done on 4 December 2026, on his word "please build, go ahead":
+    mended in the Rust program (see "Changed on purpose"). It was: for
+    Nikola to decide where it is mended: a node that gets Bitcoin's
     headers from explorers alone can be left on a replaced block for
     good (number 78 in `PARITY.md`). The Rust code does the same, as
     the port requires.

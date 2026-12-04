@@ -1,13 +1,11 @@
 //! The Go program's tests of recovery words and the saved key, translated
 //! (`recovery_words_test.go`).
 //!
-//! Each test names the Go test it was made from. The lock on a saved key
-//! (PBKDF2 and AES-GCM) is not in the Rust code, which hands it in as a
-//! `KeyLock`. Where a Go test saves a key and opens it again, the Rust test
-//! does the same with a stand-in lock that is no real lock: it joins the key
-//! with a mark of the password and the address, and gives the key back only
-//! when both are the ones it was sealed with. Everything round the lock is
-//! the real code. What the lock itself does is not tested here.
+//! Each test names the Go test it was made from. Where a Go test saves a
+//! key and opens it again, the Rust test does the same with the real lock
+//! (`PasswordLock`: PBKDF2 and AES-GCM, held to the Go program's own lock
+//! in `tests/lock.rs`). Until the two crates for it were taken in, these
+//! tests used a stand-in that was no lock.
 //!
 //! | Go test | Rust test | What could not be carried over |
 //! |---|---|---|
@@ -15,11 +13,11 @@
 //! | `TestRecoveryWordsMatchThePublishedValues` | `recovery_words_match_the_published_values` | nothing (the Go test walks a map, here an array) |
 //! | `TestRecoveryWordsAndTheKeyAreTheSameThing` | `recovery_words_and_the_key_are_the_same_thing` | the keys are made from a count, not at random |
 //! | `TestWrongRecoveryWordsAreNoticed` | `wrong_recovery_words_are_noticed` | the keys are made from a count, not at random |
-//! | `TestAKeySavedWithAPassword` | `a_key_saved_with_a_password` | needs the real lock: that the saved file holds the key nowhere in the clear (the stand-in keeps the key beside a mark, so only the password is looked for), and that AES-GCM refuses a file edited to show another address (the stand-in's mark is bound to the address, which shows that the Rust code hands the file's own address to the lock, nothing more). Not carried over: that a refused password writes no file (the Rust code writes none, it only gives the record) |
+//! | `TestAKeySavedWithAPassword` | `a_key_saved_with_a_password` | that a refused password writes no file (the Rust code writes none, it only gives the record) |
 //! | `TestWithNoSavedKeyAPasswordIsNotAKey` | `with_no_saved_key_a_password_is_not_a_key` | nothing |
-//! | `TestAKeyThatBeginsWithZerosIsStillAKey` | `a_key_that_begins_with_zeros_is_still_a_key` | the saved key is made with the stand-in lock |
+//! | `TestAKeyThatBeginsWithZerosIsStillAKey` | `a_key_that_begins_with_zeros_is_still_a_key` | nothing |
 //! | `TestANewKeyIsAlwaysWrittenAtFullLength` | left out | needs `GenerateKeyPair`, the making of a new random key, which is not in the Rust code. The test helper `common::generate_key_pair` only hashes a count and would test nothing of it |
-//! | `TestAPasswordThatLooksLikeAKeyIsStillThePassword` | `a_password_that_looks_like_a_key_is_still_the_password` | the saved key is made with the stand-in lock |
+//! | `TestAPasswordThatLooksLikeAKeyIsStillThePassword` | `a_password_that_looks_like_a_key_is_still_the_password` | nothing |
 //!
 //! The Go tests make keys at random. Here keys are made from a count
 //! (`common::generate_key_pair`), so a test that fails fails the same way
@@ -31,58 +29,12 @@ mod common;
 use std::collections::HashSet;
 
 use common::generate_key_pair;
-use cvn_core::hash::{sha256, sha256_hex};
+use cvn_core::hash::sha256_hex;
 use cvn_core::recovery::{
-    KeyLock, RecoveryError, SavedKey, WHOLE_KEY_AT_LEAST, key_from_recovery_words, looks_like_hex,
-    recovery_word_list, recovery_words_from_key, signing_key_from,
+    PasswordLock, RecoveryError, SavedKey, WHOLE_KEY_AT_LEAST, key_from_recovery_words,
+    looks_like_hex, recovery_word_list, recovery_words_from_key, signing_key_from,
 };
 use cvn_core::signature::public_key_of;
-
-// ---------------------------------------------------------------------------
-// The stand-in lock
-// ---------------------------------------------------------------------------
-
-/// A stand-in that is no real lock (see the top of this file).
-struct StandIn;
-
-fn mark(password: &str, address: &str) -> Vec<u8> {
-    let mut data = password.as_bytes().to_vec();
-    data.push(0);
-    data.extend_from_slice(address.as_bytes());
-    sha256(&data)[..16].to_vec()
-}
-
-impl KeyLock for StandIn {
-    fn seal(
-        &self,
-        password: &str,
-        _salt: &[u8],
-        _rounds: i64,
-        _nonce: &[u8],
-        key: &[u8],
-        address: &str,
-    ) -> Option<Vec<u8>> {
-        let mut locked = key.to_vec();
-        locked.extend_from_slice(&mark(password, address));
-        Some(locked)
-    }
-
-    fn open(
-        &self,
-        password: &str,
-        _salt: &[u8],
-        _rounds: i64,
-        _nonce: &[u8],
-        locked: &[u8],
-        address: &str,
-    ) -> Option<Vec<u8>> {
-        if locked.len() != 48 {
-            return None;
-        }
-        let (key, tag) = locked.split_at(32);
-        (tag == mark(password, address)).then(|| key.to_vec())
-    }
-}
 
 /// Go: `useTemporarySavedKey` makes the rounds 1000. The salt and the nonce
 /// are dice in Go; here they are fixed.
@@ -99,14 +51,14 @@ fn save_key_with_password(
         &[0x11; 16],
         &[0x22; 12],
         ROUNDS,
-        &StandIn,
+        &PasswordLock,
     )
 }
 
 /// Go: `signingKeyFrom`, given the file of a saved key as it was written
 /// (nothing for no saved key).
 fn signing_key(typed: &str, file: Option<&SavedKey>) -> Result<(String, String), RecoveryError> {
-    signing_key_from(typed, file, &StandIn)
+    signing_key_from(typed, file, &PasswordLock)
 }
 
 // ---------------------------------------------------------------------------
@@ -293,12 +245,8 @@ fn wrong_recovery_words_are_noticed() {
 
 /// Go: TestAKeySavedWithAPassword
 ///
-/// Needs the real lock, and so not carried over: that the file holds the key
-/// nowhere in the clear (the stand-in keeps the key beside a mark, so only
-/// the password is looked for), and that AES-GCM refuses a file edited to
-/// show another address. The edit is made all the same: the stand-in binds
-/// the address into its mark, so the file must open no more, which shows that
-/// the Rust code hands the file's own address to the lock.
+/// With the real lock: the file holds the key nowhere in the clear, and a
+/// file edited to show another address does not open.
 #[test]
 fn a_key_saved_with_a_password() {
     let key = generate_key_pair();
@@ -328,11 +276,10 @@ fn a_key_saved_with_a_password() {
         read.as_ref().map(|record| record.address.as_str())
     );
 
-    // The password is nowhere in the file. (The key cannot be looked for:
-    // see above.)
+    // The key itself is nowhere in the file.
     assert!(
-        !data.contains(PASSWORD),
-        "the file holds the password in the clear"
+        !data.to_lowercase().contains(&want_private.to_lowercase()) && !data.contains(PASSWORD),
+        "the file holds the key or the password in the clear"
     );
 
     // The password opens it, anywhere a wallet asks for the key.
@@ -362,7 +309,7 @@ fn a_key_saved_with_a_password() {
     let edited = data.replacen(&address, &format!("CVN_{}", "0".repeat(48)), 1);
     let edited = SavedKey::read(edited.as_bytes()).expect("the edited file is still read");
     assert!(
-        edited.open(PASSWORD, &StandIn).is_err(),
+        edited.open(PASSWORD, &PasswordLock).is_err(),
         "a saved key whose address was edited still opened"
     );
     // A file asking for an absurd amount of work is refused at once.
@@ -370,7 +317,7 @@ fn a_key_saved_with_a_password() {
     assert_ne!(absurd, data, "the test did not find the rounds in the file");
     let absurd = SavedKey::read(absurd.as_bytes()).expect("the changed file is still read");
     assert!(
-        absurd.open(PASSWORD, &StandIn).is_err(),
+        absurd.open(PASSWORD, &PasswordLock).is_err(),
         "a saved key asking for two thousand million rounds was not refused"
     );
 }

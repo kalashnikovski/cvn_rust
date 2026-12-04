@@ -44,13 +44,6 @@ use common::{TestChain, cvn, generate_key_pair, start_test_chain, test_address};
 use helpers::DATED;
 use support::{NoRandomX, SetClock, test_network};
 
-/// Where a node's calls are seen to come from. The Go program makes its
-/// calls from the address a node was given to live at; the Rust code cannot
-/// yet, so every node's calls leave from here (see `PARITY.md`, "A call
-/// does not leave from the address a node was told to live at"). A node is
-/// still called at its own address.
-const CALLS_SEEN_FROM: &str = "127.0.0.1";
-
 /// Two ports no network of the program uses.
 const GOSSIP_PORT: u16 = 39480;
 const SYNC_PORT: u16 = 39481;
@@ -63,7 +56,7 @@ const SYNC_PORT: u16 = 39481;
 struct Running {
     node: JoinedNode,
     host: String,
-    _web: Serving,
+    _web: Option<Serving>,
     _folder: tempfile::TempDir,
 }
 
@@ -115,6 +108,23 @@ fn start_as(
     chain: &[Block],
     choose: impl FnOnce(&mut Chosen),
 ) -> Running {
+    start_with(host, seeds, chain, true, choose)
+}
+
+/// A node that serves no pages: other nodes can call it and be called by
+/// it, and cannot download from it over HTTP. A miner behind a router that
+/// lets nobody in is such a node.
+fn start_without_pages(host: &str, seeds: &[&str], chain: &[Block]) -> Running {
+    start_with(host, seeds, chain, false, |_| {})
+}
+
+fn start_with(
+    host: &str,
+    seeds: &[&str],
+    chain: &[Block],
+    pages: bool,
+    choose: impl FnOnce(&mut Chosen),
+) -> Running {
     let folder = tempfile::tempdir().expect("a folder for the test");
     let stored = StoredChain::open(
         folder.path().join("chain.redb"),
@@ -153,18 +163,20 @@ fn start_as(
         let mesh = Arc::clone(&node.mesh);
         std::thread::spawn(move || mesh.listen(listener));
     }
-    let pages = Arc::new(Pages::new(
-        Arc::clone(&node.keeper),
-        Arc::clone(&node.races),
-        node.mesh.seed_gossip_addresses(),
-        Box::new(|| None),
-    ));
-    let web = web::serve(
-        &format!("{host}:{SYNC_PORT}"),
-        Arc::new(SyncPages(pages)) as Arc<dyn Site>,
-        Limits::default(),
-    )
-    .unwrap_or_else(|error| panic!("{host} cannot serve its pages: {error}"));
+    let web = pages.then(|| {
+        let pages = Arc::new(Pages::new(
+            Arc::clone(&node.keeper),
+            Arc::clone(&node.races),
+            node.mesh.seed_gossip_addresses(),
+            Box::new(|| None),
+        ));
+        web::serve(
+            &format!("{host}:{SYNC_PORT}"),
+            Arc::new(SyncPages(pages)) as Arc<dyn Site>,
+            Limits::default(),
+        )
+        .unwrap_or_else(|error| panic!("{host} cannot serve its pages: {error}"))
+    });
     Running {
         node,
         host: host.to_string(),
@@ -256,12 +268,15 @@ fn a_block_one_node_stores_reaches_the_other_and_is_placed_there() {
     );
     assert!(
         until(
-            || first.node.mesh.has_good_record(CALLS_SEEN_FROM),
+            || first.node.mesh.has_good_record(&second.host),
             Duration::from_secs(5)
         ),
         "the second node has no good record with the first"
     );
-    assert!(!first.node.mesh.is_refused(CALLS_SEEN_FROM));
+    assert!(!first.node.mesh.is_refused(&second.host));
+    // Each node's calls leave from its own address, and not from this
+    // machine's first (Go: `dialPeer` with `ListenHost`).
+    assert!(!first.node.mesh.has_good_record("127.0.0.1"));
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +395,7 @@ fn a_transfer_handed_to_one_node_s_pages_reaches_the_other() {
     // Handed in a second time it is already known, and nobody is blamed.
     let again = post(&second.host, "/transaction", &transfer.to_json());
     assert!(again.contains(" 400 "), "the pages answered {again:?}");
-    assert!(!first.node.mesh.is_refused(CALLS_SEEN_FROM));
+    assert!(!first.node.mesh.is_refused(&second.host));
 }
 
 // ---------------------------------------------------------------------------
@@ -407,7 +422,7 @@ fn a_stranger_that_sends_a_block_that_breaks_a_rule_is_refused_and_a_seed_is_not
     stranger.node.mesh.broadcast_block(&too_rich);
     assert!(
         until(
-            || node.node.mesh.is_refused(CALLS_SEEN_FROM),
+            || node.node.mesh.is_refused(&stranger.host),
             Duration::from_secs(10)
         ),
         "the stranger was not refused: the node's mesh said {:?}, its keeper {:?}, the stranger's mesh {:?}",
@@ -415,8 +430,8 @@ fn a_stranger_that_sends_a_block_that_breaks_a_rule_is_refused_and_a_seed_is_not
         node.node.keeper.take_said(),
         stranger.node.mesh.take_said()
     );
-    assert!(node.node.joined.refuses(CALLS_SEEN_FROM));
-    assert!(!node.node.mesh.is_refused(&stranger.host));
+    assert!(node.node.joined.refuses(&stranger.host));
+    assert!(!node.node.mesh.is_refused("127.0.0.1"));
     assert_eq!(node.tip().hash, tip.hash, "the newest block changed");
 
     // The same block from the seed, down the connection the node keeps to
@@ -509,41 +524,47 @@ fn a_node_names_whom_it_asks_and_leaves_itself_out() {
     assert_eq!(node.address(), format!("127.77.6.1:{GOSSIP_PORT}"));
 }
 
-// A node that cannot be called is asked down the connection it opened
-// (`Others::tiers` with the nodes that can be asked that way,
+// A node that cannot be asked over HTTP is asked down the connection it
+// opened (`Others::tiers` with the nodes that can be asked that way,
 // `chain_status`, `block_hash` and `block_batch` down the connection; Go:
 // `wireSources`, `wireChainStatus` and the rest of `chain_ask.go`). The node
-// ahead keeps a connection to the node behind, which was never told where
-// the other's pages are. A block the node ahead finds is far above the
-// other's newest, so a pass is asked for, and the pass has nobody to ask but
-// the sender of that block.
+// ahead serves no pages, as a miner behind a router that lets nobody in
+// serves none, and keeps a connection to the node behind. A block it finds
+// is far above the other's newest, so a pass is asked for. The pass asks
+// the node heard from over HTTP first, gets no answer, and then asks the
+// sender of the block down its connection.
 #[test]
-fn a_node_catches_up_down_a_connection_from_a_node_it_was_never_told_of() {
+fn a_node_catches_up_down_a_connection_from_a_node_that_serves_no_pages() {
     let (mut miner, blocks, timestamp) = a_chain_of_blocks(25);
     let behind = start("127.77.11.1", &[], &blocks[..2]);
-    let ahead = start("127.77.11.2", &["127.77.11.1"], &blocks);
+    let ahead = start_without_pages("127.77.11.2", &["127.77.11.1"], &blocks);
     ahead.connect(1);
 
     let found = miner.extend_test_chain(timestamp + 45, &test_address("ahead"), &[]);
     assert!(ahead.node.keeper.place_on_tip(&found), "set-up");
     assert!(
         until(|| behind.tip().hash == found.hash, Duration::from_secs(60)),
-        "the node behind did not catch up: it is at #{}, and was told {:?}",
-        behind.tip().height,
-        behind
-            .node
-            .keeper
-            .take_said()
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
+        "the node behind did not catch up: it is at #{}",
+        behind.tip().height
     );
     behind.node.keeper.wait_for_background();
+    let told: Vec<String> = behind
+        .node
+        .keeper
+        .take_said()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        told.iter()
+            .any(|line| line.contains("Comparing our chain with") && !line.contains("http://")),
+        "the node did not catch up down a connection: it was told {told:?}"
+    );
     // The node that delivered the blocks has a good record
     // (`Others::note_good_block_from`).
     assert!(
         until(
-            || behind.node.mesh.has_good_record(CALLS_SEEN_FROM),
+            || behind.node.mesh.has_good_record(&ahead.host),
             Duration::from_secs(5)
         ),
         "the node that delivered the blocks has no good record"

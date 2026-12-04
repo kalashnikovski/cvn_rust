@@ -448,13 +448,28 @@ fn serve_computer(greeting_reply: Vec<u8>) -> Computer {
     computer
 }
 
+/// The steps from which a script is no longer replayed: the script's name
+/// and the step's note. From there the Rust follower moves over to the
+/// explorer's branch where the Go program stays (number 78 in `PARITY.md`,
+/// mended in the Rust program on Nikola's word).
+const MENDED_FROM: [(&str, &str); 2] = [
+    (
+        "explorers alone, a page at a time",
+        "the last three blocks replaced, with twenty-four more on them",
+    ),
+    (
+        "an explorer on a branch that parts far below",
+        "a branch from fifteen blocks down",
+    ),
+];
+
 #[test]
 fn a_follower_goes_round_by_round_as_the_go_program_does() {
     let answers = answers();
     let followers = list(&answers, "followers");
     assert_eq!(followers.len(), 10);
     let greeting_reply = bytes(&answers, "greeting_reply");
-    let (mut steps_held, mut questions, mut pages_asked) = (0, 0, 0);
+    let (mut steps_held, mut questions, mut pages_asked, mut mended) = (0, 0, 0, 0);
     for script in followers {
         let name = text(script, "name");
         let computer = serve_computer(greeting_reply.clone());
@@ -475,6 +490,16 @@ fn a_follower_goes_round_by_round_as_the_go_program_does() {
             BitcoinFollower::new(number(script, "height"), &setting).expect("a follower");
         for step in list(script, "steps") {
             let note = format!("{name}: {}", text(step, "note"));
+            // Where the explorer has gone over to a branch that does not
+            // join what the node holds within one page, the Rust follower
+            // does not do as the Go program does, on purpose: it moves
+            // over, and asks for pages the Go program never asked for. The
+            // rest of such a script is not replayed here; it is held by
+            // `explorers_only.rs`, with every page the explorer serves.
+            if MENDED_FROM.contains(&(name, text(step, "note"))) {
+                mended += 1;
+                break;
+            }
             world
                 .listed
                 .store(flag(step, "computer_listed"), Ordering::SeqCst);
@@ -551,7 +576,12 @@ fn a_follower_goes_round_by_round_as_the_go_program_does() {
         }
         follower.done();
     }
-    assert_eq!((steps_held, questions, pages_asked), (47, 14, 140));
+    assert_eq!(
+        mended,
+        MENDED_FROM.len(),
+        "the scripts left at a mended step"
+    );
+    assert_eq!((steps_held, questions, pages_asked), (44, 14, 131));
 }
 
 // ---------------------------------------------------------------------------

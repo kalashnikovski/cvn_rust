@@ -1,0 +1,4871 @@
+{
+ "about": "Which proxy Go's web client asks a web address through, for a table of settings of HTTP_PROXY, HTTPS_PROXY and NO_PROXY.",
+ "network": "cvn_testnet",
+ "made_from_commit": "9d146349f5082da6b6766261ff6cf62e33322371",
+ "answers": [
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "socks5://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "socks5h://127.0.0.1:9050",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "socks5h://127.0.0.1:9050",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://proxy.example:3128",
+   "https_proxy": "",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "proxy.example:3128",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "http://proxy.example:3128",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "https://user:word@proxy.example",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "https://user:word@proxy.example",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "http://",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "http://http://",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://notmempool.space/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://203.0.113.7/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://203.0.114.7/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://LOCALHOST/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "",
+   "https_proxy": "ftp://proxy.example:21",
+   "no_proxy": "",
+   "address": "https://localhost.example/x",
+   "proxy": "ftp://proxy.example:21",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://203.0.114.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://LOCALHOST/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ".mempool.space",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*.mempool.space",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "space",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:443",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space:80",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "blockstream.info,mempool.space",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": " mempool.space , ",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "MEMPOOL.SPACE",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "example.com",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": ",,",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.0/24",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:443",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "203.0.113.7:8443",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "[2001:db8::1]:443",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::1",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "2001:db8::/32",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "127.0.0.1",
+   "address": "https://localhost.example/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://notmempool.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "http://mempool.space/x",
+   "proxy": "http://one.example:8080",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://203.0.113.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://203.0.114.7/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://LOCALHOST/x",
+   "proxy": "http://two.example:8443",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "localhost.example",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://203.0.114.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://LOCALHOST/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "*,mempool.space",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://mempool.space/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://blockstream.info/api/blocks/tip/height",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://sub.mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://notmempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://MEMPOOL.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "http://mempool.space/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://mempool.space:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://203.0.113.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://203.0.113.7:8443/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://203.0.114.7/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://[2001:db8::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://[2001:db9::1]/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "http://127.0.0.1:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://127.9.9.9/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "http://localhost:4000/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://localhost/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://LOCALHOST/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "http://[::1]:99/x",
+   "proxy": "",
+   "error": ""
+  },
+  {
+   "http_proxy": "http://one.example:8080",
+   "https_proxy": "http://two.example:8443",
+   "no_proxy": "mempool.space,*",
+   "address": "https://localhost.example/x",
+   "proxy": "",
+   "error": ""
+  }
+ ]
+}

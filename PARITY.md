@@ -437,12 +437,6 @@ Not the same, and why:
   own and then tries each address in turn with what time is left. The
   seeds and every address another node sends are numbers, so only a node
   its owner named by name is touched.
-- **A call does not leave from the address a node was told to live at.**
-  The Go program makes its calls from that address when its network names
-  one. No published network does. It is for several nodes on one machine,
-  each at its own loopback address, and there a Rust node's calls would
-  all be seen to come from 127.0.0.1. Rust's own library cannot say where
-  a connection leaves from.
 - **No connection is kept alive by the system.** The Go program's library
   has the system send a keep-alive every fifteen seconds on an idle
   connection. Both programs give up a silent connection themselves, after
@@ -1026,11 +1020,20 @@ Not the same, and why:
 - **The order by dice.** Which explorers are asked first, and which
   three computers are kept when more answer, is by chance in both
   programs.
-- **The real fetch from an explorer** is not the Go library's. It cannot
-  yet ask an address that begins `https://`, and every explorer the
-  program names does: see the follow-ups in `PORTING.md`. It also names
-  itself otherwise to the explorer, and does not ask for a compressed
-  answer.
+- **The real fetch from an explorer** is not the Go library's. Both ask
+  over `https://` and hold the explorer's certificate to the list of
+  authorities the system keeps; neither asks whether a certificate has
+  been withdrawn. Both read `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`
+  by the same rule (608 answers of Go's own client, none differing), a
+  SOCKS proxy included, and neither asks this machine through a proxy.
+  Both follow an answer that sends them elsewhere nine times and no
+  further. Where they differ: the Rust program names itself otherwise to
+  the explorer, does not ask for a compressed answer, speaks HTTP/1.1
+  where Go may speak HTTP/2, takes no answer at all when a proxy is named
+  that it cannot use, and on Windows holds a certificate to the system's
+  list with its own check, where Go asks Windows to check it. A plain
+  `http://` address is asked through a web proxy by a tunnel where Go
+  asks the proxy for the page; no explorer is such an address.
 - **Looking the names up**: the Go program gives each name five seconds;
   the Rust code gives all of them five seconds together. They are looked
   up at the same moment, so it comes to the same. One thing does not: a
@@ -1220,13 +1223,20 @@ The same as the Go program, answer for answer:
 
 Not the same, and why:
 
-- **The lock is not there yet**: see `PORTING.md`.
 - **A lock that cannot be made at all.** The Go program then says what
   Go's library says. The Rust code says "the key could not be locked"
-  when saving and "that is not the password" when opening, since the
-  lock that is handed in answers only yes or no. In the Go program this
-  happens only where Go's library is set to refuse the lock outright
-  (`GODEBUG=fips140=only`). Found by a reviewer.
+  when saving and "that is not the password" when opening, since a lock
+  answers only yes or no. In the Go program this happens only where Go's
+  library is set to refuse the lock outright (`GODEBUG=fips140=only`),
+  which the Rust lock has no like of. Found by a reviewer.
+- **A password that is no text.** The Rust lock takes a password as
+  text; the Go program takes whatever bytes were typed. A person types
+  text.
+
+The lock itself (PBKDF2 with SHA-256, then AES-256 in GCM) is the same to
+the byte: 31 locks and 51 openings of the Go program's own lock are in
+`lock.json`, and the Rust lock gives and opens the same. So a Rust wallet
+opens a key the Go wallet saved, and the other way round.
 - **A code that stands for no character**, inside a word that is
   refused, is shown as it is where Go writes an escape.
 
@@ -1780,6 +1790,14 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     points, with no ten minutes between, where the sentence for a block
     that breaks a rule is said once in a while.
 
+**Numbers 58, 59 and 78 are no longer kept by the Rust program.** On 4
+December 2026 Nikola asked for them to be mended in the Rust program.
+The Go program still does as written above, and the answer files still
+hold what it does. What the Rust program does instead is in
+`PORTING.md` under "Changed on purpose". None of the three touches what
+a block or a transfer is judged to be, and none changes what one node
+says to another.
+
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a
 reviewer's reading. 85, 86, 87, 90 and 94 are in `arrivals.json`; the
@@ -1897,6 +1915,9 @@ where it came from, and `answers` holds the cases.
 | `miner.json` | What a miner decides before it tries a nonce: 117 moments a halving for a late block begins, 11 waits for the clock, 1,800 choices of whether to hold back, 576 states of the miner's window, 8 averages, 13 steps of a hold set and lifted with what the owner was told, and four scripts on small chains with 20 blocks a miner built and 238 dates it gave them | 2,783 answers |
 | `work.json` | The work server: 13 conversations of 276 steps with a Go node on a chain that mines with RandomX, with every line it sent (the mining blob written as `<blob>`), whether it hung up, the miners connected, the node's height and what the owner was told after each step; and 552 calls to the limits on connections and on answers without the work | 760 answers compared (one conversation is not yet played) |
 | `arrivals.json` | A block or a transfer from another node: 36 scripts of 91 steps on small chains, two of them on a chain that mines with RandomX, with the newest block, who is refused and who has a good record, the races counted, whether a pass was asked for or a block noted as missed, what was passed on, what is kept for a parent and what the owner was told after each step; and 57 answers to whether a block carries bad work | 1,547 answers |
+| `lock.json` | The lock on a saved key: 31 locks of the Go program's own lock with the salt and the nonce given, and 51 openings, with what each gave to the byte | 82 answers |
+| `proxy.json` | Which proxy Go's web client asks a web address through, for 32 settings of `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` and 19 addresses | 608 answers |
+| `explorers_only.json` | A node that follows explorers alone when blocks are replaced: every page an explorer serves of a made-up Bitcoin chain at three moments, and how far the Go program follows at each. Here the Rust program does better on purpose, and the file says what the Go program does | 3 moments, 233 pages |
 | `recovery.json` | Recovery words and the saved key: 92 keys, 2,362 sets of words, 717 things a person may type with and without a key saved, 36 keys saved, 31 files written and 129 read, with what the Go program made of each | about 3,300 answers |
 | `sync.json` | Whom a node catches up from, and how it asks: the nodes an owner names, the blocks a node sends in one answer, how much of its own chain a node may replace, sources set aside and remembered, the nodes a pass may ask in their order, which is chosen, where two chains part, the seeds that hold a block, and what a node makes of 66 answers another node gives over HTTP | 1,446 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
@@ -2123,6 +2144,21 @@ minute):
 That tool is `node\answer_key_arrive_test.go`. It gives the node nobody
 to catch up from, and talks to nothing but this machine.
 
+The answers about the lock on a saved key, about proxies, and about a
+node that follows explorers alone (a second each):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheLockAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteTheProxyAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteTheExplorersOnlyAnswers$' -count=1 ./node/
+
+Those tools are `node\answer_key_lock_test.go`,
+`node\answer_key_proxy_test.go` and
+`node\answer_key_explorers_test.go`. The second starts this test
+program again once for each setting, since Go's client reads the
+environment once; it uses nothing outside Go's own library. None of
+them talks to anything but this machine.
+
 The answers about the work server (about a minute):
 
     CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
@@ -2273,6 +2309,11 @@ against them is in `PORTING.md`.
 - `arrivals.json` was written twice from the same code, at the Go commit
   named in it, and the two files are the same byte for byte. Every
   duration in a sentence is written as `<seconds>`.
+- `lock.json`, `proxy.json` and `explorers_only.json` were each written
+  twice from the same code, at the Go commit named in them, and the two
+  files are the same byte for byte. The proxy answers were first asked
+  another way (of the package Go's client is built on) and came out the
+  same.
 - `work.json` was written twice from the same code, at the Go commit
   named in it, and the two files are the same byte for byte.
 - `miner.json` was written twice from the same code, at the Go commit

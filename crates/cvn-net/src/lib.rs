@@ -22,6 +22,7 @@ pub mod own;
 pub mod params;
 pub mod places;
 pub mod private;
+pub mod proxy;
 pub mod relay;
 pub mod room;
 pub mod router;

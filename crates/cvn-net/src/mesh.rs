@@ -28,7 +28,7 @@ use cvn_core::wire::{Block, Transaction, decode_block_from_peer, decode_transfer
 
 use crate::asks::Asks;
 use crate::chain::Node;
-use crate::hosts::{ip_text, join_host_port, listed_peer_address, split_host_port};
+use crate::hosts::{ip_text, join_host_port, listed_peer_address, parse_ip, split_host_port};
 use crate::known::read_peer_list;
 use crate::line::{Line, LineId};
 use crate::moment::Moment;
@@ -1168,12 +1168,67 @@ fn shuffle_in_place(list: &mut [String]) {
     }
 }
 
-/// Opens a connection that leaves from one address of this machine.
+/// Opens a connection that leaves from one address of this machine (Go:
+/// `dialPeer`, which sets the dialler's `LocalAddr` when `ListenHost` is an
+/// address). No published network names one; it is for several nodes on
+/// one machine, each at a loopback address of its own, so that each is
+/// seen to call from its own address. The standard library cannot say
+/// where a connection leaves from, so the socket is made by hand.
+///
+/// A `listen_host` that is no address is passed over, as in the Go
+/// program. One of another kind than the address called (IPv4 for IPv6)
+/// makes no connection, as there too. Two things Go's library does are
+/// done here by hand: an IPv4 address written inside an IPv6 one is taken
+/// as the IPv4 address it is, and the address that means "any" leaves the
+/// choice to the system.
 fn connect_from(listen_host: &str, to: &SocketAddr, within: Duration) -> Option<TcpStream> {
-    // The standard library cannot say which address a connection leaves
-    // from. No published network names one; it is for several nodes on one
-    // machine, each on its own loopback address, and there the connection
-    // is made in the ordinary way.
-    let _ = listen_host;
-    TcpStream::connect_timeout(to, within).ok()
+    let from = parse_ip(listen_host).map(|from| from.to_canonical());
+    let Some(from) = from.filter(|from| !from.is_unspecified()) else {
+        return TcpStream::connect_timeout(to, within).ok();
+    };
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(*to),
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )
+    .ok()?;
+    socket.bind(&SocketAddr::new(from, 0).into()).ok()?;
+    socket.connect_timeout(&(*to).into(), within).ok()?;
+    Some(socket.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The address a call to a listener on this machine was seen to come
+    /// from, or nothing if no connection was made.
+    fn seen_from(listen_host: &str, listener: &TcpListener) -> Option<std::net::IpAddr> {
+        let to = listener.local_addr().expect("its address");
+        let _stream = connect_from(listen_host, &to, Duration::from_secs(2))?;
+        let (_, from) = listener.accept().expect("the call arrives");
+        Some(from.ip())
+    }
+
+    // Go: `dialPeer` sets the dialler's `LocalAddr` to `ListenHost` when it
+    // is an address, and Go's library then makes the connection from it. An
+    // IPv4 address written inside an IPv6 one is the IPv4 address; the
+    // address that means "any" leaves the choice to the system; a host that
+    // is no address is passed over; and an address of another kind than the
+    // one called makes no connection.
+    #[test]
+    fn a_call_leaves_from_the_address_a_node_was_given() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+        let ip = |text: &str| text.parse::<std::net::IpAddr>().expect("an address");
+        assert_eq!(seen_from("127.0.0.8", &listener), Some(ip("127.0.0.8")));
+        assert_eq!(
+            seen_from("::ffff:127.0.0.9", &listener),
+            Some(ip("127.0.0.9"))
+        );
+        assert_eq!(seen_from("0.0.0.0", &listener), Some(ip("127.0.0.1")));
+        assert_eq!(seen_from("::", &listener), Some(ip("127.0.0.1")));
+        assert_eq!(seen_from("no address", &listener), Some(ip("127.0.0.1")));
+        assert_eq!(seen_from("", &listener), Some(ip("127.0.0.1")));
+        assert_eq!(seen_from("::1", &listener), None, "IPv6 to IPv4");
+    }
 }

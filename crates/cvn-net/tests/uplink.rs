@@ -698,10 +698,24 @@ fn hold_conversation(
                 .as_secs_f64()
         })
         .map_or(0, |left| (left / 10.0).round() as i64 * 10);
+    // Where the Go program does not leave the address alone, the far end
+    // had shown that it is a node of this network. Every conversation here
+    // is over within two minutes, and the Rust program then leaves the
+    // address alone like one that could not be called: two minutes for a
+    // stranger, twenty seconds for a seed or a node the owner named. (This
+    // is mended on purpose, on Nikola's word: number 58 in `PARITY.md`.
+    // The Go program calls such an address again within ten seconds.)
+    let go_left_alone = whole(talk, "left_alone_seconds");
+    let expected = if go_left_alone == 0 {
+        let trusted = cvn_net::chain::Node::is_trusted_address(&*mesh.node, &address);
+        cvn_net::uplink::Uplinks::retry_wait(trusted).as_secs() as i64
+    } else {
+        go_left_alone
+    };
     compared.check(
         format!("{talk_name}: left alone, in seconds"),
         left_alone,
-        whole(talk, "left_alone_seconds"),
+        expected,
     );
     compared
 }

@@ -22,6 +22,7 @@ use cvn_core::wire::{Block, Transaction};
 use cvn_net::chain::{Chain, Node};
 use cvn_net::known::KnownNodes;
 use cvn_net::line::Line;
+use cvn_net::mesh::MAX_PEER_MAP_CAPACITY;
 use cvn_net::mesh::Mesh;
 use cvn_net::moment::{MINUTE, Moment, SECOND};
 use cvn_net::params::NetParams;
@@ -33,7 +34,8 @@ use cvn_net::room::FrameRoom;
 use cvn_net::standing::Standing;
 use cvn_net::talk::Announcement;
 use cvn_net::uplink::{
-    CANDIDATE_KEPT_FOR, MAX_UPLINKS, RETRY_A_SEED, RETRY_AFTER_FAILURE, Uplinks,
+    CANDIDATE_KEPT_FOR, MAX_UPLINKS, RETRY_A_SEED, RETRY_AFTER_FAILURE, RETRY_AT_MOST,
+    SELF_REMEMBERED_FOR, UPLINK_PROVED_AFTER, Uplinks,
 };
 use cvn_net::wire::{MessageKey, read_frame, send_frame};
 
@@ -973,8 +975,54 @@ fn a_connection_a_node_opened_is_given_up_after_forty_five_seconds_of_silence() 
     );
     std::thread::sleep(Duration::from_millis(300));
     assert!(mesh.uplinks.open().is_empty());
-    // It had shown itself a node of this network, so it is not left alone.
-    assert_eq!(mesh.uplinks.retry_not_until(&address), None);
+    // It had shown itself a node of this network, and its connection was
+    // over within two minutes. It is left alone like a node that could not
+    // be called. (The Go program does not leave it alone and calls it
+    // again within ten seconds, so that anyone holds one of a node's eight
+    // connections most of the time for the price of one message. Mended in
+    // the Rust program on Nikola's word: `PORTING.md`, "Changed on
+    // purpose".)
+    let until = mesh
+        .uplinks
+        .retry_not_until(&address)
+        .expect("a moment before which it is not called again");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(
+        left > RETRY_AFTER_FAILURE - Duration::from_secs(5) && left <= RETRY_AFTER_FAILURE,
+        "it is left alone for {left:?}, and a stranger that cannot be called for two minutes"
+    );
+    // A look at whom to call does not call it.
+    assert!(mesh.open_uplinks(std::slice::from_ref(&address)).is_empty());
+}
+
+// It makes no difference how the connection ended. A far end that showed
+// itself a node and hung up after a moment is left alone just the same:
+// otherwise hanging up a second before the time for a message is over
+// would get round the wait. (A node that is there stays connected for
+// hours. One whose connection lasted two minutes or more is called again
+// at the next look, as in the Go program.)
+#[test]
+fn a_far_end_that_showed_itself_a_node_and_hung_up_after_a_moment_is_left_alone() {
+    let (mesh, address, far) = an_open_uplink(&[], None);
+    send_frame(&far, &mesh.key, b"RELAY_ACK:a-far-node");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(mesh.uplinks.live_count(), 1, "set-up: the feed is open");
+    drop(far);
+    let ended = Instant::now() + Duration::from_secs(5);
+    while !mesh.uplinks.open().is_empty() && Instant::now() < ended {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(mesh.uplinks.open().is_empty(), "the connection did not end");
+    let until = mesh
+        .uplinks
+        .retry_not_until(&address)
+        .expect("a moment before which it is not called again");
+    let left = until.saturating_duration_since(Instant::now());
+    assert!(
+        left > RETRY_AFTER_FAILURE - Duration::from_secs(5) && left <= RETRY_AFTER_FAILURE,
+        "it is left alone for {left:?}"
+    );
+    assert!(mesh.open_uplinks(std::slice::from_ref(&address)).is_empty());
 }
 
 // Go: `registerRelaySubscriber` says "... subscribed to live block pushes."
@@ -1379,4 +1427,248 @@ fn a_connection_a_node_opened_is_closed_when_it_ends_though_a_table_still_names_
         hung_up,
         "two seconds after it ended, the connection was still open at the far end"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Mended in the Rust program: two tables that only ever grew
+// ---------------------------------------------------------------------------
+
+// The Go program keeps the moments before which an address is not called
+// again for as long as it runs: each address another node's list names that
+// cannot be called adds one, up to 200 names in ten minutes, and none is
+// ever taken out (number 59 in `PARITY.md`). A moment that has passed keeps
+// nobody from being called, so here it is forgotten at the next look. Who is
+// called, and when, is the same.
+#[test]
+fn a_moment_before_which_an_address_is_not_called_is_forgotten_once_it_has_passed() {
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    for number in 0..300 {
+        let address = format!("10.0.{}.{}:28080", number / 250, number % 250);
+        uplinks.ended(&address, false, RETRY_AFTER_FAILURE, now);
+    }
+    // One is left alone for longer.
+    uplinks.ended("10.9.9.9:28080", false, 2 * RETRY_AFTER_FAILURE, now);
+    assert_eq!(uplinks.kept().1, 301);
+    let nobody: Vec<String> = Vec::new();
+
+    let just_before = now + RETRY_AFTER_FAILURE - Duration::from_secs(1);
+    assert!(
+        uplinks
+            .to_open(&nobody, |_| true, |_| false, just_before)
+            .is_empty()
+    );
+    assert_eq!(uplinks.kept().1, 301, "forgotten before its moment");
+    // Still left alone until the moment, as before.
+    let one = ["10.0.0.7:28080".to_string()];
+    assert!(
+        uplinks
+            .to_open(&one, |_| true, |_| false, just_before)
+            .is_empty()
+    );
+
+    // At the moment itself the address may be called again, and what kept
+    // it is gone.
+    let at_the_moment = now + RETRY_AFTER_FAILURE;
+    assert_eq!(
+        uplinks.to_open(&one, |_| true, |_| false, at_the_moment),
+        one
+    );
+    assert_eq!(uplinks.kept().1, 1, "the moments that passed were kept");
+    assert!(uplinks.retry_not_until("10.9.9.9:28080").is_some());
+    assert_eq!(uplinks.retry_not_until("10.0.0.8:28080"), None);
+}
+
+// The Go program never forgets an address that turned out to be the node
+// itself, and a far end that sends a node's own name back makes any address
+// one. Here such an address is tried once more after an hour, and noted
+// again if it still is the node; and no more than 200 are kept, the one
+// noted longest ago making way.
+#[test]
+fn an_address_that_turned_out_to_be_this_node_is_tried_again_after_an_hour() {
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    let own = ["203.0.113.2:28080".to_string()];
+    uplinks.note_self_at(&own[0], now);
+    assert!(uplinks.is_self(&own[0]));
+    assert!(uplinks.to_open(&own, |_| true, |_| false, now).is_empty());
+    assert!(
+        uplinks
+            .to_open(&own, |_| true, |_| false, now + SELF_REMEMBERED_FOR)
+            .is_empty(),
+        "tried again before the hour was over"
+    );
+    assert!(uplinks.is_self(&own[0]));
+    let later = now + SELF_REMEMBERED_FOR + Duration::from_secs(1);
+    assert_eq!(uplinks.to_open(&own, |_| true, |_| false, later), own);
+    assert!(!uplinks.is_self(&own[0]), "it was not forgotten");
+    assert_eq!(uplinks.kept().0, 0);
+}
+
+#[test]
+fn no_more_than_two_hundred_addresses_are_kept_as_this_node_s_own() {
+    assert_eq!(MAX_PEER_MAP_CAPACITY, 200);
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    let address = |number: usize| format!("10.1.{}.{}:28080", number / 250, number % 250);
+    for number in 0..200 {
+        uplinks.note_self_at(&address(number), now + Duration::from_millis(number as u64));
+    }
+    assert_eq!(uplinks.kept().0, 200);
+    // One that is noted already is noted afresh and drives nobody out.
+    uplinks.note_self_at(&address(5), now + Duration::from_secs(1));
+    assert_eq!(uplinks.kept().0, 200);
+    assert!(
+        uplinks.is_self(&address(0)),
+        "noting an address again drove another out"
+    );
+    // A new one drives out the one noted longest ago.
+    uplinks.note_self_at(&address(200), now + Duration::from_secs(2));
+    assert_eq!(uplinks.kept().0, 200);
+    assert!(!uplinks.is_self(&address(0)), "the oldest did not make way");
+    assert!(uplinks.is_self(&address(1)));
+    assert!(uplinks.is_self(&address(5)));
+    assert!(uplinks.is_self(&address(200)));
+    // And the next new one drives out the next oldest, not the one that
+    // was noted afresh.
+    uplinks.note_self_at(&address(201), now + Duration::from_secs(3));
+    assert!(!uplinks.is_self(&address(1)));
+    assert!(uplinks.is_self(&address(5)));
+}
+
+// ---------------------------------------------------------------------------
+// Mended in the Rust program: a connection that was over early
+// ---------------------------------------------------------------------------
+
+// The table behind the mend of number 58. A stranger whose connections are
+// over within two minutes, one after another, is left alone for two
+// minutes, then four, then eight, and never for more than an hour. A
+// connection that lasted forgets what went before. A seed, or a node the
+// owner named, is left alone for its twenty seconds each time and no
+// longer.
+#[test]
+fn a_stranger_whose_connections_keep_ending_early_is_left_alone_twice_as_long_each_time() {
+    assert_eq!(UPLINK_PROVED_AFTER, Duration::from_secs(120));
+    assert_eq!(RETRY_AT_MOST, Duration::from_secs(3600));
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    let stranger = "203.0.113.90:28080";
+    let left = |uplinks: &Uplinks, at: Instant| {
+        uplinks
+            .retry_not_until(stranger)
+            .map(|until| until.saturating_duration_since(at))
+    };
+    let mut at = now;
+    for wait in [120u64, 240, 480, 960, 1920, 3600, 3600] {
+        uplinks.ended_early(stranger, RETRY_AFTER_FAILURE, true, at);
+        assert_eq!(left(&uplinks, at), Some(Duration::from_secs(wait)));
+        // While it is left alone it is not called; at the moment it is.
+        let wanted = [stranger.to_string()];
+        let just_before = at + Duration::from_secs(wait - 1);
+        assert!(
+            uplinks
+                .to_open(&wanted, |_| true, |_| false, just_before)
+                .is_empty()
+        );
+        at += Duration::from_secs(wait);
+        assert_eq!(uplinks.to_open(&wanted, |_| true, |_| false, at), wanted);
+    }
+
+    // A connection that lasted: the next early end counts as the first.
+    uplinks.ended(stranger, true, RETRY_AFTER_FAILURE, at);
+    assert_eq!(uplinks.retry_not_until(stranger), None);
+    uplinks.ended_early(stranger, RETRY_AFTER_FAILURE, true, at);
+    assert_eq!(left(&uplinks, at), Some(RETRY_AFTER_FAILURE));
+
+    // A seed is left alone for its own wait each time.
+    let seed = "203.0.113.91:28080";
+    for _ in 0..5 {
+        uplinks.ended_early(seed, RETRY_A_SEED, false, at);
+        assert_eq!(
+            uplinks.retry_not_until(seed),
+            Some(at + RETRY_A_SEED),
+            "a seed was left alone for longer"
+        );
+    }
+}
+
+// A node that sent a block with false work is kept away for ten minutes
+// (`BAD_WORK_KEEPS_AWAY`), and its connection is over at once. The early
+// end does not bring that moment nearer.
+#[test]
+fn an_early_end_does_not_bring_nearer_a_moment_that_is_further_off() {
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    let address = "203.0.113.92:28080";
+    uplinks.keep_away(address, now + Duration::from_secs(600));
+    uplinks.ended_early(address, RETRY_AFTER_FAILURE, true, now);
+    assert_eq!(
+        uplinks.retry_not_until(address),
+        Some(now + Duration::from_secs(600))
+    );
+    // And a nearer one is moved out to the wait.
+    let other = "203.0.113.93:28080";
+    uplinks.keep_away(other, now + Duration::from_secs(5));
+    uplinks.ended_early(other, RETRY_AFTER_FAILURE, true, now);
+    assert_eq!(
+        uplinks.retry_not_until(other),
+        Some(now + RETRY_AFTER_FAILURE)
+    );
+}
+
+// How often an address's connections were over early is kept for two hours
+// after the last of them, and then forgotten, so that this table does not
+// only ever grow either.
+#[test]
+fn how_often_an_address_ended_early_is_forgotten_two_hours_after_the_last_time() {
+    let uplinks = Uplinks::new();
+    let now = Instant::now();
+    let address = "203.0.113.94:28080";
+    let nobody: Vec<String> = Vec::new();
+    uplinks.ended_early(address, RETRY_AFTER_FAILURE, true, now);
+    uplinks.ended_early(address, RETRY_AFTER_FAILURE, true, now);
+    // Two hours on it is still remembered: the third is eight minutes.
+    let two_hours = now + 2 * RETRY_AT_MOST;
+    uplinks.to_open(&nobody, |_| true, |_| false, two_hours);
+    uplinks.ended_early(address, RETRY_AFTER_FAILURE, true, two_hours);
+    assert_eq!(
+        uplinks.retry_not_until(address),
+        Some(two_hours + Duration::from_secs(480))
+    );
+    // A second more than two hours after that, it is forgotten: the next
+    // is two minutes again.
+    let later = two_hours + 2 * RETRY_AT_MOST + Duration::from_secs(1);
+    uplinks.to_open(&nobody, |_| true, |_| false, later);
+    uplinks.ended_early(address, RETRY_AFTER_FAILURE, true, later);
+    assert_eq!(
+        uplinks.retry_not_until(address),
+        Some(later + RETRY_AFTER_FAILURE)
+    );
+}
+
+// The doubling wait is for a far end that showed itself a node of this
+// network. One that could not be called at all, or took the call and never
+// showed itself, is left alone for two minutes each time, however often,
+// as in the Go program (`relayRetryAfterFailure`): most addresses a node is
+// told of are simply not there, and are no attack.
+#[test]
+fn an_address_that_cannot_be_called_is_left_alone_two_minutes_each_time_and_no_longer() {
+    // An address of this machine where nothing listens.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let port = listener.local_addr().expect("its address").port();
+    drop(listener);
+    let mesh = mesh_with(port, &[], None);
+    for time in 1..=3 {
+        mesh.run_uplink(&address, "a-near-node");
+        let until = mesh
+            .uplinks
+            .retry_not_until(&address)
+            .expect("a moment before which it is not called again");
+        let left = until.saturating_duration_since(Instant::now());
+        assert!(
+            left > RETRY_AFTER_FAILURE - Duration::from_secs(5) && left <= RETRY_AFTER_FAILURE,
+            "after {time} calls that failed it is left alone for {left:?}"
+        );
+    }
 }

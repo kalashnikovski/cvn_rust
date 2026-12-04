@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use cvn_core::bitcoin::BITCOIN_ANCHOR_EASIEST_BITS;
 use cvn_net::bitcoin_peers::{
-    BITCOIN_LOOKUP_NAMES, BitcoinFollower, BitcoinPeer, BitcoinSetting, BitcoinSources, Patience,
-    PeerError, TheInternet, bitcoin_message, get_from_explorer, greeting, headers_request,
-    look_up_anchor, read_bitcoin_message,
+    ANCHOR_SOURCES, BITCOIN_LOOKUP_NAMES, BitcoinFollower, BitcoinPeer, BitcoinSetting,
+    BitcoinSources, Patience, PeerError, TheInternet, bitcoin_message, get_from_explorer,
+    get_through, greeting, headers_request, look_up_anchor, read_bitcoin_message,
 };
 
 fn now() -> i64 {
@@ -1000,4 +1000,260 @@ fn an_answer_that_is_not_plainly_done_gives_nothing_though_it_is_no_fault() {
         get_from_explorer(&url, 4096, IN_TIME),
         Some(b"845".to_vec())
     );
+}
+
+// ---------------------------------------------------------------------------
+// Explorers over HTTPS
+// ---------------------------------------------------------------------------
+
+/// A server on this machine that answers every caller in the clear with
+/// "done" and one number, and its port.
+fn a_server_in_the_clear() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let port = listener.local_addr().expect("its address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+            let mut asked = [0u8; 2048];
+            let _ = stream.read(&mut asked);
+            let end = String::from_utf8(vec![13, 10]).expect("a line end");
+            let answer = format!(
+                "HTTP/1.1 200 OK{end}Content-Length: 6{end}Connection: close{end}{end}846123"
+            );
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    port
+}
+
+// Go: `anchorGetUpTo` asks with Go's own HTTP client, which speaks TLS to an
+// `https://` address and holds the far end to a certificate. A server that
+// answers in the clear at such an address has given no certificate at all,
+// and nothing it says is taken. The same server asked at `http://` is
+// answered as before.
+#[test]
+fn an_explorer_at_an_https_address_that_answers_in_the_clear_gives_no_answer() {
+    let port = a_server_in_the_clear();
+    assert_eq!(
+        get_from_explorer(
+            &format!("http://127.0.0.1:{port}/api/blocks/tip/height"),
+            64,
+            IN_TIME
+        ),
+        Some(b"846123".to_vec()),
+        "set-up: the server answers in the clear"
+    );
+    assert_eq!(
+        get_from_explorer(
+            &format!("https://127.0.0.1:{port}/api/blocks/tip/height"),
+            64,
+            IN_TIME
+        ),
+        None,
+        "an answer in the clear was taken at an https address"
+    );
+}
+
+// Every explorer the program names, asked for Bitcoin's height as a waiting
+// node asks it (Go: `anchorTipHeight`), over HTTPS with the system's list
+// of certificate authorities. A node needs two of them to agree, so two
+// must answer. It reaches real explorers over the internet, so it is not
+// run unasked.
+#[test]
+#[ignore = "asks real block explorers over the internet"]
+fn the_explorers_the_program_names_answer_over_https() {
+    let mut answered = Vec::new();
+    for source in ANCHOR_SOURCES {
+        let url = format!("{source}/blocks/tip/height");
+        let height = get_from_explorer(&url, 64, Duration::from_secs(20))
+            .and_then(|answer| String::from_utf8(answer).ok())
+            .and_then(|text| text.parse::<i64>().ok());
+        println!("{source}: {height:?}");
+        if let Some(height) = height {
+            assert!(
+                height > 900_000,
+                "{source} says Bitcoin is at block {height}"
+            );
+            answered.push(source);
+        }
+    }
+    assert!(
+        answered.len() >= 2,
+        "only {answered:?} answered, and a node needs two explorers to agree"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Proxies, and being sent elsewhere
+// ---------------------------------------------------------------------------
+
+fn line_end() -> String {
+    String::from_utf8(vec![13, 10]).expect("a line end")
+}
+
+/// Plays a proxy on this machine: it keeps the first line of whatever each
+/// caller sends, and answers "done" with one number to a caller that asks
+/// as a web proxy is asked. It gives its address and what it was sent.
+fn a_proxy() -> (String, Arc<Mutex<Vec<Vec<u8>>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&sent);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            // What a caller sends may come in pieces: it is read until a
+            // blank line, or until nothing more comes for a moment.
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+            let blank_line = [13u8, 10, 13, 10];
+            let mut asked = Vec::new();
+            let mut piece = [0u8; 2048];
+            while !asked.ends_with(&blank_line) {
+                match stream.read(&mut piece) {
+                    Ok(count) if count > 0 => asked.extend_from_slice(&piece[..count]),
+                    _ => break,
+                }
+            }
+            kept.lock().unwrap().push(asked.clone());
+            if asked.starts_with(b"GET ") {
+                let end = line_end();
+                let answer = format!(
+                    "HTTP/1.1 200 OK{end}Content-Length: 6{end}Connection: close{end}{end}846123"
+                );
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        }
+    });
+    (address, sent)
+}
+
+// An address asked through a web proxy is asked of the proxy and never
+// called straight. The proxy is asked for a tunnel to the address
+// (`CONNECT host:port`), which is how Go's client asks for an `https://`
+// address, and every explorer is one. (For a plain `http://` address Go's
+// client asks the proxy for the page itself; this library asks for a tunnel
+// there too. Nothing in the program asks an `http://` address through a
+// proxy.) The address here is one set aside for examples: it is only named
+// to the proxy, which gives no tunnel, so there is no answer.
+#[test]
+fn an_address_asked_through_a_web_proxy_is_asked_of_the_proxy_and_not_called_straight() {
+    let (proxy, sent) = a_proxy();
+    let answer = get_through(
+        "https://203.0.113.9/api/blocks/tip/height",
+        64,
+        IN_TIME,
+        Some(&format!("http://{proxy}")),
+    );
+    assert_eq!(
+        answer, None,
+        "an answer came though the proxy gave no tunnel"
+    );
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1, "the proxy was asked {} times", sent.len());
+    let first = String::from_utf8_lossy(&sent[0]);
+    assert!(
+        first.starts_with("CONNECT 203.0.113.9:443 HTTP/1.1"),
+        "the proxy was sent {first:?}"
+    );
+}
+
+// Go: a proxy written `socks5://` is spoken to as a SOCKS proxy. Its first
+// byte is 5, the version, and the address asked for is never called
+// straight. The proxy here hangs up after the greeting, so there is no
+// answer: the point is that the caller went to the proxy and nowhere else.
+#[test]
+fn an_address_asked_through_a_socks_proxy_is_never_called_straight() {
+    let (proxy, sent) = a_proxy();
+    // What would answer if it were called straight.
+    let straight = serve_answer("200 OK", b"846123");
+    assert_eq!(
+        get_through(&straight, 64, IN_TIME, None),
+        Some(b"846123".to_vec()),
+        "set-up: the server answers when called straight"
+    );
+    let answer = get_through(&straight, 64, IN_TIME, Some(&format!("socks5://{proxy}")));
+    assert_eq!(answer, None, "an answer came though the proxy gave none");
+    let sent = sent.lock().unwrap();
+    assert_eq!(sent.len(), 1, "the proxy was called {} times", sent.len());
+    assert_eq!(
+        sent[0].first(),
+        Some(&5),
+        "the proxy was sent {:?}",
+        sent[0]
+    );
+}
+
+// A proxy the program cannot speak to gives no answer, and the address is
+// not called straight: an owner who named a proxy would rather have no
+// answer than be asked for without it.
+#[test]
+fn a_proxy_that_cannot_be_used_gives_no_answer_and_nothing_is_called_straight() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    let url = serve_http(move |stream| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let end = line_end();
+        let _ = stream.write_all(
+            format!("HTTP/1.1 200 OK{end}Content-Length: 1{end}Connection: close{end}{end}7")
+                .as_bytes(),
+        );
+    });
+    assert_eq!(
+        get_through(&url, 64, IN_TIME, Some("ftp://proxy.example:21")),
+        None
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "the address was called");
+    assert_eq!(get_through(&url, 64, IN_TIME, None), Some(b"7".to_vec()));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+// Go: `http.Client` with no `CheckRedirect` stops after ten requests: the
+// address and nine it was sent on to. A server that always sends the caller
+// on is asked ten times, and there is no answer.
+#[test]
+fn a_server_that_always_sends_the_caller_on_is_asked_ten_times_and_gives_no_answer() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    let url = serve_http(move |stream| {
+        let nth = counted.fetch_add(1, Ordering::SeqCst);
+        let end = line_end();
+        let _ = stream.write_all(
+            format!(
+                "HTTP/1.1 302 Found{end}Location: /again/{nth}{end}Content-Length: 0{end}Connection: close{end}{end}"
+            )
+            .as_bytes(),
+        );
+    });
+    assert_eq!(get_through(&url, 64, Duration::from_secs(5), None), None);
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        10,
+        "how often the server was asked"
+    );
+}
+
+// And one that sends the caller on once is followed, as Go's client
+// follows it.
+#[test]
+fn a_server_that_sends_the_caller_on_once_is_followed() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    let url = serve_http(move |stream| {
+        let nth = counted.fetch_add(1, Ordering::SeqCst);
+        let end = line_end();
+        let answer = if nth == 0 {
+            format!(
+                "HTTP/1.1 301 Moved Permanently{end}Location: /elsewhere{end}Content-Length: 0{end}Connection: close{end}{end}"
+            )
+        } else {
+            format!("HTTP/1.1 200 OK{end}Content-Length: 6{end}Connection: close{end}{end}846123")
+        };
+        let _ = stream.write_all(answer.as_bytes());
+    });
+    assert_eq!(
+        get_through(&url, 64, IN_TIME, None),
+        Some(b"846123".to_vec())
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
 }

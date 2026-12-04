@@ -15,7 +15,7 @@
 //! chain. The table of who is called and when is handed the moment; the
 //! connections wait in real time.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -56,6 +56,17 @@ pub const CANDIDATE_KEPT_FOR: Duration = Duration::from_secs(600);
 pub const UPLINKS_LOOKED_AT_EVERY: Duration = Duration::from_secs(10);
 /// How long opening one may take.
 pub const CALL_TO_OPEN_WITHIN: Duration = Duration::from_secs(3);
+/// How long a connection must have lasted for its far end to be called
+/// again at once when it ends. A node that is there stays connected for
+/// hours; one whose connection is over sooner is left alone for a while.
+pub const UPLINK_PROVED_AFTER: Duration = Duration::from_secs(120);
+/// The longest an address is left alone after connections that were over
+/// early, one after another.
+pub const RETRY_AT_MOST: Duration = Duration::from_secs(3600);
+/// How long an address that turned out to be this node itself is not
+/// called. After that it is tried once more, and noted again if it still
+/// is. (The Go program never forgets one.)
+pub const SELF_REMEMBERED_FOR: Duration = Duration::from_secs(3600);
 /// How long a node that sent a block with false work is not called again:
 /// as long as it is shut out.
 pub const BAD_WORK_KEEPS_AWAY: Duration = Duration::from_secs(600);
@@ -66,8 +77,11 @@ struct Tables {
     open: HashMap<String, bool>,
     /// An address -> the moment before which it is not called again.
     retry_not_until: HashMap<String, Instant>,
-    /// Addresses that turned out to be this node itself.
-    selves: HashSet<String>,
+    /// Addresses that turned out to be this node itself, each with when.
+    selves: HashMap<String, Instant>,
+    /// An address -> how many of its connections in a row were over within
+    /// two minutes, and when the last of them ended.
+    early_ends: HashMap<String, (u32, Instant)>,
     /// Public nodes learned of from other nodes' lists, each with when.
     candidates: HashMap<String, Instant>,
 }
@@ -126,7 +140,7 @@ impl Uplinks {
 
     /// Whether an address turned out to be this node itself.
     pub fn is_self(&self, address: &str) -> bool {
-        self.tables().selves.contains(address)
+        self.tables().selves.contains_key(address)
     }
 
     /// One look at whom to open a connection to. `wanted` is the seeds, the
@@ -154,6 +168,18 @@ impl Uplinks {
         tables
             .candidates
             .retain(|_, learned| now.saturating_duration_since(*learned) <= CANDIDATE_KEPT_FOR);
+        // What has run out is forgotten: a moment that has passed keeps
+        // nobody from being called, and an address that turned out to be
+        // this node is tried again once in a while. (The Go program keeps
+        // both for as long as it runs, and they only ever grow: see
+        // `PORTING.md`, "Changed on purpose".)
+        tables.retry_not_until.retain(|_, until| now < *until);
+        tables
+            .selves
+            .retain(|_, noted| now.saturating_duration_since(*noted) <= SELF_REMEMBERED_FOR);
+        tables
+            .early_ends
+            .retain(|_, (_, last)| now.saturating_duration_since(*last) <= 2 * RETRY_AT_MOST);
         let mut learned: Vec<String> = tables.candidates.keys().cloned().collect();
         learned.sort();
 
@@ -163,7 +189,7 @@ impl Uplinks {
                 continue;
             };
             if address.is_empty()
-                || tables.selves.contains(address)
+                || tables.selves.contains_key(address)
                 || tables.open.contains_key(address)
             {
                 continue;
@@ -196,16 +222,75 @@ impl Uplinks {
     pub fn ended(&self, address: &str, ever_connected: bool, wait: Duration, now: Instant) {
         let mut tables = self.tables();
         tables.open.remove(address);
-        if !ever_connected {
+        if ever_connected {
+            // A connection that lasted: what went before is forgotten.
+            tables.early_ends.remove(address);
+        } else {
             tables
                 .retry_not_until
                 .insert(address.to_string(), now + wait);
         }
     }
 
+    /// A connection whose far end showed itself a node of this network was
+    /// over within [`UPLINK_PROVED_AFTER`]. The address is left alone for
+    /// `wait`; with `doubles`, for twice as long each time this happens
+    /// again with no lasting connection between, up to [`RETRY_AT_MOST`].
+    /// A moment further off that is noted already is kept: a node kept
+    /// away for false work is kept away as long as it was.
+    pub fn ended_early(&self, address: &str, wait: Duration, doubles: bool, now: Instant) {
+        let mut tables = self.tables();
+        tables.open.remove(address);
+        let ends = tables
+            .early_ends
+            .entry(address.to_string())
+            .or_insert((0, now));
+        ends.0 = ends.0.saturating_add(1);
+        ends.1 = now;
+        let wait = if doubles {
+            wait.saturating_mul(1 << (ends.0 - 1).min(16))
+                .min(RETRY_AT_MOST)
+        } else {
+            wait
+        };
+        let until = now + wait;
+        let further_off = tables
+            .retry_not_until
+            .get(address)
+            .is_some_and(|noted| *noted > until);
+        if !further_off {
+            tables.retry_not_until.insert(address.to_string(), until);
+        }
+    }
+
     /// The address called was this node's own.
     pub fn note_self(&self, address: &str) {
-        self.tables().selves.insert(address.to_string());
+        self.note_self_at(address, Instant::now());
+    }
+
+    /// The same, at a moment the caller gives. At most
+    /// [`MAX_PEER_MAP_CAPACITY`] are kept: when the table is full, the one
+    /// noted longest ago makes way.
+    pub fn note_self_at(&self, address: &str, now: Instant) {
+        let mut tables = self.tables();
+        if !tables.selves.contains_key(address) && tables.selves.len() >= MAX_PEER_MAP_CAPACITY {
+            let oldest = tables
+                .selves
+                .iter()
+                .min_by_key(|(address, noted)| (**noted, (*address).clone()))
+                .map(|(address, _)| address.clone());
+            if let Some(oldest) = oldest {
+                tables.selves.remove(&oldest);
+            }
+        }
+        tables.selves.insert(address.to_string(), now);
+    }
+
+    /// How many addresses are noted as this node's own, and how many
+    /// moments before which an address is not called again. For tests.
+    pub fn kept(&self) -> (usize, usize) {
+        let tables = self.tables();
+        (tables.selves.len(), tables.retry_not_until.len())
     }
 
     /// The far end of an open connection has said it will push blocks.
@@ -287,12 +372,27 @@ impl<N: Node> Mesh<N> {
     /// outside tests. The address is noted as open by whoever calls this
     /// ([`Uplinks::to_open`]), and is noted as ended here.
     pub fn run_uplink(self: &Arc<Self>, address: &str, announced_id: &str) {
+        let began = Instant::now();
         let (was_live, ever_connected) = self.serve_uplink(address, announced_id);
         // Worked out before the table is touched: it may read the list of
         // nodes this node's owner named.
-        let wait = Uplinks::retry_wait(self.node.is_trusted_address(address));
-        self.uplinks
-            .ended(address, ever_connected, wait, Instant::now());
+        let trusted = self.node.is_trusted_address(address);
+        let wait = Uplinks::retry_wait(trusted);
+        let now = Instant::now();
+        if ever_connected && now.saturating_duration_since(began) < UPLINK_PROVED_AFTER {
+            // The far end showed that it is a node of this network, and
+            // the connection was over within two minutes, however it
+            // ended. It is left alone like a node that could not be
+            // called, and a stranger for twice as long each time this
+            // happens again. (The Go program calls it again within ten
+            // seconds. The key messages are signed with is in the program,
+            // so anyone could hold one of a node's eight connections most
+            // of the time for the price of one message every minute: see
+            // `PORTING.md`, "Changed on purpose".)
+            self.uplinks.ended_early(address, wait, !trusted, now);
+        } else {
+            self.uplinks.ended(address, ever_connected, wait, now);
+        }
         if was_live {
             self.say(Said::FeedClosed {
                 address: address.to_string(),

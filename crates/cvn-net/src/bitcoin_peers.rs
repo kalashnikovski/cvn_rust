@@ -24,9 +24,10 @@
 //! block), the things are handed in here: [`BitcoinSources`] and
 //! [`BitcoinSetting`].
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cvn_core::bitcoin::{
@@ -38,6 +39,7 @@ use cvn_core::hash::{decode_hex, double_sha256, is_lower_hex, lowercase_as_go};
 use cvn_core::json::read_records;
 
 use crate::mesh::locked;
+use crate::proxy::ProxySettings;
 use crate::wire::ReadUntil;
 
 /// Names the Bitcoin project publishes for finding computers on its
@@ -84,6 +86,11 @@ pub const ANCHOR_SOURCES: [&str; 5] = [
 pub const ANCHOR_SOURCES_NEEDED: usize = 2;
 /// How many pages of blocks are asked of the explorers in one round.
 pub const EXPLORER_PAGES_PER_ROUND: usize = 60;
+/// How many pages lower one explorer is asked to look, in one round, for
+/// where its blocks join what the node holds: six pages, sixty blocks.
+/// Bitcoin has never replaced that many. (The Go program looks lower
+/// once.)
+pub const EXPLORER_LOOKS_LOWER: usize = 6;
 /// The most that is read of a small answer from an explorer.
 pub const EXPLORER_SMALL_ANSWER: u64 = 4096;
 /// The most that is read of a page of blocks from an explorer.
@@ -601,6 +608,8 @@ pub struct BitcoinFollower {
     chain: Mutex<BitcoinHeaderChain>,
     reaching: Mutex<Reaching>,
     patience: Patience,
+    /// The height of the block following began from.
+    start_height: i64,
 }
 
 /// The names of what an explorer says about one block, from which its
@@ -656,6 +665,29 @@ pub fn headers_of_page(body: &[u8]) -> Option<Vec<Vec<u8>>> {
     )
 }
 
+/// Puts after a run of headers those of a second run that carry it on: the
+/// first of them that names the last header of the run as the block before
+/// it, and each one after that for as long as it names the one before.
+/// Headers of the second run that are in the first already, or that do not
+/// join it, are left out.
+fn continue_with(run: &mut Vec<Vec<u8>>, more: &[Vec<u8>]) {
+    let names = |header: &[u8], before: &[u8]| {
+        header.len() == 80 && before.len() == 80 && header[4..36] == double_sha256(before)
+    };
+    let Some(last) = run.last() else {
+        return;
+    };
+    let Some(first) = more.iter().position(|header| names(header, last)) else {
+        return;
+    };
+    for header in &more[first..] {
+        match run.last() {
+            Some(last) if names(header, last) => run.push(header.clone()),
+            _ => break,
+        }
+    }
+}
+
 impl BitcoinFollower {
     /// Begins following from the starting block. Nothing when a height
     /// cannot be reached that way: the height is not after the starting
@@ -685,6 +717,7 @@ impl BitcoinFollower {
                 reached: Reached::Nobody,
             }),
             patience,
+            start_height: setting.start_height,
         })
     }
 
@@ -810,26 +843,56 @@ impl BitcoinFollower {
             // The first page asked reaches back over the newest blocks
             // held, so that a replaced block is noticed.
             let mut back = 0i64;
+            // The pages that began above anything held here, kept while
+            // the page below them is asked for, and how often this
+            // explorer has been asked to look lower.
+            let mut above: Option<Vec<Vec<u8>>> = None;
+            let mut looked_lower = 0;
             while pages < EXPLORER_PAGES_PER_ROUND {
                 let ours = self.tip_height();
                 if ours >= their_tip && back == 0 {
                     break;
                 }
                 let top = ours.wrapping_add(10).wrapping_sub(back).min(their_tip);
+                // Nothing below the starting block can join what is held.
+                if back > 0 && top < self.start_height {
+                    break;
+                }
                 pages += 1;
                 let Some(body) =
                     sources.get(&format!("{source}/blocks/{top}"), EXPLORER_PAGE_BYTES)
                 else {
                     break;
                 };
-                let Some(headers) = headers_of_page(&body) else {
+                let Some(mut headers) = headers_of_page(&body) else {
                     break;
                 };
+                // A page asked for after one that began above anything
+                // held is shown together with what was fetched above it. By
+                // itself it reaches no higher than what is held, and a
+                // branch no longer than the one held is not taken: a node
+                // whose newest blocks were replaced would then never move
+                // over. And the looking lower goes on, a page at a time,
+                // until the explorer's blocks join what is held or the
+                // pages of this round are used up. (The Go program looks
+                // lower once and shows that page alone: see `PORTING.md`,
+                // "Changed on purpose".)
+                if let Some(above) = above.take() {
+                    continue_with(&mut headers, &above);
+                }
                 let (added, refused) = locked(&self.chain).offer(&headers, sources.now_unix());
-                if refused == Some(FollowingError::DoNotConnect) && back == 0 {
-                    // The page began above anything held here: look lower
-                    // once.
-                    back = 10;
+                if refused == Some(FollowingError::DoNotConnect) {
+                    // What was fetched begins above anything held here:
+                    // look ten blocks lower. One explorer is asked to do
+                    // so only so often: an explorer whose blocks never join
+                    // would otherwise use up the pages of the whole round,
+                    // and the explorers after it would not be asked.
+                    if looked_lower >= EXPLORER_LOOKS_LOWER {
+                        break;
+                    }
+                    looked_lower += 1;
+                    back = back.wrapping_add(10);
+                    above = Some(headers);
                     continue;
                 }
                 back = 0;
@@ -1043,16 +1106,101 @@ impl BitcoinSources for TheInternet {
     }
 }
 
+/// The system's list of certificate authorities, read once.
+fn system_roots() -> ureq::tls::RootCerts {
+    static ROOTS: OnceLock<ureq::tls::RootCerts> = OnceLock::new();
+    ROOTS
+        .get_or_init(|| {
+            let found = rustls_native_certs::load_native_certs();
+            let certificates: Vec<ureq::tls::Certificate<'static>> = found
+                .certs
+                .iter()
+                .map(|certificate| {
+                    ureq::tls::Certificate::from_der(certificate.as_ref()).to_owned()
+                })
+                .collect();
+            ureq::tls::RootCerts::new_with_certs(&certificates)
+        })
+        .clone()
+}
+
+/// The web client the explorers are asked with, straight or through a
+/// proxy. One is kept for each proxy, so that a connection to an explorer
+/// is used again for the next page, as the Go program's one client uses
+/// it. Nothing when a proxy is named that cannot be used: an owner who
+/// set one would rather have no answer than be asked for straight.
+fn explorer_agent(proxy: Option<&str>) -> Option<ureq::Agent> {
+    static AGENTS: OnceLock<Mutex<HashMap<String, Option<ureq::Agent>>>> = OnceLock::new();
+    let agents = AGENTS.get_or_init(Mutex::default);
+    let mut agents = agents.lock().unwrap_or_else(PoisonError::into_inner);
+    agents
+        .entry(proxy.unwrap_or_default().to_string())
+        .or_insert_with(|| {
+            let through = match proxy {
+                Some(proxy) => Some(ureq::Proxy::new(proxy).ok()?),
+                None => None,
+            };
+            let tls = ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::Rustls)
+                .root_certs(system_roots())
+                .build();
+            Some(
+                ureq::Agent::config_builder()
+                    .http_status_as_error(false)
+                    .tls_config(tls)
+                    // Set by hand in either case: left alone, the library
+                    // would read the environment by rules of its own.
+                    .proxy(through)
+                    // Go's client asks ten times at most: the address and
+                    // nine it was sent on to.
+                    .max_redirects(9)
+                    .build()
+                    .into(),
+            )
+        })
+        .clone()
+}
+
+/// What the environment says about proxies, read once, as Go's client
+/// reads it once.
+fn proxies() -> &'static ProxySettings {
+    static PROXIES: OnceLock<ProxySettings> = OnceLock::new();
+    PROXIES.get_or_init(ProxySettings::from_environment)
+}
+
 /// Fetches an answer of at most `at_most` bytes within the time given, and
 /// takes the blank space off both ends (Go: `anchorGetUpTo`). Nothing
 /// unless the answer is "done".
+///
+/// Every explorer the program names is asked over `https://`. The Go
+/// program uses Go's own TLS and holds an explorer's certificate to the
+/// list of authorities the system keeps. Here the TLS is `rustls`, and the
+/// certificate is held to the same list. Neither program asks whether a
+/// certificate has been withdrawn. An explorer whose certificate does not
+/// hold gives no answer.
+///
+/// A proxy named in the environment is used as Go's client uses it
+/// (`proxy.rs`): `HTTPS_PROXY` for these addresses, a SOCKS proxy included,
+/// and never for this machine itself.
 pub fn get_from_explorer(url: &str, at_most: u64, within: Duration) -> Option<Vec<u8>> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    get_through(url, at_most, within, proxies().proxy_for(url).as_deref())
+}
+
+/// [`get_from_explorer`] with the proxy handed in: nothing for none.
+pub fn get_through(
+    url: &str,
+    at_most: u64,
+    within: Duration,
+    proxy: Option<&str>,
+) -> Option<Vec<u8>> {
+    let agent = explorer_agent(proxy)?;
+    let mut response = agent
+        .get(url)
+        .config()
         .timeout_global(Some(within))
-        .http_status_as_error(false)
         .build()
-        .into();
-    let mut response = agent.get(url).call().ok()?;
+        .call()
+        .ok()?;
     if response.status().as_u16() != 200 {
         return None;
     }

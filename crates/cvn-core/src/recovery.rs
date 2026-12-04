@@ -24,6 +24,9 @@
 //! the file holds, what is checked before the lock is tried, and what each
 //! refusal says.
 
+use aes_gcm::Aes256Gcm;
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+
 use crate::address::address_of_public_key;
 use crate::amount::quoted;
 use crate::hash::{decode_hex, hex_lower, lowercase_as_go, sha256};
@@ -381,4 +384,71 @@ pub fn signing_key_from(
     let key = private_key_bytes(&private_key_hex)?;
     let public_key = public_key_as_go(&key)?;
     Ok((hex_lower(&key), public_key))
+}
+
+// ---------------------------------------------------------------------------
+// The lock itself
+// ---------------------------------------------------------------------------
+
+/// The lock on a saved key as the Go program makes it (`savedKeyCipher`):
+/// PBKDF2 with SHA-256 turns the password and the salt into a key of 32
+/// bytes, in so many rounds, and AES-256 in GCM locks with it under a nonce
+/// of twelve bytes, with the address bound in. What it gives is what was
+/// locked followed by a check of sixteen bytes.
+pub struct PasswordLock;
+
+/// The cipher a password, a salt and a number of rounds make. Fewer rounds
+/// than one are one round, as in Go's library. Nothing for more rounds than
+/// the library counts (a file may ask for at most fifty million).
+fn saved_key_cipher(password: &str, salt: &[u8], rounds: i64) -> Option<Aes256Gcm> {
+    let rounds = u32::try_from(rounds.max(1)).ok()?;
+    let mut lock = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, rounds, &mut lock);
+    Aes256Gcm::new_from_slice(&lock).ok()
+}
+
+impl KeyLock for PasswordLock {
+    fn seal(
+        &self,
+        password: &str,
+        salt: &[u8],
+        rounds: i64,
+        nonce: &[u8],
+        key: &[u8],
+        address: &str,
+    ) -> Option<Vec<u8>> {
+        // The Go program always locks under twelve bytes; its library
+        // stops the program for any other length.
+        let nonce = <[u8; 12]>::try_from(nonce).ok()?;
+        saved_key_cipher(password, salt, rounds)?
+            .encrypt(
+                &nonce.into(),
+                Payload {
+                    msg: key,
+                    aad: address.as_bytes(),
+                },
+            )
+            .ok()
+    }
+
+    fn open(
+        &self,
+        password: &str,
+        salt: &[u8],
+        rounds: i64,
+        nonce: &[u8],
+        locked: &[u8],
+        address: &str,
+    ) -> Option<Vec<u8>> {
+        let nonce = <[u8; 12]>::try_from(nonce).ok()?;
+        saved_key_cipher(password, salt, rounds)?
+            .decrypt(
+                &nonce.into(),
+                Payload {
+                    msg: locked,
+                    aad: address.as_bytes(),
+                },
+            )
+            .ok()
+    }
 }
