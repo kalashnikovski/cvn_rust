@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use cvn_core::block::{block_hash, block_size_bytes, check_block_format};
+use cvn_core::chain::Verdict;
 use cvn_core::difficulty::{hash_meets_difficulty, is_heartbeat_height};
 use cvn_core::json::quoted;
 use cvn_core::network::{Network, PowAlgorithm};
@@ -324,6 +325,49 @@ impl<N: Node> Mesh<N> {
         }
     }
 
+    /// Holds whoever sent a block to what the node made of it (Go:
+    /// `holdSenderToBlock`), and tells the owner what the table says.
+    pub fn hold_sender_to_block(&self, from: &str, height: i64, placed: bool, verdict: Verdict) {
+        let said = locked(&self.standing).hold_sender_to_block(
+            from,
+            height,
+            placed,
+            verdict,
+            Moment::now(),
+        );
+        if let Some(said) = said {
+            self.say(Said::Standing(said));
+        }
+    }
+
+    /// Holds whoever sent a transfer that was not taken to why it was not
+    /// (Go: `holdSenderToTransfer`). `sound_in_itself` makes the checks
+    /// that need nothing but the transfer, and is asked only when the
+    /// answer matters.
+    pub fn hold_sender_to_transfer(
+        &self,
+        from: &str,
+        refusal: &str,
+        sound_in_itself: impl FnOnce() -> bool,
+    ) {
+        // The table asks only when the answer matters, and the Go program
+        // makes the check with nothing held: it works out a hash and checks
+        // a signature, and nobody who asks about an address waits for that.
+        if from.is_empty() || refusal == "already known" {
+            return;
+        }
+        let sound = sound_in_itself();
+        let said = locked(&self.standing).hold_sender_to_transfer(
+            from,
+            Some(refusal),
+            || sound,
+            Moment::now(),
+        );
+        if let Some(said) = said {
+            self.say(Said::Standing(said));
+        }
+    }
+
     /// The address of a node at a host, at this network's port.
     pub fn gossip_address(&self, host: &str) -> String {
         join_host_port(host, &self.net.gossip_port.to_string())
@@ -370,6 +414,22 @@ impl<N: Node> Mesh<N> {
         let mut addresses: Vec<String> = locked(&self.heard).keys().cloned().collect();
         addresses.sort();
         addresses
+    }
+
+    /// The nodes heard from, each with when, in an order drawn afresh each
+    /// time (Go: `ActivePeerMap`, which a pass reads to find the nodes
+    /// heard from lately). A pass asks only so many of them, and the Go
+    /// program reads its table in an order that changes with every
+    /// reading, so that it is not the same few every time.
+    pub fn heard_with_when(&self) -> Vec<(String, Instant)> {
+        let mut heard: Vec<(String, Instant)> = locked(&self.heard)
+            .iter()
+            .map(|(address, when)| (address.clone(), *when))
+            .collect();
+        for last in (1..heard.len()).rev() {
+            heard.swap(last, random_below(last + 1));
+        }
+        heard
     }
 
     /// Forgets every node not heard from for a minute and a half, and says

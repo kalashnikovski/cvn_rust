@@ -311,6 +311,14 @@ fn an_external_miner_finds_a_block() {
             && job.seed_hash == keeper.hash_at(0),
         "first job should be for block 1, keyed by the genesis block: {job:?}"
     );
+    // The server answers the login and only then counts the miner, as the
+    // Go server does, so the count may follow the answer by a moment.
+    let counted_by = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while served.switches.external_miners.load(Ordering::SeqCst) != 1
+        && std::time::Instant::now() < counted_by
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert_eq!(
         served.switches.external_miners.load(Ordering::SeqCst),
         1,

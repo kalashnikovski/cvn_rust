@@ -5,6 +5,7 @@
 //! reads them back.
 
 use std::fmt;
+use std::time::Duration;
 
 const SIREN: char = char::from_u32(0x1f6a8).unwrap();
 const LOOKING: char = char::from_u32(0x1f50e).unwrap();
@@ -21,6 +22,13 @@ const HANDS: char = char::from_u32(0x1f91d).unwrap();
 const ROCKET: char = char::from_u32(0x1f680).unwrap();
 const TICK: char = char::from_u32(0x2705).unwrap();
 const STETHOSCOPE: char = char::from_u32(0x1fa7a).unwrap();
+const ROUND_AGAIN: char = char::from_u32(0x1f504).unwrap();
+const PARCEL: char = char::from_u32(0x1f4e6).unwrap();
+
+/// The first sixteen letters of an identifier (Go: `%.16s`).
+fn short(identifier: &str) -> String {
+    identifier.chars().take(16).collect()
+}
 /// What makes the sign before it a picture.
 const AS_PICTURE: char = char::from_u32(0xfe0f).unwrap();
 
@@ -147,6 +155,39 @@ pub enum Said {
         gateway: String,
         theirs: i64,
         ours: i64,
+    },
+    /// Two blocks stood at one height; the sentence is made in `races`.
+    Race(String),
+    /// A rival of the newest block took its place.
+    TipSwitch {
+        height: i64,
+        adopted: String,
+        local: String,
+    },
+    /// A block this node asked for after an announcement came.
+    AskedBlock {
+        height: i64,
+        /// How long after it was first asked for.
+        after: Duration,
+        outcome: AskedBlockOutcome,
+    },
+}
+
+/// What became of a block that was asked for after an announcement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedBlockOutcome {
+    /// The chain was being changed: the pass fetches it.
+    LeftToThePass,
+    /// It is kept until its parent is in place.
+    KeptForItsParent,
+    /// It is now the newest block. `took` is how long checking and storing
+    /// it took.
+    Placed {
+        bytes: usize,
+        took: Duration,
+    },
+    NotPlaced {
+        bytes: usize,
     },
 }
 
@@ -325,6 +366,43 @@ impl fmt::Display for Said {
                 f,
                 "{STETHOSCOPE} [LAG WATCHDOG] {gateway} holds more total work at height #{theirs} than our chain at #{ours}. Comparing chains."
             ),
+            Said::Race(sentence) => f.write_str(sentence),
+            Said::TipSwitch {
+                height,
+                adopted,
+                local,
+            } => write!(
+                f,
+                "{ROUND_AGAIN} [TIP SWITCH] Height {height}: adopted competing block {} (more work or lower hash) over local {}",
+                short(adopted),
+                short(local)
+            ),
+            Said::AskedBlock {
+                height,
+                after,
+                outcome,
+            } => {
+                let after = after.as_secs_f64();
+                match outcome {
+                    AskedBlockOutcome::LeftToThePass => write!(
+                        f,
+                        "{PARCEL} [RELAY] Block #{height} arrived {after:.1} seconds after it was asked for. The chain is being changed, so the pass will fetch it."
+                    ),
+                    AskedBlockOutcome::KeptForItsParent => write!(
+                        f,
+                        "{PARCEL} [RELAY] Block #{height} arrived {after:.1} seconds after it was asked for. It is kept until its parent is in place."
+                    ),
+                    AskedBlockOutcome::Placed { bytes, took } => write!(
+                        f,
+                        "{PARCEL} [RELAY] Block #{height} ({bytes} bytes) arrived {after:.1} seconds after it was asked for. Checking and storing it took {:.1} seconds.",
+                        took.as_secs_f64()
+                    ),
+                    AskedBlockOutcome::NotPlaced { bytes } => write!(
+                        f,
+                        "{PARCEL} [RELAY] Block #{height} ({bytes} bytes) arrived {after:.1} seconds after it was asked for. It was not placed on top of the chain."
+                    ),
+                }
+            }
         }
     }
 }

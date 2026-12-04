@@ -607,7 +607,10 @@ Not the same, and why:
 - **In which order nodes of one kind are asked**, where the Go program
   takes them as its tables give them. It changes which is asked first; it
   does not change which is chosen, unless two claim the very same work
-  and answer in the very same time.
+  and answer in the very same time. One kind is not left to that: of the
+  nodes that have merely been heard from, only sixteen are asked in a
+  pass, and which sixteen is drawn afresh each time, as the Go program's
+  table gives them in an order that changes with every reading.
 - **An answer that sends the node elsewhere is not followed.** The Go
   program's library follows such an answer, up to ten times. No Go node
   sends one. The Rust code takes it for no answer.
@@ -1131,6 +1134,66 @@ Not the same, and why:
   link's number where the Go program writes its name. It is only the
   name the limits keep for such an address.
 - **What the owner is told is handed to the caller.**
+
+## What a node makes of what another node sends must match
+
+A block or a transfer that another node sends has passed networking's
+first look. What the node then does with it decides which block every
+node ends up on when two are found at once, and who is shut out for what
+they sent.
+
+The same as the Go program, answer for answer:
+
+- **A block on the newest block** is checked in full and stored. Its
+  sender has a good record for a day if it was placed, and is refused if
+  the block breaks a rule; a block dated ahead of this node's clock, or
+  one this node could not check because of its own file, is held against
+  nobody. A seed, or a node the owner named, is never refused: the owner
+  is told instead.
+- **A rival of the newest block**, at the same height on the same parent.
+  More work wins, then the lower identifier. One that loses is dropped
+  and the height counted as a race. One that wins is checked in full and
+  stored in the newest block's place, the height is counted, and the
+  owner is told of the switch.
+- **A block that fits nowhere**: at the newest height on another parent,
+  one above the newest on another parent, or two or more above. A pass is
+  asked for, at most once in thirty seconds. A block below the newest,
+  the newest block itself, and a block at height nought or below are
+  left alone.
+- **While a pass is changing the chain** nothing is placed. The block is
+  noted as missed, and the pass that follows fetches it.
+- **A block that overtook its parent** is kept, if the parent was asked
+  for a moment ago: two for one parent and 64 in all, for at most eight
+  seconds from when the parent was asked for, and placed in the ordinary
+  way when the parent is held or the wait is over.
+- **Whether a block carries bad work**, which networking asks before it
+  lets a block in: only for a block on the newest block or beside it,
+  only when the difficulty asked of it can be said for certain, and never
+  while the chain is being changed. A proof that could not be checked is
+  not a false proof.
+- **A transfer** is checked in full. One that is taken is passed on. One
+  that is refused is held against its sender only if it is not sound in
+  itself; "already known" is held against nobody.
+- **A block that was stored is passed on** by the store, unless the chain
+  is being changed or the block holds no transaction.
+- **The sentences** the owner is told of a race, of a switch, and of a
+  block that was asked for after an announcement.
+
+Not the same, and why:
+
+- **The lines the Go program prints when the rules refuse a block**
+  ("CONSENSUS REJECTION") are not said by the Rust code. What is printed
+  may differ.
+- **A machine that will not start one more thread.** The Rust code then
+  does the work at once on the thread that asked, which the Go program
+  never has to: the wait for a parent then holds that thread for up to
+  eight seconds.
+- **On networks where relief is not inherited**, the Go program remembers
+  difficulties it has worked out and the Rust code works them out afresh
+  (see the row of `heartbeat_difficulty.go` in `PORTING.md`). On a node
+  whose file has lost a block in a run of late blocks the Go program can
+  therefore still say a proof is false where the Rust code holds nothing
+  against anyone.
 
 ## What the wallet makes of a key must match
 
@@ -1681,6 +1744,47 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     hex is taken as written. And `null` or `{}` in place of a request
     is answered "unknown method".
 
+85. A rival of the newest block that loses by the rule of rivals is
+    counted as a race and dropped without being checked in full. If it
+    breaks a rule, its sender is not refused for it.
+86. A sound block from an address that is refused at the moment is
+    placed all the same, and earns the address no good record.
+87. A block placed on the newest block is asked to be passed on twice,
+    once by the store and once by the placing, and networking does it
+    once. A rival that takes the newest block's place is passed on by
+    the store alone.
+88. What is left for a block that fits nowhere (`ProcessIncomingNetworkBlock`)
+    reads the newest block twice and uses the second. While a pass runs
+    it drops the block without noting it as missed, where the placing
+    before it notes it. Its last lines, which place a block on the newest
+    block, are never reached from the placing.
+89. If the newest block changes between the placing's look at it and the
+    check with the chain held still, the block is dropped: not judged,
+    not noted as missed, and no pass is asked for. The same holds for a
+    rival whose newest block changed meanwhile.
+90. An announced block is marked as arrived, so that nobody else is asked
+    for it, before it is known whether it can be placed. The sentence
+    about it is said only the first time it comes, and a block kept for
+    its parent gets no sentence saying how it ended.
+91. "Checking and storing it took" is said of a block that was asked for
+    whenever the newest block is that block afterwards, whoever placed
+    it.
+92. A parent counts as held when the chain is at or above the block's
+    height, on whatever branch. And a block kept for its parent is placed
+    when its wait is over even if the chain has gone another way.
+93. A transfer that is refused has the check of itself made a second
+    time, to decide whether its sender is at fault.
+94. An address that is refused goes on being counted for what it sends,
+    and its points begin again. A seed's transfers that are not sound in
+    themselves are counted too, and the owner is told at every ten
+    points, with no ten minutes between, where the sentence for a block
+    that breaks a rule is said once in a while.
+
+Numbers 85 to 94 were found while porting what a node makes of a block or
+a transfer from another node, by asking the Go program and by a
+reviewer's reading. 85, 86, 87, 90 and 94 are in `arrivals.json`; the
+others are done the same way in the Rust code. All ten are kept.
+
 Numbers 82 to 84 were found while porting the work server, by asking the
 Go program, and are in `work.json`. All three are kept.
 
@@ -1792,6 +1896,7 @@ where it came from, and `answers` holds the cases.
 | `anchor_wait.json` | Waiting for the anchor: 15 scripts of 40 phases, with what a waiting node printed in each and how its network stood when the wait was over, 11 looks of the watch afterwards, and 28 anchors settled before a node starts, from the command line and from the file | 79 answers |
 | `miner.json` | What a miner decides before it tries a nonce: 117 moments a halving for a late block begins, 11 waits for the clock, 1,800 choices of whether to hold back, 576 states of the miner's window, 8 averages, 13 steps of a hold set and lifted with what the owner was told, and four scripts on small chains with 20 blocks a miner built and 238 dates it gave them | 2,783 answers |
 | `work.json` | The work server: 13 conversations of 276 steps with a Go node on a chain that mines with RandomX, with every line it sent (the mining blob written as `<blob>`), whether it hung up, the miners connected, the node's height and what the owner was told after each step; and 552 calls to the limits on connections and on answers without the work | 760 answers compared (one conversation is not yet played) |
+| `arrivals.json` | A block or a transfer from another node: 36 scripts of 91 steps on small chains, two of them on a chain that mines with RandomX, with the newest block, who is refused and who has a good record, the races counted, whether a pass was asked for or a block noted as missed, what was passed on, what is kept for a parent and what the owner was told after each step; and 57 answers to whether a block carries bad work | 1,547 answers |
 | `recovery.json` | Recovery words and the saved key: 92 keys, 2,362 sets of words, 717 things a person may type with and without a key saved, 36 keys saved, 31 files written and 129 read, with what the Go program made of each | about 3,300 answers |
 | `sync.json` | Whom a node catches up from, and how it asks: the nodes an owner names, the blocks a node sends in one answer, how much of its own chain a node may replace, sources set aside and remembered, the nodes a pass may ask in their order, which is chosen, where two chains part, the seeds that hold a block, and what a node makes of 66 answers another node gives over HTTP | 1,446 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
@@ -2009,6 +2114,15 @@ The answers about recovery words and the saved key (about ten seconds):
 That tool is `node\answer_key_recovery_test.go`. It uses keys made up for
 it and a saved-key file in a folder of its own; it reads no real wallet.
 
+The answers about a block or a transfer from another node (about a
+minute):
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheArrivalAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_arrive_test.go`. It gives the node nobody
+to catch up from, and talks to nothing but this machine.
+
 The answers about the work server (about a minute):
 
     CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
@@ -2097,9 +2211,10 @@ Each needs cases before the part of the Rust program that does it is trusted.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
 - The wallet: recovery words, the saved key, backups.
-- What becomes of a block that arrives from another node beyond being
-  placed on the newest block: a rival of the newest block, a block kept
-  for its parent, and what its sender is held to.
+- Of a block that arrives from another node: the wait for a parent that
+  never comes (eight seconds), what is done when a pass begins between
+  two lines, and a rival found sound that the disk then refuses. The
+  first is tried by a test worked out by hand; the other two by none.
 - A node that is remembered or forgotten because of what came down a
   connection it opened. The Go tool's connections are all to this
   machine, and a node never remembers its own machine. It is tried by
@@ -2155,6 +2270,9 @@ against them is in `PORTING.md`.
   byte.
 - `recovery.json` was written twice from the same code, at the Go commit
   named in it, and the two files are the same byte for byte.
+- `arrivals.json` was written twice from the same code, at the Go commit
+  named in it, and the two files are the same byte for byte. Every
+  duration in a sentence is written as `<seconds>`.
 - `work.json` was written twice from the same code, at the Go commit
   named in it, and the two files are the same byte for byte.
 - `miner.json` was written twice from the same code, at the Go commit

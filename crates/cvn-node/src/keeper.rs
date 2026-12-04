@@ -20,7 +20,9 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockWriteGuard};
+use std::sync::{
+    Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use cvn_core::chain::{StoreError, Verdict};
@@ -233,6 +235,14 @@ impl Keeper {
         self.still.write().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Waits until nothing is adding or removing blocks, and keeps it so
+    /// until what this gives is let go. Others may read meanwhile (Go:
+    /// `StateMutex.RLock`). Whoever holds it must not ask for the chain to
+    /// be held still.
+    pub(crate) fn read_still(&self) -> RwLockReadGuard<'_, ()> {
+        self.still.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Reads the file with whatever `read` asks of it. For the parts of a
     /// node that only look, and for tests.
     pub fn with_chain<A>(&self, read: impl FnOnce(&StoredChain) -> A) -> A {
@@ -250,6 +260,13 @@ impl Keeper {
     /// `GetLatestBlockInternal`).
     pub fn tip(&self) -> Block {
         self.reading().tip().unwrap_or_default()
+    }
+
+    /// The height and identifier of the newest block, without reading the
+    /// block itself where the small record of total work names it (Go:
+    /// `latestTipID`).
+    pub fn tip_id(&self) -> (i64, String) {
+        self.reading().tip_id()
     }
 
     /// The newest block, read while nothing is changing the chain (Go:

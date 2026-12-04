@@ -22,8 +22,9 @@ use std::path::Path;
 
 use cvn_core::chain::{
     StoreError, Verdict, balances_of, candidate_proof_valid, coin_before_newest_on,
-    coin_set_digest_of, holds_block, judge_block, measure_branch, next_difficulty_from,
-    next_difficulty_on, plan_roll_back, plan_store, set_aside_of,
+    coin_set_digest_of, difficulty_asked_of, holds_block, judge_block, measure_branch,
+    next_difficulty_from, next_difficulty_on, plan_roll_back, plan_store, set_aside_of,
+    work_is_false, work_is_false_under,
 };
 use cvn_core::network::Network;
 use cvn_core::pow::RandomX;
@@ -31,8 +32,8 @@ use cvn_core::records::{
     Change, Damage, Records, SweptCoin, Unreadable, coin_from_json, coin_json,
     coins_held_against_issued, first_coin, height_from_key, height_key, issued_through,
     spent_from_json, spent_json, swept_coins, swept_from_json, swept_json, vault_from_json,
-    vault_json, vault_units_after, work_from_blocks, work_from_json, work_json,
-    work_through_checked,
+    vault_json, vault_units_after, work_from_blocks, work_from_json, work_hash_from_json,
+    work_json, work_through_checked,
 };
 use cvn_core::transfer::{Coin, SpentCoin};
 use cvn_core::wire::{Block, decode_stored_block};
@@ -715,6 +716,52 @@ impl StoredChain {
     pub fn next_difficulty_after(&self, tip: &Block, timestamp: i64) -> Option<i64> {
         let tables = self.reading().ok()?;
         Some(next_difficulty_from(&self.network, &tables, tip, timestamp))
+    }
+
+    /// The difficulty asked of a block that claims to stand on the newest
+    /// block, or beside it on the same parent, where the file can say it
+    /// for certain (see `cvn_core::chain::difficulty_asked_of`). Whoever
+    /// asks holds the chain still.
+    pub fn difficulty_asked_of(&self, block: &Block) -> Option<i64> {
+        let tables = self.reading().ok()?;
+        difficulty_asked_of(&self.network, &tables, self.height(), block)
+    }
+
+    /// Whether a block of which the difficulty `expected` is asked is
+    /// certainly one no honest node could pass on (see
+    /// `cvn_core::chain::work_is_false`). A file that cannot be read has
+    /// no key block to check a RandomX proof with, and a proof that could
+    /// not be checked is not a false one; what needs no key block is
+    /// judged all the same.
+    pub fn work_is_false(&self, block: &Block, expected: i64, engine: &dyn RandomX) -> bool {
+        match self.reading() {
+            Ok(tables) => work_is_false(&self.network, &tables, block, expected, engine),
+            Err(_) => work_is_false_under(&self.network, block, expected, "", engine),
+        }
+    }
+
+    /// The height and identifier of the newest block, read from the small
+    /// record of total work that is written with every block, and from the
+    /// block itself only where that record is not there or names nothing
+    /// (Go: `latestTipID`). Reading and decoding a whole block takes
+    /// milliseconds for a full one, and this is asked many times a second.
+    pub fn tip_id(&self) -> (i64, String) {
+        let height = self.height();
+        let named = self
+            .reading()
+            .ok()
+            .and_then(|tables| {
+                kept(&tables.work, height_key(height).as_bytes())
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|raw| work_hash_from_json(&raw))
+            .unwrap_or_default();
+        if named.is_empty() {
+            let tip = self.tip().unwrap_or_default();
+            return (tip.height, tip.hash);
+        }
+        (height, named)
     }
 
     /// Checks a block against every rule and says why it failed, if it did.

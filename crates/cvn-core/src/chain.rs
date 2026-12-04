@@ -184,6 +184,91 @@ pub fn next_difficulty_from<R: Records + ?Sized>(
     network.next_difficulty(&History(records), &BlockSummary::from(tip), timestamp)
 }
 
+/// The difficulty asked of a block that claims to stand on the newest
+/// block, or beside it on the same parent, where this chain can say it for
+/// certain (Go: the middle of `blockCarriesBadWork`, which is read with the
+/// chain held still). Nothing for a block that does neither. Nothing either
+/// where the block's difficulty is not the one worked out and a block the
+/// rule reads was not there to be read: the figure is then no reason to
+/// call anybody's block bad.
+pub fn difficulty_asked_of<R: Records + ?Sized>(
+    network: &Network,
+    records: &R,
+    tip_height: i64,
+    block: &Block,
+) -> Option<i64> {
+    let tip = held_block(records, tip_height)?;
+    if tip.hash.is_empty() {
+        return None;
+    }
+    // The block this one builds on, if it is held: the newest block, or
+    // the newest block's parent when the block is a rival of the newest.
+    let parent = if block.height == tip.height.wrapping_add(1) && block.prev_hash == tip.hash {
+        tip
+    } else if block.height == tip.height
+        && block.prev_hash == tip.prev_hash
+        && block.hash != tip.hash
+        && tip.height > 0
+    {
+        // A block that cannot be read is an empty one to the Go program,
+        // and its empty identifier is compared like any other.
+        let parent =
+            held_block(records, tip.height - 1).unwrap_or_else(|| Cow::Owned(Block::default()));
+        if parent.hash != block.prev_hash {
+            return None;
+        }
+        parent
+    } else {
+        return None;
+    };
+    let history = History(records);
+    let summary = BlockSummary::from(&*parent);
+    let expected = network.next_difficulty(&history, &summary, block.timestamp);
+    (block.difficulty == expected || network.difficulty_records_readable(&history, &summary))
+        .then_some(expected)
+}
+
+/// Whether a block of which the difficulty `expected` is asked is certainly
+/// one no honest node could pass on: it claims another difficulty, its
+/// identifier is not its own, or its proof of work does not meet the
+/// difficulty (Go: the end of `blockCarriesBadWork`). A proof that could
+/// not be checked here, for want of the key block or of an engine, is not a
+/// false proof.
+pub fn work_is_false<R: Records + ?Sized>(
+    network: &Network,
+    records: &R,
+    block: &Block,
+    expected: i64,
+    engine: &dyn RandomX,
+) -> bool {
+    work_is_false_under(
+        network,
+        block,
+        expected,
+        &key_block_hash(network, records, block.height),
+        engine,
+    )
+}
+
+/// [`work_is_false`] with the identifier of the key block handed in. It is
+/// empty where the chain does not hold that block, or cannot be read at
+/// all: a RandomX proof is then not checked, and what needs no key is
+/// judged all the same (the fast hash, a nonce out of range, a difficulty
+/// below the least allowed).
+pub fn work_is_false_under(
+    network: &Network,
+    block: &Block,
+    expected: i64,
+    key_block_hash: &str,
+    engine: &dyn RandomX,
+) -> bool {
+    if block.difficulty != expected || block.hash != block_hash(network, block) {
+        return true;
+    }
+    let proof = judge_proof(network, block, expected, key_block_hash, engine);
+    proof.checked && !proof.valid
+}
+
 /// A coin as a block check sees it, noting in `damaged` a coin that is kept
 /// and cannot be read, or is kept with an amount no coin can have. What is
 /// answered about each coin is the same with or without the note: a coin

@@ -10,10 +10,12 @@
 //! rules would not accept, and none is refused that they would not refuse.
 
 pub mod anchor_wait;
+pub mod arrivals;
 pub mod balances;
 pub mod built_in_miner;
 pub mod download;
 pub mod genesis_watch;
+pub mod joined;
 pub mod keeper;
 pub mod miner;
 pub mod own_damage;

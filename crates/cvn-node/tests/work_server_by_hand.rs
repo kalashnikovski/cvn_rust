@@ -451,7 +451,12 @@ fn a_login_sent_without_its_newline_is_answered_when_the_time_for_reading_runs_o
         waited < Duration::from_secs(2),
         "answered only after {waited:?}"
     );
-    assert_eq!(served.miners(), 1);
+    // The server answers the login and only then counts the miner, as the
+    // Go server does, so the count may follow the answer by a moment.
+    assert!(
+        until(|| served.miners() == 1, Duration::from_secs(2)),
+        "the miner that logged in was not counted"
+    );
     // The connection stays open: it is under the ten-minute limit now.
     let again = miner.keepalive();
     assert_eq!(again.status(), Some("KEEPALIVED"));
@@ -508,7 +513,12 @@ fn a_miner_that_has_logged_in_is_not_hung_up_on_when_the_time_for_logging_in_is_
     std::thread::sleep(Duration::from_millis(600));
     let reply = miner.keepalive();
     assert_eq!(reply.status(), Some("KEEPALIVED"));
-    assert_eq!(served.miners(), 1);
+    // The server answers the login and only then counts the miner, as the
+    // Go server does, so the count may follow the answer by a moment.
+    assert!(
+        until(|| served.miners() == 1, Duration::from_secs(2)),
+        "the miner that logged in was not counted"
+    );
 }
 
 // ---------------------------------------------------------------------------

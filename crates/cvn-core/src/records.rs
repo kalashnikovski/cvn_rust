@@ -511,9 +511,9 @@ pub fn work_json(block_hash: &str, work: u128) -> String {
     out
 }
 
-/// The identifier a record of total work was written for, and the total, if
-/// the record can be read.
-pub fn work_from_json(raw: &[u8]) -> Option<(String, u128)> {
+/// The two texts of a record of total work, the identifier and the total,
+/// if the record can be read as one.
+fn work_texts(raw: &[u8]) -> Option<(String, String)> {
     let (mut hash, mut work) = (String::new(), String::new());
     let mut reader = Reader::new(raw).ok()?;
     json::read_object(&mut reader, "work", |reader, name| {
@@ -526,6 +526,20 @@ pub fn work_from_json(raw: &[u8]) -> Option<(String, u128)> {
         }
     })
     .ok()?;
+    Some((hash, work))
+}
+
+/// The identifier a record of total work was written for, whatever its
+/// total says, if the record can be read as one (Go: `latestTipID` reads
+/// `entry.Hash` and looks no further).
+pub fn work_hash_from_json(raw: &[u8]) -> Option<String> {
+    work_texts(raw).map(|(hash, _)| hash)
+}
+
+/// The identifier a record of total work was written for, and the total, if
+/// the record can be read.
+pub fn work_from_json(raw: &[u8]) -> Option<(String, u128)> {
+    let (hash, work) = work_texts(raw)?;
     let digits = work.strip_prefix('+').unwrap_or(&work);
     if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
         return None;
