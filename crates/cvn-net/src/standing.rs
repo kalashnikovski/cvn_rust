@@ -702,7 +702,7 @@ pub(crate) fn records_text(records: &[(&str, i64)], moment_name: &str) -> String
 
 /// Writes a file beside itself first and then puts it in place, so that a
 /// crash never leaves half a file. Reports whether it could.
-pub(crate) fn write_whole(path: &str, text: &str) -> bool {
+pub fn write_whole(path: &str, text: &str) -> bool {
     let temporary = format!("{path}.tmp");
     if std::fs::write(&temporary, text).is_err() {
         return false;

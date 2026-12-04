@@ -373,7 +373,22 @@ impl<N: Node> Mesh<N> {
     /// ([`Uplinks::to_open`]), and is noted as ended here.
     pub fn run_uplink(self: &Arc<Self>, address: &str, announced_id: &str) {
         let began = Instant::now();
-        let (was_live, ever_connected) = self.serve_uplink(address, announced_id);
+        // A connection whose serving came to a sudden end, by a fault in
+        // this program, is noted as ended like any other: its address
+        // would otherwise count as open for as long as the node runs, and
+        // never be called again.
+        let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.serve_uplink(address, announced_id)
+        }));
+        // A fault while the connection is read comes back with what the
+        // connection had learned by then, so that the address is treated
+        // as it would have been had the connection ended some other way
+        // at that moment. (In the program itself a fault ends the program,
+        // as it ends the Go program: `cvn_miner`, `main.rs`.)
+        let (was_live, ever_connected, fault) = match served {
+            Ok(learned) => learned,
+            Err(fault) => (false, false, Some(fault)),
+        };
         // Worked out before the table is touched: it may read the list of
         // nodes this node's owner named.
         let trusted = self.node.is_trusted_address(address);
@@ -398,16 +413,25 @@ impl<N: Node> Mesh<N> {
                 address: address.to_string(),
             });
         }
+        if let Some(fault) = fault {
+            std::panic::resume_unwind(fault);
+        }
     }
 
     /// The connection itself. It says whether the far end ever said it
     /// would push blocks, and whether it ever showed that it is a node of
-    /// this network.
-    fn serve_uplink(self: &Arc<Self>, address: &str, announced_id: &str) -> (bool, bool) {
+    /// this network. If the reading of it ended by a fault in this
+    /// program, the fault is the third answer, for the caller to pass on
+    /// once it has noted the first two.
+    fn serve_uplink(
+        self: &Arc<Self>,
+        address: &str,
+        announced_id: &str,
+    ) -> (bool, bool, Option<Box<dyn std::any::Any + Send>>) {
         let mut was_live = false;
         let mut ever_connected = false;
         let Some(line) = self.dial(address, CALL_TO_OPEN_WITHIN) else {
-            return (was_live, ever_connected);
+            return (was_live, ever_connected, None);
         };
 
         // This connection also carries this node's own blocks and transfers
@@ -461,160 +485,167 @@ impl<N: Node> Mesh<N> {
         };
         let mut held = 0i64;
 
-        loop {
-            room.give(held);
-            held = 0;
-            let mut stream = line.read_within(UPLINK_READ_TIMEOUT);
-            let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
-                Ok(frame) => frame,
-                // A large message that found no room is let go, and the
-                // connection is kept.
-                Err(FrameError::NoRoom) => continue,
-                Err(_) => break,
-            };
-            held = frame.held;
-            if !self.key.verifies(&frame.payload, &frame.signature) {
-                break;
-            }
-            // Only now has the far end shown that it is a node of this
-            // network. One that took the call and said nothing is not one
-            // that connected.
-            ever_connected = true;
-            // A node that has been shut out since this connection was
-            // opened is heard no further on it.
-            if self.is_refused(&far_host) {
-                break;
-            }
-            let message = trimmed(&frame.payload);
-            let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
-                format!("transfers|{who}")
-            } else {
-                who.clone()
-            };
-            if !locked(&self.limiters).allow(&allowance, Instant::now()) {
-                continue;
-            }
-
-            if message.starts_with(RELAY_FEATURES.as_bytes()) {
-                if holds(message, FEATURE_ANNOUNCE)
-                    && self.relay.note_connection_announces(line.id())
-                {
-                    // The far end is told which block this node has on top.
-                    // If it does not hold that block it asks for it, and so
-                    // learns that this node is ahead of it or on another
-                    // branch.
-                    if let Some(told) = tip_announcement(self.node.as_ref()) {
-                        line.send(&told);
+        // However the connection ends, a fault in this program included,
+        // what it held is given back below.
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            loop {
+                room.give(held);
+                held = 0;
+                let mut stream = line.read_within(UPLINK_READ_TIMEOUT);
+                let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
+                    Ok(frame) => frame,
+                    // A large message that found no room is let go, and the
+                    // connection is kept.
+                    Err(FrameError::NoRoom) => {
+                        self.note_frame_without_room(&far_host);
+                        continue;
                     }
-                }
-            } else if let Some(body) = body_of(message, CHAIN_ASK) {
-                // A question about this node's chain. It is answered here
-                // and nowhere else: this node opened this connection.
-                self.asks
-                    .answer_chain_question(&line, body, self.node.as_ref());
-            } else if let Some(body) = body_of(message, BLOCK_ANNOUNCE) {
-                if let Some(announced) =
-                    Announcement::read(body).filter(|a| a.height > 0 && a.names_a_block())
-                {
-                    self.follow(&line, &who, &announced);
-                }
-            } else if let Some(body) = body_of(message, BLOCK_REQUEST) {
-                if let Some(payload) = self.relay.block_to_hand_over(body, self.node.as_ref()) {
-                    line.send(&payload);
-                }
-            } else if let Some(body) = body_of(message, RELAY_ACK) {
-                let name = trimmed(body);
-                if name == announced_id.as_bytes() {
-                    // This node called its own address.
-                    self.uplinks.note_self(address);
-                    self.node.forget_cached_peer(address);
+                    Err(_) => break,
+                };
+                held = frame.held;
+                if !self.key.verifies(&frame.payload, &frame.signature) {
                     break;
                 }
-                self.relay.note_identity(line.id(), name);
-                self.node.note_answer_from(address);
-                if !was_live {
-                    was_live = true;
-                    self.uplinks.note_live(address);
-                    // The first feed is news; the hundredth is not.
-                    self.say(Said::FeedOpen {
-                        address: address.to_string(),
-                        first: self.uplinks.is_the_first_feed(),
-                    });
+                // Only now has the far end shown that it is a node of this
+                // network. One that took the call and said nothing is not one
+                // that connected.
+                ever_connected = true;
+                // A node that has been shut out since this connection was
+                // opened is heard no further on it.
+                if self.is_refused(&far_host) {
+                    break;
                 }
-            } else if let Some(body) = body_of(message, PEER_LIST) {
-                // The far end answered a hello with a signed list: it is
-                // alive.
-                self.note_heard_from(address, Instant::now());
-                self.node.note_answer_from(address);
-                let listed = read_peer_list(body).ok();
-                match &listed {
-                    Some(listed) if list_asks_not_to_be_listed(listed) => {
-                        // A private node that happened to be within reach.
-                        // It is not remembered for another day and not
-                        // passed on to others.
-                        self.node.note_peer_answered(address, listed);
-                        self.node.forget_cached_peer(address);
-                    }
-                    _ => {
-                        self.node.remember_reachable_peer(address);
-                        if let Some(listed) = &listed {
-                            // It answered a call: it accepts connections.
-                            self.node.note_peer_answered(address, listed);
+                let message = trimmed(&frame.payload);
+                let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
+                    format!("transfers|{who}")
+                } else {
+                    who.clone()
+                };
+                if !locked(&self.limiters).allow(&allowance, Instant::now()) {
+                    continue;
+                }
+
+                if message.starts_with(RELAY_FEATURES.as_bytes()) {
+                    if holds(message, FEATURE_ANNOUNCE)
+                        && self.relay.note_connection_announces(line.id())
+                    {
+                        // The far end is told which block this node has on top.
+                        // If it does not hold that block it asks for it, and so
+                        // learns that this node is ahead of it or on another
+                        // branch.
+                        if let Some(told) = tip_announcement(self.node.as_ref()) {
+                            line.send(&told);
                         }
                     }
-                }
-                if let Some(listed) = &listed {
-                    self.uplinks.note_candidates(
-                        listed,
-                        self.net.gossip_port,
-                        |host| self.is_seed_host(host),
-                        Instant::now(),
-                    );
-                }
-            } else if let Some(body) = body_of(message, BLOCK_BROADCAST) {
-                let Ok(block) = decode_block_from_peer(body, &self.network) else {
-                    continue;
-                };
-                if !wire_block_passes_the_first_look(&self.network, &block) {
-                    // Malformed, as judged by a check every node applies
-                    // alike: it counts against the sender, as on a
-                    // connection another node opened.
-                    if is_heartbeat_height(block.height)
-                        && let Some((host, _)) = split_host_port(address)
+                } else if let Some(body) = body_of(message, CHAIN_ASK) {
+                    // A question about this node's chain. It is answered here
+                    // and nowhere else: this node opened this connection.
+                    self.asks
+                        .answer_chain_question(&line, body, self.node.as_ref());
+                } else if let Some(body) = body_of(message, BLOCK_ANNOUNCE) {
+                    if let Some(announced) =
+                        Announcement::read(body).filter(|a| a.height > 0 && a.names_a_block())
                     {
-                        self.flag_malformed(host);
+                        self.follow(&line, &who, &announced);
                     }
-                    continue;
-                }
-                if self.node.block_carries_bad_work(&block) {
-                    // This connection is dropped and not opened again while
-                    // the node is shut out.
-                    if let Some((host, _)) = split_host_port(address) {
-                        self.ban(host, "sent a block with invalid proof of work");
+                } else if let Some(body) = body_of(message, BLOCK_REQUEST) {
+                    if let Some(payload) = self.relay.block_to_hand_over(body, self.node.as_ref()) {
+                        line.send(&payload);
                     }
-                    self.uplinks
-                        .keep_away(address, Instant::now() + BAD_WORK_KEEPS_AWAY);
-                    break;
-                }
-                if let Some(parent) =
-                    parent_to_ask_for(block.height, &block.prev_hash, self.node.tip().0)
+                } else if let Some(body) = body_of(message, RELAY_ACK) {
+                    let name = trimmed(body);
+                    if name == announced_id.as_bytes() {
+                        // This node called its own address.
+                        self.uplinks.note_self(address);
+                        self.node.forget_cached_peer(address);
+                        break;
+                    }
+                    self.relay.note_identity(line.id(), name);
+                    self.node.note_answer_from(address);
+                    if !was_live {
+                        was_live = true;
+                        self.uplinks.note_live(address);
+                        // The first feed is news; the hundredth is not.
+                        self.say(Said::FeedOpen {
+                            address: address.to_string(),
+                            first: self.uplinks.is_the_first_feed(),
+                        });
+                    }
+                } else if let Some(body) = body_of(message, PEER_LIST) {
+                    // The far end answered a hello with a signed list: it is
+                    // alive.
+                    self.note_heard_from(address, Instant::now());
+                    self.node.note_answer_from(address);
+                    let listed = read_peer_list(body).ok();
+                    match &listed {
+                        Some(listed) if list_asks_not_to_be_listed(listed) => {
+                            // A private node that happened to be within reach.
+                            // It is not remembered for another day and not
+                            // passed on to others.
+                            self.node.note_peer_answered(address, listed);
+                            self.node.forget_cached_peer(address);
+                        }
+                        _ => {
+                            self.node.remember_reachable_peer(address);
+                            if let Some(listed) = &listed {
+                                // It answered a call: it accepts connections.
+                                self.node.note_peer_answered(address, listed);
+                            }
+                        }
+                    }
+                    if let Some(listed) = &listed {
+                        self.uplinks.note_candidates(
+                            listed,
+                            self.net.gossip_port,
+                            |host| self.is_seed_host(host),
+                            Instant::now(),
+                        );
+                    }
+                } else if let Some(body) = body_of(message, BLOCK_BROADCAST) {
+                    let Ok(block) = decode_block_from_peer(body, &self.network) else {
+                        continue;
+                    };
+                    if !wire_block_passes_the_first_look(&self.network, &block) {
+                        // Malformed, as judged by a check every node applies
+                        // alike: it counts against the sender, as on a
+                        // connection another node opened.
+                        if is_heartbeat_height(block.height)
+                            && let Some((host, _)) = split_host_port(address)
+                        {
+                            self.flag_malformed(host);
+                        }
+                        continue;
+                    }
+                    if self.node.block_carries_bad_work(&block) {
+                        // This connection is dropped and not opened again while
+                        // the node is shut out.
+                        if let Some((host, _)) = split_host_port(address) {
+                            self.ban(host, "sent a block with invalid proof of work");
+                        }
+                        self.uplinks
+                            .keep_away(address, Instant::now() + BAD_WORK_KEEPS_AWAY);
+                        break;
+                    }
+                    if let Some(parent) =
+                        parent_to_ask_for(block.height, &block.prev_hash, self.node.tip().0)
+                    {
+                        self.follow(&line, &who, &parent);
+                    }
+                    let (node, from) = (self.node.clone(), who.clone());
+                    std::thread::spawn(move || node.block_arrived(block, &from));
+                } else if let Some(body) = body_of(message, TX_BROADCAST)
+                    && let Ok(transfer) = decode_transfer_from_peer(body)
                 {
-                    self.follow(&line, &who, &parent);
+                    self.queue_incoming_transfer(transfer, &who);
                 }
-                let (node, from) = (self.node.clone(), who.clone());
-                std::thread::spawn(move || node.block_arrived(block, &from));
-            } else if let Some(body) = body_of(message, TX_BROADCAST)
-                && let Ok(transfer) = decode_transfer_from_peer(body)
-            {
-                self.queue_incoming_transfer(transfer, &who);
             }
-        }
+        }));
 
         room.give(held);
         drop(done);
         self.relay.forget_connection(line.id());
         self.asks.forget_connection(line.id());
         line.close();
-        (was_live, ever_connected)
+        (was_live, ever_connected, ended.err())
     }
 }

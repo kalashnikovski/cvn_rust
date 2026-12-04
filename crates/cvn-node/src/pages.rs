@@ -249,6 +249,26 @@ impl Pages {
             .unwrap_or_else(PoisonError::into_inner) = address.to_string();
     }
 
+    /// Forgets the allowance of every caller not heard from for half an
+    /// hour. A node does this every ten minutes (Go: the part of
+    /// `pruneNetworkTables` about `IPTokensMap`, which holds these beside
+    /// the allowances of messages).
+    pub fn forget_idle_allowances(&self) {
+        let now = self.keeper.clock.instant();
+        self.coin_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .forget_idle(now);
+    }
+
+    /// How many callers have an allowance of coin lists kept.
+    pub fn allowances_kept(&self) -> usize {
+        self.coin_lists
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .kept()
+    }
+
     /// Gives every caller its whole allowance of coin lists back. For
     /// tests.
     pub fn forget_allowances(&self) {

@@ -209,7 +209,7 @@ fn shown_as_an_escape(c: char) -> bool {
 
 /// A text in double quotes, as the Go program shows one in a message to a
 /// person. Characters that cannot be shown are written as escapes.
-pub(crate) fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

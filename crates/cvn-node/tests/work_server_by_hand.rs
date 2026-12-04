@@ -1061,6 +1061,29 @@ fn the_last_mining_listen_wins_and_one_with_nothing_after_it_is_ignored() {
     assert_eq!(address, format!("127.0.0.1:{port}").parse().unwrap());
 }
 
+// Go: `--mining-listen ""` gives `net.Listen("tcp", ":PORT")`, which Go's
+// library takes to mean every address of the machine.
+#[test]
+fn a_work_server_told_to_listen_at_no_address_listens_at_every_one() {
+    let node = node_with(Box::new(Never));
+    let (server, _, said) = server_on(&node, WorkSettings::default());
+    let port = free_port();
+    let args: Vec<String> = ["cvn", "--mining-listen", ""]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let address = server
+        .start(port, &args)
+        .unwrap_or_else(|| panic!("not started: {:?}", said.lock().unwrap()));
+    assert!(address.ip().is_unspecified(), "listens at {address}");
+    let port = u16::try_from(port).expect("a port");
+    assert_eq!(address.port(), port);
+    assert!(
+        TcpStream::connect(("127.0.0.1", port)).is_ok(),
+        "this machine's own address does not reach it"
+    );
+}
+
 // Go: line 125. A failed listen is announced (not only logged) as "(warning sign) [WORK
 // SERVER] Could not listen on port %d: %v" and "" is returned, with nothing
 // said of connecting.
@@ -1076,11 +1099,18 @@ fn when_the_port_is_taken_the_work_server_says_so_and_starts_nothing() {
     let WorkSaid::Announced(line) = &said[0] else {
         panic!("not announced: {said:?}");
     };
+    // The reason is worded as Go's library words it: where it would have
+    // listened, then the system's own sentence, without the number Rust's
+    // library adds.
     let beginning = format!(
-        "{} [WORK SERVER] Could not listen on port {port}: ",
+        "{} [WORK SERVER] Could not listen on port {port}: listen tcp 127.0.0.1:{port}: bind: ",
         warning()
     );
     assert!(line.starts_with(&beginning), "said {line:?}");
+    assert!(
+        line.len() > beginning.len() && !line.contains("os error"),
+        "said {line:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

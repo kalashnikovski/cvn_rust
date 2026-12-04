@@ -223,6 +223,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cvn-miner"
+version = "0.1.0"
+dependencies = [
+ "cvn-core",
+ "cvn-net",
+ "cvn-node",
+ "cvn-randomx",
+ "getrandom 0.3.4",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "cvn-net"
 version = "0.1.0"
 dependencies = [

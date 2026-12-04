@@ -983,6 +983,26 @@ fn the_list_of_known_nodes_is_kept_as_the_go_program_keeps_it() {
                 text_or_none(case, "saved_text").to_string(),
             );
         }
+        // A running node has the list hand its text over and writes the
+        // file itself, with the list let go meanwhile (Go:
+        // `savePeerCacheIfDirty` copies and then writes). What is handed
+        // over is what the file holds, and it is handed over once.
+        let marked = known.to_write();
+        known.set_to_write(true);
+        let handed = known.text_to_write();
+        differences.check(
+            note,
+            "whether the text handed over to be written is the file's",
+            handed == std::fs::read_to_string(&path).ok(),
+            true,
+        );
+        differences.check(
+            note,
+            "whether the text is handed over a second time",
+            known.text_to_write().is_some(),
+            false,
+        );
+        known.set_to_write(marked);
         for (place, step) in list(case, "steps").iter().enumerate() {
             let action = text(step, "do");
             let at = format!("{note}, step {} ({action})", place + 1);

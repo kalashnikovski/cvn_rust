@@ -117,6 +117,43 @@ fn a_caller_has_ten_coin_lists_at_once_and_then_one_every_two_seconds() {
     );
 }
 
+/// Go: `pruneNetworkTables` lets go of the allowance of every address not
+/// heard from for half an hour, every ten minutes (the janitor's round in
+/// the node). One heard from since is kept.
+#[test]
+fn a_callers_allowance_of_coin_lists_is_forgotten_after_half_an_hour_unused() {
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    assert_eq!(pages.allowances_kept(), 0);
+    assert_eq!(
+        get(&pages, "198.51.100.20:5000", "/utxos?address=x").status,
+        200
+    );
+    assert_eq!(pages.allowances_kept(), 1);
+    // Fresh: kept through a round of forgetting.
+    pages.forget_idle_allowances();
+    assert_eq!(pages.allowances_kept(), 1);
+    // Another caller comes twenty minutes later.
+    mined.node.clock.move_on(Duration::from_secs(20 * 60));
+    assert_eq!(
+        get(&pages, "198.51.100.21:5000", "/utxos?address=x").status,
+        200
+    );
+    assert_eq!(pages.allowances_kept(), 2);
+    // At twenty-nine minutes the first caller is not yet forgotten.
+    mined.node.clock.move_on(Duration::from_secs(9 * 60));
+    pages.forget_idle_allowances();
+    assert_eq!(pages.allowances_kept(), 2);
+    // Past half an hour it is, and the one heard from since is kept.
+    mined.node.clock.move_on(Duration::from_secs(2 * 60));
+    pages.forget_idle_allowances();
+    assert_eq!(pages.allowances_kept(), 1);
+    // Left alone another half hour, the second goes too.
+    mined.node.clock.move_on(Duration::from_secs(31 * 60));
+    pages.forget_idle_allowances();
+    assert_eq!(pages.allowances_kept(), 0);
+}
+
 /// "case coinListsInProgress <- struct{}{}: ... default: http.Error(...,
 /// http.StatusServiceUnavailable)": four lists of coins are made at once,
 /// and a fifth caller is told the node is busy. The caller's allowance is

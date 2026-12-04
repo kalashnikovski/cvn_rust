@@ -15,6 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -95,7 +96,25 @@ pub enum Said {
     FeedOpen { address: String, first: bool },
     /// Such a connection has closed.
     FeedClosed { address: String },
+    /// A block that was announced is asked for, of the node that
+    /// announced it.
+    AskedFor { height: i64, from: String },
+    /// A large message was taken off a connection and not kept, there
+    /// being no room for it. Said once a minute at most; `dropped` is how
+    /// many were not kept since the node started.
+    NotKept { host: String, dropped: i64 },
+    /// Nothing was heard from a node for a minute and a half.
+    NothingHeard { address: String },
 }
+
+/// How many things to tell the owner are kept until somebody shows them.
+/// Once there are more, the oldest goes. (The Go program writes each line
+/// as it comes and keeps none.)
+pub const SAID_KEPT: usize = 1024;
+
+/// How often at most the owner is told of a large message that was not
+/// kept, in seconds.
+pub const NOT_KEPT_SAID_EVERY: i64 = 60;
 
 impl std::fmt::Display for Said {
     /// The sentences are the Go program's.
@@ -129,6 +148,20 @@ impl std::fmt::Display for Said {
             Said::FeedClosed { address } => write!(
                 f,
                 "🔌 [RELAY] Live block feed from {address} closed; reconnecting."
+            ),
+            Said::AskedFor { height, from } => write!(
+                f,
+                "📦 [RELAY] Block #{height} was announced by {from}; asking for it."
+            ),
+            Said::NotKept { host, dropped } => write!(
+                f,
+                "{}{} [NETWORK] A large message from {host} was not kept: too many large messages are being held at once, or that address already holds its share ({dropped} not kept since this node started). The block it carried will come another way.",
+                char::from_u32(0x26a0).unwrap_or(' '),
+                char::from_u32(0xfe0f).unwrap_or(' ')
+            ),
+            Said::NothingHeard { address } => write!(
+                f,
+                "🔌 [NETWORK] Nothing heard from {address} for 90 seconds; no longer sending to it until it is heard from again."
             ),
         }
     }
@@ -221,6 +254,11 @@ pub struct Mesh<N: Node> {
     waiting_transfers: Mutex<Option<Receiver<TransferFrom>>>,
     /// What the owner is told, for whoever shows it.
     said: Mutex<Vec<Said>>,
+    /// How many large messages were not kept, and when the owner was last
+    /// told so, in seconds since 1970 (Go: `framesWithoutRoom` and
+    /// `lastSaidNoRoom`).
+    frames_without_room: AtomicI64,
+    last_said_no_room: AtomicI64,
 }
 
 pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -270,11 +308,49 @@ impl<N: Node> Mesh<N> {
             transfers,
             waiting_transfers: Mutex::new(Some(waiting)),
             said: Mutex::default(),
+            frames_without_room: AtomicI64::new(0),
+            last_said_no_room: AtomicI64::new(0),
         }
     }
 
     pub(crate) fn say(&self, said: Said) {
-        locked(&self.said).push(said);
+        let mut kept = locked(&self.said);
+        if kept.len() >= SAID_KEPT {
+            kept.remove(0);
+        }
+        kept.push(said);
+    }
+
+    /// Counts a large message that was taken off a connection and not
+    /// kept, and tells the owner, once a minute at most (Go:
+    /// `noteFrameWithoutRoom`).
+    pub(crate) fn note_frame_without_room(&self, host: &str) {
+        self.note_frame_without_room_at(host, Moment::now().unix());
+    }
+
+    /// The same, at a moment the caller gives.
+    pub fn note_frame_without_room_at(&self, host: &str, now_unix: i64) {
+        let dropped = self
+            .frames_without_room
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
+        let last = self.last_said_no_room.load(Ordering::SeqCst);
+        if now_unix.wrapping_sub(last) >= NOT_KEPT_SAID_EVERY
+            && self
+                .last_said_no_room
+                .compare_exchange(last, now_unix, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            self.say(Said::NotKept {
+                host: host.to_string(),
+                dropped,
+            });
+        }
+    }
+
+    /// How many large messages were not kept since the node started.
+    pub fn frames_without_room(&self) -> i64 {
+        self.frames_without_room.load(Ordering::SeqCst)
     }
 
     /// What the owner has been told since this was last asked.
@@ -302,6 +378,22 @@ impl<N: Node> Mesh<N> {
 
     pub fn is_refused(&self, host: &str) -> bool {
         locked(&self.standing).is_refused(host, Moment::now())
+    }
+
+    /// Forgets what no longer matters about the addresses this node deals
+    /// with: refusals that have run out, good records older than a day,
+    /// every count of points, and allowances of messages not used for half
+    /// an hour. A node does this every ten minutes; without it these
+    /// tables grow for as long as it runs (Go: `pruneNetworkTables`, but
+    /// for the sources set aside, which the node's own part forgets).
+    pub fn prune_tables(&self, now: Moment, at: Instant) {
+        locked(&self.standing).prune(now);
+        locked(&self.limiters).forget_idle(at);
+    }
+
+    /// How many addresses have an allowance of messages kept.
+    pub fn limiters_kept(&self) -> usize {
+        locked(&self.limiters).kept()
     }
 
     pub fn has_good_record(&self, host: &str) -> bool {
@@ -563,73 +655,79 @@ impl<N: Node> Mesh<N> {
         let mut held = 0i64;
         let mut without_room = 0;
 
-        loop {
-            // The last message has been dealt with: whatever was made from
-            // it is its own copy, and its room is given back.
-            room.give(held);
-            held = 0;
-            // The whole of the next message must have come by one moment,
-            // the wait for it to begin included.
-            let mut stream = line.read_within(DEFAULT_READ_TIMEOUT);
-            let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
-                Ok(frame) => frame,
-                Err(FrameError::NoRoom) => {
-                    // It may have been the answer to a question this node
-                    // asked.
-                    self.asks.fail_asks_on(line.id());
-                    without_room += 1;
-                    if without_room >= FRAMES_WITHOUT_ROOM_AT_MOST {
+        // However the serving ends, a fault in this program included, what
+        // the connection held is given back below: its room, its place and
+        // its count against the address.
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            loop {
+                // The last message has been dealt with: whatever was made from
+                // it is its own copy, and its room is given back.
+                room.give(held);
+                held = 0;
+                // The whole of the next message must have come by one moment,
+                // the wait for it to begin included.
+                let mut stream = line.read_within(DEFAULT_READ_TIMEOUT);
+                let frame = match read_frame_within(&mut stream, Some(room.as_mut())) {
+                    Ok(frame) => frame,
+                    Err(FrameError::NoRoom) => {
+                        self.note_frame_without_room(&remote_ip);
+                        // It may have been the answer to a question this node
+                        // asked.
+                        self.asks.fail_asks_on(line.id());
+                        without_room += 1;
+                        if without_room >= FRAMES_WITHOUT_ROOM_AT_MOST {
+                            break;
+                        }
+                        continue;
+                    }
+                    Err(FrameError::TooLarge { header, length }) => {
+                        self.say(Said::NotAMessage {
+                            ip: remote_ip.clone(),
+                            header,
+                            length,
+                        });
+                        self.flag_malformed(&remote_ip);
                         break;
                     }
-                    continue;
-                }
-                Err(FrameError::TooLarge { header, length }) => {
-                    self.say(Said::NotAMessage {
+                    Err(_) => break,
+                };
+                held = frame.held;
+                // A message that is not signed for this network is dropped
+                // unread.
+                if !self.key.verifies(&frame.payload, &frame.signature) {
+                    self.say(Said::NotSigned {
                         ip: remote_ip.clone(),
-                        header,
-                        length,
                     });
                     self.flag_malformed(&remote_ip);
                     break;
                 }
-                Err(_) => break,
-            };
-            held = frame.held;
-            // A message that is not signed for this network is dropped
-            // unread.
-            if !self.key.verifies(&frame.payload, &frame.signature) {
-                self.say(Said::NotSigned {
-                    ip: remote_ip.clone(),
-                });
-                self.flag_malformed(&remote_ip);
-                break;
+                // An address that has been shut out since this connection was
+                // opened is heard no further on it.
+                if self.is_refused(&remote_ip) {
+                    break;
+                }
+                // A message came whole and is signed for this network, so the
+                // count of large messages that found no room starts again.
+                without_room = 0;
+                let message = trimmed(&frame.payload);
+                if message.is_empty() {
+                    continue;
+                }
+                // Transfers have an allowance of their own, so that a burst of
+                // them does not have the next block ignored.
+                let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
+                    format!("transfers|{who}")
+                } else {
+                    who.clone()
+                };
+                if !locked(&self.limiters).allow(&allowance, Instant::now()) {
+                    continue;
+                }
+                if !self.on_message(&line, &remote_ip, &who, message) {
+                    break;
+                }
             }
-            // An address that has been shut out since this connection was
-            // opened is heard no further on it.
-            if self.is_refused(&remote_ip) {
-                break;
-            }
-            // A message came whole and is signed for this network, so the
-            // count of large messages that found no room starts again.
-            without_room = 0;
-            let message = trimmed(&frame.payload);
-            if message.is_empty() {
-                continue;
-            }
-            // Transfers have an allowance of their own, so that a burst of
-            // them does not have the next block ignored.
-            let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
-                format!("transfers|{who}")
-            } else {
-                who.clone()
-            };
-            if !locked(&self.limiters).allow(&allowance, Instant::now()) {
-                continue;
-            }
-            if !self.on_message(&line, &remote_ip, &who, message) {
-                break;
-            }
-        }
+        }));
 
         room.give(held);
         self.relay.unregister_subscriber(line.id());
@@ -640,6 +738,9 @@ impl<N: Node> Mesh<N> {
         if pooled {
             locked(&self.places).give_back(&line.id());
             locked(&self.placed).remove(&line.id());
+        }
+        if let Err(fault) = ended {
+            std::panic::resume_unwind(fault);
         }
     }
 
@@ -801,14 +902,25 @@ impl<N: Node> Mesh<N> {
         {
             Follow::Nothing => {}
             Follow::AskNow => {
+                self.say(Said::AskedFor {
+                    height: announced.height,
+                    from: from.to_string(),
+                });
                 ask_for_block(line, announced);
             }
             Follow::AskLater => {
                 let (mesh, announced) = (self.clone(), announced.clone());
                 std::thread::spawn(move || {
-                    mesh.relay.ask_the_next_in_turn(&announced, |announced| {
-                        mesh.relay.have_block(announced, mesh.node.as_ref())
-                    });
+                    mesh.relay.ask_the_next_in_turn(
+                        &announced,
+                        |announced| mesh.relay.have_block(announced, mesh.node.as_ref()),
+                        |from| {
+                            mesh.say(Said::AskedFor {
+                                height: announced.height,
+                                from: from.to_string(),
+                            });
+                        },
+                    );
                 });
             }
         }
@@ -1139,7 +1251,9 @@ impl<N: Node> Mesh<N> {
         loop {
             self.discover(&to_ask());
             std::thread::sleep(DISCOVERY_EVERY);
-            self.forget_the_silent(Instant::now());
+            for address in self.forget_the_silent(Instant::now()) {
+                self.say(Said::NothingHeard { address });
+            }
         }
     }
 }

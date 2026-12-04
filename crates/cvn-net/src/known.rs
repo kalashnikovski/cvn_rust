@@ -232,6 +232,18 @@ impl KnownNodes {
         crate::standing::records_text(&self.sorted(), "last_seen")
     }
 
+    /// The list as the file is to hold it, if it has changed since it was
+    /// last asked for or written. Whoever asks writes it, with the list
+    /// let go meanwhile (Go: `savePeerCacheIfDirty`, which copies the list
+    /// and then writes).
+    pub fn text_to_write(&mut self) -> Option<String> {
+        if !self.to_write {
+            return None;
+        }
+        self.to_write = false;
+        Some(self.text())
+    }
+
     /// Writes the file if the list has changed since it was last written.
     pub fn save_if_changed(&mut self, path: &str) {
         if !self.to_write {

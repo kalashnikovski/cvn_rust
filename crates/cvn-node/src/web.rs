@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use cvn_net::hosts::{ip_text, join_host_port};
+
 use crate::urls::{Address, parse_request_address};
 
 /// The limits a caller is held to (Go: the fields of `http.Server` that
@@ -80,6 +82,11 @@ pub const SENT_WITH_ITS_LENGTH: usize = 2048;
 /// how far the lines after the last piece may run (Go: the 4,096 bytes
 /// the server reads ahead).
 const READ_AHEAD: usize = 4096;
+
+/// The name of the thread one caller is served on. A fault while a page is
+/// served ends that connection and nothing else, in Go's library as here;
+/// the program knows such a thread by this name (`cvn_miner`, `main.rs`).
+pub const CONNECTION_THREAD: &str = "web connection";
 
 /// How much of an answer is handed to the system in one write.
 const WRITTEN_AT_ONCE: usize = 64 << 10;
@@ -1228,7 +1235,10 @@ pub fn serve_connection(stream: TcpStream, remote: SocketAddr, site: &dyn Site, 
     let stream = &stream;
     let mut out = stream;
     let mut incoming = Incoming::new(stream);
-    let remote = remote.to_string();
+    // As Go's library writes a caller's address. On a port that listens
+    // on every address of the machine an IPv4 caller arrives written
+    // inside an IPv6 address, and is the IPv4 address all the same.
+    let remote = join_host_port(&ip_text(remote.ip()), &remote.port().to_string());
     let mut first = true;
     let mut last_method = String::new();
     loop {
@@ -1421,8 +1431,16 @@ impl Serving {
     /// their end.
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        // The thread that lets callers in is waiting for one.
-        let _ = TcpStream::connect_timeout(&self.address, Duration::from_secs(1));
+        // The thread that lets callers in is waiting for one. A server
+        // that listens on every address is called on this machine's own.
+        let mut call = self.address;
+        if call.ip().is_unspecified() {
+            call.set_ip(match call {
+                SocketAddr::V4(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+                SocketAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+            });
+        }
+        let _ = TcpStream::connect_timeout(&call, Duration::from_secs(1));
     }
 }
 
@@ -1436,7 +1454,11 @@ impl Drop for Serving {
 /// connection on a thread of its own (Go: `serveHTTP`). It gives back as
 /// soon as it listens.
 pub fn serve(address: &str, site: Arc<dyn Site>, limits: Limits) -> io::Result<Serving> {
-    let listener = TcpListener::bind(address)?;
+    serve_on(TcpListener::bind(address)?, site, limits)
+}
+
+/// The same, on a port that is open already.
+pub fn serve_on(listener: TcpListener, site: Arc<dyn Site>, limits: Limits) -> io::Result<Serving> {
     let serving = Serving {
         address: listener.local_addr()?,
         stopping: Arc::new(AtomicBool::new(false)),
@@ -1486,7 +1508,7 @@ pub fn serve(address: &str, site: Arc<dyn Site>, limits: Limits) -> io::Result<S
                 // A machine that will start no more threads: the caller
                 // is hung up on, and its place is free again.
                 let _ = std::thread::Builder::new()
-                    .name("web connection".to_string())
+                    .name(CONNECTION_THREAD.to_string())
                     .spawn(move || {
                         let _leaves = leaves;
                         serve_connection(stream, remote, &*site, &limits);

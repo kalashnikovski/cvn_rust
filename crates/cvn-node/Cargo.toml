@@ -11,5 +11,7 @@ num-bigint = "0.5.1"
 
 [dev-dependencies]
 cvn-randomx = { path = "../cvn-randomx" }
-serde_json = "1.0.154"
+# Figures in the answer files are read exactly: the Go program's mining
+# speeds are compared to the last bit.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 tempfile = "3"

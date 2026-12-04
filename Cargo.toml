@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cvn-core", "crates/cvn-net", "crates/cvn-node", "crates/cvn-randomx", "crates/cvn-store"]
+members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-randomx", "crates/cvn-store"]
 
 # The crate's own code is built lightly optimised for tests and the libraries
 # fully, so that tests which mine blocks or check signatures take seconds.

@@ -1233,7 +1233,9 @@
       ]
      }
     ],
-    "said": [],
+    "said": [
+     "📦 [RELAY] Block #9 was announced by 127.0.0.1; asking for it."
+    ],
     "left_alone_seconds": 0,
     "still_noted_as_open": false,
     "the_node_ended_the_connection": false
@@ -1645,6 +1647,7 @@
      }
     ],
     "said": [
+     "📦 [RELAY] Block #6 was announced by 127.0.0.1; asking for it.",
      "📡 [RELAY] Live block feed open through 127.0.0.1:<port> (no port forwarding needed to receive blocks).",
      "🔌 [RELAY] Live block feed from 127.0.0.1:<port> closed; reconnecting."
     ],

@@ -24,6 +24,7 @@ pub mod pass;
 pub mod proofs;
 pub mod races;
 pub mod said;
+pub mod start;
 pub mod urls;
 pub mod waiting;
 pub mod web;

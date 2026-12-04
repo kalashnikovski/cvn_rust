@@ -5,14 +5,15 @@ program must match. This one says which parts of the Go program have been
 written again in Rust so far, where each went, what was changed on purpose,
 and how the result was checked.
 
-It describes the Rust code as of 2 December 2026. The answer files were made
-from the Go program at commit `beae5f9`. Storage was written against the Go
-program at commit `e451ed9`, which differs from `beae5f9` in tests and
-guides only.
+It describes the Rust code as of 4 December 2026. The first answer files
+were made from the Go program at commit `beae5f9`, and storage was written
+against commit `e451ed9`, which differs from `beae5f9` in tests and guides
+only. The later answer files were made at commit `9d14634`; each section
+says which.
 
 ## What exists
 
-Five crates.
+Six crates.
 
 `crates\cvn-core`: the rules that decide what a valid block and a valid
 transfer are. It opens no file and no connection.
@@ -56,13 +57,22 @@ server that answers. It also settles the anchor of a network that starts
 from a Bitcoin block, waits for that block, and watches it afterwards. It
 is the first crate where the rules, the chain file and networking meet.
 
-There is a miner and a work server for miners of other makes. Of the
-wallet there are the recovery words and the file of a saved key, without
-its lock; there is no pool yet. The node is not yet put together: nothing joins what
-networking hears to the chain a node keeps, and nothing starts the miner.
-A block reaches a chain file through a pass, or through the one function
-that places a block on the newest block, and both are so far called by
-tests alone.
+There is a miner and a work server for miners of other makes. The node is
+put together: what networking hears is joined to the chain a node keeps
+(`joined.rs`, `arrivals.rs`), and a node is started as the Go program
+starts one (`start`): what its owner chose is read, the chain file is
+opened, the ports are opened, the node asks the other machines for their
+first block, catches up, and mines, and its window is drawn.
+
+`crates\cvn-miner`: the program itself, under the name the Go program is
+built under (`cvn_miner`). It holds nothing but what hands the start of a
+node the machine it runs on.
+
+Of the wallet there are the recovery words and the file of a saved key
+with its lock, and a new wallet can be made (`--generate-wallet`). The
+text wallet, the desktop wallet, the pool, mining at a pool, the fast
+miner, backups and the speed test are not ported: the program refuses
+each in one sentence (see "The start of a node").
 
 ## Where each part of the Go program went
 
@@ -77,17 +87,18 @@ tests alone.
 | `heartbeat_difficulty.go` | `difficulty.rs` | All of the rule. The Go program remembers answers it has worked out; the Rust code works them out afresh each time |
 | `chain_work.go` | `block.rs`, `chain.rs` | A block's work and the total; which of two blocks for one place wins; whether another node's chain is to be preferred; measuring another node's branch; taking blocks off and putting them back. Asking other nodes for their blocks, and the transfers of removed blocks going back to waiting, are in `cvn-node` (below) |
 | `vault.go`, `sweep.go` | `economics.rs`, `chain.rs` | The figures, what a stored block does to the coins and the vault, and undoing a block's sweep |
-| `chain_params.go` | `network.rs`, `economics.rs` | The settings the rules read, and choosing a network by name. Not ports, seeds, message keys or file names, and not the settings a development network reads from the environment |
+| `chain_params.go` | `network.rs`, `economics.rs` | The settings the rules read, and choosing a network by name. The ports, seeds and message keys are in `cvn-net` (below); the rest is in the row for `main.go` |
 | `pow.go` | `pow.rs` | The key height, the mining blob and the check around a RandomX hash. Not RandomX itself, and not mining |
 | `genesis.go` | `genesis.rs`, `bitcoin.rs` | The first block and the check of an anchor header. Settling the anchor before a node starts (`resolveGenesisAnchor`) is in `anchor_wait.rs` of `cvn-node` |
 | `bitcoin_peers.go` | `bitcoin_peers.rs` of `cvn-net` | All of it: a message as Bitcoin writes one, a connection to a computer on the Bitcoin network, and the follower. The look-up of computers, the explorers and the fetch from one are behind a trait |
 | `anchor_wait.go` | `bitcoin_peers.rs` of `cvn-net`, `anchor_wait.rs` of `cvn-node` | All of it. Asking explorers for one block is in `cvn-net`; the anchor file and the wait are in `cvn-node`. What the Go program prints is handed to the caller. Explorers are asked over `https://`, and through a proxy by Go's rule (`proxy.rs`) |
-| `genesis_watch.go` | `genesis_watch.rs` of `cvn-node` | All of it but the loop that sleeps five minutes between rounds and shows the warnings, which is the node's |
-| `fast_miner.go` (`argumentValue`, `miningThreads`) | `anchor_wait.rs`, `built_in_miner.rs` of `cvn-node` | What follows a name on the command line, and how many threads mining may use. The rest of the file is the fast miner, not ported |
-| `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it but starting the workers, which is the node's: the block a miner builds, and one worker step for step. A worker can be told to stop, is not tied to a processor thread, and is handed its RandomX engine |
+| `genesis_watch.go` | `genesis_watch.rs` of `cvn-node` | All of it. The loop that sleeps five minutes between rounds and shows the warnings is in `start\run.rs` |
+| `fast_miner.go` (`argumentValue`, `miningThreads`) | `anchor_wait.rs`, `built_in_miner.rs` of `cvn-node` | What follows a name on the command line, and how many threads mining may use |
+| `fast_miner.go` (`readMinerConfig`, `minerConfigProblem`, `saveMinerAddress`, `resolveMinerAddress`, `miningSwitchedOff`, `fastMinerUnpacked`, `chosenMiner`) | `start\chosen.rs`, `start\go_json.rs` of `cvn-node` | The settings file, the mining address, whether mining is switched off, and which miner was chosen. The rest of the file is the fast miner, not ported: a node asked for it mines with the built-in miner and says so |
+| `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it: the block a miner builds, and one worker step for step. The workers are started in `start\run.rs`. A worker can be told to stop, is not tied to a processor thread, and is handed its RandomX engine |
 | `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | The work server as a node that mines for itself runs it. Not what a pool adds to it |
 | `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it, the lock on a saved key included (`PasswordLock`: PBKDF2 and AES-GCM) |
-| `mining_readiness.go` | `miner.rs` of `cvn-node` | All of it but asking the other nodes how far they are, which is handed in, and the loop that looks every five seconds |
+| `mining_readiness.go` | `miner.rs` of `cvn-node` | All of it. Asking the other nodes how far they are, and the loop that looks every five seconds, are in `start\run.rs` |
 | `bitcoin_headers.go` | `bitcoin.rs`, `bitcoin_chain.rs` | All of it: targets, one header, the next target, and following a run of headers |
 | `decode_limits.go` | `wire.rs` | The limits on a block and a transfer. Not the list of peers |
 | `database_core.go` | `chain.rs`, and `lib.rs` of `cvn-store` | Storing a block in one write, on top of the newest block or in its place; opening the file, giving a new one its first block, and the checks a node makes when it starts. Not the running balances a node keeps for its address page, and not passing a stored block on to other nodes |
@@ -100,28 +111,34 @@ tests alone.
 | `security_harness.go` | `wire.rs` of `cvn-net` | Signing a message and checking a signature, with the network's key or the one in `CVN_NETWORK_AUTH_TOKEN` |
 | `stratum.go` (`minerAddressKey`) | `room.rs` of `cvn-net` | The name the limits keep for an address. The rest of the file is the work server, which has a row of its own |
 | `chain_params.go` (the networking settings) | `params.rs` of `cvn-net` | Each network's message key, its two ports and its seeds |
-| `peer_standing.go` | `standing.rs`, `places.rs` of `cvn-net` | Points for faults, refusals, good records, who is never refused, the files of refusals and of good records, and places for nodes that connect. Not starting the work that writes the files every five seconds, which is the node's. The connection that makes way is closed where connections are let in (`mesh.rs`) |
-| `security_harness.go` (`banPeer`, `peerIsBanned`, `pruneNetworkTables`) | `standing.rs`, `room.rs` of `cvn-net` | Refusing an address, asking whether one is refused, and going through the tables. Not the part of going through them that is about the places blocks are downloaded from, and not `blockCarriesBadWork`, which needs the chain |
-| `peer_cache.go` | `known.rs` of `cvn-net` | All of it but starting the work that writes the file every thirty seconds. Whether a node may call an address, and which addresses are its own, are handed in |
+| `peer_standing.go` | `standing.rs`, `places.rs` of `cvn-net` | Points for faults, refusals, good records, who is never refused, the files of refusals and of good records, and places for nodes that connect. The work that writes the files every five seconds is in `start\run.rs`. The connection that makes way is closed where connections are let in (`mesh.rs`) |
+| `security_harness.go` (`banPeer`, `peerIsBanned`, `pruneNetworkTables`) | `standing.rs`, `room.rs` of `cvn-net` | Refusing an address, asking whether one is refused, and going through the tables. Going through all three of networking's tables at once is `Mesh::prune_tables`; the fourth, the places blocks are downloaded from, is `Sources::forget_what_ran_out` in `sync.rs`. A node does both every ten minutes (`start\run.rs`). Not `blockCarriesBadWork`, which needs the chain |
+| `peer_cache.go` | `known.rs` of `cvn-net` | All of it. The work that writes the file every thirty seconds is in `start\run.rs`. Whether a node may call an address, and which addresses are its own, are handed in |
 | `own_address.go` | `own.rs` of `cvn-net` | All of it. The interfaces are read when the node asks, where the Go program reads them the first time it needs them |
 | `decode_limits.go` (the list of peers) | `known.rs`, `hosts.rs` of `cvn-net` | Reading a list of nodes another node sent, and one entry of it |
 | `gossip_mesh.go` (`limitKey`), `private_node.go` (`hostOfAddress`) | `hosts.rs` of `cvn-net` | The name an address is kept under, and the host out of an address however it is written. With them, the parts of Go's own library the Go program leans on for addresses and for web addresses. Whom a node trusts and whom a private node may call are in the row for `private_node.go` |
-| `private_node.go` | `private.rs` of `cvn-net` | All of it but reading the owner's list of nodes from `miner_config.json`, which is handed in, and the loop that looks every twenty seconds whether the seeds are quiet, of which one look is here. Which of the two a node is, what it says of itself, its hello and its list, which nodes accept connections, whom it calls back, whom it trusts and may call. With it `Neighbours`, which puts these together with the nodes remembered, and answers the questions networking asks of the rest of the node about other nodes |
-| `relay_uplink.go` | `uplink.rs`, `relay.rs`, `mesh.rs` of `cvn-net` | All of it: whom a node opens a connection to and when it tries again, the connection itself from its first three messages to its end, and what is made of each message that comes down it. The serving side (who asked to be pushed blocks) came with the piece before. Not the count of large messages that were not kept |
-| `gossip_mesh.go` (the rest) | `mesh.rs`, `line.rs`, `talk.rs` of `cvn-net` | Letting a connection in and serving it: the order of the checks, the count of large messages without room, the seeds' room for a seed, and what is made of each of the messages. The list of nodes heard from. Passing a block or a transfer on, calling a node up to hand one over, and staying on the call to hand over the blocks below. Asking a node whom it knows, and the round of that every fifteen seconds. Not stopping the program when the port cannot be opened, not counting the large messages that were not kept, and not three of the sentences the owner reads: those are the node's |
+| `private_node.go` | `private.rs` of `cvn-net` | All of it. The owner's list of nodes is read from `miner_config.json` in `start\chosen.rs` and handed in, again whenever the file changes; the loop that looks every twenty seconds whether the seeds are quiet is in `start\run.rs`, and one look of it is here. Which of the two a node is, what it says of itself, its hello and its list, which nodes accept connections, whom it calls back, whom it trusts and may call. With it `Neighbours`, which puts these together with the nodes remembered, and answers the questions networking asks of the rest of the node about other nodes |
+| `relay_uplink.go` | `uplink.rs`, `relay.rs`, `mesh.rs` of `cvn-net` | All of it: whom a node opens a connection to and when it tries again, the connection itself from its first three messages to its end, and what is made of each message that comes down it. The serving side (who asked to be pushed blocks) came with the piece before |
+| `gossip_mesh.go` (the rest) | `mesh.rs`, `line.rs`, `talk.rs` of `cvn-net` | Letting a connection in and serving it: the order of the checks, the count of large messages without room, the seeds' room for a seed, and what is made of each of the messages. The list of nodes heard from. Passing a block or a transfer on, calling a node up to hand one over, and staying on the call to hand over the blocks below. Asking a node whom it knows, and the round of that every fifteen seconds. The count of large messages that were not kept, and the three sentences the owner reads of a connection (a block announced and asked for, a large message not kept, nothing heard from a node for 90 seconds). Opening the port, and ending the program when it cannot be opened, are in `start\run.rs` |
 | `block_relay.go` | `relay.rs`, `mesh.rs`, `talk.rs` of `cvn-net` | The blocks kept ready to hand over, the open connections a block goes down, the blocks that were announced and asked for, asking the next announcer, the parent of a block that came without it, which block is handed over when asked, the places for blocks kept waiting for a parent, and the queue of transfers that arrive. Not placing a block after its parent (`placeAfterItsParentFrom`): the table says whether a block is kept and until when, and the placing is the node's |
 | `chain_ask.go` | `asks.rs`, `talk.rs` of `cvn-net` | All of it: reading a question and answering it, who may be asked down a connection and in what turn, putting a question and taking its answer from the connection it went down, and the three questions as the part that catches up asks them |
 | `security_harness.go` (`VerifyIncomingWireBlock`) | `mesh.rs` of `cvn-net` | The first look at a block that came from another node. Not `blockCarriesBadWork`, which needs the chain and is asked of the node |
 | `blockchain_core.go` (`processWireBlockFrom`, `placeWireBlock`, `ProcessIncomingNetworkBlock`), `block_relay.go` (`placeAfterItsParentFrom`, the checker of `queueIncomingTransfer`), `security_harness.go` (`blockCarriesBadWork`), the end of `SaveBlockToStorageInternal` and `latestTipID` in `database_core.go` | `arrivals.rs` of `cvn-node`, with `difficulty_asked_of` and `work_is_false` in `chain.rs` and `tip_id` in `cvn-store` | All of it. What it asks of networking is behind a small trait, with the mesh behind that. That a stored block is passed on is a call the node's `Others::block_stored` has to make (follow-up 15) |
-| `sync_pass.go` | `sync.rs` of `cvn-net`; `pass.rs`, `download.rs` of `cvn-node` | All of it but starting the web server (`serveHTTP`) and the recount of balances for web requests (`recountBalancesIfStale`), which are the HTTP side's. Whom a node asks and how it asks is in `cvn-net`. The pass, what starts one, the download when a node starts and settling it are in `cvn-node`. The loop that tries to settle every two minutes is there; starting it is the node's |
-| `http_api.go`, `block_races.go` | `pages.rs`, `web.rs`, `urls.rs`, `races.rs` of `cvn-node` | Every page, and a web server that answers as the Go library's does. Not starting the servers on a node's ports, and not a pool's pages |
+| `sync_pass.go` | `sync.rs` of `cvn-net`; `pass.rs`, `download.rs` of `cvn-node` | All of it but starting the web server (`serveHTTP`) and the recount of balances for web requests (`recountBalancesIfStale`), which are the HTTP side's. Whom a node asks and how it asks is in `cvn-net`. The pass, what starts one, the download when a node starts and settling it are in `cvn-node`. The loop that tries to settle every two minutes is there; it is started in `start\run.rs`, as is the web server |
+| `http_api.go`, `block_races.go` | `pages.rs`, `web.rs`, `urls.rs`, `races.rs` of `cvn-node` | Every page, and a web server that answers as the Go library's does. The servers are started on a node's ports in `start\run.rs`. Not a pool's pages |
 | `database_core.go` (the running balances), `recountBalancesIfStale` of `sync_pass.go` | `balances.rs`, `keeper.rs` of `cvn-node` | All of it |
 | `own_damage.go` (the rest) | `own_damage.rs` of `cvn-node` | Telling the owner once in ten minutes for each kind of trouble, waiting ten minutes before the same thing is tried again, and a block dated just ahead of the clock |
 | `proof_ahead.go`, and the two tables of `randomXVerify` in `pow.go` | `proofs.rs` of `cvn-node` | All of it but the spare machines, which the Rust engine has no need of: any number of threads may ask it at once. How many cores may be used is handed in |
-| `blockchain_core.go` (`placeOnTip`, `placeOnTipJudged`, `runChainLagWatchdog`) | `keeper.rs`, `download.rs` of `cvn-node` | Placing one block on the newest block with the chain held still, and one look of the watchdog. Which nodes the watchdog asks, and the minute between its looks, are the node's |
+| `blockchain_core.go` (`placeOnTip`, `placeOnTipJudged`, `runChainLagWatchdog`) | `keeper.rs`, `download.rs` of `cvn-node` | Placing one block on the newest block with the chain held still, and one look of the watchdog. Which nodes the watchdog asks, and the minute between its looks, are in `start\run.rs` |
 | `chain_work.go` (taking blocks off and putting them back, as a node does it) | `keeper.rs` of `cvn-node` | Saying what could not be done, and handing the blocks that came off to the rest of the node. The taking off itself was ported with storage |
 | The tables any part of the Go program can reach, and `main.go` from "Private or public" to where the node begins to ask | `joined.rs` of `cvn-node` | The node joined to its networking: one type answers what networking asks of the node and what the node asks about the other nodes, each answer one call to the part that knows. Nothing is started by it |
+| `main.go`, and the rest of `chain_params.go` (`SelectNetwork`, `applyDevnetOverrides`, `applySeedOverride`, `requestedNetworkName`, a network's ports and file names), `listen_host.go`, `ShowGenesis` and the sentences of `checkStoredGenesis` in `genesis.go`, the sentences of `InitBoltEngine` | `start\run.rs`, `start\places.rs`, `start\chosen.rs` of `cvn-node`, and the crate `cvn-miner` | The whole of `Run` as far as it starts a node: the order of the checks and where each ends the program, a new wallet, showing a network's start, the wait for the anchor, the chain file, every port, every loop, and the miner. What is not ported is refused there in one sentence |
+| `join_check.go` | `start\join_check.rs` of `cvn-node` | All of it. Ending the program when the others are on another chain is in `start\run.rs` |
+| `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address. Mining at the pool is not ported |
+| `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of a pool and of the fast miner are not shown: neither is ported |
+| `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
+| Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `start\go_json.rs` of `cvn-node` | Written by hand from the library of Go 1.27, which the Go program is built with |
 | `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
 
 ## The message reader was written by hand
@@ -252,6 +269,56 @@ None of these changes what a block or a transfer is judged to be.
   lines over the hash the rules already use, so no library was added for
   it. It is held to the standard's published test values and to the Go
   program's own signatures.
+
+At the start of a node (`start\` in `cvn-node`, and the program
+`cvn_miner`). None of these is a rule of the chain, and none changes what
+one node says to another.
+
+- **What is not ported is refused in one sentence.** The wallet
+  (`--wallet` and the desktop window), the speed test
+  (`--randomx-bench`), a pool (`--pool`), mining at a pool (`--pool-mine`
+  and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
+  and putting back a backup, and the tools of test builds each end the
+  program with one line, "... is not in the Rust program yet", and 1.
+  Every check the Go program makes before it would begin that part is
+  made first, with the Go program's sentences: a pool's address that is
+  none is refused as the Go program refuses it.
+- **The fast miner is not ported.** A node whose owner chose it mines
+  with the built-in miner and says so.
+- **No backups are made.** A node that would make them says once that it
+  makes none yet.
+- **The time of day is shown in UTC.** The Go program shows the
+  machine's own time. Rust's library does not say how far the machine's
+  time is from UTC, and no crate was added for it (follow-up 18).
+- **The height of the terminal is not known**, for the same reason, so
+  the window's list is twelve lines long, which is what the Go program
+  shows when it cannot learn the height.
+- **What the parts of the program have to tell is collected every tenth
+  of a second and printed then.** The Go program writes each line as it
+  happens. The lines are the same; two parts that speak within the same
+  tenth of a second may come out in the other order.
+- **The node's port is opened before the join check begins.** The Go
+  program opens it on a goroutine started just before.
+- **The settings file is looked at once a second** for a changed list of
+  nodes. The Go program reads it each time the list is asked for.
+- **A chain file that cannot be opened** ends the program with the Go
+  program's sentence ("CRITICAL STORAGE FAULT: ...") and 2, without the
+  lines Go's runtime prints after it about where in the program it
+  happened. The reason inside the sentence is the storage library's own,
+  and the two programs use different libraries.
+- **A fault in the program is said in Rust's words** ("thread ...
+  panicked at ..."), not in Go's ("panic: ... goroutine ..."). What
+  follows is the Go program's: the whole program ends with 2, unless the
+  fault was in the serving of one page, which ends that connection alone
+  (`end_the_program_on_a_fault` in `cvn_miner`).
+- **Which first block is shown when several machines hold another one**
+  (number 104 in `PARITY.md`): the Go program shows whichever answered
+  last, the Rust program the last in the order they were asked.
+- **A port that is taken is told in Go's form with the system's own
+  sentence.** On Windows that sentence is the same in both programs. On
+  Linux Rust's library begins it with a capital letter where Go's does
+  not, and the capital is made small; beyond that the wording is
+  whatever the system gives each library.
 
 Three more, asked for by Nikola by name on 4 December 2026. These are the
 first places where the Rust program does better than the Go program on
@@ -902,9 +969,10 @@ so nothing changes.
 
 ## Networking
 
-Networking is the largest part of the Go program still to port: about 6,900
+Networking was the largest part of the Go program to port: about 6,900
 lines in twelve files, against about 2,600 for everything storage needed.
-It is being ported in pieces, each checked before the next is begun.
+It was ported in pieces, each checked before the next was begun. Every
+piece in the table is done.
 
 | Piece | Go files | Lines | State |
 |---|---|---|---|
@@ -915,7 +983,7 @@ It is being ported in pieces, each checked before the next is begun.
 | Private and public nodes, and the outbound relay | `private_node.go`, `relay_uplink.go` | about 870 | Ported |
 | Catching up with the network, and checking downloaded blocks on several cores | `sync_pass.go`, `proof_ahead.go` | about 1,600 | Ported, in two halves |
 | What a node answers over HTTP | `http_api.go`, `block_races.go`, and the balances of `database_core.go` | about 600 | Ported |
-| Where Bitcoin's headers come from | `bitcoin_peers.go`, and following a run of headers in `bitcoin_headers.go` | about 700 | Begun: following a run of headers is ported; fetching them is not |
+| Where Bitcoin's headers come from | `bitcoin_peers.go`, and following a run of headers in `bitcoin_headers.go` | about 700 | Ported: following a run of headers, fetching them from the Bitcoin network and from block explorers, and the wait for the block a network starts from |
 
 What the pieces after the first must match is harder than anything so far:
 a Rust node has to talk to Go nodes on the same network, message for
@@ -2684,8 +2752,7 @@ what is known of the nodes around. It sets what `main.go` sets between
 "Private or public" and the first question a node asks.
 
 Nothing is started by it: no port is opened, nobody is called, no file
-is read and no loop runs. That is the start of a node, and comes next
-(follow-up 17 lists what the review found it must do).
+is read and no loop runs. That is the start of a node (below).
 
 ### The node joined to its networking: how it was checked
 
@@ -2750,6 +2817,188 @@ nodes that delivered before and the remembered ones; `Sources::tiers`
 has tests of its own), every answer once the mesh is gone, and what
 `join` does with `serves`, with the network's further download addresses
 and with nodes remembered from earlier runs.
+
+### The start of a node: what was ported
+
+`main.go` reads what the owner chose, refuses what cannot be, starts the
+node's parts in an order, and then keeps a window drawn. The Rust code
+for it is `start\` in `cvn-node`. A sixth crate, `cvn-miner`, holds the
+program itself, `cvn_miner`, which does no more than hand that code the
+machine it runs on (the command line, the environment, the folder, the
+screen, the clock, the RandomX engine, the internet) and end the program
+when a part of it fails. A test hands the same code stand-ins
+for all of those, so everything up to the program's last line runs in
+tests, and several nodes run in one test at loopback addresses of their
+own.
+
+- `go_json.rs` reads the settings file as Go's library reads a text into
+  a map, mistake for mistake: the same sentence and the same count of
+  bytes read for a file that is not JSON. It follows Go 1.27 step by
+  step (number 103 in `PARITY.md`). A file nested as deep as Go allows,
+  ten thousand lists inside one another, is read and let go without the
+  stack running out.
+- `chosen.rs`: the network asked for, the seeds, the mining address and
+  where it is saved, which miner, whether to mine, a pool and a pool's
+  address, private or public, the backups' figures.
+- `places.rs`: a network's ports and file names, and what is shown of a
+  network's start.
+- `join_check.rs`: the rule for joining a network that is running, and
+  the waiting.
+- `voice.rs`: where a line goes: the screen, the log with the date
+  before it, or the log and the window's list.
+- `window.rs`: the miner window: its figures, its averages, its lines.
+- `run.rs`: the order of the checks before a node is started (`decide`);
+  the start (`start`): the chain file, the files of refusals and of good
+  records, the ports, the join check; and what runs while the node
+  does: telling the owner what the parts have to tell, saving the known
+  nodes, finding nodes, keeping connections, the privacy watch, the lag
+  watchdog, the look at whether to mine, the key made ready ahead, the
+  ten-minute clean-up, the files of standing, the router, the settings
+  file read again, the watch on the first block, mining, and the window.
+- `listen.rs` in `cvn-net`: a port opened as Go's library opens one. With
+  no address named, which is so on every published network, that is
+  every address of the machine, IPv4 and IPv6 with one socket.
+- `machine.rs` in `cvn-miner`: whether somebody is watching, and how many
+  processors there are, asked as Go's library asks (numbers 106 and 108
+  in `PARITY.md`). These are the only lines outside tests that call the
+  system directly, in three small `unsafe` blocks: the two crates they
+  come from, `windows-sys` and `libc`, were already among those the
+  port builds with.
+
+What follow-up 17 asked of this piece is done: the count of how long the
+seeds have been quiet begins again just before the first question goes
+out; the files of refusals and of good records are read; the router's
+outside address is noted as the node's own; the settings file is looked
+at once a second and a changed list handed over, each entry trimmed; and
+the keeper is given the machine's own clock.
+
+### What networking was owed (follow-up 11)
+
+Done with the start, because the start is what uses them:
+
+- **What a connection held is given back if the thread that serves it
+  ends by a fault**: its room for large messages, its place, its count
+  against the address, its entries in the tables of who asked what. A
+  connection the node opened is noted as ended in the same case, with
+  what it had learned by then: a far end that had shown itself a node is
+  treated as one, and a feed that was live is said to have closed. (In
+  the program itself a fault ends the program, as in Go. This is for
+  whoever uses the crate without that.)
+- **The list of what the owner is to be told** is kept to a thousand
+  things, the newest.
+- **The three sentences** are said: "Block #N was announced by X; asking
+  for it." each time a block is asked for; a large message that found no
+  room, counted every time and told once a minute; and "Nothing heard
+  from X for 90 seconds; ...". The answer tool for connections a node
+  opens had left the first of them out of `uplink.json` while the Rust
+  program did not say it; it keeps it now (two lines more in the file).
+- **The ten-minute clean-up** (`pruneNetworkTables`): allowances not
+  used for half an hour, refusals that ran out, nodes set aside whose
+  time ended, and the pages' own allowances of coin lists.
+- **The RandomX key made ready ahead** (`warmNextVerifyKey`), with no
+  more than two keys' memory held at any moment, counting the one being
+  made.
+
+### The start of a node: how it was checked
+
+- **The Go program's answers.** `answer_key_start_test.go` asks the Go
+  program and writes `vectors\start.json`: 97 settings files with what
+  is read from each and what is said of each; 60 command lines with what
+  each of ten questions makes of them; 77 texts given as a pool's
+  address; 17 choices of network; 48 runs of the program itself that end
+  before a node is started, with the screen, the log and the answer of
+  each; the rule for joining and nine runs of it; the window's figures
+  and 17 drawings of it. It was written twice and came out the same,
+  byte for byte. `tests\start.rs` holds the Rust code to all of it, in
+  ten tests.
+- **By hand**, where the Go program cannot be asked without a node being
+  started: `tests\start_by_hand.rs`, 29 tests. Among them: a seed opens
+  its ports and says what the Go program says; a miner alone mines and
+  its window shows it; a miner catches up from its seed and its blocks
+  reach the seed; a node on a network that names no address listens on
+  every address of the machine; a port that is taken; a chain file of
+  another network, one that is no chain file, and one another program
+  holds; the files an earlier run left; the settings file read again;
+  the key made ready ahead. `tests\window_beat.rs` (4 tests) holds the
+  beat of the window, and `tests\every_address.rs` (2) the pages on a
+  port of every address.
+- **In networking**: `tests\told_and_ended.rs` of `cvn-net` (10 tests)
+  for the three sentences, the limit on the list and what is given back
+  after a fault; `tests\janitor.rs` for the clean-up; four tests in
+  `listen.rs` and two in `verifier.rs` beside the code; three in
+  `cvn-miner`.
+- **The program itself.** `cvn_miner --network devnet --show-genesis`
+  prints what the Go program prints, byte for byte.
+- **Broken on purpose.** Small faults were put into the code one at a time on a
+  spare copy of the tree, 251 in all: 193 in the start itself and in
+  what networking was owed, and 58 more after the review, in what was
+  mended. The tests caught 249. Of the two they did not, one changes
+  nothing that can be seen: the first block's pay written as a count of
+  units, where the first block pays nought on every network and nought
+  is written the same either way. The other takes the pages' allowances
+  out of the ten-minute clean-up, a loop no test watches (see "What the
+  checks do not show"). The first run of the first list had found two
+  faults no test caught, five under which a test waited for ever, and
+  three that did not build. A test was written for the one of the two
+  that can be seen; every test that starts a node or waits to join now
+  gives up after a limit and fails; and the three were written again.
+  The second list found two more that no test caught (what the window
+  shows after a look at whether to mine, and an IPv4 caller's address
+  as the owner is told it), and each has its test now.
+
+### The start of a node: read by a reviewer
+
+One reviewer read the start beside `main.go`, `join_check.go`,
+`dashboard.go` and what they call, and the networking that was changed
+with it. It found the order of the checks, every answer and every
+sentence the same, the settings reader the same as Go 1.27's, and no
+place where two threads wait for each other. It found thirteen things.
+All but the last part of the thirteenth are mended:
+
+1. **A node of a published network did not listen on every address.**
+   With no address named, Rust's library looked the empty name up: on
+   Linux nothing was opened and the node ended, on Windows one address
+   of the machine was opened and not the machine's own. This was the
+   serious one, and no test saw it, because every test names an address.
+   Mended in `listen.rs`, for the node's port, the pages and the work
+   server, with tests. Two things that follow from one socket for both
+   kinds were then looked for and closed: a caller over IPv4 arrives
+   written inside an IPv6 address and is taken for the IPv4 address it
+   is (the mesh did so already; the pages now do), and pages on every
+   address stop when told.
+2. **A fault in one thread left the node half running.** Mended: the
+   program ends with 2, as the Go program does.
+3. **Three RandomX keys' memory could be held for a moment**, 768 MiB
+   where the seeds are allowed 800 for everything. Mended: the one being
+   made ahead is counted, as in the Go program.
+4. **A settings file nested very deep** was read, and then the stack ran
+   out as the value was let go. Mended, and tried at the depth Go
+   allows.
+5. **The window kept a slower beat** (four seconds and the time a
+   drawing takes) and could wait while the seeds were asked. Mended: it
+   is drawn by the clock, and reads what the last look saw.
+6. **The first clearing of the screen** cleared the lines of the start
+   four seconds early. The Go program's clears nothing (number 105 in
+   `PARITY.md`); nor does the Rust program's now.
+7. **Whether somebody is watching** was asked the way Rust asks. Mended
+   (number 106).
+8. **Two tables stayed locked while their files were written.** Mended:
+   the text is taken with the table held and written with it let go.
+9. **What a connection this node opened had learned was lost at a
+   fault.** Mended (above).
+10. **The pages' allowances of coin lists** were not gone through every
+    ten minutes. Mended.
+11. **Two sentences**: a pool's address that is none got the Rust
+    program's sentence where the Go program has its own, and a port that
+    was taken was told in Rust's words. Mended; the first needed the Go
+    program's reading of a pool's address, which is ported with its
+    answers.
+12. **The count of processors** was Rust's. Mended (number 108).
+13. **Weak tests.** One accepted either of two answers; one could not
+    fail; one asserted nothing on a machine started a minute ago; none
+    held the room given back after a fault, the sentence about the work
+    server, or the key made ready ahead. All are mended or written. What
+    is still in no test is under "What the checks do not show".
 
 ### Built on Nikola's word on 4 December 2026
 
@@ -3078,6 +3327,26 @@ What was mended after this pass has itself been read by nobody else. On the fini
   review"). No person or firm has read this code. The review of the
   mends found a fault the first three had missed, so more may be left.
 
+- **The loops of a running node are started in tests but most are not
+  watched.** What each does in one round is tested where it could be
+  reached: the window's round and its beat, the key made ready ahead,
+  the allowances forgotten, the clean-up of the mesh's tables, the files
+  of standing. That the ten-minute clean-up, the lag watchdog, the
+  privacy watch and the router's loop are called at all, and how often,
+  no test holds: taking the call out of the loop fails nothing.
+- **`cvn_miner` has not been run as a node** against the development
+  network or beside a Go node. Its only run as the program itself is
+  `--show-genesis`. Everything else was run through `start` in tests,
+  with stand-ins for the screen, the clock, the engine and the internet.
+- **That a fault ends the program** is held by a test of the rule (which
+  thread's fault ends it) and not by a program that was made to fail.
+- **`machine.rs` was run on Windows only.** Its Linux lines (the count
+  of processors by `sched_getaffinity`, the character device by `fstat`)
+  were compiled for no machine here.
+- **A port on every address was tried on one machine**, Windows with
+  IPv6. A machine without IPv6 takes the other branch of `listen_on`,
+  which no test here reaches.
+
 ## Odd things kept
 
 They are listed in `PARITY.md` under "Odd things the Go program does". One
@@ -3150,7 +3419,9 @@ In the order they are meant to be done.
     already uses, takes either with one line in `Cargo.toml`. Nothing
     else in the port needs TLS so far.
 
-17. For whoever writes the start of a node (`main.go`), from the review
+17. Done with the start of a node (see "The start of a node: what was
+    ported"). It was: for whoever writes the start of a node (`main.go`),
+    from the review
     of the join: begin the count of how long the seeds have been quiet
     again just before the first question goes out
     (`countSeedSilenceFromNow`); read the files of refusals and of good
@@ -3189,7 +3460,24 @@ In the order they are meant to be done.
     good (number 78 in `PARITY.md`). The Rust code does the same, as
     the port requires.
 
-11. From the review of how a block and a transfer travel, to be done when
+18. For Nikola to decide: whether the Rust program may take in a crate
+    that says how far the machine's time is from UTC and how many lines
+    the terminal has (`time` or `chrono` for the first; `terminal_size`
+    for the second). Without them the window shows UTC and a list of
+    twelve lines. Rust's own library gives neither.
+
+19. Start `cvn_miner` as a node on the development network, beside the
+    Go node and not in its place, once Nikola says so: it has only been
+    run in tests. It must be given a folder of its own, since it would
+    wait for a chain file the Go node holds.
+
+20. A test that watches the loops of a running node being called (the
+    ten-minute clean-up, the lag watchdog, the privacy watch, the
+    router): it needs the waits between rounds to be handed in, as the
+    clock is.
+
+11. Done with the start of a node (see "What networking was owed"). It
+    was: from the review of how a block and a transfer travel, to be done when
     the node that answers networking's questions is written: give back
     what a connection held even if the thread that serves it comes to a
     sudden end, and note a connection the node opened as ended in the

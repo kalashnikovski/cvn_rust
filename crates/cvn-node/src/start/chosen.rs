@@ -1,0 +1,509 @@
+//! What the owner chose: the command line, the environment and the
+//! settings file `miner_config.json`.
+//!
+//! Each function stands for one of the Go program's and reads what it
+//! reads, in its order. The environment and the file are handed in, so
+//! that a test can stand in for both.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use cvn_core::address::{complete_older_address, looks_like_address};
+use cvn_core::amount::quoted;
+use cvn_core::hash::lowercase_as_go;
+use cvn_net::hosts::{join_host_port, parse_ip, split_host_port};
+
+use super::go_json::{self, Value};
+use crate::anchor_wait::argument_value;
+use crate::work_server::address_form_description;
+
+/// The environment: what a name is set to, or an empty text (Go:
+/// `os.Getenv`).
+pub type Getenv<'a> = &'a dyn Fn(&str) -> String;
+
+/// The name of the settings file. It is looked for in the folder the
+/// program was started in.
+pub const SETTINGS_FILE: &str = "miner_config.json";
+
+/// Whether the program was started with one option (Go: `hasArgument`).
+pub fn has_argument(args: &[String], option: &str) -> bool {
+    args.iter().any(|arg| arg == option)
+}
+
+/// The network asked for on the command line (`--network NAME`) or,
+/// failing that, in `CVN_NETWORK` (Go: `requestedNetworkName`). The first
+/// one given on the command line counts.
+pub fn requested_network_name(args: &[String], getenv: Getenv) -> String {
+    for (place, arg) in args.iter().enumerate() {
+        if arg == "--network" && place + 1 < args.len() {
+            return args[place + 1].clone();
+        }
+        if let Some(name) = arg.strip_prefix("--network=") {
+            return name.to_string();
+        }
+    }
+    getenv("CVN_NETWORK")
+}
+
+/// The seeds given with `--seeds HOST,HOST,...` or in `CVN_SEEDS`, and the
+/// entries that could not be read (Go: `applySeedOverride`). A network
+/// with seeds of its own does not ask.
+pub fn seeds_given(args: &[String], getenv: Getenv) -> (Vec<String>, Vec<String>) {
+    let mut list = argument_value(args, "--seeds");
+    if list.is_empty() {
+        list = getenv("CVN_SEEDS");
+    }
+    let (mut hosts, mut unreadable) = (Vec::new(), Vec::new());
+    for host in list.split(',') {
+        let host = host.trim();
+        if host.is_empty() {
+            continue;
+        }
+        if host.len() <= 253 && !host.contains([' ', '/', ':', '@']) {
+            hosts.push(host.to_string());
+        } else {
+            unreadable.push(host.to_string());
+        }
+    }
+    (hosts, unreadable)
+}
+
+/// What is told to someone whose seeds could not be read.
+pub fn unreadable_seeds_lines(unreadable: &[String]) -> Vec<String> {
+    vec![
+        format!(
+            "🚨 These addresses given with --seeds (or in CVN_SEEDS) could not be read: {}",
+            unreadable.join("   ")
+        ),
+        "   Give each machine's address alone, with commas between them and nothing else:"
+            .to_string(),
+        "   no spaces, no port number, no http://. For example:  --seeds 203.0.113.5,203.0.113.9"
+            .to_string(),
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// The settings file
+// ---------------------------------------------------------------------------
+
+/// What the settings file holds, as far as the program reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SettingsFile {
+    /// Every setting that is a text, trimmed (Go: `readMinerConfig`).
+    pub texts: BTreeMap<String, String>,
+    /// The nodes listed under `static_mesh_seeds`, which stand in place of
+    /// the seeds as the nodes to ask and keep connections to (Go:
+    /// `loadStaticMeshSeeds`). Each is trimmed; none listed is empty.
+    pub listed_nodes: Vec<String>,
+}
+
+impl SettingsFile {
+    /// A setting, or an empty text.
+    pub fn text(&self, name: &str) -> &str {
+        self.texts.get(name).map_or("", String::as_str)
+    }
+}
+
+/// Reads the settings file. `raw` is what the file holds, or nothing if
+/// there is no such file. A file that cannot be read as JSON gives no
+/// settings at all.
+pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
+    let mut settings = SettingsFile::default();
+    let Some(Ok(anything)) = raw.map(go_json::read_map) else {
+        return settings;
+    };
+    if let Some(Value::List(listed)) = anything.get("static_mesh_seeds") {
+        settings.listed_nodes = listed
+            .iter()
+            .filter_map(|entry| match entry {
+                Value::Text(node) if !node.is_empty() => Some(node.trim().to_string()),
+                _ => None,
+            })
+            .collect();
+    }
+    for (name, value) in anything {
+        if let Value::Text(text) = &value {
+            settings.texts.insert(name, text.trim().to_string());
+        }
+    }
+    settings
+}
+
+/// Reads the settings file from a folder.
+pub fn read_settings_in(folder: &Path) -> SettingsFile {
+    read_settings(std::fs::read(folder.join(SETTINGS_FILE)).ok().as_deref())
+}
+
+/// What is wrong with the settings file when it is there and cannot be
+/// read (Go: `minerConfigProblem`). People are told they may edit that
+/// file, and a missing comma is easily made; reading it as empty, without
+/// a word, leaves them wondering why their settings do nothing.
+pub fn settings_problem(raw: Option<&[u8]>) -> Option<String> {
+    let raw = raw?;
+    if String::from_utf8_lossy(raw).trim().is_empty() {
+        return None;
+    }
+    let fault = go_json::read_map(raw).err()?;
+    let place = fault.offset.map_or(String::new(), |offset| {
+        let read = &raw[..offset.min(raw.len())];
+        format!(
+            " The mistake is on or just before line {}.",
+            1 + read.iter().filter(|&&byte| byte == b'\n').count()
+        )
+    });
+    Some(format!(
+        "miner_config.json is not written correctly, so none of it can be used.{place}\n   The usual cause is a missing comma: every line between the {{ and the }} ends with a comma, except the last.\n   It should look like this:\n       {{\n         \"miner_address\": \"CVN_your_address\",\n         \"miner\": \"xmrig\"\n       }}\n   (what the program said: {})",
+        fault.said
+    ))
+}
+
+/// The mark the program leaves beside an address it wrote itself. It names
+/// the address, so that changing the address by hand makes the mark stale.
+pub const ADDRESS_SAVED_BY_KEY: &str = "address_saved_by";
+
+pub fn address_saved_by_program(address: &str) -> String {
+    format!("cvn program: {address}")
+}
+
+/// The settings file with a new mining address in it and every other
+/// setting that is a text as it was (Go: `saveMinerAddress`). Settings
+/// that are not texts are not kept, as in the Go program.
+pub fn settings_with_address(raw: Option<&[u8]>, address: &str) -> String {
+    let mut texts = read_settings(raw).texts;
+    texts.insert("miner_address".to_string(), address.to_string());
+    texts.insert(
+        ADDRESS_SAVED_BY_KEY.to_string(),
+        address_saved_by_program(address),
+    );
+    go_json::write_texts_indented(&texts)
+}
+
+/// Writes a new mining address to the settings file in a folder.
+pub fn save_miner_address(folder: &Path, address: &str) -> std::io::Result<()> {
+    let path = folder.join(SETTINGS_FILE);
+    let raw = std::fs::read(&path).ok();
+    std::fs::write(path, settings_with_address(raw.as_deref(), address))
+}
+
+// ---------------------------------------------------------------------------
+// The mining address
+// ---------------------------------------------------------------------------
+
+/// The address mining rewards are paid to, and what the owner is told on
+/// the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MinerAddress {
+    pub address: String,
+    /// Said when an address the program itself saved the older way was
+    /// completed.
+    pub said: Option<String>,
+}
+
+/// The address mining rewards are paid to: `CVN_MINER_ADDRESS`, then
+/// `--miner-address`, then the settings file. With none of them it
+/// refuses, and says how to make one (Go: `resolveMinerAddress`).
+pub fn resolve_miner_address(
+    args: &[String],
+    getenv: Getenv,
+    settings: &SettingsFile,
+) -> Result<MinerAddress, String> {
+    let mut address = getenv("CVN_MINER_ADDRESS").trim().to_string();
+    if address.is_empty() {
+        address = argument_value(args, "--miner-address");
+    }
+    // The address comes from the settings file and carries the mark the
+    // program leaves when it writes one. The guide tells people they may
+    // edit that file, so being in the file is not enough.
+    let mut saved_by_program = false;
+    if address.is_empty() {
+        address = settings.text("miner_address").to_string();
+        saved_by_program = !address.is_empty()
+            && settings.text(ADDRESS_SAVED_BY_KEY) == address_saved_by_program(&address);
+    }
+    if address.is_empty() || address.contains("UNCONFIGURED") {
+        return Err("this machine has no mining address.\n   Create a wallet with --generate-wallet (or --wallet) and write its private key down,\n   or start with --miner-address CVN_... to mine to a wallet you already have".to_string());
+    }
+    // An address the program itself saved before addresses had a checksum
+    // is completed, not refused: the checksum follows from the rest of it.
+    // An address a person has just typed is never completed. There the
+    // check is the point: completing a mistyped address would give it a
+    // valid check, and every coin mined would go to an address nobody
+    // holds a key for.
+    let mut said = None;
+    if let Some(full) = complete_older_address(&address) {
+        if !saved_by_program {
+            return Err(format!(
+                "{} is written the older way, without the 8 check characters that addresses on this network end with.\n   The program adds them only to an address it saved itself. It will not add them to one that was typed, on the\n   command line or into miner_config.json, because it could not then catch a typing mistake.\n   Open your wallet on this network (--wallet, or the desktop wallet) and copy the address it shows: {}",
+                quoted(&address),
+                address_form_description()
+            ));
+        }
+        said = Some(format!(
+            "🪪 Addresses on this network end with a check on the rest. Yours is now written {full}"
+        ));
+        address = full;
+    }
+    if !looks_like_address(&address) {
+        return Err(format!(
+            "{} is not a CVN wallet address. Nobody holds a key for it, so coins mined to it could never be spent.\n   Create a wallet with --generate-wallet (or --wallet), or start with --miner-address CVN_...",
+            quoted(&address)
+        ));
+    }
+    Ok(MinerAddress { address, said })
+}
+
+/// Whether this node was asked not to mine: with `--no-mining` on the
+/// command line, `CVN_NO_MINING` in the environment, or `"mining": "off"`
+/// in the settings file (Go: `miningSwitchedOff`).
+pub fn mining_switched_off(args: &[String], getenv: Getenv, settings: &SettingsFile) -> bool {
+    if has_argument(args, "--no-mining") || !getenv("CVN_NO_MINING").is_empty() {
+        return true;
+    }
+    matches!(
+        lowercase_as_go(settings.text("mining")).as_str(),
+        "off" | "no" | "false" | "none"
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Which miner
+// ---------------------------------------------------------------------------
+
+/// The two miners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Miner {
+    /// The miner inside this program (Go: `MinerBuiltIn`).
+    BuiltIn,
+    /// The CVN edition of XMRig (Go: `MinerXMRig`).
+    Xmrig,
+}
+
+/// The fast miner's file name on this kind of machine.
+pub fn fast_miner_file_name() -> &'static str {
+    if cfg!(windows) { "xmrig.exe" } else { "xmrig" }
+}
+
+/// Whether a fast miner sits in the folder named `xmrig-cvn` beside this
+/// program, one level further down, or beside the program itself (Go:
+/// `fastMinerUnpacked`). `program_folder` is the folder the program's own
+/// file is in, if that could be found out.
+pub fn fast_miner_unpacked(program_folder: Option<&Path>) -> bool {
+    let Some(folder) = program_folder else {
+        return false;
+    };
+    let name = fast_miner_file_name();
+    [
+        folder.join("xmrig-cvn").join(name),
+        folder.join("xmrig-cvn").join("xmrig-cvn").join(name),
+        folder.join(name),
+    ]
+    .iter()
+    .any(|candidate| candidate.metadata().is_ok_and(|found| !found.is_dir()))
+}
+
+/// Which miner to use: what was asked for on the command line first, then
+/// in `CVN_MINER`, then in the settings file. With nothing asked for it is
+/// the fast miner if one has been unpacked beside this program, and the
+/// built-in miner if not (Go: `chosenMiner`).
+pub fn chosen_miner(
+    args: &[String],
+    getenv: Getenv,
+    settings: &SettingsFile,
+    fast_miner_unpacked: bool,
+) -> Result<Miner, String> {
+    let mut choice = argument_value(args, "--miner");
+    if choice.is_empty() {
+        choice = getenv("CVN_MINER").trim().to_string();
+    }
+    if choice.is_empty() {
+        choice = settings.text("miner").to_string();
+    }
+    if choice.is_empty() && fast_miner_unpacked {
+        return Ok(Miner::Xmrig);
+    }
+    match lowercase_as_go(&choice.replace('-', "")).as_str() {
+        "" | "builtin" | "cvn" => Ok(Miner::BuiltIn),
+        "xmrig" | "xmrigcvn" | "fast" => Ok(Miner::Xmrig),
+        _ => Err(format!(
+            "{} is not a miner. Use --miner builtin (the miner inside this program) or --miner xmrig (the CVN edition of XMRig)",
+            quoted(&choice)
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A pool, and mining at one
+// ---------------------------------------------------------------------------
+
+/// Reads `--pool CVN_ADDRESS` from the command line: the address, or
+/// nothing if the option was not given (Go: `poolAddressRequested`).
+pub fn pool_address_requested(args: &[String]) -> Result<Option<String>, String> {
+    for (place, arg) in args.iter().enumerate() {
+        if arg != "--pool" {
+            continue;
+        }
+        if place + 1 >= args.len() || args[place + 1].starts_with("--") {
+            return Err(
+                "--pool needs the address the pool's blocks are paid to: --pool CVN_..."
+                    .to_string(),
+            );
+        }
+        let address = args[place + 1].trim().to_string();
+        if !looks_like_address(&address) {
+            return Err(format!(
+                "--pool was given {}, which is not a CVN wallet address: {}",
+                quoted(&address),
+                address_form_description()
+            ));
+        }
+        return Ok(Some(address));
+    }
+    Ok(None)
+}
+
+/// The name of the setting that asks a machine to mine at a pool.
+pub const POOL_MINE_SETTING: &str = "mine_at_pool";
+
+/// Whether this machine was asked to mine at a pool, and where it was
+/// asked: on the command line or in the settings file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolMineAsked {
+    /// `--pool-mine`, or the setting's name as the owner is shown it.
+    pub asked_by: String,
+    /// What was given as the pool's address, as it was written.
+    pub given: String,
+}
+
+/// A pool's address as a person writes it, "HOST" or "HOST:PORT", in the
+/// form a connection is made to, or what the owner is told if it is none
+/// (Go: `poolMineTarget`). It is strict about what a host may look like:
+/// the text ends up on another program's command line.
+pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
+    let mut text = text.trim();
+    for prefix in ["stratum+tcp://", "stratum://", "tcp://"] {
+        if text.len() > prefix.len()
+            && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+        {
+            text = &text[prefix.len()..];
+            break;
+        }
+    }
+    let not_one = || {
+        format!(
+            "{} is not a pool's address. Give the machine's name or number, with or without a port, and nothing else: pool.example.org or pool.example.org:{usual_port}",
+            quoted(text)
+        )
+    };
+    let usual = usual_port.to_string();
+    let (mut host, mut port) = (text, usual.as_str());
+    if text.starts_with('[') {
+        // An IPv6 number in brackets, with or without a port.
+        if let Some(parts) = split_host_port(text) {
+            (host, port) = parts;
+        } else if text.ends_with(']') && text.len() > 1 {
+            host = &text[1..text.len() - 1];
+        } else {
+            return Err(not_one());
+        }
+    } else if text.matches(':').count() == 1 {
+        (host, port) = split_host_port(text).ok_or_else(not_one)?;
+    }
+    // A port is a number from 1 to 65535, written the plain way.
+    let plain = !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|digit| digit.is_ascii_digit())
+        && !port.starts_with('0')
+        && port.parse::<u32>().is_ok_and(|number| number <= 65535);
+    if !plain {
+        return Err(not_one());
+    }
+    if parse_ip(host).is_none() && !looks_like_host_name(host) {
+        return Err(not_one());
+    }
+    Ok(join_host_port(host, port))
+}
+
+/// Whether a text is written as the name of a machine: letters, digits and
+/// hyphens, in parts separated by dots (Go: `looksLikeHostName`).
+fn looks_like_host_name(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+    host.split('.').all(|part| {
+        !part.is_empty()
+            && part.len() <= 63
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+            && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    })
+}
+
+/// The first half of Go's `poolMineRequested`: whether it was asked at
+/// all, where, and what was given. The second half reads the pool's
+/// address ([`pool_mine_target`]).
+pub fn pool_mine_requested(args: &[String], settings: &SettingsFile) -> Option<PoolMineAsked> {
+    let (mut given, mut on_command_line) = (String::new(), false);
+    for (place, arg) in args.iter().enumerate() {
+        if arg == "--pool-mine" {
+            (on_command_line, given) = (true, String::new());
+            if place + 1 < args.len() && !args[place + 1].starts_with("--") {
+                given = args[place + 1].clone();
+            }
+        } else if let Some(rest) = arg.strip_prefix("--pool-mine=") {
+            (on_command_line, given) = (true, rest.to_string());
+        }
+    }
+    if on_command_line {
+        return Some(PoolMineAsked {
+            asked_by: "--pool-mine".to_string(),
+            given,
+        });
+    }
+    let given = settings.text(POOL_MINE_SETTING).to_string();
+    if given.is_empty() {
+        return None;
+    }
+    Some(PoolMineAsked {
+        asked_by: format!("\"{POOL_MINE_SETTING}\" in miner_config.json"),
+        given,
+    })
+}
+
+/// Whether the program was started to pay out from a pool (Go:
+/// `poolPayRequested`).
+pub fn pool_pay_requested(args: &[String]) -> bool {
+    has_argument(args, "--pool-pay")
+}
+
+// ---------------------------------------------------------------------------
+// Backups
+// ---------------------------------------------------------------------------
+
+/// The backup options on the command line: how many hours lie between two
+/// backups and how many are kept, or nothing with `--no-backups` (Go:
+/// `backupSettings`). Making the backups is not ported; this is read so
+/// that an owner who expects them can be told.
+pub fn backup_settings(args: &[String]) -> Option<(i64, i64)> {
+    if has_argument(args, "--no-backups") {
+        return None;
+    }
+    let at_least_one = |name: &str, otherwise: i64| match atoi_as_go(&argument_value(args, name)) {
+        Some(asked) if asked >= 1 => asked,
+        _ => otherwise,
+    };
+    Some((
+        at_least_one("--backup-hours", 24),
+        at_least_one("--backup-keep", 7),
+    ))
+}
+
+/// A whole number as Go's `strconv.ParseInt(text, 10, 64)` reads one:
+/// digits with at most one sign before them, and nothing that does not fit
+/// 64 bits.
+pub fn atoi_as_go(text: &str) -> Option<i64> {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}

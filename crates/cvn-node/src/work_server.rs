@@ -40,6 +40,7 @@ use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_lenient
 use cvn_core::network::PowAlgorithm;
 use cvn_core::pow::{job_target_hex, pow_blob};
 use cvn_core::wire::Block;
+use cvn_net::listen::{listen_fault, listen_on};
 use cvn_net::room::address_key;
 use cvn_net::wire::ReadUntil;
 
@@ -772,9 +773,20 @@ impl WorkServer {
                 host = &args[place + 1];
             }
         }
-        let listener = match TcpListener::bind(join_host_port(host, port)) {
+        // At the address named, or at every address of the machine when
+        // `--mining-listen` is given an empty one, as Go's library reads
+        // it (`listen_on`).
+        let address = join_host_port(host, port);
+        let opened = match u16::try_from(port) {
+            Ok(port) => listen_on(host, port),
+            Err(_) => TcpListener::bind(&address),
+        };
+        let listener = match opened {
             Ok(listener) => listener,
             Err(fault) => {
+                // As the Go library words it, as near as the system's own
+                // words allow.
+                let fault = listen_fault(&address, &fault);
                 (self.say)(WorkSaid::Announced(format!(
                     "{WARNING}{AS_PICTURE} [WORK SERVER] Could not listen on port {port}: {fault}"
                 )));

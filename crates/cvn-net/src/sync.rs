@@ -161,6 +161,21 @@ impl Sources {
         )
     }
 
+    /// Forgets the sources whose time set aside is over. A node does this
+    /// every ten minutes, so that the table does not grow for as long as
+    /// it runs (Go: the last part of `pruneNetworkTables`).
+    pub fn forget_what_ran_out(&self, now: Instant) {
+        locked(&self.tables)
+            .set_aside
+            .retain(|_, until| now <= *until);
+    }
+
+    /// How many sources are set aside, those whose time is over and that
+    /// nobody has asked about since included.
+    pub fn set_aside_kept(&self) -> usize {
+        locked(&self.tables).set_aside.len()
+    }
+
     /// Whether a source is set aside at this moment.
     pub fn is_set_aside(&self, source: &str, now: Instant) -> bool {
         let mut tables = locked(&self.tables);

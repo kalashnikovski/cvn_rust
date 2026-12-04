@@ -1240,6 +1240,87 @@ opens a key the Go wallet saved, and the other way round.
 - **A code that stands for no character**, inside a word that is
   refused, is shown as it is where Go writes an escape.
 
+## How a node is started must match
+
+Before a node runs, the program reads what its owner chose: the command
+line, the environment and the settings file `miner_config.json`. What it
+makes of them decides which network a machine is on, where its coins are
+paid, and whether it mines at all, so a mistake here is as costly as a
+mistake in a rule, and a person who moves from one program to the other
+must find the same answers to the same commands.
+
+The same as the Go program, answer for answer:
+
+- **The order of the checks, and where each ends the program.** The
+  network first; then seeds that cannot be read; a new wallet; the
+  network's anchor; a settings file with a mistake in it; a miner that is
+  none; showing the network's start; a network that cannot be started; a
+  pool told not to mine or to mine at another; `--public` with
+  `--private`; the mining address. Each ends the program with the same
+  lines on the screen and the same answer to whoever started it.
+- **The settings file.** It is read as Go's library reads a text into a
+  map: a name is matched as it is written, a later entry of a name
+  replaces an earlier one whatever it holds, a setting that is not a text
+  is passed over, every text is trimmed, a byte that is no text becomes
+  one replacement character. A file with a mistake is refused whole, with
+  the line the mistake is on and the library's own sentence. That
+  sentence is the one Go 1.27 writes (number 103 below).
+- **The mining address.** `CVN_MINER_ADDRESS`, then `--miner-address`,
+  then the settings file. An address written the older way, without its
+  check, is completed only if the program itself saved it and the mark
+  beside it still names it; one that was typed is refused.
+- **Which miner, whether to mine, private or public, the seeds, the
+  backups' figures**, each by the Go program's own order of places to
+  look and its own spellings.
+- **A network's ports and file names**, and the three settings the
+  development network reads from the environment.
+- **Joining a network that is running.** A node that mines asks the
+  machines it was told of for their first block before it does anything
+  else. One with this node's first block: it carries on. Some answer and
+  none has it: the program ends and says so. None answers and the node
+  has no blocks: it waits, ten seconds between rounds, and says so once.
+  None answers and it has blocks: it carries on. If the named machines
+  are all silent, any other node that holds this node's first block is
+  enough to carry on.
+- **The window**: every figure, every line, the colours, how many lines
+  of the list fit, the line every tenth round, and with nobody watching
+  one line every seventy-five rounds.
+- **Where a line goes**: the screen, the log with the date and time
+  before it, or the log and the window's list.
+
+- **A pool's address.** What is given with `--pool-mine`, or under
+  `mine_at_pool` in the settings file, is read as the Go program reads
+  it, before anything is done with it: blank space round it and
+  `stratum+tcp://`, `stratum://` or `tcp://` before it are taken off; a
+  port is a number from 1 to 65535 written the plain way; an IPv6 number
+  may stand in brackets; and a host is a number, or a name of letters,
+  digits and hyphens in parts separated by dots. What is none of that is
+  refused with the Go program's sentence. (Mining at the pool is not
+  ported: an address that is one is told so in the next sentence.)
+- **Where a node listens.** At the address its network names, or, when
+  the network names none, which is so on every published network, at
+  every address of the machine, IPv4 and IPv6 alike, as Go's library
+  reads `:18080`. The pages and the work server are opened the same way.
+  A port that is taken is told in the form Go's library gives, `listen
+  tcp :18080: bind:` and then the system's own sentence.
+- **A fault in the program ends the program**, with 2, whichever part of
+  it the fault happened in. A node is never left half running. The one
+  exception is the Go library's own: a fault while one page is served
+  ends that connection and nothing else.
+- **Whether somebody is watching** is decided as the Go program decides
+  it (number 106 below), and **the processors it mines with** are counted
+  as Go counts them (number 108).
+- **The window's beat.** It is drawn every four seconds by the clock,
+  however long a drawing takes. After a drawing that overran, the next
+  follows at once, and those missed beyond that one are let go.
+- **The memory of RandomX keys.** No more than two keys' memory is held
+  at any moment, counting one that is being made ahead for the key about
+  to come into use; and only one is made ahead at a time.
+
+What the Rust program does not do yet is under "Changed on purpose" in
+`PORTING.md`: the parts not ported are refused in one sentence, the time
+shown is UTC, and the height of the terminal is not known.
+
 ## What the public pages promise
 
 The Go project publishes pages that state, as fact, what the program does.
@@ -1790,6 +1871,62 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     points, with no ten minutes between, where the sentence for a block
     that breaks a rule is said once in a while.
 
+95. `--network` given twice: the first one counts. Of every other option
+    that takes a value, the last one counts.
+96. `--seeds`, and `CVN_SEEDS`, on a network that has seeds of its own
+    are passed over without a word.
+97. A setting in `miner_config.json` that is not a text (a number, a
+    list, `true`) is passed over without a word. When the program saves a
+    mining address it writes the file again from the texts alone, so
+    every such setting is gone from the file afterwards, the list of
+    nodes under `static_mesh_seeds` among them.
+98. A settings file with a mistake in it stops a node from starting, and
+    does not stop `--generate-wallet`, which then writes the file afresh
+    with the new address alone. What its owner had written is gone.
+99. A node listed under `static_mesh_seeds` as blank space is kept as an
+    empty entry. A list that holds nothing else still stands in place of
+    the seeds.
+100. A name in the settings file is matched as it is written: `"Miner"`
+    is not `"miner"`. (In a message between nodes a name is matched
+    without regard to capitals.)
+101. A second node started in a folder whose chain file a running node
+    holds waits, without a word, for as long as the first one runs.
+102. On Windows the Go program makes a call at its start that is meant to
+    switch colours on in the console, and names the wrong handle (11
+    where -11 is meant), so the call does nothing. Colours show where
+    the terminal shows them anyway. The Rust program makes no such call.
+103. What the program says in brackets of a settings file with a mistake
+    ("what the program said: ...") is the sentence of Go's own library,
+    and that differs from one release of Go to another: Go 1.27 writes
+    "in string" and "invalid escape sequence" where earlier releases
+    wrote "in string literal" and "in string escape code". The Rust
+    program says what Go 1.27 says, the release the Go program is built
+    with here.
+104. When several of the machines a node was told of hold another first
+    block, the one shown to the owner is whichever answered last. In the
+    Rust program it is the last of them in the order they were asked.
+105. On Windows the Go program clears the screen once before its window
+    is first drawn, in a way that clears nothing: the command it runs
+    for that is given no place to write to, so what it writes is thrown
+    away. The lines of the start stay on the screen until the first
+    drawing, four seconds later. The Rust program clears nothing there.
+106. Whether a person is watching is decided by whether what the program
+    prints goes to a character device. The place where output is thrown
+    away (`NUL`, `/dev/null`) is one, so a node started with its output
+    thrown away draws its window into nothing and does not write the
+    line a node writes every seventy-five rounds when nobody is
+    watching. The pipe a Git Bash window reads through is none, so no
+    window is drawn there.
+107. A pool's address that looks like an IPv4 number and is none
+    (`256.1.1.1`, `203.0.113.09`, `1.2.3`) is taken for a machine's
+    name, since a name may be all digits and dots. So is a single letter
+    or digit.
+108. The processors a node mines with are those the program is allowed to
+    run on, as Go's runtime counts them. The share of processor time a
+    container is limited to is not looked at: a node in a container given
+    two processors' time on a machine with sixteen mines with sixteen
+    threads.
+
 **Numbers 58, 59 and 78 are no longer kept by the Rust program.** On 4
 December 2026 Nikola asked for them to be mended in the Rust program.
 The Go program still does as written above, and the answer files still
@@ -1797,6 +1934,12 @@ hold what it does. What the Rust program does instead is in
 `PORTING.md` under "Changed on purpose". None of the three touches what
 a block or a transfer is judged to be, and none changes what one node
 says to another.
+
+Numbers 95 to 108 were found while porting the start of a node, by
+asking the Go program and by a reviewer's reading. Those that can be
+asked of the Go program without a node being started are in
+`start.json`; the others are done the same way in the Rust code. All are
+kept, but for the order in number 104.
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a
@@ -1915,6 +2058,7 @@ where it came from, and `answers` holds the cases.
 | `miner.json` | What a miner decides before it tries a nonce: 117 moments a halving for a late block begins, 11 waits for the clock, 1,800 choices of whether to hold back, 576 states of the miner's window, 8 averages, 13 steps of a hold set and lifted with what the owner was told, and four scripts on small chains with 20 blocks a miner built and 238 dates it gave them | 2,783 answers |
 | `work.json` | The work server: 13 conversations of 276 steps with a Go node on a chain that mines with RandomX, with every line it sent (the mining blob written as `<blob>`), whether it hung up, the miners connected, the node's height and what the owner was told after each step; and 552 calls to the limits on connections and on answers without the work | 760 answers compared (one conversation is not yet played) |
 | `arrivals.json` | A block or a transfer from another node: 36 scripts of 91 steps on small chains, two of them on a chain that mines with RandomX, with the newest block, who is refused and who has a good record, the races counted, whether a pass was asked for or a block noted as missed, what was passed on, what is kept for a parent and what the owner was told after each step; and 57 answers to whether a block carries bad work | 1,547 answers |
+| `start.json` | The start of a node: 97 settings files with what the Go program reads from each, what it says is wrong with it, and the file after an address was saved; 60 command lines with what each of ten questions makes of them; 77 texts given as a pool's address with what is made of each; 17 choices of network; 48 runs of the Go program itself that end before a node is started, with the screen, the log and the answer of each; the rule for joining and nine runs of it; and the window's figures and 17 drawings of it | 325 cases, and the window |
 | `lock.json` | The lock on a saved key: 31 locks of the Go program's own lock with the salt and the nonce given, and 51 openings, with what each gave to the byte | 82 answers |
 | `proxy.json` | Which proxy Go's web client asks a web address through, for 32 settings of `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` and 19 addresses | 608 answers |
 | `explorers_only.json` | A node that follows explorers alone when blocks are replaced: every page an explorer serves of a made-up Bitcoin chain at three moments, and how far the Go program follows at each. Here the Rust program does better on purpose, and the file says what the Go program does | 3 moments, 233 pages |
@@ -2202,6 +2346,15 @@ The answers about edges no test tried (under a second):
 
 That tool is `node\answer_key_edges_test.go`.
 
+The answers about the start of a node (about a second). It starts the Go
+program itself, as a copy of the test program, for the cases that end
+before a node is started; none opens a port or a chain file:
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteTheStartAnswers$' -count=1 ./node/
+
+That tool is `node\answer_key_start_test.go`.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -2309,6 +2462,13 @@ against them is in `PORTING.md`.
 - `arrivals.json` was written twice from the same code, at the Go commit
   named in it, and the two files are the same byte for byte. Every
   duration in a sentence is written as `<seconds>`.
+- `start.json` was written twice from the same code, at the Go commit
+  `9d14634`, and came out the same, byte for byte, each of the three
+  times cases were added to it. `uplink.json` was written again on 4 December
+  2026 with the lines "Block #N was announced by X; asking for it." kept,
+  which its tool had left out while the Rust program did not say them:
+  the tool as it was gave the file as it was, byte for byte, and the tool
+  as it is adds those lines and nothing else (two of them).
 - `lock.json`, `proxy.json` and `explorers_only.json` were each written
   twice from the same code, at the Go commit named in them, and the two
   files are the same byte for byte. The proxy answers were first asked

@@ -1,0 +1,27 @@
+[package]
+name = "cvn-miner"
+version = "0.1.0"
+edition = "2024"
+
+# The program itself, under the name the Go program is built under.
+[[bin]]
+name = "cvn_miner"
+path = "src/main.rs"
+
+[dependencies]
+cvn-core = { path = "../cvn-core" }
+cvn-net = { path = "../cvn-net" }
+cvn-node = { path = "../cvn-node" }
+cvn-randomx = { path = "../cvn-randomx" }
+getrandom = "0.3"
+
+# What Rust's own library does not ask the system: see `src/machine.rs`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

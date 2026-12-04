@@ -511,10 +511,14 @@ impl Relay {
     /// ends when the block is here or nobody is left to ask. This is the
     /// work [`Follow::AskLater`] asks the caller to start, on a thread of
     /// its own; it reads the clock itself.
+    ///
+    /// `asked` is told which node is asked, each time one is: the owner is
+    /// shown it.
     pub fn ask_the_next_in_turn(
         &self,
         announced: &Announcement,
         have_block: impl Fn(&Announcement) -> bool,
+        asked: impl Fn(&str),
     ) {
         loop {
             let Some(wait) = self.patience_left(&announced.hash, Instant::now()) else {
@@ -527,7 +531,8 @@ impl Relay {
             match self.next_to_ask(&announced.hash, held, Instant::now()) {
                 Next::Gone | Next::Done => return,
                 Next::NotYet => continue,
-                Next::Ask(line, _) => {
+                Next::Ask(line, from) => {
+                    asked(&from);
                     ask_for_block(&line, announced);
                 }
             }
