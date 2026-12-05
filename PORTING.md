@@ -4928,18 +4928,61 @@ In the order they are meant to be done.
     same thing at its root, and on a machine with few cores it is still
     the only mend.
 
-26. For Nikola to decide: whether the node should write its chain file in
-    the database library's quick-repair way (`set_quick_repair`). A node
-    is never stopped, only ended, so its chain file is never closed, and a
-    redb file that was not closed is walked from end to end the next time
-    it is opened. On devnet's 35.7 MB that takes under a second; it grows
-    with the file, and every start of a node pays it. In the quick-repair
-    way every write to the file also records which of its pages are in
-    use: the file then opens at once however the node was ended, and can
-    be read without being mended, so a check would need no copy. Every
-    write costs more. To be measured before it is decided: a start on a
-    long chain, and a catching-up node's writes, each way. Nothing about
-    the rules or about what the file holds would change.
+26. Done on 6 December 2026, on Nikola's word "Yes, switch it on": the
+    node writes its chain file in the database library's quick-repair way
+    (`set_quick_repair`; `begin_write` of `StoredChain` in `cvn-store`,
+    through which every write to the chain file goes). A node is never
+    stopped, only ended, so its chain file is never closed, and a redb
+    file that was not closed is walked from end to end the next time it
+    is opened. In the quick-repair way every write also records which
+    pages of the file are in use, and the file opens at once however the
+    node was ended. Nothing about the rules or about what the file holds
+    changed. A file written before the change is walked once more, at its
+    next start, and not again after its first write.
+
+    It was measured first, each way, on files with the store's seven
+    tables and records of the development network's sizes, made by a
+    program written for the measuring and kept in no repository. A start
+    is the opening of a file whose writer was ended; a write is one block,
+    the middle one of 2,000.
+
+    | Blocks | File | Start, usual | Start, quick repair | Write, usual | Write, quick repair |
+    |---|---|---|---|---|---|
+    | 100,000 | about 260 MB | about 0.22 s | about 0.005 s | about 3.2 ms | about 5.4 ms |
+    | 700,000 (a year) | about 1.1 GB | about 2.5 s | about 0.004 s | about 3.3 ms | about 5.5 ms |
+    | 2,100,000 (three years) | about 3.2 GB | about 7.1 s | 0.004 to 0.04 s | 2.3 to 3.5 ms | about 5.8 ms |
+
+    The usual start grows with the file, about two and a half seconds for
+    a year of blocks; the quick one does not grow. A write costs about two
+    and a half thousandths of a second more, whatever the length. A block
+    comes every 45 seconds, so that is nothing to a running node. To a
+    node catching up on a year of blocks it is about half an hour in all,
+    beside some 64 hours of checking those blocks' proofs at a third of a
+    second each.
+
+    What the figures do not show: the files were stand-ins and not a
+    node's own on a real chain; each start was measured with the file
+    already in the machine's memory, and after the machine itself is
+    started again the usual way would be slower still; it was one machine
+    with a fast disk.
+
+    One thing this note said before was wrong. A file written this way is
+    not read without being mended: the library (redb 5.0.0) reads no file
+    that was not closed unless it may write to it, quick repair or not.
+    So a check of an ended node's file still reads it from a copy, as in
+    "Backups of the chain". The gain is the start alone.
+
+    Held by a test
+    (`the_chain_file_of_a_node_that_was_ended_opens_without_being_walked`
+    in `go_storageackups.rs` of `cvn-store`), in which a node is really
+    ended: the test starts itself a second time as a program of its own,
+    which writes to the file and ends without closing it. The file then
+    opens for one who stops the library the moment it begins to walk.
+    Two faults were each caught by it: quick repair switched off, and one
+    write to the file begun the usual way. The whole of it together
+    afterwards: `cargo fmt` clean, no word from the lints, 1,340 tests
+    passed, none failed, 4 left for when they are asked for, and the
+    network's first block shown the same by both programs, byte for byte.
 
 27. `a_lying_source_is_set_aside` (`go_pass\audit_sync.rs` of `cvn-node`)
     failed once on 5 December 2026, in one of three runs of the whole

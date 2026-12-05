@@ -535,7 +535,7 @@ impl StoredChain {
         &self,
         work: impl FnOnce(&Network, &mut Tables<WriteTable<'_>>) -> Result<A, E>,
     ) -> Result<A, E> {
-        let txn = self.database.begin_write().map_err(fault)?;
+        let txn = self.begin_write()?;
         let done = {
             let mut tables = Tables::writing(&txn)?;
             work(&self.network, &mut tables)
@@ -552,6 +552,26 @@ impl StoredChain {
                 Err(error)
             }
         }
+    }
+
+    /// Begins a write to the chain file, in the library's quick-repair way.
+    ///
+    /// A node is never stopped, only ended, so its chain file is never
+    /// closed. A file that was not closed is walked from end to end the
+    /// next time it is opened, which takes longer the longer the chain is
+    /// (measured on 6 December 2026: about two and a half seconds for a
+    /// year of blocks). Written this way, every write also records which
+    /// pages of the file are in use, and the file opens at once however
+    /// the node was ended. A write takes about two and a half thousandths
+    /// of a second longer. Nothing about what the file holds changes. A
+    /// check still reads a file that was not closed from a copy
+    /// (`check.rs`): the library reads no such file without writing to it. Every write to the chain file goes
+    /// through here; one write made the other way would leave the file to
+    /// be walked again.
+    fn begin_write(&self) -> Result<redb::WriteTransaction, FileFault> {
+        let mut txn = self.database.begin_write().map_err(fault)?;
+        txn.set_quick_repair(true);
+        Ok(txn)
     }
 
     pub fn network(&self) -> &Network {
@@ -965,7 +985,7 @@ impl StoredChain {
     /// how a tool could mend a file by hand.
     pub fn raw_set(&self, table: Table, key: &[u8], value: Option<&[u8]>) -> Result<(), FileFault> {
         let _one_writer = self.one_writer();
-        let txn = self.database.begin_write().map_err(fault)?;
+        let txn = self.begin_write()?;
         {
             let mut table = txn.open_table(table.definition()).map_err(fault)?;
             match value {

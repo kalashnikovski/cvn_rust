@@ -808,11 +808,97 @@ fn a_chain_file_that_was_never_closed_is_checked_from_a_mended_copy() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Tests the Go program does not have. A run of deliberate faults put into
-// `write_backup` and `restore_backup` showed lines that no test held, and the
-// Go tests leave the same lines unheld.
-// ---------------------------------------------------------------------------
+/// The chain file a node writes is written the database library's
+/// quick-repair way, so the file of a node that was ended opens without
+/// being walked from end to end, however long the chain. A node is really
+/// ended here: this test starts itself a second time as a program of its
+/// own, which opens the file, writes to it and ends without closing it.
+///
+/// The library does not say which way it mended a file. It does call back
+/// while it walks one, and never when it need not walk. So the file is
+/// opened by one who stops the walk as soon as it is called: that opening
+/// fails for a file written the usual way, and goes through for this one.
+///
+/// A check still reads such a file from a copy, as in the test above: the
+/// library reads no file that was not closed without writing to it.
+#[test]
+fn the_chain_file_of_a_node_that_was_ended_opens_without_being_walked() {
+    const FILE_TO_END_ON: &str = "CVN_TEST_END_WITHOUT_CLOSING";
+    if let Some(path) = std::env::var_os(FILE_TO_END_ON) {
+        // The second program: a node on the file, one write, and the end.
+        let network = start_test_chain("devnet").network().clone();
+        let chain = StoredChain::open(PathBuf::from(path), network).expect("a node starts");
+        chain
+            .raw_set(Table::Meta, b"a note of the test", Some(b"written"))
+            .expect("a write");
+        std::process::exit(0);
+    }
+
+    let mut node = build_chain_for_backup();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (_, report) = backup_of(&node, folder.path(), 0).expect("a backup");
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
+    node.stop();
+    let ended = folder.path().join("ended.db");
+    std::fs::copy(&node.path, &ended).expect("the chain file is copied");
+
+    let done = std::process::Command::new(std::env::current_exe().expect("this program"))
+        .args([
+            "backups::the_chain_file_of_a_node_that_was_ended_opens_without_being_walked",
+            "--exact",
+        ])
+        .env(FILE_TO_END_ON, &ended)
+        .output()
+        .expect("the test starts itself again");
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    let bytes = std::fs::read(&ended).expect("the file can be read");
+    assert_eq!(bytes[9] & 2, 2, "set-up: the file was closed");
+    assert!(
+        matches!(
+            redb::ReadOnlyDatabase::open(&ended),
+            Err(redb::DatabaseError::RepairAborted)
+        ),
+        "set-up: the file reads as one that was closed"
+    );
+
+    // A copy of it opens for one who will not have it walked.
+    let tried = folder.path().join("tried.db");
+    std::fs::write(&tried, &bytes).expect("the copy is written");
+    let opened = redb::Database::builder()
+        .set_repair_callback(|walk| walk.abort())
+        .open(&tried);
+    if let Err(error) = opened {
+        panic!("the file of a node that was ended is walked when it is opened: {error:?}");
+    }
+    drop(opened);
+    std::fs::remove_file(&tried).expect("the copy is cleared away");
+    let before = names_in(folder.path());
+
+    // The check passes it, leaves nothing beside it and does not change it.
+    assert_eq!(
+        check_chain_file(&ended, &network, Some(&genesis))
+            .unwrap_or_else(|error| panic!("the file of a node that was ended fails: {error}")),
+        report
+    );
+    assert_eq!(
+        names_in(folder.path()),
+        before,
+        "a check left a file behind"
+    );
+    assert_eq!(
+        std::fs::read(&ended).expect("the file is still there"),
+        bytes,
+        "a check changed the file"
+    );
+    // A node starts on it.
+    let chain = StoredChain::open(&ended, network).expect("a node starts on it");
+    assert_eq!(chain.height(), report.height);
+}
 
 /// Not in Go's tests. A backup that is not among the newest by the time its
 /// file was last changed is still not cleared away by the very call that made
