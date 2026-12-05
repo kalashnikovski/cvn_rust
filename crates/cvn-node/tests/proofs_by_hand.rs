@@ -721,3 +721,179 @@ fn an_answer_is_kept_under_the_key_and_then_the_blob_run_together() {
     assert_ne!(other, first);
     assert_eq!(asked.load(Ordering::SeqCst), 2, "not found under \"abc\"");
 }
+
+// ---------------------------------------------------------------------------
+// The full check of a chain file, with its proofs worked out ahead (the Go
+// program's full check works every proof out on one core; see `PORTING.md`,
+// "Backups of the chain").
+// ---------------------------------------------------------------------------
+
+/// An engine that answers at once, as `QuickEngine` does, and notes the
+/// name of every thread that asks it. It falls over when a thread of one
+/// name asks, if it was told to.
+#[derive(Clone, Default)]
+struct NotingEngine {
+    asked: Arc<AtomicUsize>,
+    by: Arc<std::sync::Mutex<Vec<Option<String>>>>,
+    falls_over_for: Option<String>,
+}
+
+impl RandomX for NotingEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let name = std::thread::current().name().map(str::to_string);
+        if name.is_some() && name == self.falls_over_for {
+            panic!("the engine fell over");
+        }
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.by.lock().unwrap().push(name);
+        Some(sha256(&[key, input].concat()))
+    }
+}
+
+/// A backup of a chain of twelve blocks, every one mined with RandomX, with
+/// the folder it is in, the network, and what the quick check says of it.
+fn a_backup_of_twelve_blocks() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    Network,
+    cvn_store::check::FileReport,
+) {
+    let (mined, _, chain) = node_two_blocks_in(1, 12, all_random_x);
+    for block in &chain[3..] {
+        mined.node.hold(block);
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    let chain_file = folder.path().join("cvn_devnet.db");
+    let (backup, report) = mined
+        .node
+        .keeper
+        .with_chain(|chain| {
+            cvn_store::backup::write_backup(
+                chain,
+                &chain_file,
+                &folder.path().join("backups"),
+                7,
+                NOW,
+            )
+        })
+        .unwrap_or_else(|error| panic!("set-up: no backup was made: {error}"));
+    assert_eq!(report.height, 12);
+    (folder, backup, mined.network().clone(), report)
+}
+
+/// The full check of the backup, with this engine and with this to work
+/// proofs out ahead.
+fn full_check_with(
+    folder: &std::path::Path,
+    backup: &std::path::Path,
+    network: &Network,
+    engine: &dyn RandomX,
+    ahead: Option<&dyn cvn_store::replay::ProofsAhead>,
+) -> Result<cvn_store::check::FileReport, String> {
+    cvn_store::replay::replay_chain_file(
+        backup,
+        &folder.join("cvn_devnet.db"),
+        network,
+        Some(&network.genesis_block().hash),
+        engine,
+        ahead,
+        &|| NOW,
+        &mut |_| {},
+    )
+}
+
+/// With the node's keeper of proofs handed to it, the full check has the
+/// proofs of the next blocks worked out together, on threads that bear the
+/// name they were given, and each proof is worked out once: the judging of
+/// a block and the storing of it both find the answer ready. What the check
+/// says of the file is what it says without.
+#[test]
+fn a_full_check_has_its_proofs_worked_out_ahead_and_once_each() {
+    let (folder, backup, network, report) = a_backup_of_twelve_blocks();
+
+    // Without the keeper, every proof is worked out twice, on the thread
+    // that checks: once to judge the block and once to store it.
+    let alone = NotingEngine::default();
+    assert_eq!(
+        full_check_with(folder.path(), &backup, &network, &alone, None),
+        Ok(report.clone())
+    );
+    assert_eq!(alone.asked.load(Ordering::SeqCst), 24);
+    let here = std::thread::current().name().map(str::to_string);
+    assert!(alone.by.lock().unwrap().iter().all(|name| *name == here));
+
+    // With it, on four cores.
+    let engine = NotingEngine::default();
+    let proofs = Proofs::new(Box::new(engine.clone()), 4).with_workers_named("named by the test");
+    assert_eq!(
+        full_check_with(folder.path(), &backup, &network, &proofs, Some(&proofs)),
+        Ok(report.clone())
+    );
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst),
+        12,
+        "the engine is asked once for each block"
+    );
+    assert_eq!(proofs.worked_out_ahead(), 12, "one for each block");
+    assert_eq!(
+        proofs.found_ready(),
+        24,
+        "the judging of a block and the storing of it each find its proof ready"
+    );
+    let by = engine.by.lock().unwrap().clone();
+    assert!(
+        by.iter()
+            .any(|name| name.as_deref() == Some("named by the test")),
+        "no proof was worked out on another thread: {by:?}"
+    );
+    assert!(
+        by.iter()
+            .all(|name| *name == here || name.as_deref() == Some("named by the test")),
+        "a thread that worked a proof out bears another name: {by:?}"
+    );
+
+    // With the keeper on one core nothing is worked out ahead, and each
+    // proof is still worked out once.
+    let engine = NotingEngine::default();
+    let proofs = Proofs::new(Box::new(engine.clone()), 1);
+    assert_eq!(
+        full_check_with(folder.path(), &backup, &network, &proofs, Some(&proofs)),
+        Ok(report)
+    );
+    assert_eq!(engine.asked.load(Ordering::SeqCst), 12);
+    assert_eq!(proofs.worked_out_ahead(), 0);
+    let names = std::fs::read_dir(folder.path())
+        .expect("the folder can be read")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.contains(".fullcheck-"))
+        .count();
+    assert_eq!(names, 0, "a scratch file was left behind");
+}
+
+/// A fault on a thread that works proofs out ahead is reported by the full
+/// check as its answer, as a fault on its own thread is: the file did not
+/// pass, and nothing is thrown at the caller.
+#[test]
+fn a_fault_while_proofs_are_worked_out_ahead_is_the_full_checks_answer() {
+    let (folder, backup, network, _) = a_backup_of_twelve_blocks();
+    let engine = NotingEngine {
+        falls_over_for: Some("named by the test".to_string()),
+        ..NotingEngine::default()
+    };
+    let proofs = Proofs::new(Box::new(engine), 4).with_workers_named("named by the test");
+    let refused = full_check_with(folder.path(), &backup, &network, &proofs, Some(&proofs))
+        .expect_err("a check that fell over passed the file");
+    assert!(
+        refused.starts_with(&format!(
+            "{}: the full check could not be run: ",
+            backup.display()
+        )),
+        "{refused}"
+    );
+}

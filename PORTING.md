@@ -105,7 +105,7 @@ one sentence (see "The start of a node").
 | `tx_rules.go` (the records) | `records.rs` | The records of the coins each block spent, how they are written, and holding one to its block |
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
 | `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
-| `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks |
+| `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks. Its proofs of work are worked out ahead on every core, which the Go program's are not (see "Backups of the chain") |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
 | `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
 | `gossip_mesh.go` (the parts headed "A message on the wire" and "Room for large messages", and its allowance of messages) | `wire.rs`, `room.rs` of `cvn-net` | Writing a frame, the three ways of reading one, the guess at what sent four bytes that are not a length, the room large messages share and one address's share of it, and the allowance of messages for each address. Serving a connection is in the row for the rest of the file |
@@ -3564,14 +3564,33 @@ by Rust itself:
   known that makes one fall over.
 - **More hours between backups than the Go program can count** are still
   that many hours (number 109 in `PARITY.md`).
-- **The full check is slow.** It repeats every block's proof of work on one
-  core, as the Go program's does, with a RandomX engine that is right and
-  slow (follow-up 2). On the development network's 10,590 blocks the Go
-  program's full check took 4 minutes 17 seconds and the Rust program's
-  1 hour 34 minutes 31 seconds, twenty-two times as long. A restore makes
-  the same check first, so it takes as long. A node catching up works the
-  proofs out ahead on every core (`proofs.rs`); the full check does not,
-  in either program. See follow-up 25.
+- **The full check works its proofs of work out on every core.** The Go
+  program's full check repeats every block's proof on one core, which its
+  RandomX makes quick enough. The Rust engine is right and slow (follow-up
+  2): on one core the full check of the development network's 10,590
+  blocks took 1 hour 34 minutes 31 seconds, against the Go program's
+  4 minutes 17 seconds, and a restore as long, since it makes the same
+  check first. On Nikola's word of 5 December 2026 ("I recommend letting
+  the full check work the proofs on every core - please do") the full
+  check, and the check a restore makes, now hand the next blocks of the
+  file to the keeper of proofs (`Proofs` in `proofs.rs` of `cvn-node`)
+  before those blocks are judged, as a node catching up does: four blocks
+  for every core mining may use (all of them, or as many as `--threads`
+  says), their proofs worked out together and kept. Nothing about what is
+  checked changes. Every block is still judged one after another, by
+  every rule. What is kept is a hash, filed under its key and its blob,
+  and never a verdict; a proof that was not ready is worked out as
+  before. `cvn-store` knows only a trait for it (`ProofsAhead` in
+  `replay.rs`), and a check handed nothing runs on one core. The threads
+  that work proofs out bear the check's name ("backup check"), so a fault
+  in one is the check's answer and does not end the program. On this
+  machine's 32 cores the same full check took 3 minutes 3 seconds and a
+  restore 3 minutes 2 seconds. The time falls with the number of cores: a
+  machine with four would take about eight times as long, and one with a
+  single core gains nothing. By the same reckoning a year of blocks, one
+  every 45 seconds, would take about three and a half hours on this
+  machine where it would have taken more than four days. A faster RandomX
+  engine (follow-up 2) is still what mends it at its root.
 
 ### Backups of the chain: how it was checked
 
@@ -3606,14 +3625,28 @@ by Rust itself:
   backup when one is due, to the fraction of a second, keeping the newest,
   saying why when it cannot, and making none while a pass is changing the
   chain.
+- **Tests by hand of the proofs worked out ahead**, four of them. In
+  `full_check.rs` of `go_storage`: the full check hands the next few
+  blocks over before it judges them, as many as it is told, each block
+  once and in order, and none when it is told fewer than two at a time.
+  In `proofs_by_hand.rs` of `cvn-node`: a full check with the keeper of
+  proofs asks the engine for every proof once, where a check without it
+  asks twice, on threads that bear the name given; with one core nothing
+  is worked out ahead; and a fault in a thread that
+  works proofs out is the check's answer, "the full check could not be
+  run". In `start_by_hand.rs`: the command hands the check as many cores
+  as mining may use, and prints what it printed before.
 - **Faults put in on purpose.** 71 faults, one at a time, in the three
   files of `cvn-store`, in `backups.rs` and `run.rs` of `cvn-node`, and in
   `cvn_miner`'s `main.rs`; the tests were then run. The first run of 67
   caught 44. The 23 that got through were lines no test held, most of them
   unheld by the Go program's tests as well: tests were written for them
   (in `backups.rs` and `full_check.rs` of `go_storage`, and in
-  `start_by_hand.rs`), and each was seen to fail with its fault. On the
-  finished tree 69 of the 71 are caught. The two that are not are in the
+  `start_by_hand.rs`), and each was seen to fail with its fault. Twelve
+  more were put into the lines that work proofs out on every core
+  (`replay.rs`, `proofs.rs` and `backups.rs`), and all twelve were caught
+  at the first run. On the finished tree 81 of the 83 are caught. The two
+  that are not are in the
   full check: a vault figure that is wrong, and one that is missing, are
   let through there. No test can see either, in either program, because
   the quick check is made first and refuses both.
@@ -3623,7 +3656,11 @@ by Rust itself:
   --show-genesis` byte for byte what the Go program prints (957 bytes).
   The gate was run three times that evening. The second run had one test
   fail that the other two passed, in a part this work does not touch
-  (follow-up 27).
+  (follow-up 27). It was run once more with the proofs worked out on
+  every core: `cargo fmt` clean, 1,237 tests passed, none failed, 4 left
+  out, and the same 957 bytes. `cargo clippy` gave one warning in that
+  run, of a long type in a new test; it was mended, and clippy and that
+  test program were run again, clean.
 - **A real backup on the development network**, in the folder of the real
   run above, on 5 December 2026:
   - The chain file left by the node that had been ended was refused by the
@@ -3645,10 +3682,17 @@ by Rust itself:
     figure, with the time in the machine's own (4 December 2026 05:03).
   - The Go program's full check of its backup took 4 minutes 17 seconds.
     The Rust program's full check of the backup its node made took 1 hour
-    34 minutes 31 seconds, passed, said the same figures, and left no
-    scratch file.
-  - `--restore-backup`, in a folder of its own with a copy of the chain
-    file and of the backup, took 1 hour 33 minutes. It said the three
+    34 minutes 31 seconds on one core, passed, said the same figures, and
+    left no scratch file.
+  - With its proofs worked out on every core (32 on this machine), the
+    full check of the same backup took 3 minutes 3 seconds with nothing
+    else running, and 3 minutes 28 seconds while a fault run kept the
+    machine busy. It passed, said the same figures, said how far it had
+    got every thirty seconds as before, and left no scratch file. A
+    restore into a folder with no chain file in it took 3 minutes 2
+    seconds, and the file it put in place is byte for byte the backup.
+  - `--restore-backup` on one core, in a folder of its own with a copy of
+    the chain file and of the backup, took 1 hour 33 minutes. It said the three
     lines the Go program says, kept the file it replaced as
     `cvn_devnet.db.replaced-20261205-100032`, byte for byte what it was,
     and put in place a file that is byte for byte the backup. That file
@@ -3702,6 +3746,29 @@ The reading of a file its node never closed from a mended copy
 run showed the need. No reviewer has read it. It is held by one test, by
 four faults put in on purpose, all caught, and by the real file of the node
 that was ended on the development network.
+
+The working out of proofs on every core was written after that too. One
+reviewer read it on 5 December 2026, by reading alone, against its claim:
+that nothing has changed about which files the full check takes and which
+it refuses, or about what it says. It found no file that is taken now and
+was refused before, or the other way round; no way for a made-up file to
+stop or hang the check through the new lines; no thread that can fall over
+during a check without bearing the check's name, and no other user of the
+keeper of proofs whose threads bear it; and no new test that would still
+pass without the lines it holds. It read the Go program as well: its full
+check works no proof out ahead (`prepareProofs` is called from
+`sync_pass.go` alone). Written down from that reading:
+
+- **A fault of the engine on a thread that works proofs out** is said as
+  "the full check could not be run: a scoped thread panicked", and not in
+  the engine's own words. No file is known that makes an engine fall over.
+- **Each block of the file is read and taken apart twice**, once to be
+  handed over and once to be judged. It costs little beside a proof.
+- **Four blocks for every core are held in memory together.** A block in a
+  file is held to no size until it is judged, so a made-up file of very
+  large blocks takes more memory in the check than it did, though never
+  more than a few times the size of the file itself. The check is of a
+  file its owner chose.
 
 ### Built on Nikola's word on 4 December 2026
 
@@ -4255,17 +4322,18 @@ In the order they are meant to be done.
     be looked at when a height is named, so that it changes with them. It
     asks the pages only with `GET`, which number 74 still answers.
 
-25. For Nikola to decide: whether the full check of a chain file
-    (`--check-backup-fully`, and the check `--restore-backup` makes first)
-    may work the proofs of work out ahead on every core, as a node
-    catching up does (`proofs.rs`). The Go program's full check does not,
-    and does not need to: its RandomX is fast. The Rust program's took
-    1 hour 34 minutes for devnet's 10,590 blocks, against 4 minutes 17
-    seconds, and a restore takes as long, since it makes the same check
-    first. At that pace a year of blocks, one every 45 seconds, would take
-    more than four days. Nothing about what is checked would change, only how
-    many cores work at it. A faster RandomX engine (follow-up 2) would
-    mend the same thing at its root.
+25. Done on 5 December 2026, on his word "I recommend letting the full
+    check work the proofs on every core - please do" (see "Backups of the
+    chain: what was ported"). It was: for Nikola to decide whether the
+    full check of a chain file (`--check-backup-fully`, and the check
+    `--restore-backup` makes first) may work the proofs of work out ahead
+    on every core, as a node catching up does (`proofs.rs`). The Go
+    program's full check does not, and does not need to: its RandomX is
+    fast. The Rust program's took 1 hour 34 minutes for devnet's 10,590
+    blocks, against 4 minutes 17 seconds. It takes 3 minutes 3 seconds on
+    32 cores now. A faster RandomX engine (follow-up 2) would mend the
+    same thing at its root, and on a machine with few cores it is still
+    the only mend.
 
 26. For Nikola to decide: whether the node should write its chain file in
     the database library's quick-repair way (`set_quick_repair`). A node

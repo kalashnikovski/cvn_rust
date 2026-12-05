@@ -68,7 +68,7 @@ use cvn_core::chain::Verdict;
 use cvn_core::network::Network;
 use cvn_core::pow::RandomX;
 use cvn_core::records::{Records, height_key, spent_coins, swept_coins, work_text_from_json};
-use cvn_core::wire::decode_stored_block;
+use cvn_core::wire::{Block, decode_stored_block};
 use redb::ReadableTable;
 
 use crate::check::{FileReport, OpenedToRead, open_chain_file};
@@ -152,6 +152,28 @@ fn go_quoted(bytes: &[u8]) -> String {
     out
 }
 
+/// The proofs of work of blocks that are about to be judged, worked out on
+/// several cores and kept for the judging.
+///
+/// Every block's proof of work is one RandomX hash, and the hashes do not
+/// depend on each other. A node catching up works out the proofs of a few
+/// blocks together before it judges them one after another (`proofs.rs` of
+/// `cvn-node`), and the full check may do the same. Nothing about how a
+/// block is judged changes: what is handed over here is only asked to have
+/// answers ready, and a block is judged in full, by the same rules, whether
+/// its answer was ready or not. The Go program's full check works every
+/// proof out on one core, which its RandomX makes quick enough.
+pub trait ProofsAhead {
+    /// How many blocks have their proofs worked out together. Fewer than
+    /// two means none are worked out ahead.
+    fn at_once(&self, network: &Network) -> usize;
+
+    /// Works out and keeps the proofs of `blocks`, which are the next
+    /// blocks of the file, by `chain` as it stands. `now` is the clock, in
+    /// seconds since 1970.
+    fn work_out_ahead(&self, chain: &StoredChain, blocks: &[Block], now: i64);
+}
+
 /// Works the chain in a file out again from its blocks and holds the file to
 /// the result. The report is the one [`crate::check::check_chain_file`] gives.
 ///
@@ -161,12 +183,14 @@ fn go_quoted(bytes: &[u8]) -> String {
 /// away first. `now` gives the time in seconds since 1970: every block is
 /// judged by it, and a line saying how far the check has got is given to
 /// `say` every [`REPLAY_PROGRESS_EVERY`] seconds of it.
+#[allow(clippy::too_many_arguments)]
 pub fn replay_chain_file(
     path: &Path,
     chain_file: &Path,
     network: &Network,
     want_first_block: Option<&str>,
     engine: &dyn RandomX,
+    ahead: Option<&dyn ProofsAhead>,
     now: &dyn Fn() -> i64,
     say: &mut dyn FnMut(&str),
 ) -> Result<FileReport, String> {
@@ -244,7 +268,9 @@ pub fn replay_chain_file(
     // A fault while the check runs is reported, and never thrown: the caller
     // must be told the file did not pass.
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        replay_on(path, &source, &scratch, network, engine, now, say, &report)
+        replay_on(
+            path, &source, &scratch, network, engine, ahead, now, say, &report,
+        )
     }));
     let result = match outcome {
         Ok(result) => result,
@@ -278,6 +304,7 @@ fn replay_on(
     scratch: &Path,
     network: &Network,
     engine: &dyn RandomX,
+    ahead: Option<&dyn ProofsAhead>,
     now: &dyn Fn() -> i64,
     say: &mut dyn FnMut(&str),
     report: &FileReport,
@@ -294,12 +321,29 @@ fn replay_on(
     let mut hashes = vec![String::new(); report.height as usize + 1];
     hashes[0] = scratch_chain.tip().unwrap_or_default().hash;
     let mut last_said = now();
-    for height in 1..=report.height {
-        let block = kept(&theirs.blocks, height_key(height).as_bytes())
+    let read = |height: i64| {
+        kept(&theirs.blocks, height_key(height).as_bytes())
             .ok()
             .flatten()
             .and_then(|raw| decode_stored_block(&raw).ok())
-            .ok_or_else(|| format!("{shown}: block #{height} cannot be read"))?;
+    };
+    // The proofs of the next few blocks are worked out together, on several
+    // cores, before those blocks are judged one after another (see
+    // [`ProofsAhead`]). `ahead_through` is the last block that was handed
+    // over.
+    let at_once = ahead.map_or(0, |ahead| ahead.at_once(network));
+    let mut ahead_through = 0;
+    for height in 1..=report.height {
+        if let Some(ahead) = ahead
+            && at_once >= 2
+            && height > ahead_through
+        {
+            ahead_through = height.saturating_add(at_once as i64 - 1).min(report.height);
+            let next: Vec<Block> = (height..=ahead_through).map_while(read).collect();
+            ahead.work_out_ahead(&scratch_chain, &next, now());
+        }
+        let block =
+            read(height).ok_or_else(|| format!("{shown}: block #{height} cannot be read"))?;
         if block.height != height || !place_replayed_block(&scratch_chain, &block, now(), engine) {
             return Err(format!(
                 "{shown}: block #{height} is not a block this network's rules allow on top of the blocks before it. The file is not a chain a node could have built"
@@ -327,7 +371,7 @@ fn replay_on(
 /// "catching up" has no work here.
 fn place_replayed_block(
     chain: &StoredChain,
-    block: &cvn_core::wire::Block,
+    block: &Block,
     now: i64,
     engine: &dyn RandomX,
 ) -> bool {

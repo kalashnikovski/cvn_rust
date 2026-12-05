@@ -897,6 +897,7 @@ fn a_backup_whose_height_is_not_written_as_a_node_writes_it_is_refused_and_never
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| node.shadow.now,
         &mut |_| {},
     ) {

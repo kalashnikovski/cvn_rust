@@ -150,6 +150,7 @@ fn restoring_a_backup() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &now,
         &mut |_| {},
     )
@@ -179,6 +180,7 @@ fn restoring_a_backup() {
             &network,
             Some(&genesis),
             &NoRandomX,
+            None,
             &|| MADE_AT,
             &mut |_| {},
         )
@@ -201,6 +203,7 @@ fn restoring_a_backup() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     )
@@ -560,6 +563,7 @@ fn a_restore_when_the_chain_file_is_held_changes_nothing() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |line| said.borrow_mut().push(line.to_string()),
     )
@@ -604,6 +608,7 @@ fn a_backup_is_put_back_where_there_is_no_chain_file() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     )
@@ -744,6 +749,7 @@ fn a_chain_file_that_was_never_closed_is_checked_from_a_mended_copy() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     )
@@ -879,6 +885,7 @@ fn a_running_node_is_found_before_the_backup_is_looked_at() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |line| said.borrow_mut().push(line.to_string()),
     )
@@ -955,6 +962,7 @@ fn a_node_started_while_the_full_check_ran_is_found_and_nothing_is_changed() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &now,
         &mut |_| {},
     )
@@ -1022,6 +1030,7 @@ fn a_backup_changed_after_its_check_is_not_put_in_place() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &now,
         &mut |_| {},
     )

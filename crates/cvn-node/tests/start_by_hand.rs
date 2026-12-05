@@ -2711,6 +2711,128 @@ fn a_backup_command_that_falls_over_ends_with_two() {
     );
 }
 
+/// A thread that asked an engine for a hash, and what the thread is called.
+type Asker = (std::thread::ThreadId, Option<String>);
+
+/// An engine that answers at once, with the SHA-256 of the key and the
+/// input, and notes which thread asked it and what the thread is called.
+#[derive(Clone, Default)]
+struct NotingEngine {
+    by: Arc<Mutex<Vec<Asker>>>,
+}
+
+impl cvn_core::pow::RandomX for NotingEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let thread = std::thread::current();
+        self.by
+            .lock()
+            .unwrap()
+            .push((thread.id(), thread.name().map(str::to_string)));
+        Some(cvn_core::hash::sha256(&[key, input].concat()))
+    }
+}
+
+// Not in the Go program, whose full check works every proof out on one
+// core. The two commands that make the full check hand it a keeper of
+// proofs, as a node catching up has: the proofs are worked out on as many
+// cores as mining may use (`--threads`), on threads that bear the check's
+// name, so that a fault in one does not end the program; and each proof is
+// worked out once, where the judging of a block and the storing of it would
+// each ask for it.
+#[test]
+fn the_full_check_of_a_command_works_its_proofs_out_on_the_cores_mining_may_use() {
+    use cvn_core::network::{PowAlgorithm, PowEra};
+    use cvn_node::start::backups::CHECK_THREAD;
+
+    let mut miner = common::start_test_chain_with("devnet", |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 0,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 1,
+            start_difficulty: 0,
+        }];
+        network.initial_difficulty = 4;
+        network.key_epoch_blocks = 4;
+        network.key_lag_blocks = 2;
+    });
+    miner.use_engine(Box::new(NotingEngine::default()));
+    let network = miner.network().clone();
+    let mut timestamp = network.genesis_timestamp + 100;
+    let node = support::start_node_with(
+        network.clone(),
+        "cvn_devnet.db",
+        Box::new(NotingEngine::default()),
+        1,
+    );
+    for _ in 0..12 {
+        timestamp += 45;
+        node.hold(&miner.extend_test_chain(timestamp, &test_address("early"), &[]));
+    }
+    let place = tempfile::tempdir().expect("a folder");
+    let (backup, report) = node
+        .keeper
+        .with_chain(|chain| {
+            write_backup(
+                chain,
+                &place.path().join("cvn_devnet.db"),
+                &place.path().join("backups"),
+                7,
+                NOW,
+            )
+        })
+        .unwrap_or_else(|error| panic!("set-up: no backup was made: {error}"));
+    assert_eq!(report.height, 12);
+
+    for (option, threads) in [
+        ("--check-backup-fully", None),
+        ("--restore-backup", None),
+        ("--check-backup-fully", Some("1")),
+        ("--restore-backup", Some("1")),
+    ] {
+        let engine = NotingEngine::default();
+        let mut args = vec![
+            "--network",
+            "devnet",
+            option,
+            backup.to_str().expect("a name"),
+        ];
+        if let Some(threads) = threads {
+            args.extend(["--threads", threads]);
+        }
+        let stage = stage_changed(&args, false, |program| {
+            program.engine = Arc::new(engine.clone());
+            program.cores = 4;
+        });
+        assert_eq!(
+            run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+            Some(0),
+            "{option}: {}",
+            stage.screen.text()
+        );
+        let by = engine.by.lock().unwrap().clone();
+        assert_eq!(
+            by.len(),
+            12,
+            "{option} {threads:?}: each of the twelve proofs is worked out once"
+        );
+        let different: std::collections::HashSet<_> =
+            by.iter().map(|(thread, _)| *thread).collect();
+        if threads.is_some() {
+            assert_eq!(different.len(), 1, "{option}: on one core");
+        } else {
+            assert!(
+                different.len() >= 2,
+                "{option}: every proof was worked out on one thread"
+            );
+        }
+        assert!(
+            by.iter()
+                .all(|(_, name)| name.as_deref() == Some(CHECK_THREAD)),
+            "{option} {threads:?}: a thread that worked a proof out is not called as the check is: {by:?}"
+        );
+    }
+}
+
 // Go: `backupSettings`.
 #[test]
 fn the_backup_options_give_the_hours_and_the_number_kept() {

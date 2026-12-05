@@ -34,6 +34,7 @@ use cvn_core::network::{Network, PowAlgorithm};
 use cvn_core::pow::{POW_NONCE_LIMIT, RandomX, pow_blob, work_value};
 use cvn_core::wire::Block;
 use cvn_store::StoredChain;
+use cvn_store::replay::ProofsAhead;
 
 /// How many proofs each core is given in one go.
 pub const PROOFS_AT_ONCE_PER_THREAD: usize = 4;
@@ -68,6 +69,9 @@ pub struct Proofs {
     /// How many cores may work on proofs at once: as many as mining may
     /// use.
     threads: usize,
+    /// The name given to the threads that work proofs out together, if
+    /// they are given one.
+    workers_named: Option<String>,
     kept: Mutex<Kept>,
     /// How many proofs the checking found already worked out.
     found_ready: AtomicI64,
@@ -103,10 +107,20 @@ impl Proofs {
         Proofs {
             engine,
             threads,
+            workers_named: None,
             kept: Mutex::new(Kept::default()),
             found_ready: AtomicI64::new(0),
             worked_out_ahead: AtomicI64::new(0),
         }
+    }
+
+    /// The same, with a name for the threads that work proofs out
+    /// together. The program ends on a fault in any thread but a few it
+    /// knows by name; the full check of a chain file reports a fault in
+    /// itself as its answer, so its threads bear the name of one of those.
+    pub fn with_workers_named(mut self, name: &str) -> Self {
+        self.workers_named = Some(name.to_string());
+        self
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -259,7 +273,7 @@ impl Proofs {
         done.lock().unwrap_or_else(PoisonError::into_inner)[0] = Some(first);
         std::thread::scope(|scope| {
             for _ in 0..threads {
-                scope.spawn(|| {
+                let work = || {
                     loop {
                         let i = next.fetch_add(1, Ordering::SeqCst);
                         let Some(wanted) = group.get(i) else {
@@ -268,7 +282,19 @@ impl Proofs {
                         let hash = self.hash_with_the_engine(wanted.published, key, &wanted.blob);
                         done.lock().unwrap_or_else(PoisonError::into_inner)[i] = hash;
                     }
-                });
+                };
+                match &self.workers_named {
+                    // A thread that cannot be started leaves its share to
+                    // the others, and to the judging if there are none.
+                    Some(name) => {
+                        let _ = std::thread::Builder::new()
+                            .name(name.clone())
+                            .spawn_scoped(scope, work);
+                    }
+                    None => {
+                        scope.spawn(work);
+                    }
+                }
             }
         });
         let hashes: Vec<[u8; 32]> = done
@@ -336,6 +362,20 @@ impl RandomX for Proofs {
 
     fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.kept_or_worked_out(true, key, input)
+    }
+}
+
+/// The full check of a chain file has its proofs worked out ahead as a
+/// download has (`replay.rs` of `cvn-store`).
+impl ProofsAhead for Proofs {
+    fn at_once(&self, network: &Network) -> usize {
+        Proofs::at_once(self, network)
+    }
+
+    fn work_out_ahead(&self, chain: &StoredChain, blocks: &[Block], now: i64) {
+        if let Some(wanted) = self.wanted(chain, blocks, now) {
+            self.work_out(&wanted);
+        }
     }
 }
 

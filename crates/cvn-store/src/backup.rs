@@ -40,7 +40,7 @@ use cvn_core::pow::RandomX;
 
 use crate::StoredChain;
 use crate::check::{FileReport, check_chain_file};
-use crate::replay::replay_chain_file;
+use crate::replay::{ProofsAhead, replay_chain_file};
 
 /// The folder a network's backups are kept in, beside its chain file.
 pub const BACKUP_FOLDER: &str = "backups";
@@ -319,6 +319,7 @@ pub fn restore_backup(
     network: &Network,
     want_first_block: Option<&str>,
     engine: &dyn RandomX,
+    ahead: Option<&dyn ProofsAhead>,
     now: &dyn Fn() -> i64,
     say: &mut dyn FnMut(&str),
 ) -> Result<(FileReport, Option<String>), String> {
@@ -340,6 +341,7 @@ pub fn restore_backup(
         network,
         want_first_block,
         engine,
+        ahead,
         now,
         say,
     )

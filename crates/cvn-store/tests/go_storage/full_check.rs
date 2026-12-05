@@ -53,6 +53,7 @@ pub(crate) fn full_check(node: &TestNode, path: &Path) -> Result<FileReport, Str
         network,
         Some(&network.genesis_block().hash),
         &NoRandomX,
+        None,
         &|| node.shadow.now,
         &mut |_| {},
     )
@@ -430,6 +431,7 @@ fn the_full_check_needs_a_known_first_block() {
         network,
         None,
         &NoRandomX,
+        None,
         &|| chain.node.shadow.now,
         &mut |_| {},
     )
@@ -486,6 +488,7 @@ fn restoring_a_backup_whose_coins_were_altered_changes_nothing() {
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     ) {
@@ -660,6 +663,7 @@ fn a_chain_file_whose_first_block_has_an_altered_date_is_refused_and_never_resto
         &network,
         Some(&chain.genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     ) {
@@ -742,6 +746,7 @@ fn a_backup_that_carries_the_note_of_an_unfinished_download_passes_and_keeps_it_
         &network,
         Some(&genesis),
         &NoRandomX,
+        None,
         &|| MADE_AT,
         &mut |_| {},
     ) {
@@ -870,6 +875,7 @@ fn a_long_check_says_how_far_it_has_got_every_thirty_seconds() {
         network,
         Some(&chain.genesis),
         &NoRandomX,
+        None,
         &now,
         &mut |line| said.borrow_mut().push(line.to_string()),
     )
@@ -894,6 +900,7 @@ fn a_long_check_says_how_far_it_has_got_every_thirty_seconds() {
         network,
         Some(&chain.genesis),
         &NoRandomX,
+        None,
         &|| stands,
         &mut |line| said.borrow_mut().push(line.to_string()),
     )
@@ -1058,6 +1065,7 @@ fn a_block_dated_too_far_ahead_of_the_clock_is_refused_by_the_full_check() {
         &network,
         Some(&chain.genesis),
         &NoRandomX,
+        None,
         &|| clock,
         &mut |_| {},
     )
@@ -1097,4 +1105,80 @@ fn a_coin_missing_from_the_file_is_found_by_the_full_check() {
         error.contains("coins are missing from it"),
         "the full check refused the file, but not for the missing coin: {error}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Not in Go's tests. The Go program's full check works every proof of work
+// out on one core. The Rust program's may be handed something that works
+// the proofs of the next few blocks out together first (`ProofsAhead`).
+// ---------------------------------------------------------------------------
+
+/// Notes what the full check hands over: the height of the scratch chain's
+/// newest block at that moment, and the heights of the blocks handed over.
+struct Handed {
+    at_once: usize,
+    seen: std::sync::Mutex<Vec<(i64, Vec<i64>)>>,
+}
+
+impl cvn_store::replay::ProofsAhead for Handed {
+    fn at_once(&self, _network: &cvn_core::network::Network) -> usize {
+        self.at_once
+    }
+
+    fn work_out_ahead(&self, chain: &StoredChain, blocks: &[cvn_core::wire::Block], now: i64) {
+        assert_eq!(now, MADE_AT, "the clock handed over is not the check's");
+        self.seen.lock().unwrap().push((
+            chain.height(),
+            blocks.iter().map(|block| block.height).collect(),
+        ));
+    }
+}
+
+/// The blocks of a file are handed over a few at a time, each few before
+/// the first of them is judged and after the last of the few before, each
+/// block once, in order; and the check says of the file what it says when
+/// nothing is handed over. Fewer than two at a time means none are.
+#[test]
+fn the_full_check_hands_the_next_few_blocks_over_before_it_judges_them() {
+    let node = crate::file_check::build_chain_for_backup();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, report) = backup_of(&node, folder.path(), 0).expect("a backup");
+    assert_eq!(report.height, 7);
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
+    let check = |at_once: usize| {
+        let handed = Handed {
+            at_once,
+            seen: std::sync::Mutex::new(Vec::new()),
+        };
+        let found = replay_chain_file(
+            &backup,
+            &node.path,
+            &network,
+            Some(&genesis),
+            &NoRandomX,
+            Some(&handed),
+            &|| MADE_AT,
+            &mut |_| {},
+        );
+        assert_eq!(found, Ok(report.clone()), "{at_once} at a time");
+        handed.seen.into_inner().unwrap()
+    };
+    assert_eq!(
+        check(3),
+        vec![(0, vec![1, 2, 3]), (3, vec![4, 5, 6]), (6, vec![7])]
+    );
+    assert_eq!(
+        check(2),
+        vec![
+            (0, vec![1, 2]),
+            (2, vec![3, 4]),
+            (4, vec![5, 6]),
+            (6, vec![7])
+        ]
+    );
+    assert_eq!(check(7), vec![(0, vec![1, 2, 3, 4, 5, 6, 7])]);
+    assert_eq!(check(100), vec![(0, vec![1, 2, 3, 4, 5, 6, 7])]);
+    assert_eq!(check(1), vec![]);
+    assert_eq!(check(0), vec![]);
 }

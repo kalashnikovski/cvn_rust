@@ -519,7 +519,7 @@ pub struct Running {
 }
 
 /// One engine for checking and for mining.
-struct SharedEngine(Arc<dyn RandomX + Send + Sync>);
+pub(crate) struct SharedEngine(pub(crate) Arc<dyn RandomX + Send + Sync>);
 
 impl RandomX for SharedEngine {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {

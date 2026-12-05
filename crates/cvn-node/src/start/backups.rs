@@ -14,15 +14,18 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cvn_core::network::Network;
+use cvn_core::pow::RandomX;
 use cvn_store::backup::{backup_directory, backup_is_due, restore_backup, write_backup};
 use cvn_store::check::check_chain_file;
 use cvn_store::replay::replay_chain_file;
 
 use super::chosen::backup_settings;
-use super::run::{Program, Running};
+use super::run::{Program, Running, SharedEngine};
 use super::voice::Voice;
 use crate::anchor_wait::argument_value;
+use crate::built_in_miner::mining_threads;
 use crate::keeper::Clock;
+use crate::proofs::Proofs;
 
 const WARNING: char = char::from_u32(0x26a0).unwrap();
 const AS_PICTURE: char = char::from_u32(0xfe0f).unwrap();
@@ -106,7 +109,19 @@ fn command(
     let east = voice.east_of_utc();
     let want_first_block = first_block_known.then(|| network.genesis_block().hash);
     let want = want_first_block.as_deref();
-    let engine = &*program.engine;
+    // The full check works its proofs of work out as a node catching up
+    // does: a few blocks' together, on as many cores as mining may use
+    // (`--threads`), and each kept, so that a block judged twice is worked
+    // out once. The Go program's check has the second of these and not the
+    // first, which its RandomX does not need. The threads that work proofs
+    // out bear the check's name, so that a fault in one is reported by the
+    // check and does not end the program.
+    let proofs = Proofs::new(
+        Box::new(SharedEngine(Arc::clone(&program.engine))),
+        mining_threads(args, program.cores),
+    )
+    .with_workers_named(CHECK_THREAD);
+    let engine: &dyn RandomX = &proofs;
     let clock = || program.clock.unix();
     let mut say = |line: &str| voice.print(line);
 
@@ -139,6 +154,7 @@ fn command(
             network,
             want,
             engine,
+            Some(&proofs),
             &clock,
             &mut say,
         ) {
@@ -166,6 +182,7 @@ fn command(
             network,
             want,
             engine,
+            Some(&proofs),
             &clock,
             &mut say,
         ) {

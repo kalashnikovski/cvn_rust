@@ -113,6 +113,7 @@ pub fn a_backup_passes_both_checks(mined: &Mined, what: &str) {
         mined.network(),
         Some(genesis.as_str()),
         &crate::support::NoRandomX,
+        None,
         &|| mined.node.clock.unix(),
         &mut |_| {},
     ) {
