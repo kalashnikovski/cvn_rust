@@ -4622,6 +4622,113 @@ What was mended after this pass has itself been read by nobody else. On the fini
   read by anybody here: they are Tauri's and the web view's, and they
   run in the program that is handed a private key.
 
+## Whether another kind of signature can be added later
+
+Nikola asked on 6 December 2026 whether CVN could be moved to signatures
+that a quantum computer cannot break after the mainnet is running, or
+whether that must be done before the testnet. The formats were read for
+it the same day, in this port, which is held to the Go program's answers.
+Nothing was changed.
+
+The answer: it can be done later, by a rule switched on at a height.
+Nothing in the formats needs changing before the testnet. One thing about
+the wallet is worth deciding before the mainnet (follow-up 30).
+
+**What is at risk.** Only the signature on a transfer: ECDSA on the P-256
+curve (`signature.rs` in `cvn-core`). A quantum computer that is large
+enough works a private key out from a public key. The proof of work, a
+block's identifier, a transfer's identifier, an address and the root of a
+block's transactions are hashes, which such a machine weakens and does
+not break.
+
+**What leaves room.**
+
+- **A transfer states a version, and its sender signs it** (`signing_body`
+  in `transfer.rs`). Only version 1 is taken (`check_transfer_format`).
+  Another kind of key and signature would be version 2, taken from a
+  height a network names, in the way of the three rules under "Changed on
+  purpose".
+- **An address does not say what kind of key is behind it.** It is `CVN_`,
+  20 bytes of the SHA-256 hash of the public key as it is written, and a
+  checksum (`address.rs`). `address_of_public_key` hashes a text of any
+  length from 128 characters up. A key of another kind has an address of
+  the same form, so the address format, the addresses people have saved
+  and what an exchange keeps need not change.
+- **A public key is not on the chain until its address first spends.** A
+  reward carries a marker where a key would be (`check_reward_format`).
+  Coins on an address that has never spent are behind the hash.
+- **A transfer has one signature for all the coins it spends**, up to
+  200 of them; the signature field of each coin must be empty. A larger
+  signature is paid for once in a transfer and not once for each coin.
+- **The recovery words can stay.** The 24 words are the private key
+  itself, written another way (`recovery.rs`). What a second key is made
+  from can be worked out from the same 32 bytes by a hash with a mark of
+  its own, so one set of words would bring back both keys.
+- **Every owner who still has a key makes a transfer at least once in
+  seven years**, to renew coins before the sweep. That is a moment at
+  which a wallet could move them to a key of the new kind.
+
+**What is in the way.**
+
+- **The wallet has one key and uses its address for everything.** The
+  change of a transfer goes back to the sender (`build_signed_transfer`
+  in `wallet.rs`), a renewal pays the address it came from
+  (`build_transfer_to_self`), and a miner mines to one address. After an
+  address's first transfer or renewal its public key is on the chain,
+  and with it every coin that address holds then or later. This is what
+  would matter if such a machine came before the coins were moved.
+- **The size of a block.** A block may be 300,000 bytes
+  (`max_block_bytes`), counted from the format's own text, in which a
+  key and a signature are written in hex, two characters for a byte. The
+  figures below are for a transfer of one coin to one address with
+  change. They are worked out by arithmetic from the format and are not
+  measured.
+
+  | Kind of signature | Public key | Signature | Such a transfer | In a block |
+  |---|---|---|---|---|
+  | ECDSA on P-256, as now | 64 bytes | 64 bytes | about 680 bytes | about 440 |
+  | FN-DSA-512 (Falcon) | 897 bytes | 666 bytes | about 3,550 bytes | about 84 |
+  | ML-DSA-44 | 1,312 bytes | 2,420 bytes | about 7,900 bytes | about 38 |
+  | SLH-DSA-128s | 32 bytes | 7,856 bytes | about 16,200 bytes | about 18 |
+
+  So the limit of a block, or the way a key and a signature are written,
+  would change with version 2.
+- **Lengths the rules fix.** A public key is exactly 128 hex digits, and
+  a signature is two numbers of 64 and no longer than 300 characters
+  (`check_transfer_format`, `check_transfer_standalone`). Version 2
+  would state its own.
+- **The hash in an address is 20 bytes.** That is enough where one owner
+  makes the key. Newer designs use 32. It is no reason to change the
+  address now.
+- **Coins that never move.** The sweep does not clear them away: a coin
+  whose key is lost still holds 80% after 7 years and about a third
+  after 35 (section 5 of the white paper), on a key of the old kind all
+  that time. After version 2 the chain would one day have to choose:
+  refuse version 1 from a height, so that coins not moved by then can
+  never be spent and go to the vault a fifth at a time, or leave them to
+  whoever can break their keys. An address does not tell the kind of
+  key, so the rule could only be "version 1 is refused from this
+  height". Bitcoin is arguing over the same choice.
+
+**The standards when this was written.** ML-DSA (FIPS 204) and SLH-DSA
+(FIPS 205) were published in August 2024. FN-DSA (Falcon, FIPS 206), the
+smallest of the three, was still a draft when it was looked up on 6
+December 2026.
+
+**What follows from it.**
+
+- Before the testnet: nothing in the rules.
+- Before the mainnet, for Nikola to decide: whether the wallet sends
+  change and renewals to an address not used before (follow-up 30).
+- Later, by a rule change of the kind `UPGRADES.md` describes: version 2
+  transfers with the new kind of key and signature, a limit of a block
+  to go with them, and a height from which version 1 is refused.
+
+Not done: no kind of signature is chosen, no code is written, the sizes
+are not measured, the Go files were not read again for this (the port's
+tests hold it to the Go program's answers), and nobody outside has read
+it.
+
 ## Odd things kept
 
 They are listed in `PARITY.md` under "Odd things the Go program does", with
@@ -4870,6 +4977,19 @@ In the order they are meant to be done.
     of the rule. A light client itself is later work and no rule: headers
     sent without blocks, a node that answers with a path, and a wallet
     that checks both.
+
+30. For Nikola to decide, before the mainnet: whether the wallet sends
+    change and renewals to an address not used before (see "Whether
+    another kind of signature can be added later"). Today a wallet has
+    one key, and after its first transfer or renewal that key is on the
+    chain with every coin of its address. It changes no rule. It changes
+    the wallets, the Go one and the Rust one, in the menu and in the
+    window: a wallet that holds many keys, words that bring all of them
+    back (the words are one key today, so making many keys from one
+    would be new), and what an address shown to a payer means. A miner's
+    address is the same question. Without it another kind of signature
+    can still be added later; what is given up is the cover of the hash
+    for coins on an address that has already spent.
 
 ### After the change-over, and not before
 
