@@ -124,7 +124,17 @@ fn a_signature_with_a_number_written_below_nought_is_judged_as_the_go_program_ju
     let answers = answers();
     let cases = answers["signatures"].as_array().expect("the signatures");
 
+    // A plus sign in front of a number is a form the transfer format
+    // refuses before the check is reached. The Go program's check by itself
+    // takes it; that answer is number 11 in `PARITY.md`. The Rust program's
+    // check is mended and refuses these three.
+    let plus_signs_no_longer_taken = [
+        "a plus sign in front of the key's first number",
+        "a plus sign in front of the key's second number",
+        "a plus sign in front of the signature's first number",
+    ];
     let mut differing = Vec::new();
+    let mut plus_signs_refused = 0;
     for case in cases {
         let field = |name: &str| case[name].as_str().expect("a text");
         let good = verify_signature(
@@ -133,10 +143,31 @@ fn a_signature_with_a_number_written_below_nought_is_judged_as_the_go_program_ju
             field("r"),
             field("s"),
         );
-        if good != case["good"].as_bool().expect("a verdict") {
+        let go = case["good"].as_bool().expect("a verdict");
+        if plus_signs_no_longer_taken.contains(&field("note")) {
+            assert!(
+                go,
+                "{}: the Go program's answer is no longer the one that was mended",
+                field("note")
+            );
+            plus_signs_refused += 1;
+            if good {
+                differing.push(format!(
+                    "{}: Rust takes it, though the check was mended to refuse it",
+                    field("note")
+                ));
+            }
+            continue;
+        }
+        if good != go {
             differing.push(format!("{}: Rust says {good}, Go the other", field("note")));
         }
     }
+    assert_eq!(
+        plus_signs_refused,
+        plus_signs_no_longer_taken.len(),
+        "the answer file no longer holds every plus sign that was mended"
+    );
     assert!(
         differing.is_empty(),
         "{} of {} signatures are judged differently:\n{}",

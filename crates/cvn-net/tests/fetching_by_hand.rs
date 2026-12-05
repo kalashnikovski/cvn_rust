@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 use cvn_core::bitcoin::BITCOIN_ANCHOR_EASIEST_BITS;
 use cvn_net::bitcoin_peers::{
     ANCHOR_SOURCES, BITCOIN_LOOKUP_NAMES, BitcoinFollower, BitcoinPeer, BitcoinSetting,
-    BitcoinSources, Patience, PeerError, TheInternet, bitcoin_message, get_from_explorer,
-    get_through, greeting, headers_request, look_up_anchor, read_bitcoin_message,
+    BitcoinSources, Patience, PeerError, Reached, TheInternet, anchor_from_source, bitcoin_message,
+    get_from_explorer, get_through, greeting, headers_of_reply, headers_request, look_up_anchor,
+    read_bitcoin_message, read_count, write_count,
 };
 
 fn now() -> i64 {
@@ -1256,4 +1257,274 @@ fn a_server_that_sends_the_caller_on_once_is_followed() {
         Some(b"846123".to_vec())
     );
     assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+// ---------------------------------------------------------------------------
+// Where the Rust program reads a computer on the Bitcoin network, and an
+// explorer's height, more strictly than the Go program, on purpose
+// (numbers 80 and 81 in `PARITY.md`). Worked out by hand from how Bitcoin
+// writes a count and a reply of headers.
+// ---------------------------------------------------------------------------
+
+// Number 80. Go: `writeCount` writes 0xfd and the lowest two bytes whatever
+// the count's size, so 65,536 comes out as fd 00 00, which reads as nought.
+// Bitcoin writes a count in one byte below 253, in two after 0xfd up to
+// 65,535, in four after 0xfe up to 4,294,967,295, and in eight after 0xff.
+#[test]
+fn a_count_is_written_as_bitcoin_writes_a_count_of_any_size() {
+    for (count, by_hand) in [
+        (0usize, vec![0x00]),
+        (252, vec![0xfc]),
+        (253, vec![0xfd, 0xfd, 0x00]),
+        (65_535, vec![0xfd, 0xff, 0xff]),
+        // 65,536 is 0x00010000 and 70,000 is 0x00011170.
+        (65_536, vec![0xfe, 0x00, 0x00, 0x01, 0x00]),
+        (70_000, vec![0xfe, 0x70, 0x11, 0x01, 0x00]),
+        (4_294_967_295, vec![0xfe, 0xff, 0xff, 0xff, 0xff]),
+        // 4,294,967,296 is 0x0000000100000000.
+        (
+            4_294_967_296,
+            vec![0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00],
+        ),
+    ] {
+        let mut written = Vec::new();
+        write_count(&mut written, count);
+        assert_eq!(written, by_hand, "{count}");
+        // And it is read back as the count it was, with nothing left over.
+        assert_eq!(
+            read_count(&written),
+            Some((count as u64, &[][..])),
+            "{count} read back"
+        );
+    }
+}
+
+// Number 80, in the question itself. Go: `headersAfter` writes the count of
+// blocks named with `writeCount`.
+#[test]
+fn the_question_for_headers_with_65536_hashes_writes_its_count_in_five_bytes() {
+    let hashes = vec![[7u8; 32]; 65_536];
+    let sent = headers_request(&hashes);
+    assert_eq!(sent[4..9], [0xfe, 0x00, 0x00, 0x01, 0x00]);
+    assert_eq!(sent.len(), 4 + 5 + 65_536 * 32 + 32);
+    assert_eq!(sent[9..41], [7u8; 32]);
+    assert_eq!(sent[sent.len() - 32..], [0u8; 32]);
+}
+
+/// A reply of headers: the count given, and after each header the byte
+/// given for it.
+fn reply_of(count: u8, headers: &[([u8; 80], u8)]) -> Vec<u8> {
+    let mut reply = vec![count];
+    for (header, after) in headers {
+        reply.extend_from_slice(header);
+        reply.push(*after);
+    }
+    reply
+}
+
+// Number 80. Go: `headersAfter` takes 80 bytes for each header the count
+// says there is and steps over the byte after it, whatever that byte is,
+// and does not ask whether anything is left. In Bitcoin that byte is a
+// count of transactions that is always nought, and the reply ends with it.
+#[test]
+fn a_reply_of_headers_is_taken_only_if_it_is_laid_out_as_bitcoin_lays_one_out() {
+    let (first, second) = ([0x11u8; 80], [0x22u8; 80]);
+    let cannot_be_read =
+        |reply: &[u8]| matches!(headers_of_reply(reply), Err(PeerError::HeadersCannotBeRead));
+    // As Bitcoin's own nodes send it.
+    assert_eq!(
+        headers_of_reply(&reply_of(2, &[(first, 0), (second, 0)])).expect("a reply as Bitcoin's"),
+        [first.to_vec(), second.to_vec()]
+    );
+    assert_eq!(
+        headers_of_reply(&[0]).expect("a reply of no headers"),
+        Vec::<Vec<u8>>::new()
+    );
+    // The count after a header is not nought: after the first, after the
+    // last, and the largest a byte holds.
+    assert!(cannot_be_read(&reply_of(2, &[(first, 1), (second, 0)])));
+    assert!(cannot_be_read(&reply_of(2, &[(first, 0), (second, 1)])));
+    assert!(cannot_be_read(&reply_of(1, &[(first, 0xff)])));
+    // Bytes after the last header: one byte, and a whole header more than
+    // the count says.
+    let mut one_more = reply_of(2, &[(first, 0), (second, 0)]);
+    one_more.push(0);
+    assert!(cannot_be_read(&one_more));
+    assert!(cannot_be_read(&reply_of(1, &[(first, 0), (second, 0)])));
+    assert!(cannot_be_read(&[0, 0]));
+    // Too short was never taken, by either program.
+    assert!(cannot_be_read(&reply_of(2, &[(first, 0)])));
+    assert!(cannot_be_read(&[]));
+}
+
+/// A computer that greets, and answers each question for headers with the
+/// reply given.
+fn computer_that_replies(reply: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let reply = reply.clone();
+            std::thread::spawn(move || {
+                let Ok(mut reading) = stream.try_clone() else {
+                    return;
+                };
+                while let Ok((command, _)) = read_bitcoin_message(&mut reading) {
+                    match command.as_slice() {
+                        b"version" => {
+                            let mut said = bitcoin_message("version", &[0u8; 86]);
+                            said.extend(bitcoin_message("verack", &[]));
+                            let _ = stream.write_all(&said);
+                        }
+                        b"getheaders" => {
+                            let _ = stream.write_all(&bitcoin_message("headers", &reply));
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+// Number 80. A reply that is not taken is no answer from that computer, as
+// any other reply that cannot be read is: Go's `fromBitcoinNetwork` closes
+// the computer and does not count it as one that answered. The Go program
+// reads "no headers, and one byte more" as no headers, keeps the computer,
+// and says the Bitcoin network answered.
+#[test]
+fn a_computer_whose_reply_is_not_taken_has_not_answered_and_is_not_kept() {
+    let follower = follower_with(Patience::default());
+    let listing = Listing::of(vec![computer_that_replies(vec![0, 0])]);
+    follower.advance(&listing);
+    assert_eq!(follower.source(), Reached::Nobody);
+    assert_eq!(follower.connected(), 0, "the computer was kept");
+    follower.done();
+
+    // Set-up: the same computer with a reply as Bitcoin's own nodes send it
+    // has answered, and is kept.
+    let follower = follower_with(Patience::default());
+    let listing = Listing::of(vec![computer_that_replies(vec![0])]);
+    follower.advance(&listing);
+    assert_eq!(follower.source(), Reached::BitcoinNetwork);
+    assert_eq!(follower.connected(), 1);
+    follower.done();
+}
+
+// Number 80. Go: `connectBitcoinPeer` sends an acknowledgement each time a
+// greeting arrives. A computer that greets twice and then acknowledges is
+// sent this program's greeting and, by the Go program, two acknowledgements.
+#[test]
+fn a_second_greeting_is_not_acknowledged_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = listener.local_addr().expect("its address").to_string();
+    let (heard, hears) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
+        };
+        let Ok(mut reading) = stream.try_clone() else {
+            return;
+        };
+        let mut commands = Vec::new();
+        while let Ok((command, _)) = read_bitcoin_message(&mut reading) {
+            if command == b"version" {
+                let mut said = bitcoin_message("version", &[0u8; 86]);
+                said.extend(bitcoin_message("version", &[0u8; 86]));
+                said.extend(bitcoin_message("verack", &[]));
+                let _ = stream.write_all(&said);
+            }
+            commands.push(String::from_utf8_lossy(&command).into_owned());
+        }
+        let _ = heard.send(commands);
+    });
+    let peer = BitcoinPeer::connect(&address, &Patience::default(), now())
+        .expect("the greeting is completed");
+    // What was sent is given time to arrive before the line is cut.
+    std::thread::sleep(Duration::from_millis(50));
+    peer.close();
+    let commands = hears
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the computer's account of what it heard");
+    assert_eq!(commands, ["version", "verack"]);
+}
+
+/// Two explorers that both know block 800,000, each saying Bitcoin has
+/// reached the height given for it.
+struct Saying {
+    heights: [&'static str; 2],
+}
+
+impl BitcoinSources for Saying {
+    fn find_bitcoin_peers(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn explorers(&self) -> Vec<String> {
+        (0..2).map(|n| format!("http://explorer{n}.test")).collect()
+    }
+
+    fn get(&self, url: &str, _at_most: u64) -> Option<Vec<u8>> {
+        let (place, path) = url.strip_prefix("http://explorer")?.split_once(".test")?;
+        match path {
+            "/blocks/tip/height" => Some(
+                self.heights[place.parse::<usize>().ok()?]
+                    .as_bytes()
+                    .to_vec(),
+            ),
+            "/block-height/800000" => Some(HASH_A.as_bytes().to_vec()),
+            _ if path == format!("/block/{HASH_A}/header") => Some(HEADER_A.as_bytes().to_vec()),
+            _ => None,
+        }
+    }
+}
+
+// Number 81. Go: `anchorFromSource` keeps what `strconv.ParseInt` gives back
+// with a fault: 9,223,372,036,854,775,807 for a number too large for 64
+// bits, also with other bytes after the digits, since Go's reader stops
+// where the number grows too large. `lookUpAnchor` then gives that as the
+// height Bitcoin has reached. Both explorers must answer before two can
+// agree, so the height is the higher of the two they give.
+#[test]
+fn a_height_too_large_for_64_bits_is_no_height_when_one_block_is_asked_of_several_explorers() {
+    const LARGEST: &str = "9223372036854775807";
+    for (heights, reached) in [
+        // The other explorer's height is the one that counts.
+        (["99999999999999999999", "800000"], 800_000),
+        (["800000", "99999999999999999999x"], 800_000),
+        // One more than the largest number there is, and with a sign.
+        (["9223372036854775808", "799990"], 799_990),
+        (["+9223372036854775808", "799990"], 799_990),
+        // Neither says a height that can be read: nought, as when neither
+        // says anything.
+        (["99999999999999999999", "99999999999999999999 1"], 0),
+        (["18446744073709551616.5", "-99999999999999999999"], 0),
+        // The largest number there is fits, and is taken as before.
+        ([LARGEST, "800000"], i64::MAX),
+    ] {
+        let sources: Arc<dyn BitcoinSources> = Arc::new(Saying { heights });
+        let (header, tip) = look_up_anchor(&sources, 800_000, BITCOIN_ANCHOR_EASIEST_BITS);
+        assert_eq!(tip, reached, "{heights:?}");
+        // The block itself is taken all the same: both explorers hold it.
+        assert_eq!(header.as_deref(), Some(HEADER_A), "{heights:?}");
+        for (place, said) in heights.iter().enumerate() {
+            let (_, its_height) = anchor_from_source(
+                sources.as_ref(),
+                &format!("http://explorer{place}.test"),
+                800_000,
+                BITCOIN_ANCHOR_EASIEST_BITS,
+            );
+            // By hand: a height is taken only if it is a whole number that
+            // fits 64 bits.
+            let by_hand = match *said {
+                "800000" => 800_000,
+                "799990" => 799_990,
+                LARGEST => i64::MAX,
+                _ => 0,
+            };
+            assert_eq!(its_height, by_hand, "{said}");
+        }
+    }
 }

@@ -8,6 +8,13 @@
 //! and what is here follows that library as the Go program is built with it
 //! (Go 1.27.4), held to the Go program's answers in `vectors/standing.json`.
 //!
+//! In two places the Rust program does not follow the Go program, on
+//! purpose, and each says so where it is: the name the limits keep for a
+//! link-local address or one with a zone (`room::address_key` and
+//! `looks_like_limit_key`, number 32 in `PARITY.md`), and
+//! an entry of another node's list that names a loopback address or has a
+//! zone (`listed_peer_address`, number 40).
+//!
 //! This is a port of `limitKey` and `looksLikeLimitKey`, `hostOfAddress`,
 //! `normalizePeerAddress` and `listedPeerAddress`, and of the parts of Go's
 //! library they use.
@@ -142,13 +149,20 @@ pub fn join_host_port(host: &str, port: &str) -> String {
 
 /// Whether a name is one `limit_key` gives: an IPv4 address written the
 /// plain way, or the first 64 bits of an IPv6 address written the plain way
-/// with `/64` after it.
+/// with `/64` after it, or a link-local IPv6 address written the plain way.
+///
+/// Go: `looksLikeLimitKey` takes no whole IPv6 address, since `limitKey`
+/// gives none. Here `limit_key` gives a link-local address whole (number 32
+/// in `PARITY.md`, see `room::address_key`), so such a name is one too:
+/// without that, what is kept under it would not be read back from a file.
 pub fn looks_like_limit_key(key: &str) -> bool {
     if key.is_empty() || limit_key(key) != key {
         return false;
     }
     if let Some(ip) = parse_ip(key) {
-        return as_v4(ip).is_some();
+        // fe80::/10 is link-local.
+        let link_local = matches!(ip, IpAddr::V6(ip) if ip.segments()[0] & 0xffc0 == 0xfe80);
+        return as_v4(ip).is_some() || link_local;
     }
     let Some((address, bits)) = key.split_once('/') else {
         return false;
@@ -193,9 +207,22 @@ pub fn normalize_peer_address(address: &str) -> String {
 /// with any other port is not a node's. A name in place of a number is
 /// taken only when it is a seed's, as the seeds are written in the program;
 /// `is_seed_host` says so.
+///
+/// `lives_at_loopback` says that this node was given a loopback address to
+/// live at, and so is one of several nodes on one machine, which reach each
+/// other through such addresses.
+///
+/// Go: `listedPeerAddress` takes an entry that names this machine's own
+/// loopback address, though the same address is never remembered as a known
+/// node; and it drops a zone written after an IPv4 address in its IPv6
+/// form, where a zone after any other IPv6 address refuses the entry. Both
+/// are mended here: an entry that names a loopback address is passed over,
+/// unless this node lives at one itself, and an entry with a zone is
+/// refused whichever form its address has (number 40 in `PARITY.md`).
 pub fn listed_peer_address(
     text: &str,
     gossip_port: u16,
+    lives_at_loopback: bool,
     is_seed_host: impl Fn(&str) -> bool,
 ) -> (String, bool) {
     let text = text.replace('\r', "");
@@ -210,15 +237,13 @@ pub fn listed_peer_address(
     let Some((ip, zone)) = parse_ip_with_zone(host) else {
         return (text.to_string(), is_seed_host(host));
     };
-    // An IPv4 address written as IPv6 is that IPv4 address, and a zone
-    // written after it is dropped.
-    let (ip, zone) = match as_v4(ip) {
-        Some(ip) => (IpAddr::V4(ip), ""),
-        None => (ip, zone),
-    };
     if !zone.is_empty() || is_unspecified(ip) || is_multicast(ip) {
         return nothing;
     }
+    if is_loopback(ip) && !lives_at_loopback {
+        return nothing;
+    }
+    // An IPv4 address written as IPv6 is that IPv4 address.
     (join_host_port(&ip_text(ip), port), true)
 }
 

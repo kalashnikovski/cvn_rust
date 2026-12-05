@@ -733,20 +733,66 @@ pub fn read_map(data: &[u8]) -> Result<BTreeMap<String, Value>, Fault> {
     }
 }
 
-/// A map of texts written as `json.MarshalIndent(map, "", "  ")` writes it:
-/// the names in order, two spaces before each, and no line end after the
-/// last brace.
-pub fn write_texts_indented(texts: &BTreeMap<String, String>) -> String {
-    if texts.is_empty() {
+/// Bytes as the text Go's library reads them as: a byte that begins no
+/// character is one replacement character.
+fn as_text(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some((character, length)) = decode_rune(&bytes[at..]) {
+        out.push(character);
+        at += length;
+    }
+    out
+}
+
+/// What each member of an object holds, exactly as it is written: from the
+/// first character of its value to the last, with nothing changed between.
+/// `data` is a text that passed the check. A later entry of a name
+/// replaces an earlier one, as in [`read_map`]. Nothing for a text that
+/// is no object.
+///
+/// The Go program has no such thing. It is here so that a settings file
+/// can be written again with the settings the program does not read still
+/// in it (number 97 in `PARITY.md`).
+pub fn members_as_written(data: &[u8]) -> BTreeMap<String, String> {
+    let mut written = BTreeMap::new();
+    let mut pos = skip_space(data, 0);
+    if data.get(pos) != Some(&b'{') {
+        return written;
+    }
+    pos = skip_space(data, pos + 1);
+    while let Ok(name_end) = consume_text(data, pos) {
+        let name = unquoted(&data[pos + 1..name_end - 1]);
+        let Ok(from) = consume_name(data, pos) else {
+            break;
+        };
+        let Ok(to) = consume_value(data, from) else {
+            break;
+        };
+        written.insert(name, as_text(&data[from..to]));
+        pos = skip_space(data, to);
+        if data.get(pos) == Some(&b',') {
+            pos = skip_space(data, pos + 1);
+        }
+    }
+    written
+}
+
+/// A map written as `json.MarshalIndent(map, "", "  ")` writes one: the
+/// names in order, two spaces before each, and no line end after the last
+/// brace. Each value is handed over as it is to be written: a text in its
+/// quotes, anything else as JSON writes it.
+pub fn write_indented(members: &BTreeMap<String, String>) -> String {
+    if members.is_empty() {
         return "{}".to_string();
     }
     let mut out = String::from("{\n");
-    let last = texts.len() - 1;
-    for (place, (name, text)) in texts.iter().enumerate() {
+    let last = members.len() - 1;
+    for (place, (name, value)) in members.iter().enumerate() {
         out.push_str("  ");
         out.push_str(&cvn_core::json::quoted(name));
         out.push_str(": ");
-        out.push_str(&cvn_core::json::quoted(text));
+        out.push_str(value);
         if place != last {
             out.push(',');
         }

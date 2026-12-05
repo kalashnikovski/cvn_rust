@@ -129,6 +129,17 @@ pub struct Network {
     pub key_epoch_blocks: i64,
     /// How far behind the newest block the key block must be.
     pub key_lag_blocks: i64,
+    /// The height from which a block is refused if a transfer in it came
+    /// with its size written as anything but `0` (numbers 6, 46 and 47 in
+    /// `PARITY.md`). The Go program has no such rule, and every node of a
+    /// network must have it from the same height, so no network names one
+    /// until the Go program does.
+    pub plain_sizes_from: Option<i64>,
+    /// The height from which a RandomX key is made into programs as
+    /// published RandomX makes them, and not as the Go program does
+    /// (numbers 25, 26, 44 and 45 in `PARITY.md`). No network names one
+    /// until the Go program does, for the same reason.
+    pub published_randomx_from: Option<i64>,
 }
 
 impl Network {
@@ -154,6 +165,8 @@ impl Network {
             }],
             key_epoch_blocks: 1920,
             key_lag_blocks: 100,
+            plain_sizes_from: None,
+            published_randomx_from: None,
         }
     }
 
@@ -183,6 +196,19 @@ impl Network {
             "testnet-1" | "testnet1" => Err(UnknownNetwork::Retired),
             _ => Err(UnknownNetwork::NoSuchNetwork(name.to_string())),
         }
+    }
+
+    /// Whether a block at this height is refused for a size written as
+    /// anything but `0`.
+    pub fn sizes_must_be_plain_at(&self, height: i64) -> bool {
+        self.plain_sizes_from.is_some_and(|from| height >= from)
+    }
+
+    /// Whether the proof of a block at this height is worked out with the
+    /// key's programs made as published RandomX makes them.
+    pub fn randomx_is_published_at(&self, height: i64) -> bool {
+        self.published_randomx_from
+            .is_some_and(|from| height >= from)
     }
 
     /// The names `Network::named` knows.

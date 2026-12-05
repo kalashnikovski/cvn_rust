@@ -32,6 +32,10 @@ impl RandomX for OwnRandomX {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
     }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_published(key, input)
+    }
 }
 
 fn own_random_x() -> OwnRandomX {

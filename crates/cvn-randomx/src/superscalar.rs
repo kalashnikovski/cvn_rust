@@ -7,16 +7,28 @@
 //! decoder takes instructions in groups of 16 bytes, and which of three
 //! execution ports each small operation can use and when.
 //!
-//! This follows the Go program's generator step by step, with the things it
-//! does that published RandomX does not:
+//! Two makers are here. One follows the Go program's generator step by
+//! step, with the four things it does that published RandomX does not
+//! (numbers 25, 26, 44 and 45 in `PARITY.md`):
 //!
 //! - A multiplication by a reciprocal draws its divisor again only when the
 //!   divisor is 1. Published RandomX draws again for nought and for every
 //!   power of two. For such a divisor the two make different programs. A
-//!   draw is such a divisor about once in 130 million.
+//!   draw is such a divisor about once in 130 million. A divisor of nought
+//!   stops the Go program dead.
 //! - The count of instructions that should stop a program at its largest
 //!   size is never raised, so that limit never applies. Programs end by the
-//!   other limits, as they do in published RandomX.
+//!   other limits.
+//! - An operation that cannot be given its ports the second time it is
+//!   tried is kept, where published RandomX ends the program there.
+//! - When 256 instructions in a row have been thrown away, the instruction
+//!   in hand is kept for the next group, where published RandomX drops it.
+//!
+//! The other maker is published RandomX's (`generateSuperscalar` in its
+//! `src/superscalar.cpp`) in all four places. Which of the two a network's
+//! blocks are checked with at a height is the network's to say
+//! (`Network::published_randomx_from` in `cvn-core`). No key is known for
+//! which the last three matter: among 8,388,608 programs none reached them.
 
 use crate::blake::Generator;
 
@@ -28,6 +40,32 @@ const CYCLE_MAP_SIZE: i32 = LATENCY + 4;
 const LOOK_FORWARD_CYCLES: i32 = 4;
 /// How many instructions in a row may be thrown away for want of a register.
 const MAX_THROWAWAY_COUNT: i32 = 256;
+/// The most instructions a program of published RandomX holds.
+pub const MAX_PROGRAM_SIZE: usize = 3 * LATENCY as usize + 2;
+
+/// Whose way of making the programs is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Maker {
+    /// The Go program's. Every CVN network uses it until the network names
+    /// a height from which it uses the other.
+    AsGo,
+    /// Published RandomX's.
+    Published,
+}
+
+impl Maker {
+    /// Whether a divisor drawn for a multiplication by a reciprocal is
+    /// thrown back and another drawn. The Go program draws again only for
+    /// 1, so it can be left with nought, at which it stops dead, or with a
+    /// power of two. Published RandomX draws again for nought and for every
+    /// power of two, 1 among them (`isZeroOrPowerOf2`).
+    pub fn draws_again(self, divisor: u32) -> bool {
+        match self {
+            Maker::AsGo => divisor == 1,
+            Maker::Published => divisor & divisor.wrapping_sub(1) == 0,
+        }
+    }
+}
 
 /// Register 5 stands for the processor register that needs a displacement
 /// in an address (x86 r13), which one instruction cannot use.
@@ -280,6 +318,7 @@ impl Draft {
         &mut self,
         template: Template,
         generator: &mut Generator,
+        maker: Maker,
     ) -> Result<(), ProgramError> {
         self.opcode = template.opcode;
         self.src = 0xff;
@@ -338,10 +377,9 @@ impl Draft {
                 self.op_group_par = i64::from(generator.u32());
             }
             Opcode::ImulRcp => {
-                // The Go program draws again only for a divisor of 1.
                 loop {
                     self.imm32 = generator.u32();
-                    if self.imm32 != 1 {
+                    if !maker.draws_again(self.imm32) {
                         break;
                     }
                 }
@@ -363,6 +401,7 @@ impl Draft {
         length: i32,
         decoder: Decoder,
         last: bool,
+        maker: Maker,
     ) -> Result<(), ProgramError> {
         let template = match length {
             3 if last => {
@@ -379,7 +418,7 @@ impl Draft {
             10 => T_IMUL_RCP,
             _ => unreachable!("no decoder has a slot of this length"),
         };
-        self.become_one_of(template, generator)
+        self.become_one_of(template, generator, maker)
     }
 
     fn select_source(
@@ -513,8 +552,19 @@ pub struct Program {
 }
 
 impl Program {
-    /// Makes the next program from a generator.
+    /// Makes the next program from a generator, as the Go program makes
+    /// it.
     pub fn generate(generator: &mut Generator) -> Result<Program, ProgramError> {
+        Program::generate_as(Maker::AsGo, generator)
+    }
+
+    /// Makes the next program from a generator, the way of one maker or
+    /// the other.
+    pub fn generate_as(maker: Maker, generator: &mut Generator) -> Result<Program, ProgramError> {
+        // Published RandomX ends a program that has reached its largest
+        // size. The Go program's count of instructions is never raised
+        // (number 26 in `PARITY.md`).
+        let full = |held: usize| maker == Maker::Published && held >= MAX_PROGRAM_SIZE;
         let mut cycle = 0i32;
         let mut dependency_cycle = 0i32;
         let mut multiplications = 0i32;
@@ -527,7 +577,7 @@ impl Program {
         let mut busy: PortBusy = vec![[0u8; 3]; CYCLE_MAP_SIZE as usize];
 
         let mut decode_cycle = 0;
-        while decode_cycle < LATENCY && !ports_saturated {
+        while decode_cycle < LATENCY && !ports_saturated && !full(instructions.len()) {
             let decoder = next_decoder(
                 draft.template.opcode,
                 decode_cycle,
@@ -539,10 +589,16 @@ impl Program {
             while slot < lengths.len() {
                 let top_cycle = cycle;
                 if op_index >= draft.template.ops.len() {
-                    if ports_saturated {
+                    if ports_saturated || full(instructions.len()) {
                         break;
                     }
-                    draft.choose(generator, lengths[slot], decoder, lengths.len() == slot + 1)?;
+                    draft.choose(
+                        generator,
+                        lengths[slot],
+                        decoder,
+                        lengths.len() == slot + 1,
+                        maker,
+                    )?;
                     op_index = 0;
                 }
                 let op = draft.template.ops[op_index];
@@ -568,6 +624,12 @@ impl Program {
                             op_index = draft.template.ops.len();
                             continue;
                         }
+                        // Published RandomX drops the instruction in
+                        // hand. The Go program keeps it for the next
+                        // group (number 45 in `PARITY.md`).
+                        if maker == Maker::Published {
+                            draft = Draft::new();
+                        }
                         break;
                     }
                 }
@@ -591,12 +653,22 @@ impl Program {
                             op_index = draft.template.ops.len();
                             continue;
                         }
+                        if maker == Maker::Published {
+                            draft = Draft::new();
+                        }
                         break;
                     }
                 }
                 thrown_away = 0;
                 // Now that its operands are known, take the ports.
                 schedule_cycle = schedule_mop(&op, &mut busy, schedule_cycle, schedule_cycle, true);
+                // Published RandomX ends the program if the ports cannot
+                // be had after all. The Go program keeps the operation
+                // (number 44 in `PARITY.md`).
+                if maker == Maker::Published && schedule_cycle < 0 {
+                    ports_saturated = true;
+                    break;
+                }
                 dependency_cycle = schedule_cycle + op.latency;
                 if op_index as i32 == draft.template.result_op {
                     let register = &mut registers[usize::from(draft.dst)];

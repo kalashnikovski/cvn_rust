@@ -48,6 +48,9 @@ pub struct Wanted {
     pub key: Vec<u8>,
     pub blob: Vec<u8>,
     pub target: String,
+    /// Whether the block's height is one at which the network makes a
+    /// key's programs as published RandomX makes them.
+    pub published: bool,
 }
 
 #[derive(Default)]
@@ -82,6 +85,17 @@ pub fn network_uses_random_x(network: &Network) -> bool {
 
 fn name_of(key: &[u8], blob: &[u8]) -> Vec<u8> {
     [key, blob].concat()
+}
+
+/// The name a hash is kept under: the key and the blob, and a mark after
+/// them when the key's programs were made the published way, so that the
+/// one is never given for the other.
+fn name_as(published: bool, key: &[u8], blob: &[u8]) -> Vec<u8> {
+    let mut name = name_of(key, blob);
+    if published {
+        name.extend_from_slice(b"|published");
+    }
+    name
 }
 
 impl Proofs {
@@ -187,6 +201,7 @@ impl Proofs {
                 key,
                 blob: blob.to_vec(),
                 target: target_hex(block.difficulty),
+                published: network.randomx_is_published_at(block.height),
             });
         }
         Some(wanted)
@@ -237,7 +252,7 @@ impl Proofs {
         // The first is worked out before the other cores join in. That
         // makes the memory for the key, once; and where none can be made it
         // is one try that fails, not one for every core.
-        let first = self.engine.hash(key, &group[0].blob)?;
+        let first = self.hash_with_the_engine(group[0].published, key, &group[0].blob)?;
         let threads = self.threads.min(group.len() - 1);
         let next = AtomicUsize::new(1);
         let done: Mutex<Vec<Option<[u8; 32]>>> = Mutex::new(vec![None; group.len()]);
@@ -250,7 +265,7 @@ impl Proofs {
                         let Some(wanted) = group.get(i) else {
                             return;
                         };
-                        let hash = self.engine.hash(key, &wanted.blob);
+                        let hash = self.hash_with_the_engine(wanted.published, key, &wanted.blob);
                         done.lock().unwrap_or_else(PoisonError::into_inner)[i] = hash;
                     }
                 });
@@ -266,24 +281,24 @@ impl Proofs {
         let mut kept = self.kept();
         let prepared = kept.prepared.get_or_insert_with(HashMap::new);
         for (wanted, hash) in group.iter().zip(&hashes) {
-            prepared.insert(name_of(key, &wanted.blob), *hash);
+            prepared.insert(name_as(wanted.published, key, &wanted.blob), *hash);
         }
         Some(hashes)
     }
 
-    /// Gives back what a download used: the answers kept for its last
-    /// group of blocks.
-    pub fn release(&self) {
-        self.kept().prepared = None;
+    fn hash_with_the_engine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if published {
+            self.engine.hash_published(key, input)
+        } else {
+            self.engine.hash(key, input)
+        }
     }
-}
 
-impl RandomX for Proofs {
     /// The hash, from what is kept if it is there. An answer worked out
     /// here is kept for repeat checks; one worked out ahead is counted as
     /// found ready each time it is used.
-    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
-        let name = name_of(key, input);
+    fn kept_or_worked_out(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let name = name_as(published, key, input);
         {
             let kept = self.kept();
             if let Some(hash) = kept.results.get(&name) {
@@ -298,13 +313,29 @@ impl RandomX for Proofs {
                 return Some(*hash);
             }
         }
-        let hash = self.engine.hash(key, input)?;
+        let hash = self.hash_with_the_engine(published, key, input)?;
         let mut kept = self.kept();
         if kept.results.len() > RESULTS_KEPT {
             kept.results.clear();
         }
         kept.results.insert(name, hash);
         Some(hash)
+    }
+
+    /// Gives back what a download used: the answers kept for its last
+    /// group of blocks.
+    pub fn release(&self) {
+        self.kept().prepared = None;
+    }
+}
+
+impl RandomX for Proofs {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.kept_or_worked_out(false, key, input)
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.kept_or_worked_out(true, key, input)
     }
 }
 

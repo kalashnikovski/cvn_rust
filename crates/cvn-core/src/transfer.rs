@@ -206,6 +206,13 @@ pub fn check_transfer_format(tx: &Transaction) -> Result<(), TransferError> {
     Ok(())
 }
 
+/// Whether a transfer could not be in a block at a height for the way its
+/// size was written. A node asks this of a transfer that waits to be put
+/// in the next block.
+pub fn size_is_refused_at(network: &Network, height: i64, tx: &Transaction) -> bool {
+    network.sizes_must_be_plain_at(height) && tx.size_oddly_written
+}
+
 /// Checks everything about a transfer that needs no coins: shape, identifier
 /// and signature. Returns the address that signed it.
 pub fn check_transfer_standalone(
@@ -391,6 +398,8 @@ pub enum BlockRuleError {
     PaidTransfersTooLarge(i64),
     #[error("reward of {} exceeds the allowed {}", format_units(*.claimed), format_units(*.allowed))]
     RewardTooHigh { claimed: i64, allowed: i64 },
+    #[error("transaction {} gives its size in a form no node writes", first_20(.0))]
+    SizeOddlyWritten(String),
 }
 
 fn first_20(text: &str) -> String {
@@ -414,6 +423,15 @@ pub fn validate_block_transactions(
         return Err(BlockRuleError::TooManyTransactions(
             block.transactions.len(),
         ));
+    }
+    // From the height a network names, a size must have come written as a
+    // node writes it. Before that height, and on a network that names
+    // none, a size that reads as nought passes however it was written, as
+    // in the Go program (numbers 6, 46 and 47 in `PARITY.md`).
+    if network.sizes_must_be_plain_at(block.height)
+        && let Some(odd) = block.transactions.iter().find(|tx| tx.size_oddly_written)
+    {
+        return Err(BlockRuleError::SizeOddlyWritten(odd.id.clone()));
     }
     if !reward.inputs.is_empty() {
         return Err(BlockRuleError::RewardSpendsCoins);

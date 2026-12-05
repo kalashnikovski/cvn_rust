@@ -668,18 +668,26 @@ fn float_as_go_reads_it(number: &str) -> Option<f64> {
     value.is_finite().then(|| signed(value))
 }
 
-/// Reads a number that may have a fraction. A number too large to hold is
-/// refused; one too small to tell from nought is nought.
-pub(crate) fn read_f64(
+/// Reads a number, as Go's library reads one, and notes when it was
+/// written as anything but a plain `0`. `null` changes nothing but is noted. Once noted it stays noted, however often
+/// the field is given.
+pub(crate) fn read_f64_noting_its_form(
     reader: &mut Reader,
     into: &mut f64,
+    oddly_written: &mut bool,
     field: &'static str,
 ) -> Result<(), JsonError> {
     match reader.kind() {
-        Kind::Null => reader.skip(),
+        Kind::Null => {
+            *oddly_written = true;
+            reader.skip();
+        }
         Kind::Number => {
-            *into =
-                float_as_go_reads_it(reader.number()).ok_or(JsonError::NumberDoesNotFit(field))?;
+            let text = reader.number();
+            if text != "0" {
+                *oddly_written = true;
+            }
+            *into = float_as_go_reads_it(text).ok_or(JsonError::NumberDoesNotFit(field))?;
         }
         _ => return Err(JsonError::WrongKind(field)),
     }

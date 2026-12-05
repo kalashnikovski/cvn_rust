@@ -49,8 +49,9 @@ fn an_entry_of_another_nodes_list_is_taken_only_at_the_networks_port_and_written
     let seed_hosts = ["203.0.113.5", "seed-two.example", long_seed.as_str()];
     let is_seed_host = |host: &str| seed_hosts.contains(&host);
     let p = params.gossip_port.to_string();
-    let listed =
-        |text: &str| listed_peer_address(text, params.gossip_port, |host| is_seed_host(host));
+    let listed = |text: &str| {
+        listed_peer_address(text, params.gossip_port, false, |host| is_seed_host(host))
+    };
 
     for (text, want) in [
         (format!("198.51.100.7:{p}"), format!("198.51.100.7:{p}")),

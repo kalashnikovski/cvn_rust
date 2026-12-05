@@ -1180,27 +1180,76 @@ fn the_count_of_answers_without_the_work_starts_again_only_after_more_than_the_s
 }
 
 // Go: line 257, `strikes = poolStrikeCount{since: now}`: when a count starts
-// again its `till` is set to nought too, so an address struck out for longer
-// than the span is forgiven by its next answer after the span, though its
-// strike-out has not ended.
+// again its `till` is set to nought too, so an address that is refused is
+// forgiven by its next answer after the span of its count, though the
+// refusal has not ended (number 83 in `PARITY.md`). That is mended in the
+// Rust program: the count begins afresh, and the refusal lasts to its own
+// end.
 #[test]
-fn a_strike_out_that_is_longer_than_the_span_is_forgotten_by_the_next_answer_after_the_span() {
+fn a_refusal_lasts_to_its_own_end_though_the_count_begins_afresh() {
+    // With the figures a node uses, but for three answers in place of a
+    // hundred: three within ten minutes, and refused for ten minutes.
     let limits = MinerLimits::default();
-    let settings = counted(2, 600, 3600);
+    let settings = counted(3, 600, 600);
     let base = Instant::now();
-    assert!(!limits.note_bad_work("h", base, &settings));
-    assert!(limits.note_bad_work("h", seconds(base, 1), &settings));
-    assert!(limits.struck_out("h", seconds(base, 2)));
-    assert!(limits.struck_out("h", seconds(base, 600)));
-    // 601 seconds after the count began: it begins again, with no till.
-    assert!(!limits.note_bad_work("h", seconds(base, 601), &settings));
-    assert!(!limits.struck_out("h", seconds(base, 602)));
-    assert!(limits.admit("h", seconds(base, 602)));
+    assert!(!limits.note_bad_work("late", base, &settings));
+    assert!(!limits.note_bad_work("late", base, &settings));
+    // The third comes 500 seconds into the count: refused until 500 + 600
+    // = 1,100 seconds.
+    assert!(limits.note_bad_work("late", seconds(base, 500), &settings));
+    // 601 seconds after the count began, an answer on a connection the
+    // address still holds. The count begins afresh with it. The Go program
+    // says "not refused" here and lets the address in again from this
+    // moment, 499 seconds early.
+    assert!(
+        limits.note_bad_work("late", seconds(base, 601), &settings),
+        "the refusal ended when the count began afresh"
+    );
+    assert!(limits.struck_out("late", seconds(base, 601)));
+    assert!(!limits.admit("late", seconds(base, 1099)));
+    assert!(limits.struck_out("late", seconds(base, 1099)));
+    assert!(!limits.struck_out("late", seconds(base, 1100)));
+    assert!(limits.admit("late", seconds(base, 1100)));
+    // The count did begin afresh at 601 seconds: the answer at 1,100 is
+    // its second and the address is not refused for it (it would be if it
+    // were the fifth of the old count), and the one after is its third.
+    assert!(!limits.note_bad_work("late", seconds(base, 1100), &settings));
+    assert!(!limits.struck_out("late", seconds(base, 1100)));
+    assert!(limits.note_bad_work("late", seconds(base, 1150), &settings));
+    assert!(limits.struck_out("late", seconds(base, 1749)));
+    assert!(!limits.struck_out("late", seconds(base, 1750)));
+
+    // A refusal that is longer than the span of the count: two answers,
+    // and refused for an hour from the second, until 3,601 seconds.
+    let settings = counted(2, 600, 3600);
+    assert!(!limits.note_bad_work("long", base, &settings));
+    assert!(limits.note_bad_work("long", seconds(base, 1), &settings));
+    assert!(limits.struck_out("long", seconds(base, 600)));
+    // 601 seconds after the count began it begins again, and the refusal
+    // stands.
+    assert!(limits.note_bad_work("long", seconds(base, 601), &settings));
+    assert!(limits.struck_out("long", seconds(base, 602)));
+    assert!(!limits.admit("long", seconds(base, 3600)));
+    assert!(!limits.struck_out("long", seconds(base, 3601)));
+    assert!(limits.admit("long", seconds(base, 3601)));
+
+    // A refusal that has ended is forgotten with the count, as in the Go
+    // program: three answers at once, refused until 600 seconds, and an
+    // answer at 700 that is the first of a fresh count.
+    let settings = counted(3, 600, 600);
+    for _ in 0..3 {
+        limits.note_bad_work("over", base, &settings);
+    }
+    assert!(limits.struck_out("over", seconds(base, 599)));
+    assert!(!limits.note_bad_work("over", seconds(base, 700), &settings));
+    assert!(!limits.struck_out("over", seconds(base, 700)));
 }
 
 // Go: `poolAdmit`, `poolRelease`. A release takes a place off the host (and
 // forgets the host at its last place) and one off the total if there is one
-// to take, whoever the host is.
+// to take, whoever the host is: also for a host that holds no place (number
+// 82 in `PARITY.md`). That last is mended in the Rust program: the total is
+// lowered only when a place was really held.
 #[test]
 fn what_is_held_follows_the_admits_and_the_releases() {
     let limits = MinerLimits::default();
@@ -1230,10 +1279,35 @@ fn what_is_held_follows_the_admits_and_the_releases() {
     // Nothing is held, and another release goes below nothing in neither.
     limits.release("two");
     assert_eq!(limits.held("two"), (0, 0));
-    // The total is taken off whoever the host is, as in the Go program.
+    // Go: `if poolConnections.all > 0 { poolConnections.all-- }` is done
+    // whoever the host is, so the total here would fall to nought while
+    // "one" still holds its place (number 82 in `PARITY.md`). Mended in the
+    // Rust program: giving back a place that was never held changes
+    // nothing.
     assert!(limits.admit("one", now));
     limits.release("a host that was never let in");
-    assert_eq!(limits.held("one"), (0, 1));
+    assert_eq!(limits.held("one"), (1, 1));
+    // Nor does giving back one place twice take a place from another host.
+    assert!(limits.admit("two", now));
+    limits.release("one");
+    limits.release("one");
+    assert_eq!(limits.held("one"), (1, 0));
+    assert_eq!(limits.held("two"), (1, 1));
+    // So no more than 2,000 are let in, whatever is given back that was
+    // never held: "two" holds a place, 1,999 more hosts are let in, and the
+    // next is not. (In the Go program the total would stand at nought
+    // here, and 2,000 more would be let in beside "two".)
+    for _ in 0..5 {
+        limits.release("a host that was never let in");
+    }
+    for number in 0..MINERS_AT_MOST - 1 {
+        assert!(
+            limits.admit(&format!("host {number}"), now),
+            "host {number}"
+        );
+    }
+    assert!(!limits.admit("one too many", now));
+    assert_eq!(limits.held("two"), (MINERS_AT_MOST, 1));
 }
 
 // Go: `poolConnectionsPerHost = 32` and `poolMinersAtMost = 2000`, and the
@@ -1262,6 +1336,60 @@ fn one_host_holds_thirty_two_places_and_all_hosts_together_two_thousand() {
     assert!(!limits.admit("one too many", now));
     limits.release("host 0");
     assert!(limits.admit("one too many", now));
+}
+
+// Number 32 in `PARITY.md`. Go: a mining rig on the node's own local
+// network that comes over a link-local IPv6 address comes with a zone
+// (`fe80::1%eth0`), which `minerAddressKey` cannot read, so each such rig is
+// counted under its whole address. The Rust program takes the zone off. It
+// must not then count the rig under its first 64 bits, which every rig of
+// the local network shares: they would have 32 places between them, and
+// one rig's answers without the work would get them all refused. A
+// link-local address is counted for itself.
+//
+// The work server names a caller by `address_key` of the number it came
+// from (`WorkServer::serve`), and the number of a connection carries no
+// zone. Two rigs at fe80::a and fe80::b are named here as it names them.
+#[test]
+fn two_mining_rigs_with_link_local_addresses_are_counted_apart() {
+    let name_of = |number: &str| {
+        let from: IpAddr = number.parse().expect("an address");
+        address_key(&from.to_string())
+    };
+    let (one, other) = (name_of("fe80::a"), name_of("fe80::b"));
+    assert_eq!((one.as_str(), other.as_str()), ("fe80::a", "fe80::b"));
+
+    let limits = MinerLimits::default();
+    let now = Instant::now();
+    // Each has its own 32 places.
+    for _ in 0..CONNECTIONS_PER_HOST {
+        assert!(limits.admit(&one, now));
+    }
+    assert!(!limits.admit(&one, now), "the first rig has a 33rd place");
+    for _ in 0..CONNECTIONS_PER_HOST {
+        assert!(
+            limits.admit(&other, now),
+            "the second rig is counted with the first"
+        );
+    }
+    assert_eq!(limits.held(&one), (64, 32));
+    assert_eq!(limits.held(&other), (64, 32));
+
+    // And one that is refused for its answers does not get the other
+    // refused.
+    let settings = counted(2, 600, 600);
+    assert!(!limits.note_bad_work(&one, now, &settings));
+    assert!(limits.note_bad_work(&one, now, &settings));
+    assert!(limits.struck_out(&one, now));
+    assert!(
+        !limits.struck_out(&other, now),
+        "the second rig is refused for what the first sent"
+    );
+
+    // Two addresses that share the first 64 bits anywhere else are one
+    // caller, as in the Go program.
+    assert_eq!(name_of("2001:db8:1:2::a"), name_of("2001:db8:1:2::b"));
+    assert_eq!(name_of("2001:db8:1:2::a"), "2001:db8:1:2::/64");
 }
 
 // Go: `poolNoteBadWork` lines 264 to 271. When there are more than
@@ -1527,5 +1655,47 @@ fn eight_jobs_are_remembered_for_a_miner_and_the_ninth_drives_the_first_out() {
     assert_eq!(
         miner.submit(&session, &seen[1], "00000000").error(),
         Some("low difficulty share")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The Go program's oddities that are mended here
+// ---------------------------------------------------------------------------
+
+// Go: `case "getjob":` in `handleStratumClient` does not look at `loggedIn`,
+// and a connection starts with `address: strings.TrimSpace(CustomMinerAddress)`,
+// so a request for work before a login is answered with work that pays the
+// node's own address (the first part of number 84 in `PARITY.md`). That is
+// mended in the Rust program: it is refused as `case "submit":` refuses an
+// answer before a login, `client.reply(request.ID, nil, "log in first")` and
+// `return`, which hangs up. The miner the notes name (`MINING_SOFTWARE.md`:
+// the CVN edition of XMRig) logs in first, and those notes list `getjob`
+// after the login. A sign of life before a login is still answered.
+#[test]
+fn work_asked_for_before_a_login_is_refused_and_the_connection_closed() {
+    let served = Served::on_loopback(Box::new(Never), WorkSettings::default());
+    let mut miner = Miner::connect(served.address);
+    assert_eq!(miner.keepalive().status(), Some("KEEPALIVED"));
+    let refused = miner.call("getjob", "{}");
+    assert_eq!(refused.error(), Some("log in first"));
+    assert!(refused.result().is_null(), "work was handed out");
+    assert_eq!(refused.value()["id"], 2);
+    assert!(
+        miner.answer(Duration::from_secs(3)).is_hung(),
+        "the connection was kept"
+    );
+    assert_eq!(served.miners(), 0);
+    assert_eq!(served.lines(), Vec::<String>::new());
+
+    // Once logged in, a miner that asks for work is given it: here the
+    // work it was given a moment ago, as within a second of it.
+    let mut miner = Miner::connect(served.address);
+    let login = miner.login(&address_of("a miner"));
+    assert_eq!(login.status(), Some("OK"));
+    let asked = miner.call("getjob", "{}");
+    assert_eq!(asked.error(), None);
+    assert_eq!(
+        asked.result()["job_id"].as_str(),
+        Some(login.job_id().as_str())
     );
 }

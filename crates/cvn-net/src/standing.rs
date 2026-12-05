@@ -73,6 +73,10 @@ pub const FAULT_COUNTS_KEPT: usize = 8192;
 pub const STANDING_FILE_LIMIT: u64 = 1 << 20;
 /// How often the two files are written, if anything has changed.
 pub const STANDING_FILES_SAVED_EVERY: Span = 5 * crate::moment::SECOND;
+/// The names the limits keep that the file of refusals may never refuse:
+/// "no address" in IPv4, this machine speaking to itself, and the first 64
+/// bits that hold both of those in IPv6 (`::` and `::1`).
+const NEVER_REFUSED_FROM_THE_FILE: [&str; 3] = ["0.0.0.0", "127.0.0.1", "::/64"];
 
 /// What the person at the screen is told, or what goes into the log. The
 /// sentences are the Go program's.
@@ -195,10 +199,22 @@ fn beside(known_nodes_file: &str, ending: &str) -> Option<String> {
 /// What came of reading the file of refusals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RefusalsRead {
-    /// How many entries were taken.
+    /// How many addresses of the file are shut out once it is read, each
+    /// counted once. Nought if there was no file or it could not be used.
     pub taken: usize,
     /// What the owner is told, if the file could not be used.
     pub said: Option<Said>,
+}
+
+/// Whether ten minutes have passed since `last_said`, in seconds since
+/// 1970. If so, this moment is written down in its place.
+fn once_in_ten_minutes(last_said: &mut i64, now: Moment) -> bool {
+    let now = now.unix();
+    if now.wrapping_sub(*last_said) < REFUSAL_LASTS / crate::moment::SECOND {
+        return false;
+    }
+    *last_said = now;
+    true
 }
 
 /// What a node holds against the addresses it deals with, and for them.
@@ -214,6 +230,9 @@ pub struct Standing {
     /// When the owner was last told that such a node did what would have
     /// got another shut out, in seconds since 1970.
     said_of_a_trusted_node_at: i64,
+    /// When the owner was last told that such a node reached ten points,
+    /// in seconds since 1970.
+    said_of_a_trusted_nodes_points_at: i64,
     /// Whether each file no longer says what its table holds.
     refusals_to_write: bool,
     good_records_to_write: bool,
@@ -230,6 +249,7 @@ impl Standing {
             good: HashMap::new(),
             never_refused: Box::new(never_refused),
             said_of_a_trusted_node_at: 0,
+            said_of_a_trusted_nodes_points_at: 0,
             refusals_to_write: false,
             good_records_to_write: false,
         }
@@ -301,6 +321,13 @@ impl Standing {
         if key.is_empty() || points <= 0 {
             return None;
         }
+        // Go: an address that is refused goes on being counted for what it
+        // sends, and its points begin again while it is shut out. That is
+        // mended here: nothing is counted against an address while it is
+        // refused (number 94 in `PARITY.md`).
+        if self.is_refused(&key, now) {
+            return None;
+        }
         if !self.faults.contains_key(&key) && self.faults.len() >= FAULT_COUNTS_KEPT {
             // The table is full. Every count starts afresh, as it does every
             // ten minutes in any case.
@@ -315,7 +342,15 @@ impl Standing {
         self.faults.remove(&key);
         let last = what.to_string();
         if self.is_never_refused(&key) {
-            return Some(Said::TrustedNodeFaults { key, last });
+            // Go: the owner is told every time such a node reaches ten
+            // points, with no ten minutes between. That is mended here:
+            // the sentence is said at most once in ten minutes, as the
+            // sentences of `ban` and `hold_sender_to_block` are (number 94
+            // in `PARITY.md`). It keeps a moment of its own, so that it
+            // never silences one of those two, which are said when they
+            // were said before.
+            return once_in_ten_minutes(&mut self.said_of_a_trusted_nodes_points_at, now)
+                .then_some(Said::TrustedNodeFaults { key, last });
         }
         self.refuse(&key, FAULT_REFUSAL_LASTS, now);
         Some(Said::RefusedForFaults { key, last })
@@ -378,13 +413,7 @@ impl Standing {
     /// Whether the owner may be told of a trusted node now: at most once in
     /// ten minutes. If so, the moment is written down.
     fn once_in_a_while(&mut self, now: Moment) -> bool {
-        let now = now.unix();
-        if now.wrapping_sub(self.said_of_a_trusted_node_at) < REFUSAL_LASTS / crate::moment::SECOND
-        {
-            return false;
-        }
-        self.said_of_a_trusted_node_at = now;
-        true
+        once_in_ten_minutes(&mut self.said_of_a_trusted_node_at, now)
     }
 
     /// Whether an address is refused at this moment.
@@ -518,16 +547,18 @@ impl Standing {
     // -----------------------------------------------------------------
 
     /// Takes the refusals out of the text of the file, and reports how many
-    /// it took, or nothing if the text is not a list of refusals. The file
-    /// is this node's own, but it is read as carefully as anything else:
-    /// only names that are addresses, and no refusal longer than the
-    /// longest this program gives. A clock that was wrong when the file was
-    /// written, or a file somebody altered, cannot shut an address out for
-    /// good.
+    /// addresses of the file are shut out once it is read, or nothing if
+    /// the text is not a list of refusals. The file is this node's own, but
+    /// it is read as carefully as anything else: only names that are
+    /// addresses, and no refusal longer than the longest this program
+    /// gives. A clock that was wrong when the file was written, or a file
+    /// somebody altered, cannot shut an address out for good.
     pub fn take_refusals(&mut self, text: &[u8], now: Moment) -> Option<usize> {
         let stored = json::read_text_and_number_records(text, "address", "until").ok()?;
         let longest = now.plus(REFUSAL_LASTS);
+        // How many entries were taken, and the addresses they shut out.
         let mut taken = 0;
+        let mut shut_out: HashSet<String> = HashSet::new();
         // True when the table does not say what the file says: an entry
         // was passed over, or cut down to ten minutes. The file is then
         // written again.
@@ -544,6 +575,14 @@ impl Standing {
                 altered = true;
                 continue;
             }
+            // Go: `0.0.0.0`, `127.0.0.1` and `::/64` are names the limits
+            // keep, so the file can refuse them. That is mended here: such
+            // an entry is passed over, since a node must never shut out
+            // itself or "no address" (number 41 in `PARITY.md`).
+            if NEVER_REFUSED_FROM_THE_FILE.contains(&address.as_str()) {
+                altered = true;
+                continue;
+            }
             let mut until = Moment::from_unix(until);
             if !until.after(now) {
                 altered = true;
@@ -555,14 +594,20 @@ impl Standing {
             }
             let already = self.refused.get(&address).copied().unwrap_or(Moment::NEVER);
             if until.after(already) {
-                self.refused.insert(address, until);
+                self.refused.insert(address.clone(), until);
             }
+            shut_out.insert(address);
             taken += 1;
         }
         if altered {
             self.refusals_to_write = true;
         }
-        Some(taken)
+        // Go: `loadRefusedPeers` reports how many entries it accepted, also
+        // a second entry for the same address, so the owner can be told of
+        // more addresses than are shut out. That is mended here: what is
+        // reported is how many addresses of the file are shut out now that
+        // it is read, each counted once (number 36 in `PARITY.md`).
+        Some(shut_out.len())
     }
 
     /// Reads the file of refusals into the table.

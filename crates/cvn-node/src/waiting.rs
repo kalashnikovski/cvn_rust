@@ -28,7 +28,7 @@ use cvn_core::economics::FREE_SHARE_OF_BLOCK;
 use cvn_core::network::Network;
 use cvn_core::transfer::{
     Coin, SpentCoin, TransferError, check_transfer_against_coins, check_transfer_standalone,
-    coin_key,
+    coin_key, size_is_refused_at,
 };
 use cvn_core::wire::{Block, Transaction};
 
@@ -91,6 +91,20 @@ pub enum NotAdmitted {
     Full,
     /// The coins could not be looked at at all.
     CoinDatabaseMissing,
+    /// Its size is written in a form no node writes, and the network has
+    /// named a height from which no block may carry such a transfer. The
+    /// next block is at or above that height
+    /// (`Network::plain_sizes_from`). The Go program has no such rule, and
+    /// no network names a height yet.
+    SizeOddlyWritten,
+}
+
+/// A transfer that was not taken in: why, and whether it passed the checks
+/// that need nothing but the transfer itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub why: NotAdmitted,
+    pub sound_in_itself: bool,
 }
 
 impl std::fmt::Display for NotAdmitted {
@@ -112,6 +126,10 @@ impl std::fmt::Display for NotAdmitted {
                 "mempool is full; a transfer paying a higher fee than the lowest one waiting would be taken",
             ),
             NotAdmitted::CoinDatabaseMissing => f.write_str("coin database missing"),
+            // This sentence is the Rust program's own.
+            NotAdmitted::SizeOddlyWritten => f.write_str(
+                "transfer gives its size in a form no node writes, and the next block may not carry such a transfer",
+            ),
         }
     }
 }
@@ -127,6 +145,9 @@ struct Entry {
     /// A transfer without a fee whose coins are all old enough for a
     /// miner's free lane.
     settled: bool,
+    /// The height the next block was to have when it was last asked
+    /// whether the coins are old enough.
+    settled_asked_at: i64,
 }
 
 /// A waiting transfer that is valid on the chain as it stands.
@@ -245,7 +266,65 @@ impl Waiting {
         coins: &dyn CoinView,
         now: Instant,
     ) -> Result<(), NotAdmitted> {
-        check_transfer_standalone(network, &tx).map_err(NotAdmitted::Transfer)?;
+        self.admit_judged(network, tx, next_height, coins, now)
+            .map_err(|refused| refused.why)
+    }
+
+    /// [`Waiting::admit`], which also says of a transfer it does not take
+    /// whether the transfer was sound in itself.
+    ///
+    /// Go: `holdSenderToTransfer` makes the check of the transfer itself a
+    /// second time, to decide whether its sender is at fault. That is
+    /// mended here: the answer of the check made at the door is kept and
+    /// handed on with the refusal (number 93 in `PARITY.md`).
+    pub fn admit_judged(
+        &self,
+        network: &Network,
+        tx: Transaction,
+        next_height: i64,
+        coins: &dyn CoinView,
+        now: Instant,
+    ) -> Result<(), Refused> {
+        if let Err(error) = check_transfer_standalone(network, &tx) {
+            return Err(Refused {
+                why: NotAdmitted::Transfer(error),
+                sound_in_itself: false,
+            });
+        }
+        self.admit_sound(network, tx, next_height, coins, now)
+            .map_err(|why| Refused {
+                why,
+                sound_in_itself: true,
+            })
+    }
+
+    /// Takes in a transfer that is sound in itself, if the coins and the
+    /// transfers already waiting allow it.
+    fn admit_sound(
+        &self,
+        network: &Network,
+        mut tx: Transaction,
+        next_height: i64,
+        coins: &dyn CoinView,
+        now: Instant,
+    ) -> Result<(), NotAdmitted> {
+        // A transfer the next block could not carry for the way its size
+        // is written is not kept for it. The Go program has no such rule;
+        // on a network that names no height for it nothing is refused here.
+        if size_is_refused_at(network, next_height, &tx) {
+            return Err(NotAdmitted::SizeOddlyWritten);
+        }
+        // From here the transfer is this node's copy, and what counts is
+        // how this node writes it. A size that came as `0.0`, say, is
+        // written back and passed on as `0`: the neighbours hold it plain,
+        // and a block that carries it carries it plain. Were the note
+        // kept, this node would drop its own copy at the height the
+        // network names, having refused the plain copy as already known.
+        // A size of minus nought is written back as `-0`, and keeps its
+        // note.
+        if tx.size_is_written_plain() {
+            tx.size_oddly_written = false;
+        }
         let mut held = locked(&self.held);
         if held.contains_key(&tx.id) {
             return Err(NotAdmitted::AlreadyKnown);
@@ -262,29 +341,36 @@ impl Waiting {
             .iter()
             .map(|input| coin_key(&input.source_tx_id, input.index))
             .collect();
-        let mut replaced: Vec<String> = Vec::new();
-        let mut pending_spends: HashSet<String> = HashSet::new();
-        for (id, waiting) in held.iter() {
-            let keys = || {
+        let replaced: Vec<String> = held
+            .iter()
+            .filter(|(_, waiting)| {
                 waiting
                     .tx
                     .inputs
                     .iter()
-                    .map(|input| coin_key(&input.source_tx_id, input.index))
-            };
-            if keys().any(|key| wanted.contains(&key)) {
-                replaced.push(id.clone());
-            } else {
-                pending_spends.extend(keys());
-            }
-        }
+                    .any(|input| wanted.contains(&coin_key(&input.source_tx_id, input.index)))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        // Go: `AdmitTransactionToMempool` hands the check a list of the
+        // coins that waiting transfers are about to spend, and leaves out
+        // of it every waiting transfer that shares a coin with this one.
+        // The check asks the list one thing only: whether it holds a coin
+        // this transfer spends (`check_transfer_against_coins`,
+        // `already_spent.contains`). A waiting transfer whose coins are on
+        // the list shares none with this one, so the list never holds such
+        // a coin and the answer is always no. The list is not built here,
+        // and the check is handed an empty one: what is admitted and what
+        // is refused is the same (number 68 in `PARITY.md`). Two transfers
+        // that spend one coin are told apart below, by the fee.
+        let nothing_pending = HashSet::new();
         let mut checked = None;
         coins.look(&mut |lookup| {
             checked = Some(check_transfer_against_coins(
                 network,
                 &tx,
                 lookup,
-                &pending_spends,
+                &nothing_pending,
             ));
         });
         let Some(checked) = checked else {
@@ -309,16 +395,24 @@ impl Waiting {
                 held.remove(id);
             }
         }
+        let min_age = self.free_lane_min_age.load(Ordering::SeqCst);
         let settled = fee_units == 0
             && network.sweeps()
-            && spends_only_settled_coins(
-                &spent,
-                next_height,
-                self.free_lane_min_age.load(Ordering::SeqCst),
-            );
+            && spends_only_settled_coins(&spent, next_height, min_age);
         let max = self.max.load(Ordering::SeqCst);
-        if held.len() >= max && !make_room(&mut held, max, fee_units, settled, now) {
-            return Err(NotAdmitted::Full);
+        if held.len() >= max {
+            // Go: whether a waiting transfer spends settled coins is
+            // decided when it arrives and never again, so one that arrived
+            // a block too early is the first to make way for as long as it
+            // waits. That is mended here: when a full table must choose,
+            // the question is asked afresh of those it would otherwise
+            // take to spend young coins (number 67 in `PARITY.md`).
+            if network.sweeps() {
+                ask_afresh_which_are_settled(&mut held, next_height, min_age, coins);
+            }
+            if !make_room(&mut held, max, fee_units, settled, now) {
+                return Err(NotAdmitted::Full);
+            }
         }
         held.insert(
             tx.id.clone(),
@@ -327,6 +421,7 @@ impl Waiting {
                 arrived: now,
                 fee: fee_units,
                 settled,
+                settled_asked_at: next_height,
             },
         );
         Ok(())
@@ -368,6 +463,14 @@ impl Waiting {
         coins.look(&mut |lookup| {
             held.retain(|_, entry| {
                 if now.saturating_duration_since(entry.arrived) > WAITING_MAX_AGE {
+                    return false;
+                }
+                // One that was let in below the height a network names for
+                // plainly written sizes, and is still waiting at it: no
+                // block can carry it any more. Only a size of minus nought
+                // is still noted here: any other is written back as `0`,
+                // and lost its note when the transfer was let in.
+                if size_is_refused_at(network, next_height, &entry.tx) {
                     return false;
                 }
                 match check_transfer_against_coins(network, &entry.tx, lookup, &nothing_pending) {
@@ -443,6 +546,32 @@ impl Waiting {
     pub fn clear(&self) {
         locked(&self.held).clear();
     }
+}
+
+/// Asks afresh, of every waiting transfer that pays no fee and was found
+/// to spend young coins, whether its coins are old enough by now, and
+/// remembers the answer. Each is asked at most once for a height, so a
+/// table that stays full is not gone through for every transfer that
+/// arrives. A coin that is no longer there is not old enough: the transfer
+/// that names it is dropped when a miner next chooses.
+fn ask_afresh_which_are_settled(
+    held: &mut HashMap<String, Entry>,
+    next_height: i64,
+    min_age: i64,
+    coins: &dyn CoinView,
+) {
+    coins.look(&mut |lookup| {
+        for entry in held.values_mut() {
+            if entry.fee != 0 || entry.settled || entry.settled_asked_at >= next_height {
+                continue;
+            }
+            entry.settled_asked_at = next_height;
+            entry.settled = entry.tx.inputs.iter().all(|input| {
+                lookup(&coin_key(&input.source_tx_id, input.index))
+                    .is_some_and(|coin| next_height.wrapping_sub(coin.age) >= min_age)
+            });
+        }
+    });
 }
 
 /// Removes one waiting transfer to make room for a new one, and says
@@ -586,7 +715,25 @@ pub fn fill_block_from_candidates(
             free_young.push(entry);
         }
     }
-    paid.sort_by(|a, b| b.fee.cmp(&a.fee).then_with(|| a.tx.id.cmp(&b.tx.id)));
+    // Go: transfers that pay the same fee go in the order of their
+    // identifiers. With `lanes` off that holds for those that pay nothing
+    // too, which with lanes go longest waiting first. That is mended here
+    // for a network without lanes: of those that pay the same, the one
+    // that waited longest goes first, and the identifier decides only
+    // between two that arrived at the same moment (number 69 in
+    // `PARITY.md`). The paid lane of a network with lanes is as in Go.
+    paid.sort_by(|a, b| {
+        b.fee
+            .cmp(&a.fee)
+            .then_with(|| {
+                if lanes {
+                    std::cmp::Ordering::Equal
+                } else {
+                    a.arrived.cmp(&b.arrived)
+                }
+            })
+            .then_with(|| a.tx.id.cmp(&b.tx.id))
+    });
     let longest_waiting_first = |list: &mut Vec<Candidate>| {
         list.sort_by(|a, b| {
             a.arrived

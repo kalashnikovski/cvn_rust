@@ -244,35 +244,59 @@ fn four_hundred_calls_are_remembered_and_the_earliest_gives_way() {
 // Go: `seedsHaveGoneQuiet` is
 // `time.Since(time.Unix(lastSeedAnswer, 0)) > privateFallbackAfter` (90
 // seconds), and `lastSeedAnswer` is `time.Now().Unix()`: whole seconds. So
-// an answer that came late in a second counts from the start of that second.
+// an answer that came late in a second counts from the start of that second,
+// and the seeds are taken for quiet up to a second early (number 53 in
+// `PARITY.md`). The Rust program keeps the moment as finely as the clock
+// gives it, and counts the ninety seconds from the answer itself.
 #[test]
-fn the_seeds_are_quiet_a_nanosecond_after_ninety_seconds_counted_from_a_whole_second() {
+fn the_seeds_are_quiet_a_nanosecond_after_ninety_seconds_counted_from_the_answer_itself() {
     let privacy = privacy_with(&["198.51.100.7"]);
     privacy.set_private(true, noon());
     let stranger = "203.0.113.9:28080";
+    let seed = "198.51.100.7:28080";
     // A seed answers a nanosecond before the next second begins.
     let answered = Moment::from_unix_nanos(1_800_000_000, 999_999_999);
-    privacy.note_answer_from("198.51.100.7:28080", answered);
+    privacy.note_answer_from(seed, answered);
 
-    let whole = noon();
+    // Where the Go program takes the seeds for quiet: a nanosecond past
+    // ninety seconds from the start of the second the answer came in,
+    // which is 89 seconds and two nanoseconds after the answer.
+    let early = noon().plus(PRIVATE_FALLBACK_AFTER + 1);
     assert!(
-        !privacy.seeds_have_gone_quiet(whole.plus(PRIVATE_FALLBACK_AFTER)),
-        "ninety seconds from the start of the second the seeds were taken for quiet"
+        !privacy.seeds_have_gone_quiet(early),
+        "the seeds were taken for quiet 89 seconds and two nanoseconds after one answered"
     );
-    assert!(!privacy.may_call(stranger, whole.plus(PRIVATE_FALLBACK_AFTER)));
+    assert!(!privacy.may_call(stranger, early));
+
+    let at_ninety = answered.plus(PRIVATE_FALLBACK_AFTER);
     assert!(
-        privacy.seeds_have_gone_quiet(whole.plus(PRIVATE_FALLBACK_AFTER + 1)),
-        "a nanosecond more and they are quiet, 89 seconds and two nanoseconds after the answer"
+        !privacy.seeds_have_gone_quiet(at_ninety),
+        "ninety seconds after the answer the seeds were taken for quiet"
     );
-    assert!(privacy.may_call(stranger, whole.plus(PRIVATE_FALLBACK_AFTER + 1)));
+    assert!(!privacy.may_call(stranger, at_ninety));
+    let late = answered.plus(PRIVATE_FALLBACK_AFTER + 1);
+    assert!(
+        privacy.seeds_have_gone_quiet(late),
+        "a nanosecond more and they are quiet"
+    );
+    assert!(privacy.may_call(stranger, late));
     assert_eq!(PRIVATE_FALLBACK_AFTER, 90 * SECOND);
 
     // An answer from a node that is not trusted does not count.
-    privacy.note_answer_from(stranger, whole.plus(PRIVATE_FALLBACK_AFTER + 1));
-    assert!(privacy.seeds_have_gone_quiet(whole.plus(PRIVATE_FALLBACK_AFTER + 1)));
+    privacy.note_answer_from(stranger, late);
+    assert!(privacy.seeds_have_gone_quiet(late));
     // One from a seed does.
-    privacy.note_answer_from("198.51.100.7:28080", whole.plus(PRIVATE_FALLBACK_AFTER + 1));
-    assert!(!privacy.seeds_have_gone_quiet(whole.plus(PRIVATE_FALLBACK_AFTER + 1)));
+    privacy.note_answer_from(seed, late);
+    assert!(!privacy.seeds_have_gone_quiet(late));
+
+    // The count that begins when a node is made private, and the one
+    // begun just before its first question, are kept as finely.
+    privacy.set_private(true, answered);
+    assert!(!privacy.seeds_have_gone_quiet(early));
+    assert!(privacy.seeds_have_gone_quiet(late));
+    privacy.count_seed_silence_from(late);
+    assert!(!privacy.seeds_have_gone_quiet(late.plus(PRIVATE_FALLBACK_AFTER)));
+    assert!(privacy.seeds_have_gone_quiet(late.plus(PRIVATE_FALLBACK_AFTER + 1)));
 }
 
 // Go: `runPrivacyWatch` says one sentence when a private node's seeds go
@@ -436,7 +460,8 @@ fn a_seed_that_could_not_be_called_is_left_alone_twenty_seconds_and_a_stranger_t
 // the wanted addresses. A list's entries become candidates only at the
 // network's own port, never `127.0.0.1`, and not once
 // `len(relayCandidates) >= MaxPeerMapCapacity` (200), not even to note one
-// afresh.
+// afresh. (That last is number 56 in `PARITY.md`, and is mended in the Rust
+// program: see the test after this one.)
 #[test]
 fn a_node_another_node_named_is_one_to_call_for_ten_minutes() {
     let uplinks = Uplinks::new();
@@ -451,7 +476,7 @@ fn a_node_another_node_named_is_one_to_call_for_ten_minutes() {
     .iter()
     .map(|entry| entry.to_string())
     .collect();
-    uplinks.note_candidates(&listed, 28080, |_| false, now);
+    uplinks.note_candidates(&listed, 28080, false, |_| false, now);
     assert_eq!(
         uplinks.candidates(),
         ["203.0.113.19:28080", "203.0.113.20:28080"]
@@ -472,7 +497,7 @@ fn a_node_another_node_named_is_one_to_call_for_ten_minutes() {
     assert_eq!(CANDIDATE_KEPT_FOR, Duration::from_secs(600));
 
     let again = Uplinks::new();
-    again.note_candidates(&listed, 28080, |_| false, now);
+    again.note_candidates(&listed, 28080, false, |_| false, now);
     assert!(
         again
             .to_open(&[], |_| true, |_| false, at_ten + Duration::from_nanos(1))
@@ -482,27 +507,57 @@ fn a_node_another_node_named_is_one_to_call_for_ten_minutes() {
     assert!(again.candidates().is_empty());
 }
 
+// Go: `runRelayUplink` passes over every entry while 200 are noted
+// (`len(relayCandidates) >= MaxPeerMapCapacity`), one that is noted already
+// too, so a node stops being one to call ten
+// minutes after it was first named, however often it is named (number 56 in
+// `PARITY.md`). In the Rust program a node that is noted already and is
+// named again has its moment made fresh. One that is not noted yet still
+// finds no room.
 #[test]
-fn two_hundred_nodes_that_were_named_are_kept_and_none_is_noted_afresh_when_the_table_is_full() {
+fn two_hundred_nodes_that_were_named_are_kept_and_one_named_again_is_noted_afresh() {
     let uplinks = Uplinks::new();
     let now = Instant::now();
     let listed: Vec<String> = (0..205)
         .map(|number| format!("203.0.{}.{}:28080", number / 200, 1 + number % 200))
         .collect();
-    uplinks.note_candidates(&listed, 28080, |_| false, now);
+    uplinks.note_candidates(&listed, 28080, false, |_| false, now);
     assert_eq!(uplinks.candidates().len(), 200);
     assert!(!uplinks.candidates().contains(&listed[200]));
+    assert_eq!(MAX_PEER_MAP_CAPACITY, 200);
 
-    // Nine minutes on the first is named again. The table is full, so it is
-    // not noted afresh, and two minutes later it is no longer one to call.
+    // Nine minutes on, the first is named again, and with it one that
+    // found no room. The table is full: the first is noted afresh, and
+    // the other still finds no room.
+    let named_again = [listed[0].clone(), listed[200].clone()];
     uplinks.note_candidates(
-        &listed[..1],
+        &named_again,
         28080,
+        false,
         |_| false,
         now + Duration::from_secs(540),
     );
+    assert_eq!(uplinks.candidates().len(), 200);
+    assert!(!uplinks.candidates().contains(&listed[200]));
+
+    // Eleven minutes after the first naming the 199 others are no longer
+    // ones to call. The one named again is, until ten minutes after it was
+    // named again, and not a nanosecond longer.
     let opened = uplinks.to_open(&[], |_| true, |_| false, now + Duration::from_secs(660));
-    assert!(opened.is_empty(), "{opened:?}");
+    assert_eq!(opened, [listed[0].clone()], "the node that was named again");
+    assert_eq!(uplinks.candidates(), [listed[0].clone()]);
+    uplinks.ended(&listed[0], true, Duration::ZERO, now);
+    let last = now + Duration::from_secs(540) + CANDIDATE_KEPT_FOR;
+    assert_eq!(
+        uplinks.to_open(&[], |_| true, |_| false, last),
+        [listed[0].clone()]
+    );
+    uplinks.ended(&listed[0], true, Duration::ZERO, now);
+    assert!(
+        uplinks
+            .to_open(&[], |_| true, |_| false, last + Duration::from_nanos(1))
+            .is_empty()
+    );
 }
 
 // Go: `uplink.live = true` is set on the entry of `relayUplinks`, if there
@@ -715,9 +770,11 @@ fn a_node_opens_a_connection_to_each_node_it_knows_of_and_says_who_it_is() {
 // before anything is made of it, an empty one too (`serveInboundConnection`
 // passes an empty message over before the allowance; this loop does not).
 // So fifty empty messages at once use the allowance up, and what the far
-// end says straight after them is passed over.
+// end says straight after them is passed over. That is number 54 in
+// `PARITY.md`, and is mended in the Rust program: an empty message is passed
+// over before the allowance on a connection of either kind.
 #[test]
-fn an_empty_message_counts_against_the_allowance_on_a_connection_a_node_opened() {
+fn an_empty_message_uses_none_of_the_allowance_on_a_connection_a_node_opened() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
     let address = listener.local_addr().expect("its address").to_string();
     let mesh = mesh_at(28080);
@@ -726,22 +783,74 @@ fn an_empty_message_counts_against_the_allowance_on_a_connection_a_node_opened()
     let (mut far, _) = listener.accept().expect("the node calls");
     assert_eq!(heard_within(&mut far, 300).len(), 3);
 
-    for _ in 0..400 {
-        send_frame(&far, &key, b"");
+    // Eight times the fifty messages the allowance holds at once, some of
+    // them nothing but blank space, which is taken off a message before
+    // anything is made of it.
+    for count in 0..400 {
+        let empty: &[u8] = if count % 2 == 0 { b"" } else { b" \r\n" };
+        send_frame(&far, &key, empty);
     }
     send_frame(&far, &key, b"RELAY_ACK:a-far-node");
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(
-        mesh.uplinks.live_count(),
-        0,
-        "after a burst of empty messages the next message was still heard"
+    assert!(
+        comes_true(|| mesh.uplinks.live_count() == 1),
+        "after a burst of empty messages the next message was passed over"
+    );
+    assert!(
+        mesh.uplinks.open().contains(&address),
+        "the connection is kept"
+    );
+}
+
+// Go: in `runRelayUplink` a block that cannot be read is passed over
+// (`continue`), a transfer that cannot be read is let go, and a message that
+// is not signed ends the connection (`return`), each without a point. In
+// `serveInboundConnection` each of the three is followed by
+// `flagMalformedIP(remoteIP)`. That is number 55 in `PARITY.md`, and
+// is mended in the Rust program: each costs the far end of a connection
+// this node opened the one point it costs whoever opened a connection to
+// this node.
+#[test]
+fn what_cannot_be_read_and_what_is_not_signed_cost_a_point_on_a_connection_a_node_opened() {
+    let (mesh, address, far) = an_open_uplink(&[], None);
+    let key = mesh.key.clone();
+    let points = || {
+        mesh.standing
+            .lock()
+            .expect("the table of addresses")
+            .faults()
+            .get("127.0.0.1")
+            .copied()
+            .unwrap_or(0)
+    };
+    assert_eq!(points(), 0, "set-up: nothing is held against the far end");
+
+    send_frame(&far, &key, b"BLOCK_BROADCAST:not a block");
+    assert!(
+        comes_true(|| points() == 1),
+        "a block that cannot be read cost {} points",
+        points()
+    );
+    send_frame(&far, &key, b"TX_BROADCAST:not a transfer");
+    assert!(
+        comes_true(|| points() == 2),
+        "a transfer that cannot be read cost {} points more",
+        points() - 1
+    );
+    assert_eq!(mesh.node.blocks.load(Ordering::SeqCst), 0);
+    assert_eq!(mesh.node.transfers.load(Ordering::SeqCst), 0);
+    assert!(
+        mesh.uplinks.open().contains(&address),
+        "the connection is kept after what could not be read"
     );
 
-    // The allowance fills again, twenty a second.
-    std::thread::sleep(Duration::from_millis(700));
-    send_frame(&far, &key, b"RELAY_ACK:a-far-node");
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(mesh.uplinks.live_count(), 1);
+    // A message signed with another key ends the connection, as it did.
+    send_frame(&far, &MessageKey::new(b"another network"), b"RELAY_ACK:x");
+    assert!(
+        comes_true(|| mesh.uplinks.open().is_empty()),
+        "a message that is not signed did not end the connection"
+    );
+    assert_eq!(points(), 3, "and it costs a point");
+    assert_eq!(mesh.uplinks.live_count(), 0, "nothing was made of it");
 }
 
 // Go: `conn.Close()` ends a read that is waiting on the connection at
@@ -1199,6 +1308,62 @@ fn an_address_with_no_host_is_never_trusted() {
         );
     }
     assert!(privacy.is_trusted_address("203.0.113.9:28080"));
+}
+
+// Go: `isTrustedAddress` works out `offPort` only
+// `if !strings.Contains(address, "://")`, so any port of a seed's machine is
+// the seed when it is written as a web address, and not when it is written
+// as a host and a port. That is number 57 in `PARITY.md`, and is mended in
+// the Rust program: both written forms are read one way. An address is the
+// seed's when the host is the seed's and the port is one of the network's
+// two; with no port written, the host alone decides, as it did.
+#[test]
+fn a_seeds_machine_at_another_port_is_not_the_seed_however_the_address_is_written() {
+    let privacy = privacy_with(&["198.51.100.7"]);
+    let net = NetParams::devnet();
+    assert_eq!((net.gossip_port, net.sync_port), (28080, 28081));
+    for (address, trusted) in [
+        ("198.51.100.7:28080", true),
+        ("198.51.100.7:28081", true),
+        ("198.51.100.7:9999", false),
+        ("198.51.100.7", true),
+        ("http://198.51.100.7:28081", true),
+        ("http://198.51.100.7:28081/blocks/batch?start=1", true),
+        ("http://198.51.100.7:28080/", true),
+        ("https://198.51.100.7/x", true),
+        ("http://198.51.100.7", true),
+        // These two are the seed to the Go program.
+        ("http://198.51.100.7:9999/x", false),
+        ("http://198.51.100.7:9999", false),
+        ("http://203.0.113.9:28081", false),
+    ] {
+        assert_eq!(privacy.is_trusted_address(address), trusted, "{address}");
+    }
+
+    // A node the owner named at a port of its own is trusted exactly as
+    // the owner wrote it, in either form, and at the network's own ports.
+    let named = vec![
+        "http://203.0.113.9:9999".to_string(),
+        "203.0.113.10:7777".to_string(),
+    ];
+    let privacy = Privacy::new(net_with(&[]), "", named);
+    for (address, trusted) in [
+        ("http://203.0.113.9:9999", true),
+        (" http://203.0.113.9:9999 ", true),
+        ("http://203.0.113.9:28081", true),
+        ("203.0.113.9:28080", true),
+        ("203.0.113.10:7777", true),
+        ("203.0.113.10:28080", true),
+        // Another port of the same machine, in either form. The first two
+        // are trusted by the Go program, which reads no port from a web
+        // address.
+        ("http://203.0.113.9:8888", false),
+        ("http://203.0.113.9:9999/x", false),
+        ("203.0.113.9:9999", false),
+        ("203.0.113.10:8888", false),
+    ] {
+        assert_eq!(privacy.is_trusted_address(address), trusted, "{address}");
+    }
 }
 
 // Go: `runRelayUplink` returns `if peerIsBanned(farHost)`, after the
@@ -1671,4 +1836,294 @@ fn an_address_that_cannot_be_called_is_left_alone_two_minutes_each_time_and_no_l
             "after {time} calls that failed it is left alone for {left:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Odd things of the Go program that are mended in the Rust program
+// ---------------------------------------------------------------------------
+
+// Go: `runRelayUplink` notes every entry `listedPeerAddress` takes that does
+// not begin "127.0.0.1", so any other loopback address another node names
+// becomes one to call (number 40 in `PARITY.md`). Mended: only for a node
+// that was itself given a loopback address to live at. An entry with a zone
+// is one to call for neither.
+#[test]
+fn a_loopback_address_another_node_named_is_one_to_call_only_for_a_node_that_lives_at_one() {
+    let listed: Vec<String> = [
+        "127.77.3.4:28080",
+        "[::1]:28080",
+        "[::ffff:203.0.113.9%eth0]:28080",
+        "203.0.113.20:28080",
+    ]
+    .iter()
+    .map(|entry| entry.to_string())
+    .collect();
+    let now = Instant::now();
+
+    let uplinks = Uplinks::new();
+    uplinks.note_candidates(&listed, 28080, false, |_| false, now);
+    assert_eq!(uplinks.candidates(), ["203.0.113.20:28080"]);
+
+    let one_of_several = Uplinks::new();
+    one_of_several.note_candidates(&listed, 28080, true, |_| false, now);
+    assert_eq!(
+        one_of_several.candidates(),
+        ["127.77.3.4:28080", "203.0.113.20:28080", "[::1]:28080"]
+    );
+}
+
+// The same mend (number 40), through a connection the node opened. The node
+// of `an_open_uplink` was given no address to live at (its own host is
+// empty), so it does not live at loopback, though the far end it dialled is
+// on this machine. By hand: the far end answers with a list of four nodes,
+// three at loopback (127.77.3.4, ::1 and 127.0.0.1, all at the network's
+// port) and one at 203.0.113.20. This node is not one of several on one
+// machine, so the three loopback entries are passed over and only the
+// fourth is noted as one to call. That the list was read at all is shown by
+// the fourth being noted.
+#[test]
+fn a_far_end_that_lists_loopback_nodes_gives_a_node_that_does_not_live_there_none_to_call() {
+    let (mesh, address, far) = an_open_uplink(&[], None);
+    let port = address.rsplit(':').next().expect("a port").to_string();
+    let list = [
+        format!("127.77.3.4:{port}"),
+        format!("[::1]:{port}"),
+        format!("127.0.0.1:{port}"),
+        format!("203.0.113.20:{port}"),
+    ];
+    let listed = serde_json::to_string(&list).expect("a list");
+    send_frame(&far, &mesh.key, format!("PEER_LIST:{listed}").as_bytes());
+    assert!(
+        comes_true(|| !mesh.uplinks.candidates().is_empty()),
+        "the list was not read"
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(mesh.uplinks.candidates(), [format!("203.0.113.20:{port}")]);
+}
+
+/// What each name stands for, for a test: a table the test may change.
+type Names = Arc<Mutex<std::collections::HashMap<&'static str, Vec<&'static str>>>>;
+
+/// A stand-in for looking a name up. It reads the table, and writes down
+/// each name it is asked for. No test asks the network.
+fn looked_up_in(names: &Names, asked: &Arc<Mutex<Vec<String>>>) -> cvn_net::private::LookUp {
+    let (names, asked) = (names.clone(), asked.clone());
+    Arc::new(move |name: &str| {
+        asked
+            .lock()
+            .expect("the names asked")
+            .push(name.to_string());
+        names
+            .lock()
+            .expect("the table")
+            .get(name)
+            .map(|numbers| {
+                numbers
+                    .iter()
+                    .map(|number| number.parse().expect("a number"))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Whether something comes true within ten seconds.
+fn comes_true(what: impl Fn() -> bool) -> bool {
+    let begun = Instant::now();
+    while !what() {
+        if begun.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+// Go: `isNeverRefused` compares the name the limits keep for an address with
+// the nodes the owner named, as the owner wrote them. A node named by name
+// is in that list as its name, which no number matches, so it is refused
+// like a stranger (number 37 in `PARITY.md`). Mended: the names are looked
+// up when the owner's lists are handed over, and the numbers they stand for
+// are kept, by the names the limits keep, for whoever asks.
+//
+// By hand. The owner names node.example (three numbers: an IPv4 address, an
+// IPv6 address, and an IPv4 address in its IPv6 form), other.example (one),
+// nowhere.example (which stands for nothing), and two nodes by number.
+#[test]
+fn the_numbers_a_name_the_owner_wrote_stands_for_are_kept_and_a_name_that_fails_changes_nothing() {
+    let privacy = privacy_with(&["198.51.100.7"]);
+    let names: Names = Arc::default();
+    names.lock().unwrap().extend([
+        (
+            "node.example",
+            vec!["203.0.113.80", "2001:db8:5:6::9", "::ffff:203.0.113.82"],
+        ),
+        ("other.example", vec!["203.0.113.81"]),
+    ]);
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let look_up = looked_up_in(&names, &asked);
+    let is = |key: &str| privacy.is_number_of_a_named_node(key);
+    let looked_up = |privacy: &Privacy| {
+        privacy
+            .look_up_owner_named(look_up.clone())
+            .expect("a name to look up")
+            .join()
+            .expect("the looking up");
+    };
+
+    // Nobody is named but the seed, by number: there is nothing to look up.
+    assert!(privacy.look_up_owner_named(look_up.clone()).is_none());
+    assert!(asked.lock().unwrap().is_empty());
+
+    privacy.set_owner_named(
+        [
+            "node.example:28080",
+            "203.0.113.50:28080",
+            "http://other.example:4000",
+            "nowhere.example",
+            " node.example:28080 ",
+            "http://[2001:db8::7]:28081",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    looked_up(&privacy);
+    // Each name is asked once, and no number is.
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["node.example", "nowhere.example", "other.example"]
+    );
+    for key in [
+        "203.0.113.80",
+        "2001:db8:5:6::/64",
+        "203.0.113.82",
+        "203.0.113.81",
+    ] {
+        assert!(is(key), "{key} is not known as a named node's");
+    }
+    // Not the names themselves, not an address as it is written where the
+    // limits keep its first 64 bits, not a neighbour's number, and not a
+    // node the owner named by number, which is never refused as it always
+    // was.
+    for key in [
+        "node.example",
+        "nowhere.example",
+        "2001:db8:5:6::9",
+        "203.0.113.83",
+        "203.0.113.50",
+        "",
+    ] {
+        assert!(!is(key), "{key:?} is known as a named node's");
+    }
+
+    // The name can no longer be looked up: what was known of it is kept.
+    names.lock().unwrap().remove("node.example");
+    looked_up(&privacy);
+    assert!(is("203.0.113.80") && is("2001:db8:5:6::/64") && is("203.0.113.82"));
+    // It stands for another number now: that one, and no longer the others.
+    names
+        .lock()
+        .unwrap()
+        .insert("node.example", vec!["203.0.113.90"]);
+    looked_up(&privacy);
+    assert!(is("203.0.113.90"));
+    assert!(!is("203.0.113.80") && !is("2001:db8:5:6::/64") && !is("203.0.113.82"));
+    assert!(is("203.0.113.81"));
+
+    // The owner no longer names it: what was known of it is let go at once,
+    // before anything is looked up again.
+    privacy.set_owner_named(vec!["http://other.example:4000".to_string()]);
+    let looking_up = privacy
+        .look_up_owner_named(look_up.clone())
+        .expect("a name to look up");
+    assert!(!is("203.0.113.90"));
+    looking_up.join().expect("the looking up");
+    assert!(is("203.0.113.81"));
+    // Nobody is named by name: nothing is known, and nothing is looked up.
+    privacy.set_owner_named(vec!["203.0.113.50:28080".to_string()]);
+    assert!(privacy.look_up_owner_named(look_up.clone()).is_none());
+    assert!(!is("203.0.113.81"));
+}
+
+// The same mend (number 37): the stand-ins above never ask the machine, so
+// this asks it. By hand: "localhost" is a name every machine knows as the
+// loopback number, 127.0.0.1 or ::1 (one or both, as the machine answers),
+// so at least one of the two is found and every number found is a loopback
+// number. No name is asked that the machine does not know by itself: such a
+// question would go to a name server outside it.
+#[test]
+fn the_machine_is_asked_what_numbers_a_name_stands_for() {
+    let found = cvn_net::private::numbers_of_a_name("localhost");
+    assert!(
+        found.iter().any(|number| number.is_loopback()),
+        "localhost stands for a loopback number, but {found:?} was found"
+    );
+    assert!(found.iter().all(|number| number.is_loopback()), "{found:?}");
+}
+
+// The same mend (number 37): nobody waits while a name is looked up, and an
+// answer that comes when the owner's lists have been handed over again is
+// let go. The stand-in holds its answer for slow.example until the test
+// lets it go. If it is not let go within ten seconds it answers all the
+// same, so that a program that waited for it fails here and does not hang.
+#[test]
+fn nobody_waits_while_a_name_is_looked_up_and_an_answer_for_older_lists_is_let_go() {
+    let (let_go, held) = channel::<()>();
+    let held = Mutex::new(held);
+    let look_up: cvn_net::private::LookUp = Arc::new(move |name: &str| match name {
+        "slow.example" => {
+            let _ = held
+                .lock()
+                .expect("the hold")
+                .recv_timeout(Duration::from_secs(10));
+            vec!["203.0.113.70".parse().expect("a number")]
+        }
+        "quick.example" => vec!["203.0.113.71".parse().expect("a number")],
+        _ => Vec::new(),
+    });
+    let net = net_with(&["198.51.100.7"]);
+    let privacy = Privacy::new(net.clone(), "", vec!["slow.example:28080".to_string()]);
+    let is = |key: &str| privacy.is_number_of_a_named_node(key);
+
+    let begun = Instant::now();
+    let slow = privacy
+        .look_up_owner_named(look_up.clone())
+        .expect("a name to look up");
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "the node waited for a name to be looked up"
+    );
+    assert!(!is("203.0.113.70"), "the answer is in before it was given");
+
+    // The lists are handed over again, with another name, and its answer
+    // comes. Then the first answer comes, too late.
+    privacy.set_owner_named(vec!["quick.example:28080".to_string()]);
+    privacy
+        .look_up_owner_named(look_up.clone())
+        .expect("a name to look up")
+        .join()
+        .expect("the looking up");
+    assert!(is("203.0.113.71"));
+    let_go.send(()).expect("the stand-in is waiting");
+    slow.join().expect("the looking up");
+    assert!(
+        !is("203.0.113.70"),
+        "an answer for lists handed over before was put in"
+    );
+    assert!(is("203.0.113.71"));
+
+    // A node is told how to look a name up once, and from then on looks up
+    // the names each time the owner's lists are handed over.
+    let neighbours = Neighbours::new(Privacy::new(net, "", Vec::new()), KnownNodes::new());
+    let is = |key: &str| neighbours.privacy.is_number_of_a_named_node(key);
+    neighbours.set_owner_lists(vec!["quick.example:28080".to_string()], &[], &[]);
+    neighbours.look_names_up_with(look_up);
+    assert!(
+        comes_true(|| is("203.0.113.71")),
+        "named before it was told how"
+    );
+    neighbours.set_owner_lists(Vec::new(), &["slow.example:28080".to_string()], &[]);
+    assert!(!is("203.0.113.71"), "no longer named, and still known");
+    let_go.send(()).expect("the stand-in is waiting");
+    assert!(comes_true(|| is("203.0.113.70")), "named with --connect");
 }

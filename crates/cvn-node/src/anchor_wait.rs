@@ -513,11 +513,11 @@ impl AnchorWait {
         }
     }
 
-    /// Whether the last telling of how the wait stands is more than a
-    /// minute past, or there was none.
-    fn report_is_due(&self, clock: &dyn Clock) -> bool {
+    /// Whether, at the moment given, the last telling of how the wait
+    /// stands is more than a minute past, or there was none.
+    fn report_is_due(&self, now: Instant) -> bool {
         self.last_report
-            .is_none_or(|last| clock.instant().saturating_duration_since(last) > BETWEEN_REPORTS)
+            .is_none_or(|last| now.saturating_duration_since(last) > BETWEEN_REPORTS)
     }
 
     /// One look for the anchor. Nothing comes back once the anchor is
@@ -533,6 +533,15 @@ impl AnchorWait {
         let easiest = outside.setting.anchor_easiest_bits;
         let file = genesis_anchor_file_name(network);
         let path = outside.folder.join(&file);
+        // Go: `waitForGenesisAnchor` measures the minute between tellings
+        // at three moments within one look: when the anchor file is read,
+        // when a block is found unusable, and when the state of the wait is
+        // told. The minute can run out between them, and a warning about
+        // the file then misses its turn until the next minute. That is
+        // mended here (number 79 in `PARITY.md`): the clock is read once
+        // for a look, and all three go by that one reading.
+        let now = outside.clock.instant();
+        let due = self.report_is_due(now);
         if let Some(supplied) = anchor_from_file(&path) {
             match network.use_anchor_header_with_limit(&supplied, easiest) {
                 Ok(()) => {
@@ -540,7 +549,7 @@ impl AnchorWait {
                     return None;
                 }
                 Err(why) => {
-                    if self.report_is_due(outside.clock) {
+                    if due {
                         say(AnchorSaid::FileNotUsable {
                             file: file.clone(),
                             why,
@@ -568,7 +577,7 @@ impl AnchorWait {
                         return None;
                     }
                     Err(why) => {
-                        if self.report_is_due(outside.clock) {
+                        if due {
                             say(AnchorSaid::CannotBeUsed { height, why });
                         }
                     }
@@ -577,8 +586,8 @@ impl AnchorWait {
             if height.wrapping_sub(tip) <= 3 {
                 interval = self.near_interval;
             }
-            if self.report_is_due(outside.clock) {
-                self.last_report = Some(outside.clock.instant());
+            if due {
+                self.last_report = Some(now);
                 match follower.source() {
                     Reached::Nobody => say(AnchorSaid::NobodyAnswered { height, tip }),
                     source if tip < height => say(AnchorSaid::FollowedSoFar {
@@ -601,7 +610,7 @@ impl AnchorWait {
             let fresh = outside.freshness.as_nanos() as i128;
             if age > fresh || age < -fresh {
                 agreed = false;
-                if self.report_is_due(outside.clock) {
+                if due {
                     say(AnchorSaid::NotTheBlockWaitedFor { height, dated });
                 }
             }
@@ -632,8 +641,8 @@ impl AnchorWait {
         if self.near {
             interval = self.near_interval;
         }
-        if self.report_is_due(outside.clock) {
-            self.last_report = Some(outside.clock.instant());
+        if due {
+            self.last_report = Some(now);
             if tip <= 0 {
                 say(AnchorSaid::ExplorersSilent { height });
             } else if tip >= height {

@@ -41,7 +41,7 @@ fn an_entry_of_another_nodes_list_is_taken_only_at_the_networks_port_and_written
     let p = net.gossip_port.to_string();
     let sync = net.sync_port.to_string();
     let is_seed_host = |host: &str| net.seed_hosts.iter().any(|seed| seed == host);
-    let listed = |text: &str| listed_peer_address(text, net.gossip_port, is_seed_host);
+    let listed = |text: &str| listed_peer_address(text, net.gossip_port, false, is_seed_host);
 
     for (text, want) in [
         (format!("198.51.100.7:{p}"), format!("198.51.100.7:{p}")),

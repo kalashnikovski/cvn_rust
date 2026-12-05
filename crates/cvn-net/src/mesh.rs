@@ -29,7 +29,9 @@ use cvn_core::wire::{Block, Transaction, decode_block_from_peer, decode_transfer
 
 use crate::asks::Asks;
 use crate::chain::Node;
-use crate::hosts::{ip_text, join_host_port, listed_peer_address, parse_ip, split_host_port};
+use crate::hosts::{
+    ip_text, is_loopback, join_host_port, listed_peer_address, parse_ip, split_host_port,
+};
 use crate::known::read_peer_list;
 use crate::line::{Line, LineId};
 use crate::moment::Moment;
@@ -378,6 +380,13 @@ impl<N: Node> Mesh<N> {
 
     pub fn is_refused(&self, host: &str) -> bool {
         locked(&self.standing).is_refused(host, Moment::now())
+    }
+
+    /// Whether this node was given a loopback address to live at. Such a
+    /// node is one of several on one machine, and the others are reached
+    /// through loopback addresses too (see `hosts::listed_peer_address`).
+    pub fn lives_at_loopback(&self) -> bool {
+        parse_ip(&self.listen_host).is_some_and(is_loopback)
     }
 
     /// Forgets what no longer matters about the addresses this node deals
@@ -1211,8 +1220,12 @@ impl<N: Node> Mesh<N> {
             }
             // Only an address at the network's own port is greeted, and
             // each is written one way.
-            let (other, well_formed) =
-                listed_peer_address(&entry, self.net.gossip_port, |host| self.is_seed_host(host));
+            let (other, well_formed) = listed_peer_address(
+                &entry,
+                self.net.gossip_port,
+                self.lives_at_loopback(),
+                |host| self.is_seed_host(host),
+            );
             if !well_formed
                 || greeted.contains(&other)
                 || other.starts_with("127.0.0.1")

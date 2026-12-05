@@ -10,7 +10,8 @@
 //!
 //! A source that claimed a better chain owes one. If the pass ends with the
 //! chain no better and the fault was not this node's, the source is set
-//! aside for a while.
+//! aside for a while. A source one of whose blocks broke a rule is held to
+//! this too, whatever it sent before that block.
 //!
 //! This is `TriggerActiveReSyncPass` of the Go program's `sync_pass.go`,
 //! with what starts a pass. None of it is a rule of the chain.
@@ -41,6 +42,11 @@ struct Ending {
     own_trouble: bool,
     /// A block this pass fetched from the source has been stored.
     stored_from_source: bool,
+    /// A block this pass fetched from the source broke a rule while it
+    /// stood on the block this node holds at the height below: the block
+    /// itself is at fault. A block that was not judged, because it names
+    /// another block below it or is dated ahead, does not count here.
+    sent_a_block_not_valid: bool,
     /// The source sent no blocks from a height it had reported, and that
     /// height.
     no_blocks_came: bool,
@@ -178,15 +184,31 @@ impl Keeper {
     /// What becomes of the source when the pass is over.
     fn settle_with(&self, source: &str, claimed_height: i64, start_work: u128, ending: &Ending) {
         let now = self.clock.instant();
-        if self.total_work() > start_work {
-            self.sources.note_delivered(source, now);
-            if ending.stored_from_source && is_wire_source(source) {
-                // A node asked down its own connection delivered blocks
-                // this node placed: its address has a good record. Only
-                // for a block that was fetched from it and stored. That
-                // the chain grew while it had its turn is not enough: the
-                // block may have come from a neighbour meanwhile.
-                self.others.note_good_block_from(wire_source_host(source));
+        let grew = self.total_work() > start_work;
+        if grew && ending.stored_from_source && is_wire_source(source) {
+            // A node asked down its own connection delivered blocks this
+            // node placed: its address has a good record. Only for a block
+            // that was fetched from it and stored. That the chain grew
+            // while it had its turn is not enough: the block may have come
+            // from a neighbour meanwhile.
+            self.others.note_good_block_from(wire_source_host(source));
+        }
+        // Go: a source whose chain breaks a rule part-way, after at least
+        // one sound block, ends the pass with more work than it began
+        // with, so it "delivered"; it is chosen again at the next pass,
+        // sends the bad block again, and is set aside then. Here the pass
+        // that finds the bad block is settled as one in which the source
+        // did not deliver: number 64 in `PARITY.md`. Only for a block that
+        // breaks a rule. A pass that ends on a block that was not judged
+        // is settled as the Go program settles it.
+        if grew && !ending.sent_a_block_not_valid {
+            // Go: the source is remembered "for delivering" whenever the
+            // chain holds more work than when the pass began, whoever the
+            // blocks came from. Here only a source from which this pass
+            // fetched a block and stored it is remembered, as an address's
+            // good record is kept: number 63 in `PARITY.md`.
+            if ending.stored_from_source {
+                self.sources.note_delivered(source, now);
             }
         } else if ending.blameless {
         } else if self.others.wire_source_gave_no_answer(source) {
@@ -340,15 +362,31 @@ impl Keeper {
                 }
             };
             // The work of this node's own branch. Below nought only if the
-            // node's own records of work run backwards; any branch then
-            // counts for more, as it does in the Go program.
-            let runs_backwards = our_tip_work < our_ancestor_work;
-            let our_branch_work = our_tip_work.saturating_sub(our_ancestor_work);
+            // node's own records of work run backwards.
+            //
+            // Go: any branch then counts as proving more, a branch of no
+            // blocks too; the node takes its own blocks off, finds nothing
+            // better and puts them back. Here records that run backwards
+            // are this node's own damage, like records that cannot be
+            // read: the other branch does not win by them, no block is
+            // taken off, and the owner is told (number 66 in `PARITY.md`).
+            let Some(our_branch_work) = our_tip_work.checked_sub(our_ancestor_work) else {
+                drop(still);
+                self.say(Said::KeepingUncounted {
+                    source: source_name(),
+                    why: format!(
+                        "this node's records give less work through its newest block, #{}, than through block #{ancestor} below it: this node's database is damaged",
+                        tip.height
+                    ),
+                });
+                ending.blameless = true;
+                return;
+            };
             let ancestor_hash = self.hash_at(ancestor);
             drop(still);
             // The other node is asked for its blocks as this goes. Nobody
             // is kept from writing to the file meanwhile.
-            let (their_work, mut theirs_wins) = self.reading().measure_candidate_branch(
+            let (their_work, theirs_wins) = self.reading().measure_candidate_branch(
                 &mut |start| self.others.block_batch(source, start).0,
                 ancestor,
                 &ancestor_hash,
@@ -356,7 +394,6 @@ impl Keeper {
                 our_branch_work,
                 &self.proofs,
             );
-            theirs_wins = theirs_wins || runs_backwards;
             if !theirs_wins {
                 self.say(Said::KeepingOurs {
                     source: source_name(),
@@ -496,7 +533,14 @@ impl Keeper {
                         // A block that fails here because this node took
                         // the very same block another way a moment ago is
                         // no fault of the source.
-                        if self.hash_at(block.height) == block.hash {
+                        //
+                        // Go: a block that carries no identifier, at a
+                        // height where this node holds no block, is passed
+                        // over here too: "no identifier" is taken to equal
+                        // "no block". Here a block with no identifier is
+                        // never taken for one already held; it is a block
+                        // that fails (number 65 in `PARITY.md`).
+                        if !block.hash.is_empty() && self.hash_at(block.height) == block.hash {
                             continue;
                         }
                         if verdict == Verdict::OwnDamage {
@@ -525,6 +569,15 @@ impl Keeper {
                                 height: block.height,
                                 source: source_name(),
                             });
+                            // Number 64 in `PARITY.md` holds the source to
+                            // this block only if the block itself is at
+                            // fault. One that was not judged may only name
+                            // another block below it than this node holds:
+                            // an honest source that replaced its newest
+                            // blocks between two answers sends such a
+                            // block, and the next pass finds where the two
+                            // chains now part.
+                            ending.sent_a_block_not_valid = verdict == Verdict::BreaksARule;
                         }
                         refused = true;
                         break;

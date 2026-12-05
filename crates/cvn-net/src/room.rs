@@ -28,7 +28,7 @@
 //! the limits keep for an address (`minerAddressKey` in `stratum.go`).
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -134,15 +134,21 @@ impl FrameRoom {
     }
 
     /// Sets aside room for a message of so many bytes, or says there is
-    /// none. The counts are 64-bit numbers that wrap round, here and below,
-    /// as the Go program's do. Nothing a node reads comes near that: it
-    /// takes room 32 KiB at a time.
+    /// none.
+    ///
+    /// Go: the counts are 64-bit numbers that wrap round, so a count taken
+    /// past the largest of them comes out far below nought, and room is
+    /// then given as if the room were empty. That is mended here, and in
+    /// everything below that counts room: a count stops at the largest and
+    /// the smallest number and never wraps (number 34 in `PARITY.md`).
+    /// Nothing a node reads comes near either: it takes room 32 KiB at a
+    /// time.
     pub fn take(&self, bytes: i64) -> bool {
         let mut counts = self.counts();
-        if bytes < 0 || counts.held.wrapping_add(bytes) > self.most {
+        if bytes < 0 || counts.held.saturating_add(bytes) > self.most {
             return false;
         }
-        counts.held = counts.held.wrapping_add(bytes);
+        counts.held = counts.held.saturating_add(bytes);
         true
     }
 
@@ -152,33 +158,39 @@ impl FrameRoom {
             return;
         }
         let mut counts = self.counts();
-        counts.held = counts.held.wrapping_sub(bytes).max(0);
+        counts.held = counts.held.saturating_sub(bytes).max(0);
     }
 
     /// `take` for an address that has a share of the room. `newcomer` says
     /// the address has no good record.
     pub fn take_for(&self, key: &str, newcomer: bool, bytes: i64) -> bool {
         let mut counts = self.counts();
-        if bytes < 0 || counts.held.wrapping_add(bytes) > self.most {
+        if bytes < 0 || counts.held.saturating_add(bytes) > self.most {
             return false;
         }
         let of_this_address = counts.by_address.get(key).copied().unwrap_or(0);
-        if self.share > 0 && of_this_address.wrapping_add(bytes) > self.share {
+        if self.share > 0 && of_this_address.saturating_add(bytes) > self.share {
             return false;
         }
         if newcomer
             && self.newcomers_most > 0
-            && counts.newcomers_held.wrapping_add(bytes) > self.newcomers_most
+            && counts.newcomers_held.saturating_add(bytes) > self.newcomers_most
         {
             return false;
         }
-        counts.held = counts.held.wrapping_add(bytes);
-        // An address that takes nothing is written down all the same, as
-        // the Go program does.
-        let of_this_address = counts.by_address.entry(key.to_string()).or_insert(0);
-        *of_this_address = of_this_address.wrapping_add(bytes);
+        counts.held = counts.held.saturating_add(bytes);
+        // Go: an address that takes nothing is written into the table all
+        // the same, with nought beside it, and stays there until it next
+        // gives something back. That is mended here: nothing is written
+        // down for nothing, so the table holds only addresses that hold
+        // room (number 33 in `PARITY.md`). `give_for` takes an address out
+        // when what it holds falls to nought.
+        if bytes > 0 {
+            let of_this_address = counts.by_address.entry(key.to_string()).or_insert(0);
+            *of_this_address = of_this_address.saturating_add(bytes);
+        }
         if newcomer {
-            counts.newcomers_held = counts.newcomers_held.wrapping_add(bytes);
+            counts.newcomers_held = counts.newcomers_held.saturating_add(bytes);
         }
         true
     }
@@ -190,20 +202,20 @@ impl FrameRoom {
             return;
         }
         let mut counts = self.counts();
-        counts.held = counts.held.wrapping_sub(bytes).max(0);
+        counts.held = counts.held.saturating_sub(bytes).max(0);
         let left = counts
             .by_address
             .get(key)
             .copied()
             .unwrap_or(0)
-            .wrapping_sub(bytes);
+            .saturating_sub(bytes);
         if left > 0 {
             counts.by_address.insert(key.to_string(), left);
         } else {
             counts.by_address.remove(key);
         }
         if newcomer {
-            counts.newcomers_held = counts.newcomers_held.wrapping_sub(bytes).max(0);
+            counts.newcomers_held = counts.newcomers_held.saturating_sub(bytes).max(0);
         }
     }
 }
@@ -304,7 +316,7 @@ impl RoomTaker for RoomShare {
         if !self.room.take_for(&self.key, self.newcomer, bytes) {
             return false;
         }
-        self.held = self.held.wrapping_add(bytes);
+        self.held = self.held.saturating_add(bytes);
         true
     }
 
@@ -321,17 +333,38 @@ impl RoomTaker for RoomShare {
 /// The name the limits keep for an address. An IPv4 address is itself,
 /// however it is written. An IPv6 address is its first 64 bits: whoever has
 /// one such address has all the others that share those bits, and would
-/// otherwise be a newcomer at every connection. Anything that is not an
-/// address is kept as it is written.
+/// otherwise be a newcomer at every connection. A link-local IPv6 address
+/// (`fe80::/10`) is itself: every machine on one local network shares the
+/// first 64 bits of such an address, and each has one of its own. Anything
+/// that is not an address is kept as it is written.
+///
+/// Go: `minerAddressKey` works the name out only for an address Go's own
+/// reader accepts, and that reader takes no zone. So an IPv6 address with a
+/// zone after it (`fe80::1%eth0`), as a neighbour on the same local network
+/// comes with, is kept as it is written, zone and all, and one written
+/// without its zone (`fe80::1`) is counted under `fe80::/64` with every
+/// other machine of every local network. That is mended here (number 32 in
+/// `PARITY.md`): the zone is taken off first, and a link-local address is
+/// then counted under its whole address, so that the mining rigs of one
+/// local network each have their own places, as they do in the Go program,
+/// where they come with a zone. Any other IPv6 address is counted under
+/// its first 64 bits, zone or no zone. An address with a nought in front
+/// of a number is no address, and is kept as it is written still.
 pub fn address_key(host: &str) -> String {
-    match host.parse::<IpAddr>() {
+    let without_zone = match host.split_once('%') {
+        Some((number, zone)) if !zone.is_empty() && number.parse::<Ipv6Addr>().is_ok() => number,
+        _ => host,
+    };
+    match without_zone.parse::<IpAddr>() {
         Ok(IpAddr::V4(ip)) => ip.to_string(),
         Ok(IpAddr::V6(ip)) => match ip.to_ipv4_mapped() {
             Some(ip) => ip.to_string(),
+            // fe80::/10 is link-local.
+            None if ip.segments()[0] & 0xffc0 == 0xfe80 => ip.to_string(),
             None => {
                 let mut segments = ip.segments();
                 segments[4..].fill(0);
-                format!("{}/64", std::net::Ipv6Addr::from(segments))
+                format!("{}/64", Ipv6Addr::from(segments))
             }
         },
         Err(_) => host.to_string(),

@@ -9,6 +9,12 @@
 //! on this machine. The Rust work server is put through the same and must
 //! answer the same, line for line.
 //!
+//! A few oddities of the Go program are mended in the Rust program on
+//! purpose (numbers 32, 82 and the first part of 84 in `PARITY.md`). Where
+//! one changes an answer, the Go program's answer is looked at and the Rust
+//! program is held to its own: `WORK_ASKED_BEFORE_A_LOGIN`,
+//! `all_after_the_mend`, and the address with a zone in `replay_limits`.
+//!
 //! Each script is played on a node of its own, with a real RandomX engine
 //! (one is made for the whole test: the memory for a key is 256 MiB). The
 //! test finds its own good and bad nonces for its own jobs, by the rule of
@@ -753,6 +759,33 @@ fn compare(problems: &mut Vec<String>, script: &str, index: usize, step: &Value,
 // The limits
 // ---------------------------------------------------------------------------
 
+/// The count of all connections after each call where the Rust program's
+/// differs from the Go program's, by the place of the call among the calls.
+/// The Go program lowers the count when a place is given back by an address
+/// that holds none (number 82 in `PARITY.md`); the Rust program does not.
+///
+/// Worked out by hand from the calls. Before call 38 one address holds 32
+/// places and two others one each: 34 in all. Call 38 gives one of the
+/// single places back, which leaves 33 in both programs. Call 39 gives that
+/// place back a second time and call 40 gives back a place for an address
+/// that never held one: the Go program counts 32 and then 31, the Rust
+/// program still 33. Calls 41 to 73 give back a place of the first address
+/// thirty-three times, and it holds thirty-two: the Rust program counts
+/// from 32 down to 1 and stays at 1 at the thirty-third, the 1 being the
+/// place the third address holds (the Go program counts from 30 down to
+/// nought and stays there). Call 81 gives back the places of 2,000
+/// addresses, one of which had given its place back already (call 78),
+/// while one more address holds a place: the Rust program counts 1 where
+/// the Go program counts nought.
+fn all_after_the_mend(call: usize) -> Option<i64> {
+    match call {
+        39 | 40 => Some(33),
+        41..=72 => Some(32 - (call as i64 - 41)),
+        73 | 81 => Some(1),
+        _ => None,
+    }
+}
+
 /// Plays the calls to the limits, and tells of each difference. It says how
 /// many calls it compared.
 fn replay_limits(problems: &mut Vec<String>, calls: &[Value]) -> usize {
@@ -760,6 +793,8 @@ fn replay_limits(problems: &mut Vec<String>, calls: &[Value]) -> usize {
     let mut settings = WorkSettings::default();
     let base = Instant::now();
     let at = |call: &Value| base + Duration::from_secs(number(call, "at") as u64);
+    let mut mended = 0;
+    let mut counts_mended = 0;
     for (index, call) in calls.iter().enumerate() {
         let (what, host) = (text(call, "do"), text(call, "host"));
         let mut answer = false;
@@ -793,12 +828,39 @@ fn replay_limits(problems: &mut Vec<String>, calls: &[Value]) -> usize {
         let (all, held) = limits.held(host);
         let rust =
             format!("answer {answer}, text {key:?}, admitted {admitted}, all {all}, held {held}");
+        // The Go program keeps an address with a zone after it under its
+        // whole text: its answer to this one call is number 32 in
+        // `PARITY.md`. The Rust program takes the zone off and keeps the
+        // link-local address whole, and is held to that here. Everything
+        // else the call answers is compared.
+        let go_text = if (what, host) == ("host_key", "fe80::1%eth0") {
+            mended += 1;
+            assert_eq!(text(call, "text"), host, "the Go program's answer");
+            "fe80::1"
+        } else {
+            text(call, "text")
+        };
+        // The Go program's count of all connections after a place was
+        // given back that was not held is number 82 in `PARITY.md`. The
+        // Rust program's count is higher by what was not held, and is held
+        // to that here. Everything else the call answers is compared.
+        let go_all = match all_after_the_mend(index) {
+            Some(rust_all) => {
+                counts_mended += 1;
+                assert!(
+                    matches!(what, "release" | "release_many") && number(call, "all") < rust_all,
+                    "call {index}: the Go program's answer"
+                );
+                rust_all
+            }
+            None => number(call, "all"),
+        };
         let go = format!(
             "answer {}, text {:?}, admitted {}, all {}, held {}",
             flag(call, "answer"),
-            text(call, "text"),
+            go_text,
             number(call, "admitted"),
-            number(call, "all"),
+            go_all,
             number(call, "held"),
         );
         if go != rust {
@@ -808,12 +870,40 @@ fn replay_limits(problems: &mut Vec<String>, calls: &[Value]) -> usize {
             ));
         }
     }
+    assert_eq!(mended, 1, "the one answer mended on purpose");
+    assert_eq!(counts_mended, 36, "the counts mended on purpose");
     calls.len()
 }
 
 // ---------------------------------------------------------------------------
 // The test
 // ---------------------------------------------------------------------------
+
+/// The steps at which a connection that has not logged in asks for work:
+/// the script's name, the place of the step, what the Rust program answers
+/// there, and how many miners the Go program goes on to count on that
+/// connection. The Go program answers with work that pays the node's own
+/// address and keeps the connection (the first part of number 84 in
+/// `PARITY.md`). The Rust program refuses, as both refuse a nonce sent
+/// before a login, and hangs up.
+const WORK_ASKED_BEFORE_A_LOGIN: [(&str, usize, &str, i64); 2] = [
+    // A line that names two methods, of which the last, `getjob`, is the
+    // one that counts. Nothing more is sent on its connection.
+    (
+        "what a line may look like",
+        17,
+        r#"{"error":{"code":-1,"message":"log in first"},"id":1,"jsonrpc":"2.0","result":null}"#,
+        0,
+    ),
+    // In the Go program the connection asks again, logs in, asks once more
+    // and is closed by the miner at the end of the script.
+    (
+        "before logging in",
+        1,
+        r#"{"error":{"code":-1,"message":"log in first"},"id":2,"jsonrpc":"2.0","result":null}"#,
+        1,
+    ),
+];
 
 #[test]
 fn the_work_server_says_what_the_go_server_says() {
@@ -822,6 +912,7 @@ fn the_work_server_says_what_the_go_server_says() {
     let engine = Arc::new(cvn_randomx::Verifier::new(cvn_randomx::Settings::cvn()));
     let mut problems = Vec::new();
     let (mut played, mut steps, mut skipped) = (0, 0, Vec::new());
+    let (mut left_at_the_mend, mut work_refused) = (0, 0);
 
     for script in list(&answers, "scripts") {
         let name = text(script, "name");
@@ -840,9 +931,44 @@ fn the_work_server_says_what_the_go_server_says() {
             }
         };
         let mut script_played = Played::start(&engine, settings);
+        // The connection the Rust program hung up on at a mended step, and
+        // how many miners the Go program goes on to count on it.
+        let mut hung_up_on: Option<(&str, i64)> = None;
         for (index, step) in all.iter().enumerate() {
+            if hung_up_on.is_some_and(|(conn, _)| conn == text(step, "conn")) {
+                // What the Go program went on to say down a connection it
+                // kept is not replayed: there is no such connection here.
+                left_at_the_mend += 1;
+                continue;
+            }
             let got = script_played.play(step);
-            compare(&mut problems, name, index, step, &got);
+            let mended = WORK_ASKED_BEFORE_A_LOGIN
+                .iter()
+                .find(|(script, place, _, _)| (*script, *place) == (name, index));
+            let mut step = step.clone();
+            if let Some((_, _, rust, counted_later)) = mended {
+                // The Go program's answer is looked at, and then the Rust
+                // program is held to its own. Everything else of the step
+                // is compared as it stands.
+                let go = texts(&step, "replies");
+                assert!(
+                    go.len() == 1 && go[0].contains(r#""job_id":"1""#) && !flag(&step, "closed"),
+                    "the Go program's answer: {go:?}"
+                );
+                step["replies"] = serde_json::json!([rust]);
+                step["blobs"] = serde_json::json!([]);
+                step["closed"] = serde_json::json!(true);
+                hung_up_on = Some((text(&all[index], "conn"), *counted_later));
+                work_refused += 1;
+            } else if let Some((_, counted_later)) = hung_up_on {
+                // A miner the Go program counts because it logged in later
+                // on that connection is not counted here: it never logged
+                // in.
+                let go = number(&step, "miners");
+                assert!(go >= counted_later, "the Go program's count");
+                step["miners"] = serde_json::json!(go - counted_later);
+            }
+            compare(&mut problems, name, index, &step, &got);
             steps += 1;
         }
         script_played.end();
@@ -865,7 +991,15 @@ fn the_work_server_says_what_the_go_server_says() {
         problems.join("\n")
     );
     assert_eq!(played, 12, "scripts played");
-    assert_eq!(steps, 208, "steps compared");
+    // 208 steps in all. Four are the Go program's on a connection the
+    // Rust program hangs up on at a mended step.
+    assert_eq!(steps, 204, "steps compared");
+    assert_eq!(left_at_the_mend, 4, "steps on a connection hung up on");
+    assert_eq!(
+        work_refused,
+        WORK_ASKED_BEFORE_A_LOGIN.len(),
+        "the answers mended on purpose"
+    );
     assert_eq!(skipped.len(), 1, "scripts left out: {skipped:?}");
     assert_eq!(calls, 552, "calls to the limits compared");
     assert!(

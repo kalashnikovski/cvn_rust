@@ -69,6 +69,18 @@ pub fn log_stamp_at(seconds: i64) -> String {
     format!("{year:04}/{month:02}/{day:02} {}", time_of_day_at(seconds))
 }
 
+/// A moment as it is written in the name of a file kept beside another:
+/// `20060102-150405`. (The Go program keeps no such file: number 98 in
+/// `PARITY.md`.)
+pub fn file_stamp_at(seconds: i64) -> String {
+    let (year, month, day) = date_of(seconds.div_euclid(86_400));
+    let time: String = time_of_day_at(seconds)
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    format!("{year:04}{month:02}{day:02}-{time}")
+}
+
 impl Voice {
     /// `east_of_utc` is how many seconds the machine's own time is ahead of
     /// UTC. `screen` is where the Go program's `fmt` writes (the standard

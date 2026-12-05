@@ -150,10 +150,16 @@ impl MinerLimits {
         };
         let mut strikes = table.get(host).copied().unwrap_or_default();
         if long_past(&strikes) {
+            // Go: the fresh count forgets that the address was refused, so
+            // a refusal that began late in the span of the old count ends
+            // early, at the first answer after that span. That is mended
+            // here: a refusal that has not ended is kept, and lasts to its
+            // own end whatever becomes of the count (number 83 in
+            // `PARITY.md`). One that has ended is forgotten, as before.
             strikes = Strikes {
                 count: 0,
                 since: Some(now),
-                till: None,
+                till: strikes.till.filter(|till| now < *till),
             };
         }
         strikes.count += 1;
@@ -193,9 +199,14 @@ impl MinerLimits {
         let (by_host, all) = &mut *connections;
         match by_host.get_mut(host) {
             Some(count) if *count > 1 => *count -= 1,
-            _ => {
+            Some(_) => {
                 by_host.remove(host);
             }
+            // Go: giving back the place of an address that holds none
+            // still lowers the count of all connections by one. That is
+            // mended here: the count is lowered only when a place was
+            // really held (number 82 in `PARITY.md`).
+            None => return,
         }
         *all = all.saturating_sub(1);
     }
@@ -482,20 +493,18 @@ impl WorkServer {
         // A caller that came over IPv4 to a listener that takes both is
         // named by its IPv4 address, as the Go program names it.
         let remote = SocketAddr::new(from, remote.port());
-        // An address with a zone (one that is good on one network link
-        // only) keeps its zone in the name the limits know it by, as in the
-        // Go program, which then takes each such address for itself. The Go
-        // program writes the zone as the link's name; here it is the link's
-        // number.
-        let zone = match stream.peer_addr() {
-            Ok(SocketAddr::V6(v6)) if v6.scope_id() != 0 => format!("%{}", v6.scope_id()),
-            _ => String::new(),
-        };
+        // Go: an address with a zone (one that is good on one network link
+        // only) keeps its zone in the name the limits know it by, and each
+        // such address is then counted for itself. That is mended here: the
+        // zone is left out. Such a miner is still counted for itself, under
+        // its whole link-local address, and not under the first 64 bits,
+        // which every rig on the local network shares (number 32 in
+        // `PARITY.md`, see `address_key`).
         let client = Arc::new(Client {
             stream,
             writing: Mutex::new(()),
             remote,
-            host: address_key(&format!("{from}{zone}")),
+            host: address_key(&from.to_string()),
             address: Mutex::new(self.own_address.clone()),
             session: Mutex::new(String::new()),
             jobs: Mutex::new((Vec::new(), None)),
@@ -690,6 +699,17 @@ impl WorkServer {
                     }
                 }
                 "getjob" => {
+                    // Go: a request for work is answered before a miner has
+                    // logged in, with work that pays the node's own
+                    // address. That is mended here: it is refused as an
+                    // answer sent before a login is, and the connection is
+                    // closed (the first part of number 84 in `PARITY.md`).
+                    // The miner the notes for authors of mining software
+                    // name, the CVN edition of XMRig, logs in first.
+                    if !logged_in {
+                        client.reply_error(id, "log in first");
+                        return logged_in;
+                    }
                     // Fresh work is built at most once a second for one
                     // miner. Asked more often, it is sent the work it was
                     // given last.

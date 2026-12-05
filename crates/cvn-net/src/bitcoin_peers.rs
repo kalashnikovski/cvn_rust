@@ -377,15 +377,32 @@ pub fn read_count(data: &[u8]) -> Option<(u64, &[u8])> {
     }
 }
 
-/// Writes a count as the Go program writes one: in one byte below 253, and
-/// otherwise in two bytes after the mark for two, whatever its size.
+/// Writes a count as Bitcoin writes one of any size: in one byte below 253,
+/// in two bytes after the mark for two up to 65,535, in four after the mark
+/// for four up to 4,294,967,295, and in eight after the mark for eight
+/// above that.
+///
+/// Go: `writeCount` writes two bytes after the mark for two whatever the
+/// count's size, which is wrong above 65,535 and is never reached. That is
+/// mended here (number 80 in `PARITY.md`). Up to 65,535 the bytes are the
+/// Go program's.
 pub fn write_count(into: &mut Vec<u8>, count: usize) {
-    if count < 0xfd {
-        into.push(count as u8);
-        return;
+    let count = count as u64;
+    match count {
+        0..=0xfc => into.push(count as u8),
+        0xfd..=0xffff => {
+            into.push(0xfd);
+            into.extend_from_slice(&(count as u16).to_le_bytes());
+        }
+        0x1_0000..=0xffff_ffff => {
+            into.push(0xfe);
+            into.extend_from_slice(&(count as u32).to_le_bytes());
+        }
+        _ => {
+            into.push(0xff);
+            into.extend_from_slice(&count.to_le_bytes());
+        }
     }
-    into.push(0xfd);
-    into.extend_from_slice(&(count as u16).to_le_bytes());
 }
 
 /// The greeting every Bitcoin connection begins with, as this program
@@ -420,16 +437,25 @@ pub fn headers_request(locator: &[[u8; 32]]) -> Vec<u8> {
 }
 
 /// The headers in a reply. Each is followed by a count that is always
-/// nought, and is not looked at.
+/// nought, and the reply ends with the last of them.
+///
+/// Go: `headersAfter` does not look at the count after each header, nor at
+/// bytes after the last header. That is mended here (number 80 in
+/// `PARITY.md`): a reply in which such a count is not nought, or which
+/// carries bytes after its last header, cannot be read, like one that is
+/// too short. Bitcoin's own nodes send neither.
 pub fn headers_of_reply(payload: &[u8]) -> Result<Vec<Vec<u8>>, PeerError> {
     let Some((count, mut rest)) = read_count(payload) else {
         return Err(PeerError::HeadersCannotBeRead);
     };
-    if count > BITCOIN_HEADERS_PER_REPLY as u64 || (rest.len() as u64) < count * 81 {
+    if count > BITCOIN_HEADERS_PER_REPLY as u64 || rest.len() as u64 != count * 81 {
         return Err(PeerError::HeadersCannotBeRead);
     }
     let mut headers = Vec::with_capacity(count as usize);
     for _ in 0..count {
+        if rest[80] != 0 {
+            return Err(PeerError::HeadersCannotBeRead);
+        }
         headers.push(rest[..80].to_vec());
         rest = &rest[81..];
     }
@@ -537,7 +563,11 @@ impl BitcoinPeer {
         while messages < 20 && !(greeted && acknowledged) {
             let (command, _) = self.read()?;
             match command.as_slice() {
-                b"version" => {
+                // Go: `connectBitcoinPeer` acknowledges a greeting each
+                // time one is sent. That is mended here (number 80 in
+                // `PARITY.md`): the first is acknowledged, and a second is
+                // let go like any other message.
+                b"version" if !greeted => {
                     greeted = true;
                     self.send("verack", &[])?;
                 }
@@ -961,11 +991,18 @@ pub fn anchor_from_source(
     easiest_bits: u32,
 ) -> (Option<String>, i64) {
     let mut tip = 0;
+    // Go: `anchorFromSource` keeps what `strconv.ParseInt` gives back with
+    // a fault, and for a number too large for 64 bits that is the largest
+    // number there is, also with other bytes after the digits. A waiting
+    // node then says Bitcoin has reached the height. That is mended here
+    // (number 81 in `PARITY.md`): a height that is not read without a fault
+    // is no answer, as it is in a follower's round.
     if let Some(text) = sources.get(
         &format!("{source}/blocks/tip/height"),
         EXPLORER_SMALL_ANSWER,
-    ) {
-        tip = parse_int_as_go(&text).0;
+    ) && let (said, true) = parse_int_as_go(&text)
+    {
+        tip = said;
     }
     let found = || {
         let hash = sources.get(

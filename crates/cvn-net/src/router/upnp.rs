@@ -5,15 +5,22 @@
 //! requests. The node searches for the router, reads where its "WAN
 //! connection" service is to be asked, asks it to forward each port for an
 //! hour, and asks for the router's outside address.
+//!
+//! In two things it is stricter than the Go program, on purpose (numbers 42
+//! and 43 in `PARITY.md`). Where this machine's router is known, only an
+//! answer from the router's own address is believed, and the requests go
+//! only to the address the description was read from. And the outside
+//! address the router gives is taken only if it is an address a router can
+//! have.
 
 use std::collections::HashSet;
 use std::io::Read;
-use std::net::{Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::time::Instant;
 
 use quick_xml::events::Event;
 
-use super::{LEASE_SECONDS, Settings};
+use super::{LEASE_SECONDS, Settings, can_be_an_outside_address, default_gateway};
 
 /// Why UPnP gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -68,6 +75,9 @@ pub fn discover_gateway(
         let _ = socket.send_to(search.as_bytes(), settings.ssdp_address);
     }
 
+    // This machine's router, found as it is for PCP and NAT-PMP. Nothing
+    // when the system does not say which it is.
+    let gateway = settings.gateway.or_else(default_gateway);
     let until = Instant::now() + settings.ssdp_wait;
     let mut tried = HashSet::new();
     let mut buffer = [0u8; 4096];
@@ -83,11 +93,7 @@ pub fn discover_gateway(
         if location.is_empty() || !tried.insert(location.clone()) {
             continue;
         }
-        // Only a description served by the device on the home network that
-        // answered is believed.
-        let served_by_the_sender =
-            hostname(&location).is_some_and(|host| host == sender.ip().to_string());
-        if !served_by_the_sender || !(settings.behind_nat)(sender.ip()) {
+        if !is_believed(settings, gateway, sender.ip(), &location) {
             continue;
         }
         if let Ok(found) = fetch_control_url(settings, &location) {
@@ -95,6 +101,30 @@ pub fn discover_gateway(
         }
     }
     Err(UpnpError::NoRouterAnswered)
+}
+
+/// Whether an answer to the search is believed to be the router's. `sender`
+/// is the address it came from, `location` where it says its description is
+/// read, and `gateway` this machine's router, if the system says which it
+/// is.
+///
+/// Go: `discoverUPnPGateway` believes any device with a home address that
+/// answers the search and serves its own description, so anybody on the
+/// home network can pass for the router. That is mended here (number 42 in
+/// `PARITY.md`): where this machine's router is known, only an answer from
+/// the router's own address is believed. Where it is not known, the Go
+/// program's rule is all there is to go by, and is kept.
+fn is_believed(
+    settings: &Settings,
+    gateway: Option<Ipv4Addr>,
+    sender: IpAddr,
+    location: &str,
+) -> bool {
+    // Only a description served by the device on the home network that
+    // answered is believed.
+    let served_by_the_sender = hostname(location).is_some_and(|host| host == sender.to_string());
+    let is_the_router = gateway.is_none_or(|gateway| sender == IpAddr::V4(gateway));
+    served_by_the_sender && (settings.behind_nat)(sender) && is_the_router
 }
 
 /// The value of a header in an answer to the search, or an empty text. The
@@ -110,10 +140,17 @@ pub fn ssdp_header(response: &str, name: &str) -> String {
 
 /// One exchange with the router over HTTP. Any status is an answer: a
 /// router says "no" with a status of 500 and the reason in the body.
+///
+/// Go: `http.Client` goes wherever an answer redirects it, up to ten times,
+/// so a description or a request can be led to another machine after the
+/// host it was sent to was checked. That is mended here (number 42 in
+/// `PARITY.md`): no redirect is followed. A redirect is an answer like any
+/// other, and one that is not taken.
 fn http_agent(settings: &Settings) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(settings.http_timeout))
         .http_status_as_error(false)
+        .max_redirects(0)
         .build()
         .into()
 }
@@ -125,6 +162,14 @@ fn fetch_control_url(settings: &Settings, location: &str) -> Result<(String, Str
         .get(location)
         .call()
         .map_err(|error| error.to_string())?;
+    if response.status().is_redirection() {
+        // Not followed, and whatever came with it is no description (number
+        // 42 in `PARITY.md`, see `http_agent`).
+        return Err(format!(
+            "the description at {location} is said to be elsewhere (HTTP {})",
+            response.status().as_u16()
+        ));
+    }
     let mut body = Vec::new();
     response
         .body_mut()
@@ -218,6 +263,15 @@ pub fn control_url_from_description(
     }
     let control = resolve(&base, &found_path)
         .ok_or_else(|| format!("{found_path} is not a place on {base}"))?;
+    // Go: `upnpFetchControlURL` sends the requests wherever the description
+    // says, on any machine. That is mended here (number 42 in `PARITY.md`):
+    // the requests go only to the address the description was read from. A
+    // description that points them at another machine is not followed.
+    if hostname(&control) != hostname(location) {
+        return Err(format!(
+            "the description at {location} points requests at another machine ({control})"
+        ));
+    }
     Ok((control, found_type))
 }
 
@@ -426,7 +480,8 @@ fn add_port_mapping(
     Ok(())
 }
 
-/// The router's outside address as the router reports it.
+/// The router's outside address as the router reports it. Nothing if the
+/// router does not say, or says something that cannot be its address.
 fn external_ip(settings: &Settings, control_url: &str, service_type: &str) -> Option<String> {
     let (status, body) = soap_call(
         settings,
@@ -444,7 +499,13 @@ fn external_ip(settings: &Settings, control_url: &str, service_type: &str) -> Op
         .find("</NewExternalIPAddress>")
         .filter(|end| *end >= start)?;
     let from = start + "<NewExternalIPAddress>".len();
-    Some(body.get(from..end)?.trim().to_string())
+    // Go: `upnpGetExternalIP` takes whatever stands between the tags for the
+    // node's outside address, without a look at it, and the owner is shown
+    // it. That is mended here (number 43 in `PARITY.md`): what stands there
+    // must be an address, and one a router can have, as by PCP and NAT-PMP.
+    // Anything else is taken as not said.
+    let said: Ipv4Addr = body.get(from..end)?.trim().parse().ok()?;
+    can_be_an_outside_address(said).then(|| said.to_string())
 }
 
 #[cfg(test)]
@@ -593,6 +654,118 @@ mod tests {
             .as_deref(),
             Ok("http://192.168.1.1:5000/ctl/IPConn?a=1&b=2")
         );
+    }
+
+    // Number 42 in `PARITY.md`. The Go program follows each of these.
+    #[test]
+    fn a_description_that_points_requests_at_another_machine_is_not_followed() {
+        let location = "http://192.168.1.1:5000/rootDesc.xml";
+        let naming = |control: &str| {
+            let description = DESCRIPTION.replace("/ctl/IPConn?a=1&amp;b=2", control);
+            control_url_from_description(location, description.as_bytes()).map(|(url, _)| url)
+        };
+        assert_eq!(
+            naming("http://192.168.1.50:5000/ctl/IPConn"),
+            Err(
+                "the description at http://192.168.1.1:5000/rootDesc.xml points requests at another machine (http://192.168.1.50:5000/ctl/IPConn)"
+                    .to_string()
+            )
+        );
+        for elsewhere in [
+            "http://203.0.113.9/ctl/IPConn",
+            "//192.168.1.50:5000/ctl/IPConn",
+            // The router's address before an `@` is a name to log in with,
+            // not the machine asked.
+            "http://192.168.1.1@192.168.1.50/ctl/IPConn",
+            "http://192.168.1.10:5000/ctl/IPConn",
+            "http://192.168.1.1.example/ctl/IPConn",
+        ] {
+            assert!(naming(elsewhere).is_err(), "{elsewhere} was followed");
+        }
+        // A place written in full on the router itself is followed, on
+        // whatever port.
+        assert_eq!(
+            naming("http://192.168.1.1:49152/ctl/IPConn").as_deref(),
+            Ok("http://192.168.1.1:49152/ctl/IPConn")
+        );
+        assert_eq!(
+            naming("//192.168.1.1/ctl/IPConn").as_deref(),
+            Ok("http://192.168.1.1/ctl/IPConn")
+        );
+    }
+
+    // Number 42 in `PARITY.md`. The Go program believes the second and the
+    // third of these, which come from a device that is not the router.
+    #[test]
+    fn where_the_router_is_known_only_an_answer_from_its_address_is_believed() {
+        // The rule of a node: only a home address is a router's.
+        let settings = Settings::default();
+        let router = Ipv4Addr::new(192, 168, 1, 1);
+        let from = |address: &str| address.parse::<IpAddr>().expect("an address");
+        let at_the_router = "http://192.168.1.1:5000/rootDesc.xml";
+        let at_another = "http://192.168.1.50:5000/rootDesc.xml";
+        assert!(is_believed(
+            &settings,
+            Some(router),
+            from("192.168.1.1"),
+            at_the_router
+        ));
+        // Another device of the home network that serves its own
+        // description, and one that names the router's.
+        assert!(!is_believed(
+            &settings,
+            Some(router),
+            from("192.168.1.50"),
+            at_another
+        ));
+        assert!(!is_believed(
+            &settings,
+            Some(router),
+            from("192.168.1.50"),
+            at_the_router
+        ));
+        // The router itself, naming a description on another machine.
+        assert!(!is_believed(
+            &settings,
+            Some(router),
+            from("192.168.1.1"),
+            at_another
+        ));
+        // A router that is known and has no home address is still not
+        // believed.
+        assert!(!is_believed(
+            &settings,
+            Some(Ipv4Addr::new(203, 0, 113, 1)),
+            from("203.0.113.1"),
+            "http://203.0.113.1/rootDesc.xml"
+        ));
+    }
+
+    // Where the system does not say which machine the router is, there is
+    // only the Go program's rule to go by: a device with a home address that
+    // serves its own description.
+    #[test]
+    fn where_the_router_is_not_known_a_device_of_the_home_network_is_believed_as_in_go() {
+        let settings = Settings::default();
+        let from = |address: &str| address.parse::<IpAddr>().expect("an address");
+        assert!(is_believed(
+            &settings,
+            None,
+            from("192.168.1.50"),
+            "http://192.168.1.50:5000/rootDesc.xml"
+        ));
+        assert!(!is_believed(
+            &settings,
+            None,
+            from("192.168.1.50"),
+            "http://192.168.1.1:5000/rootDesc.xml"
+        ));
+        assert!(!is_believed(
+            &settings,
+            None,
+            from("203.0.113.9"),
+            "http://203.0.113.9/rootDesc.xml"
+        ));
     }
 
     #[test]

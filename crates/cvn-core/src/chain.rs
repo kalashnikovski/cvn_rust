@@ -24,7 +24,7 @@
 //! change, and the chain stays as it was. In memory that never happens.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use num_bigint::BigUint;
@@ -82,6 +82,14 @@ pub enum StoreError {
     IdentifierOrProof(i64),
     #[error("block #{0} does not attach to the stored parent")]
     DoesNotAttach(i64),
+    #[error("block #{0} is not dated after its parent")]
+    NotDatedAfterParent(i64),
+    #[error("block #{height} claims difficulty {claimed} where the rule gives {expected}")]
+    WrongDifficulty {
+        height: i64,
+        claimed: i64,
+        expected: i64,
+    },
     #[error(transparent)]
     Rules(#[from] BlockRuleError),
     #[error("block #{0} pays more than it is allowed")]
@@ -90,6 +98,10 @@ pub enum StoreError {
     Amount(#[from] AmountError),
     #[error("coin {0} cannot be swept as it stands: this chain's own records are damaged")]
     SweepDamage(String),
+    /// A coin the block's transfers were held against is kept by this node
+    /// and cannot be read. The block is not at fault.
+    #[error("coin {0} is kept by this node and cannot be read: this node's database is damaged")]
+    CoinCannotBeRead(String),
     /// Something this node keeps, and needs for this block, is missing or
     /// cannot be read. The block is not at fault.
     #[error(transparent)]
@@ -100,12 +112,14 @@ impl StoreError {
     /// Whether the store itself met something wrong on this node's own
     /// side: a record that is missing, cannot be read or does not fit.
     ///
-    /// "No" here does not mean the block is at fault. The store does not
-    /// tell a coin it cannot read from a coin that is not there, for one.
-    /// Whether a block is to be held against anyone is for the verdict
-    /// alone, which a node asks for first, as the Go program does.
+    /// "No" here does not mean the block is at fault. Whether a block is to
+    /// be held against anyone is for the verdict alone, which a node asks
+    /// for first, as the Go program does.
     pub fn is_own_damage(&self) -> bool {
-        matches!(self, StoreError::OwnDamage(_) | StoreError::SweepDamage(_))
+        matches!(
+            self,
+            StoreError::OwnDamage(_) | StoreError::SweepDamage(_) | StoreError::CoinCannotBeRead(_)
+        )
     }
 }
 
@@ -389,9 +403,17 @@ pub fn judge_block<R: Records + ?Sized>(
     }
     // A block is judged against its parent, which must be the block held at
     // the height below.
-    let Some(parent) = held_block(records, block.height - 1).filter(|held| !held.hash.is_empty())
-    else {
-        return Verdict::NotJudged;
+    //
+    // Go: `judgeBlock` takes a parent that is there and cannot be read for a
+    // parent that is not held, and leaves the block "not judged". That is
+    // mended here: a record that is there and cannot be read is this node's
+    // own damage, like every other record the check needs. A parent that is
+    // not held leaves the block "not judged", as before. (Number 27 in
+    // `PARITY.md`.)
+    let parent = match records.block(block.height - 1) {
+        Ok(Some(held)) if !held.hash.is_empty() => held,
+        Ok(_) => return Verdict::NotJudged,
+        Err(Unreadable) => return Verdict::OwnDamage,
     };
     // A failure of the checks that follow says something about the block
     // only if the block held at the height below is the one it names as its
@@ -641,9 +663,9 @@ fn sweep<R: Records + ?Sized>(
 /// A block for the newest block's place takes it if it stands on another
 /// parent, or has more work, or the same work and the lower identifier.
 ///
-/// This checks less than the verdict does: it does not look at a block's
-/// date and does not work out the difficulty the block should have. A node
-/// asks for the verdict first.
+/// This checks less than the verdict does: it does not read the clock, so a
+/// block dated ahead of it is not refused here. A node asks for the verdict
+/// first.
 pub fn plan_store<R: Records + ?Sized>(
     network: &Network,
     records: &R,
@@ -713,20 +735,64 @@ pub fn plan_store<R: Records + ?Sized>(
         }
         Ok(None) => {}
     }
-    if !held_block(records, height - 1).is_some_and(|parent| parent.hash == block.prev_hash) {
+    let Some(parent) = held_block(records, height - 1).filter(|held| held.hash == block.prev_hash)
+    else {
         return Err(StoreError::DoesNotAttach(height));
+    };
+    // Go: `SaveBlockToStorageInternal` does not look at a block's date and
+    // does not work out the difficulty the block should have, so a block
+    // that claims more difficulty than the rule gives, and has done that
+    // work, would be stored. That is mended here: the store too holds a
+    // block to a date after its parent's and to the difficulty the rule
+    // gives. The clock is not read here; a date ahead of it is for the
+    // verdict alone. (Number 20 in `PARITY.md`.)
+    if block.timestamp <= parent.timestamp {
+        return Err(StoreError::NotDatedAfterParent(height));
+    }
+    let history = History(records);
+    let parent_summary = BlockSummary::from(&*parent);
+    let expected = network.next_difficulty(&history, &parent_summary, block.timestamp);
+    // Where a block the rule reads was not to be had, the rule went on with
+    // a figure of its own, and no block is held to that here: the store
+    // then asks no more than it did before, so that a node whose file is
+    // damaged can still put back blocks of its own that it took off.
+    if block.difficulty != expected
+        && network.difficulty_records_readable(&history, &parent_summary)
+    {
+        return Err(StoreError::WrongDifficulty {
+            height,
+            claimed: block.difficulty,
+            expected,
+        });
     }
     let vault_before = vault_units_after(records, height - 1, &block.prev_hash)?;
     // Final gate: every transfer against the coins exactly as they stand.
-    let (accounting, spent) = validate_block_transactions(
+    //
+    // Go: `SaveBlockToStorageInternal` reads a coin it cannot read as no
+    // coin, and refuses the block that spends it with "coin does not
+    // exist", as if the block were at fault. That is mended here: the first
+    // coin that is kept and cannot be read is noted, and a block that then
+    // fails is refused for that, with an error of its own. (Number 28 in
+    // `PARITY.md`.)
+    let unreadable: RefCell<Option<String>> = RefCell::new(None);
+    let checked = validate_block_transactions(
         network,
         &block,
         &|key| match coins.get(key) {
             Some(changed) => changed.clone(),
-            None => records.coin(key).ok().flatten(),
+            None => records.coin(key).unwrap_or_else(|Unreadable| {
+                unreadable
+                    .borrow_mut()
+                    .get_or_insert_with(|| key.to_string());
+                None
+            }),
         },
         vault_before,
-    )?;
+    );
+    let (accounting, spent) = match (checked, unreadable.into_inner()) {
+        (Err(_), Some(key)) => return Err(StoreError::CoinCannotBeRead(key)),
+        (checked, _) => checked?,
+    };
     // The total of work through the parent: what is recorded for it, or
     // else the sum over every block below. It is never guessed.
     let work_before = match records.work_through(height - 1, &block.prev_hash) {
@@ -915,6 +981,19 @@ pub fn measure_branch<R: Records + ?Sized>(
     work_to_beat: u128,
     engine: &dyn RandomX,
 ) -> (u128, bool) {
+    // Go: `measureCandidateBranch` trusts its caller to have found the
+    // shared block, and checks a block whose RandomX key block is at or
+    // below it with whatever block this node holds at that height. That is
+    // mended here: the block said to be shared must be the block this node
+    // holds at that height, so that the first block of the branch names a
+    // block of this chain as its parent. Where it is not, or cannot be
+    // read, the branch is measured as proving nothing. (Number 24 in
+    // `PARITY.md`.)
+    let shares_the_block = !ancestor_hash.is_empty()
+        && held_block(records, ancestor_height).is_some_and(|held| held.hash == ancestor_hash);
+    if !shares_the_block {
+        return (0, false);
+    }
     let mut total = 0u128;
     let mut previous_hash = ancestor_hash.to_string();
     let mut next = ancestor_height.wrapping_add(1);
@@ -1216,9 +1295,9 @@ impl Chain {
     /// A block for the newest block's place takes it if it stands on another
     /// parent, or has more work, or the same work and the lower identifier.
     ///
-    /// This checks less than `judge` does: it does not look at a block's
-    /// date and does not work out the difficulty the block should have. A
-    /// node asks for the verdict first.
+    /// This checks less than `judge` does: it does not read the clock, so a
+    /// block dated ahead of it is not refused here. A node asks for the
+    /// verdict first.
     pub fn store(&mut self, block: Block, engine: &dyn RandomX) -> Result<(), StoreError> {
         let change = plan_store(&self.network, &*self, block, engine)?;
         self.make(change);

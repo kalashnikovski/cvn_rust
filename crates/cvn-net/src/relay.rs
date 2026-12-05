@@ -211,12 +211,20 @@ impl Relay {
     // ----------------------------------------------------------------------
 
     /// Notes a connection whose other end asked to have blocks pushed down
-    /// it, and says whether that is news. When every place is taken a new
-    /// one is not noted.
+    /// it, and says whether that is news: whether the connection was taken
+    /// just now. When every place is taken a new one is not noted, and
+    /// that is no news.
+    ///
+    /// Go: `registerRelaySubscriber` writes its line for every connection
+    /// it did not hold before, one it did not take included, so the owner
+    /// is told that a node "subscribed to live block pushes" when it was
+    /// not taken, and again each time it asks. That is mended here: number
+    /// 60 in `PARITY.md`.
     pub fn register_subscriber(&self, line: &Arc<Line>, remote_ip: &str) -> bool {
         let mut tables = self.tables();
         let already = tables.subscribers.contains_key(&line.id());
-        if already || tables.subscribers.len() < MAX_SUBSCRIBERS {
+        let taken = already || tables.subscribers.len() < MAX_SUBSCRIBERS;
+        if taken {
             tables.subscribers.insert(
                 line.id(),
                 Open {
@@ -225,7 +233,7 @@ impl Relay {
                 },
             );
         }
-        !already
+        taken && !already
     }
 
     pub fn unregister_subscriber(&self, line: LineId) {
@@ -358,10 +366,22 @@ impl Relay {
             match fetch.heard.get(from).copied() {
                 // It goes to the front, and when the list is full the last
                 // one on it gives way.
+                //
+                // Go: the one that gives way stays noted as having
+                // announced, so nothing it announces later puts it back on
+                // the list. Here it is noted no longer, and its next
+                // announcement is taken as a first one, by the same rule
+                // (number 49 in `PARITY.md`). It was waiting, so it has not
+                // been asked since it was put on the list, and is asked no
+                // more often for this than it would have been.
                 None if preferred => {
                     fetch.heard.insert(from.to_string(), line.id());
                     fetch.waiting.insert(0, announcer());
-                    fetch.waiting.truncate(BLOCK_ANNOUNCERS_KEPT);
+                    while fetch.waiting.len() > BLOCK_ANNOUNCERS_KEPT {
+                        if let Some(gave_way) = fetch.waiting.pop() {
+                            fetch.heard.remove(&gave_way.from);
+                        }
+                    }
                 }
                 None if fetch.waiting.len() < BLOCK_ANNOUNCERS_KEPT => {
                     fetch.heard.insert(from.to_string(), line.id());
@@ -474,6 +494,21 @@ impl Relay {
         fetch.arrived = Some(now);
         fetch.waiting.clear();
         Some(now.saturating_duration_since(fetch.began))
+    }
+
+    /// Takes back the note that a copy of a block has come in, for a copy
+    /// that could be neither placed nor kept. A node that announces the
+    /// block from now on may be asked for it. (Not for a copy that is left
+    /// to a pass: no other copy could be placed before the pass has run.)
+    ///
+    /// Go: there is no such step. A block is marked as arrived before it
+    /// is known whether it can be placed, and nobody else is asked for it
+    /// whatever became of the copy. That is mended here, by whoever placed
+    /// the block calling this (number 90 in `PARITY.md`).
+    pub fn forget_announced_block_arrived(&self, hash: &str) {
+        if let Some(fetch) = self.tables().fetching.get_mut(hash) {
+            fetch.arrived = None;
+        }
     }
 
     /// How much of its time whoever was asked last for a block still has.

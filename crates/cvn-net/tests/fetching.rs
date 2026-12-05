@@ -149,17 +149,49 @@ fn a_count_is_read_and_written_as_the_go_program_does() {
     }
     let written = list(&answers, "written");
     assert_eq!(written.len(), 12);
+    let mut mended = 0;
     for case in written {
+        let count = number(case, "count");
         let mut into = Vec::new();
-        write_count(&mut into, number(case, "count") as usize);
-        assert_eq!(
-            hex_lower(&into),
-            text(case, "bytes"),
-            "{}",
-            number(case, "count")
-        );
+        write_count(&mut into, count as usize);
+        // Above 65,535 the Go program's answer is number 80 in `PARITY.md`:
+        // the mark for two bytes and the count's lowest two bytes. The Rust
+        // program writes such a count as Bitcoin does, on purpose.
+        let wanted = match WRITTEN_AS_BITCOIN_WRITES
+            .iter()
+            .find(|(written_otherwise, _)| *written_otherwise == count)
+        {
+            Some((_, as_bitcoin_writes)) => {
+                assert!(count > 65_535, "{count} is written the same by both");
+                let lowest_two = (count as u16).to_le_bytes();
+                assert_eq!(
+                    text(case, "bytes"),
+                    format!("fd{}", hex_lower(&lowest_two)),
+                    "{count}: the Go program's answer"
+                );
+                mended += 1;
+                *as_bitcoin_writes
+            }
+            None => {
+                assert!(count <= 65_535, "{count} is not written as Bitcoin writes");
+                text(case, "bytes")
+            }
+        };
+        assert_eq!(hex_lower(&into), wanted, "{count}");
     }
+    assert_eq!(mended, WRITTEN_AS_BITCOIN_WRITES.len());
 }
+
+/// The counts the Rust program writes otherwise than the Go program, as
+/// Bitcoin writes them: the mark for four bytes, and the count in four
+/// bytes, lowest first (number 80 in `PARITY.md`, mended in the Rust
+/// program on Nikola's word). Worked out by hand: 65,536 is 0x00010000,
+/// 65,537 is 0x00010001 and 70,000 is 0x00011170.
+const WRITTEN_AS_BITCOIN_WRITES: [(i64, &str); 3] = [
+    (65_536, "fe00000100"),
+    (65_537, "fe01000100"),
+    (70_000, "fe70110100"),
+];
 
 #[test]
 fn a_message_is_written_and_read_as_the_go_program_does() {
@@ -238,12 +270,28 @@ fn now() -> i64 {
         .map_or(0, |since| since.as_secs() as i64)
 }
 
+/// The computer whose second greeting the Rust program does not acknowledge
+/// again, where the Go program does (number 80 in `PARITY.md`, mended in
+/// the Rust program on Nikola's word).
+const GREETED_TWICE: &str = "a greeting twice";
+
+/// The computers whose reply of headers the Rust program does not take,
+/// where the Go program takes headers out of it: one with bytes after its
+/// last header, and one in which the count after each header is not nought
+/// (number 80 in `PARITY.md`, mended likewise). Bitcoin's own nodes send
+/// neither.
+const REPLY_NOT_TAKEN: [&str; 2] = [
+    "a count that says two where there are three",
+    "a byte after each header that is not nought",
+];
+
 #[test]
 fn a_computer_on_the_bitcoin_network_is_spoken_to_as_the_go_program_speaks() {
     let answers = answers();
     let peers = list(&answers, "peers");
     assert_eq!(peers.len(), 37);
     let mut replies_held = 0;
+    let (mut greetings_mended, mut replies_mended) = (0, 0);
     for case in peers {
         let note = text(case, "note");
         let script = parts(case, "script");
@@ -286,6 +334,26 @@ fn a_computer_on_the_bitcoin_network_is_spoken_to_as_the_go_program_speaks() {
             assert_eq!(wanted.len() as i64, number(case, "asks"), "{note}");
             for reply in wanted {
                 let headers = peer.headers_after(&locator);
+                // Here the Go program takes headers out of a reply the Rust
+                // program does not take, on purpose: the Go program's
+                // answer is number 80 in `PARITY.md`. The Rust program
+                // says the reply cannot be read, as it says of a reply that
+                // is too short.
+                if REPLY_NOT_TAKEN.contains(&note) {
+                    assert_eq!(text(reply, "error"), "", "{note}: the Go program's answer");
+                    assert!(
+                        number(reply, "count") > 0,
+                        "{note}: the Go program's answer"
+                    );
+                    assert_eq!(
+                        fault(&headers),
+                        "a reply of headers that cannot be read",
+                        "{note}"
+                    );
+                    replies_mended += 1;
+                    replies_held += 1;
+                    continue;
+                }
                 assert_eq!(fault(&headers), text(reply, "error"), "{note}");
                 let headers = headers.unwrap_or_default();
                 assert_eq!(headers.len() as i64, number(reply, "count"), "{note}");
@@ -311,9 +379,29 @@ fn a_computer_on_the_bitcoin_network_is_spoken_to_as_the_go_program_speaks() {
         let wrote = hears
             .recv_timeout(Duration::from_secs(10))
             .expect("the computer's account of what it heard");
-        assert_eq!(hex_lower(&masked(wrote)), text(case, "wrote"), "{note}");
+        // To a computer that greets twice the Go program sends two
+        // acknowledgements, one after the other: number 80 in `PARITY.md`.
+        // The Rust program sends one, on purpose, and everything else it
+        // sends is the same.
+        let mut go_wrote = text(case, "wrote").to_string();
+        if note == GREETED_TWICE {
+            let acknowledgement = hex_lower(&bitcoin_message("verack", &[]));
+            let twice = acknowledgement.repeat(2);
+            assert_eq!(
+                go_wrote.matches(&twice).count(),
+                1,
+                "{note}: the Go program's answer"
+            );
+            go_wrote = go_wrote.replacen(&twice, &acknowledgement, 1);
+            greetings_mended += 1;
+        }
+        assert_eq!(hex_lower(&masked(wrote)), go_wrote, "{note}");
     }
     assert_eq!(replies_held, 30);
+    assert_eq!(
+        (greetings_mended, replies_mended),
+        (1, REPLY_NOT_TAKEN.len())
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -633,12 +721,23 @@ impl BitcoinSources for Gated {
     }
 }
 
+/// The lookups in which one explorer gives a height too large for 64 bits,
+/// and the height the Rust program then says Bitcoin has reached: the other
+/// explorer's. The Go program takes the largest number there is (number 81
+/// in `PARITY.md`, mended in the Rust program on Nikola's word). Such a
+/// height is no answer here, also with a letter after its digits.
+const HEIGHT_NOT_TAKEN: [(&str, i64); 2] = [
+    ("a height too large for 64 bits", 812),
+    ("a height too large for 64 bits with a letter after it", 811),
+];
+
 #[test]
 fn a_header_is_taken_when_the_go_program_takes_it() {
     let answers = answers();
     let lookups = list(&answers, "lookups");
     assert_eq!(lookups.len(), 29);
     let easiest = number(&answers, "anchor_easiest_bits") as u32;
+    let mut mended = 0;
     for case in lookups {
         let note = text(case, "note");
         let sources = list(case, "sources").to_vec();
@@ -677,6 +776,24 @@ fn a_header_is_taken_when_the_go_program_takes_it() {
         );
         assert_eq!(header.is_some(), flag(case, "agreed"), "{note}");
         assert_eq!(header.unwrap_or_default(), text(case, "header"), "{note}");
-        assert_eq!(tip, number(case, "tip"), "{note}");
+        // Where an explorer gives a height too large for 64 bits, the Go
+        // program's answer is number 81 in `PARITY.md`: the largest number
+        // there is. The Rust program takes that explorer to have given no
+        // height, on purpose. Whether a header is taken, which, and when
+        // the matter is settled are the Go program's all the same.
+        let wanted_tip = match HEIGHT_NOT_TAKEN.iter().find(|(name, _)| *name == note) {
+            Some((_, of_the_other_explorer)) => {
+                assert_eq!(
+                    number(case, "tip"),
+                    i64::MAX,
+                    "{note}: the Go program's answer"
+                );
+                mended += 1;
+                *of_the_other_explorer
+            }
+            None => number(case, "tip"),
+        };
+        assert_eq!(tip, wanted_tip, "{note}");
     }
+    assert_eq!(mended, HEIGHT_NOT_TAKEN.len());
 }

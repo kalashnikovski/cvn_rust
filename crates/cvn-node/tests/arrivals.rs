@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use cvn_core::block::block_work;
+use cvn_core::block::{block_size_bytes, block_work};
 use cvn_core::chain::Verdict;
 use cvn_core::network::{PowAlgorithm, PowEra};
 use cvn_core::pow::RandomX;
@@ -49,7 +49,8 @@ use cvn_net::talk::{Announcement, BLOCK_BROADCAST};
 use cvn_net::wire::MessageKey;
 use cvn_node::arrivals::{Arrivals, Networking};
 use cvn_node::races::Races;
-use cvn_node::{Clock, Keeper, Others};
+use cvn_node::said::AskedBlockOutcome;
+use cvn_node::{Clock, Keeper, Others, Said};
 use cvn_store::StoredChain;
 use num_bigint::BigUint;
 use serde_json::Value;
@@ -197,6 +198,10 @@ impl Networking for Neighbourhood {
     fn note_announced_block_arrived(&self, hash: &str) -> Option<Duration> {
         self.relay
             .note_announced_block_arrived(hash, Instant::now())
+    }
+
+    fn forget_announced_block_arrived(&self, hash: &str) {
+        self.relay.forget_announced_block_arrived(hash);
     }
 
     fn keep_until_parent(
@@ -785,15 +790,36 @@ fn play(played: &mut Played, script: &Value, step: &Value) -> Got {
     }
 }
 
-/// Plays one script and compares every answer.
+/// The two steps at which the Rust program does not do as the Go program
+/// did, on purpose: the script and the number of the step. Every other
+/// answer of both scripts is compared as it was written.
+///
+/// A block that was asked for and kept for its parent gets a sentence
+/// saying how it ended when its wait is over. The Go program says nothing
+/// of it then (number 90 in `PARITY.md`, mended in the Rust program).
+const A_KEPT_BLOCK_SAYS_HOW_IT_ENDED: (&str, usize) = (
+    "a block that was asked for and kept for its parent says so",
+    2,
+);
+/// What an address sends while it is refused is not counted against it.
+/// The Go program counts it, so the points begin again while the address is
+/// shut out (number 94 in `PARITY.md`, mended in the Rust program).
+const A_REFUSED_ADDRESS_IS_NOT_COUNTED: (&str, usize) = (
+    "a transfer that is not sound in itself costs its sender two points, and ten points shut the sender out",
+    6,
+);
+
+/// Plays one script and compares every answer. It gives the number of
+/// steps played, and of those how many were mended steps.
 fn play_script(
     script: &Value,
     engine: &Arc<cvn_randomx::Verifier>,
     passes_on_when_stored: bool,
     compared: &mut Compared,
     unsaid: &mut BTreeMap<String, usize>,
-) -> usize {
+) -> (usize, usize) {
     let name = text(script, "name");
+    let mut mended = 0;
     let mut played = set_up(script, engine, passes_on_when_stored);
     let held = flag(script, "changing").then(|| played.begin_changing(script));
     let mut steps = 0;
@@ -832,12 +858,31 @@ fn play_script(
             got.good,
             texts(step, "good"),
         );
-        let go_faults: BTreeMap<String, i64> = step["faults"]
+        let mut go_faults: BTreeMap<String, i64> = step["faults"]
             .as_object()
             .expect("the points")
             .iter()
             .map(|(address, points)| (address.clone(), points.as_i64().expect("points")))
             .collect();
+        if (name, at + 1) == A_REFUSED_ADDRESS_IS_NOT_COUNTED {
+            // The Go program's answer at this step is number 94 in
+            // `PARITY.md`: the sender was refused at the step before, and
+            // the Go program gives it two points for the transfer it sends
+            // now. The Rust program counts nothing against an address
+            // while it is refused.
+            mended += 1;
+            assert_eq!(
+                go_faults,
+                BTreeMap::from([(from_of(step), 2)]),
+                "{name}: what the Go program counted at the mended step"
+            );
+            assert_eq!(
+                texts(step, "refused"),
+                vec![from_of(step)],
+                "{name}: the sender is refused at the mended step"
+            );
+            go_faults.clear();
+        }
         compared.check(what("points held against addresses"), got.faults, go_faults);
         compared.check(
             what("races counted, out of how many blocks"),
@@ -891,11 +936,34 @@ fn play_script(
         // The sentences. Some the Go program prints are not said by the Rust
         // node at all; they are counted by kind.
         let go_lines: Vec<String> = texts(step, "lines");
-        let go_keeper: Vec<String> = go_lines
+        let mut go_keeper: Vec<String> = go_lines
             .iter()
             .filter(|line| is_a_keeper_sentence(line))
             .cloned()
             .collect();
+        let mut keeper_lines = got.keeper_lines;
+        if (name, at + 1) == A_KEPT_BLOCK_SAYS_HOW_IT_ENDED {
+            // The Go program's answer at this step is number 90 in
+            // `PARITY.md`: it says how the block that arrives now ended,
+            // and nothing of the block that was kept for it and is placed
+            // on it. The Rust program says how that one ended too. Which
+            // of the two sentences comes first is a matter of two threads.
+            mended += 1;
+            let kept = &played.blocks["above2"];
+            go_keeper.push(marked(
+                &Said::AskedBlock {
+                    height: kept.height,
+                    after: Duration::ZERO,
+                    outcome: AskedBlockOutcome::Placed {
+                        bytes: block_size_bytes(played.keeper.network(), kept),
+                        took: Duration::ZERO,
+                    },
+                }
+                .to_string(),
+            ));
+            go_keeper.sort();
+            keeper_lines.sort();
+        }
         let go_standing: Vec<String> = go_lines
             .iter()
             .filter(|line| is_a_standing_sentence(line))
@@ -907,7 +975,7 @@ fn play_script(
         {
             *unsaid.entry(kind_of(line)).or_default() += 1;
         }
-        compared.check(what("what the owner was told"), got.keeper_lines, go_keeper);
+        compared.check(what("what the owner was told"), keeper_lines, go_keeper);
         compared.check(
             what("what the table of standing said"),
             got.standing_lines,
@@ -918,7 +986,12 @@ fn play_script(
         played.end_changing(held);
     }
     played.keeper.wait_for_background();
-    steps
+    (steps, mended)
+}
+
+/// The address a step's block or transfer came from.
+fn from_of(step: &Value) -> String {
+    text(step, "from").to_string()
 }
 
 #[test]
@@ -929,9 +1002,11 @@ fn a_block_or_a_transfer_from_another_node_is_dealt_with_as_the_go_program_does(
     let engine = Arc::new(cvn_randomx::Verifier::new(cvn_randomx::Settings::cvn()));
     let mut compared = Compared::default();
     let mut unsaid: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut steps, mut carries) = (0, 0);
+    let (mut steps, mut mended, mut carries) = (0, 0, 0);
     for script in scripts {
-        steps += play_script(script, &engine, true, &mut compared, &mut unsaid);
+        let played = play_script(script, &engine, true, &mut compared, &mut unsaid);
+        steps += played.0;
+        mended += played.1;
         for step in list(script, "steps") {
             carries += list(step, "carries").len();
         }
@@ -957,6 +1032,10 @@ fn a_block_or_a_transfer_from_another_node_is_dealt_with_as_the_go_program_does(
     );
     assert_eq!(scripts.len(), 36, "how many scripts were played");
     assert_eq!(steps, 91, "how many steps were played");
+    assert_eq!(
+        mended, 2,
+        "how many steps were met at which the Rust program is mended"
+    );
     assert_eq!(carries, 57, "how many answers of blockCarriesBadWork");
     assert_eq!(compared.count, 1547, "how many answers were compared");
 }

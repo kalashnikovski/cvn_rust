@@ -26,6 +26,7 @@ pub mod verifier;
 pub mod vm;
 
 pub use cache::{Cache, CacheError};
+pub use superscalar::Maker;
 pub use verifier::Verifier;
 pub use vm::Vm;
 

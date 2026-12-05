@@ -314,20 +314,32 @@ impl Uplinks {
 
     /// Notes the nodes another node named as ones to call. Only an address
     /// at the network's own port, written one way, and not this machine's
-    /// own. When 200 are noted no more are, and none is noted afresh.
+    /// own. When 200 are noted no more are, but one that is noted already
+    /// and is named again has its moment made fresh.
+    /// `lives_at_loopback` is as `listed_peer_address` takes it.
+    ///
+    /// Go: `runRelayUplink` passes over every entry once 200 are noted
+    /// (`len(relayCandidates) >= MaxPeerMapCapacity`), one that is noted
+    /// already too, so such a node stops being one to call ten minutes
+    /// after it was first named, however often it is named. That is
+    /// mended here: number 56 in `PARITY.md`.
     pub fn note_candidates(
         &self,
         listed: &[String],
         gossip_port: u16,
+        lives_at_loopback: bool,
         is_seed_host: impl Fn(&str) -> bool,
         now: Instant,
     ) {
         let mut tables = self.tables();
         for entry in listed {
-            let (peer, well_formed) = listed_peer_address(entry, gossip_port, &is_seed_host);
-            if !well_formed
-                || peer.starts_with("127.0.0.1")
-                || tables.candidates.len() >= MAX_PEER_MAP_CAPACITY
+            let (peer, well_formed) =
+                listed_peer_address(entry, gossip_port, lives_at_loopback, &is_seed_host);
+            if !well_formed || peer.starts_with("127.0.0.1") {
+                continue;
+            }
+            if tables.candidates.len() >= MAX_PEER_MAP_CAPACITY
+                && !tables.candidates.contains_key(&peer)
             {
                 continue;
             }
@@ -418,6 +430,18 @@ impl<N: Node> Mesh<N> {
         }
     }
 
+    /// Counts a malformed message against the far end of a connection this
+    /// node opened, as [`Mesh::flag_malformed`] counts one against whoever
+    /// opened a connection to this node. A seed, and a node the owner
+    /// named, are never refused for it: the table of addresses sees to
+    /// that. Nothing is counted when the address called had no host to
+    /// count against.
+    fn flag_malformed_far_end(&self, far_host: &str) {
+        if !far_host.is_empty() {
+            self.flag_malformed(far_host);
+        }
+    }
+
     /// The connection itself. It says whether the far end ever said it
     /// would push blocks, and whether it ever showed that it is a node of
     /// this network. If the reading of it ended by a fault in this
@@ -504,6 +528,12 @@ impl<N: Node> Mesh<N> {
                 };
                 held = frame.held;
                 if !self.key.verifies(&frame.payload, &frame.signature) {
+                    // Go: on a connection the node opened itself, a message
+                    // that is not signed ends the connection and costs its
+                    // sender nothing. Here it costs the point it costs on a
+                    // connection another node opened (number 55 in
+                    // `PARITY.md`).
+                    self.flag_malformed_far_end(&far_host);
                     break;
                 }
                 // Only now has the far end shown that it is a node of this
@@ -516,6 +546,14 @@ impl<N: Node> Mesh<N> {
                     break;
                 }
                 let message = trimmed(&frame.payload);
+                // Go: on a connection the node opened itself, an empty
+                // message uses one of the address's allowance of messages.
+                // Here it is passed over before the allowance is looked at,
+                // as on a connection another node opened (number 54 in
+                // `PARITY.md`).
+                if message.is_empty() {
+                    continue;
+                }
                 let allowance = if message.starts_with(TX_BROADCAST.as_bytes()) {
                     format!("transfers|{who}")
                 } else {
@@ -597,12 +635,19 @@ impl<N: Node> Mesh<N> {
                         self.uplinks.note_candidates(
                             listed,
                             self.net.gossip_port,
+                            self.lives_at_loopback(),
                             |host| self.is_seed_host(host),
                             Instant::now(),
                         );
                     }
                 } else if let Some(body) = body_of(message, BLOCK_BROADCAST) {
                     let Ok(block) = decode_block_from_peer(body, &self.network) else {
+                        // Go: a block that cannot be read counts for
+                        // nothing against its sender on a connection the
+                        // node opened itself. Here it costs the point it
+                        // costs on a connection another node opened
+                        // (number 55 in `PARITY.md`).
+                        self.flag_malformed_far_end(&far_host);
                         continue;
                     };
                     if !wire_block_passes_the_first_look(&self.network, &block) {
@@ -633,10 +678,15 @@ impl<N: Node> Mesh<N> {
                     }
                     let (node, from) = (self.node.clone(), who.clone());
                     std::thread::spawn(move || node.block_arrived(block, &from));
-                } else if let Some(body) = body_of(message, TX_BROADCAST)
-                    && let Ok(transfer) = decode_transfer_from_peer(body)
-                {
-                    self.queue_incoming_transfer(transfer, &who);
+                } else if let Some(body) = body_of(message, TX_BROADCAST) {
+                    match decode_transfer_from_peer(body) {
+                        Ok(transfer) => self.queue_incoming_transfer(transfer, &who),
+                        // Go: nothing is made of a transfer that cannot be
+                        // read on a connection the node opened itself. Here
+                        // it costs its sender a point, as on a connection
+                        // another node opened (number 55 in `PARITY.md`).
+                        Err(_) => self.flag_malformed_far_end(&far_host),
+                    }
                 }
             }
         }));

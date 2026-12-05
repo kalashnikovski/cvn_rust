@@ -90,6 +90,37 @@ fn network(max_block_bytes: i64, sweeps: bool) -> Network {
     network
 }
 
+/// The waiting transfers of a fill, as the Go tool made them up. With
+/// `at_one_moment` every one of them arrived at the same moment.
+fn candidates_of(fill: &Value, start: Instant, at_one_moment: bool) -> Vec<Candidate> {
+    list(fill, "waiting")
+        .iter()
+        .map(|made| Candidate {
+            tx: Transaction {
+                id: text(made, "id").to_string(),
+                ..Transaction::default()
+            },
+            fee: whole(made, "fee"),
+            spent: list(made, "spent")
+                .iter()
+                .map(|coin| SpentCoin {
+                    key: text(coin, "key").to_string(),
+                    coin: Coin {
+                        age: whole(coin, "age"),
+                        ..Coin::default()
+                    },
+                })
+                .collect(),
+            arrived: if at_one_moment {
+                start
+            } else {
+                start + Duration::from_secs(whole(made, "arrived") as u64)
+            },
+            size: whole(made, "size") as usize,
+        })
+        .collect()
+}
+
 #[test]
 fn a_miner_chooses_from_waiting_transfers_as_the_go_program_does() {
     let answers = answers();
@@ -97,56 +128,94 @@ fn a_miner_chooses_from_waiting_transfers_as_the_go_program_does() {
     let start = base();
     let mut differing = Vec::new();
     let mut chosen_in_all = 0;
+    // The fills at which the Rust program chooses otherwise than the Go
+    // program, on purpose: number 69 in `PARITY.md`, mended in the Rust
+    // program. With lanes off (a network that does not sweep) the Go
+    // program puts transfers that pay the same fee in the order of their
+    // identifiers, and the Rust program puts first the one that waited
+    // longest.
+    let (mut without_lanes, mut mended) = (0, 0);
+    let (mut chosen_where_mended, mut fees_where_mended) = (0, 0i64);
     for (number, fill) in fills.iter().enumerate() {
         // Only the size of a block is read from the network here: it is
         // what limits the transfers that pay.
         let network = network(whole(fill, "max_block_bytes"), true);
-        let candidates: Vec<Candidate> = list(fill, "waiting")
-            .iter()
-            .map(|made| Candidate {
-                tx: Transaction {
-                    id: text(made, "id").to_string(),
-                    ..Transaction::default()
-                },
-                fee: whole(made, "fee"),
-                spent: list(made, "spent")
-                    .iter()
-                    .map(|coin| SpentCoin {
-                        key: text(coin, "key").to_string(),
-                        coin: Coin {
-                            age: whole(coin, "age"),
-                            ..Coin::default()
-                        },
-                    })
-                    .collect(),
-                arrived: start + Duration::from_secs(whole(made, "arrived") as u64),
-                size: whole(made, "size") as usize,
-            })
-            .collect();
-        let (chosen, fee) = fill_block_from_candidates(
-            &network,
-            candidates,
-            whole(fill, "limit") as usize,
-            whole(fill, "budget_bytes"),
-            whole(fill, "next_height"),
-            flag(fill, "lanes"),
-            whole(fill, "free_lane_min_age"),
-        );
-        let chosen: Vec<String> = chosen.into_iter().map(|tx| tx.id).collect();
+        let lanes = flag(fill, "lanes");
+        let choose = |candidates: Vec<Candidate>| {
+            let (chosen, fee) = fill_block_from_candidates(
+                &network,
+                candidates,
+                whole(fill, "limit") as usize,
+                whole(fill, "budget_bytes"),
+                whole(fill, "next_height"),
+                lanes,
+                whole(fill, "free_lane_min_age"),
+            );
+            let chosen: Vec<String> = chosen.into_iter().map(|tx| tx.id).collect();
+            (chosen, fee)
+        };
         let go = (texts(fill, "chosen"), whole(fill, "fee"));
         chosen_in_all += go.0.len();
-        if (chosen.clone(), fee) != go {
-            differing.push(format!(
-                "fill {number}: Rust chose {} for {fee}, Go {} for {}; the first difference is at place {}",
-                chosen.len(),
-                go.0.len(),
-                go.1,
-                chosen
+        let mut check = |rust: &(Vec<String>, i64)| {
+            if *rust != go {
+                differing.push(format!(
+                    "fill {number}: Rust chose {} for {}, Go {} for {}; the first difference is at place {}",
+                    rust.0.len(),
+                    rust.1,
+                    go.0.len(),
+                    go.1,
+                    rust.0
+                        .iter()
+                        .zip(&go.0)
+                        .position(|(rust, go)| rust != go)
+                        .unwrap_or(rust.0.len().min(go.0.len()))
+                ));
+            }
+        };
+        let as_made = choose(candidates_of(fill, start, false));
+        if lanes {
+            check(&as_made);
+            continue;
+        }
+        without_lanes += 1;
+        // With lanes off the Go program never looks at when a transfer
+        // arrived (`fillBlockFromCandidates`: every transfer goes into the
+        // one list, which is put in order by fee and identifier). So its
+        // answer is also its answer for the same transfers all arriving at
+        // one moment, and for those the mend changes nothing: the whole of
+        // the Go program's answer is compared here.
+        check(&choose(candidates_of(fill, start, true)));
+        // As the transfers were made, with their own moments, the Rust
+        // program takes them highest fee first, then longest waiting
+        // first, then by identifier: what it chose is in that order.
+        let made = candidates_of(fill, start, false);
+        let place = |id: &String| {
+            let of = made
+                .iter()
+                .find(|candidate| candidate.tx.id == *id)
+                .expect("a transfer of the fill");
+            (std::cmp::Reverse(of.fee), of.arrived, of.tx.id.clone())
+        };
+        assert!(
+            as_made
+                .0
+                .windows(2)
+                .all(|two| place(&two[0]) < place(&two[1])),
+            "fill {number}: what was chosen is not in the order of fee, then arrival, then identifier: {:?}",
+            as_made.0
+        );
+        if as_made != go {
+            // Only where two transfers pay the same and arrived at
+            // different moments can the two programs differ.
+            assert!(
+                made.iter().any(|one| made
                     .iter()
-                    .zip(&go.0)
-                    .position(|(rust, go)| rust != go)
-                    .unwrap_or(chosen.len().min(go.0.len()))
-            ));
+                    .any(|other| one.fee == other.fee && one.arrived != other.arrived)),
+                "fill {number}: the Rust program chose otherwise than the Go program, and no two transfers that pay the same arrived at different moments"
+            );
+            mended += 1;
+            chosen_where_mended += as_made.0.len();
+            fees_where_mended += as_made.1;
         }
     }
     assert!(
@@ -158,6 +227,16 @@ fn a_miner_chooses_from_waiting_transfers_as_the_go_program_does() {
     );
     assert_eq!(fills.len(), 400, "how many fills were compared");
     assert_eq!(chosen_in_all, 3325, "how many transfers were chosen in all");
+    assert_eq!(without_lanes, 100, "how many fills have lanes off");
+    // These three figures were worked out apart from the Rust program: a
+    // small script put each fill's transfers in the mended order and
+    // filled a block from them. With the Go program's order the same
+    // script gives the Go program's answer at all hundred fills.
+    assert_eq!(
+        (mended, chosen_where_mended, fees_where_mended),
+        (46, 715, 165_149),
+        "at how many fills the Rust program chooses otherwise, and how many transfers and what fees it chose there"
+    );
 }
 
 /// Something a script can be played against.

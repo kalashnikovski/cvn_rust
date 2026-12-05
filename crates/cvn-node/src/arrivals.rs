@@ -15,13 +15,13 @@
 //! chain's to say (`Keeper::judge`), and which of two rivals wins is
 //! `cvn_core::block::sibling_wins`.
 
-use std::sync::{Arc, Weak};
+use std::cell::Cell;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use cvn_core::block::{block_size_bytes, sibling_wins};
 use cvn_core::chain::Verdict;
 use cvn_core::difficulty::is_heartbeat_height;
-use cvn_core::transfer::check_transfer_standalone;
 use cvn_core::wire::{Block, Transaction};
 use cvn_net::chain::Node;
 use cvn_net::mesh::Mesh;
@@ -33,6 +33,31 @@ use crate::said::{AskedBlockOutcome, Said};
 /// How often a block kept for its parent looks whether the parent has come.
 const PARENT_LOOKED_FOR_EVERY: Duration = Duration::from_millis(25);
 
+thread_local! {
+    /// Whether this thread is placing a block on the newest block at this
+    /// moment, and will itself ask for it to be passed on once it is
+    /// placed (see [`Arrivals::block_stored`]).
+    static PASSES_ON_WHAT_IT_PLACES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What came of placing a block that arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placing {
+    /// This arrival stored it: on the newest block, or in its place.
+    Placed,
+    /// It stands beside the newest block and lost to it by the rule of
+    /// rivals. It was dropped on purpose, and no other copy of it would
+    /// fare better.
+    LostToTheNewest,
+    /// It was not placed, and no copy of it can be placed before a pass
+    /// has run: a pass is changing the chain, or the block stands neither
+    /// on the newest block nor beside it and a pass was asked for. The
+    /// pass fetches whatever the block belongs to.
+    LeftToAPass,
+    /// It was not placed, for any other reason.
+    NotPlaced,
+}
+
 /// What placing a block asks of networking: the tables of blocks asked for
 /// and kept, the standing of addresses, and sending on.
 pub trait Networking: Send + Sync {
@@ -40,6 +65,11 @@ pub trait Networking: Send + Sync {
     /// after an announcement, how long ago it was first asked for (Go:
     /// `noteAnnouncedBlockArrived`).
     fn note_announced_block_arrived(&self, hash: &str) -> Option<Duration>;
+    /// Takes that note back, for a copy that could be neither placed nor
+    /// kept and is not left to a pass: a node that announces the block
+    /// from now on may be asked for it (see
+    /// `cvn_net::relay::Relay::forget_announced_block_arrived`).
+    fn forget_announced_block_arrived(&self, hash: &str);
     /// Whether a block that has overtaken its parent is kept until the
     /// parent is in place, and if so, the moment the wait runs out (see
     /// `cvn_net::relay::Relay::keep_until_parent`).
@@ -74,6 +104,12 @@ impl<N: Node> Networking for MeshSide<N> {
             .upgrade()?
             .relay
             .note_announced_block_arrived(hash, Instant::now())
+    }
+
+    fn forget_announced_block_arrived(&self, hash: &str) {
+        if let Some(mesh) = self.0.upgrade() {
+            mesh.relay.forget_announced_block_arrived(hash);
+        }
     }
 
     fn keep_until_parent(
@@ -197,6 +233,12 @@ impl Arrivals {
             // now. It is not kept, but it is not forgotten either: the
             // pass asks again as soon as it ends.
             keeper.requests.note_missed();
+            //
+            // It stays marked as arrived. Number 90 in `PARITY.md` (see
+            // `place_and_tell`) unmarks a copy that could not be placed,
+            // but no copy can be placed until the pass ends: unmarked,
+            // every address that announces the block meanwhile would be
+            // asked for a whole copy, each to be dropped here again.
             if let Some(after) = asked {
                 say(after, AskedBlockOutcome::LeftToThePass);
             }
@@ -205,24 +247,66 @@ impl Arrivals {
         // A block whose parent this node has asked another for, and which
         // has not come yet, is kept for a moment and placed once the
         // parent is here.
-        if self.place_after_its_parent(&block, from) {
+        if self.keep_for_its_parent(&block, from, asked) {
             if let Some(after) = asked {
                 say(after, AskedBlockOutcome::KeptForItsParent);
             }
             return;
         }
+        self.place_and_tell(&block, from, asked, false);
+    }
+
+    /// Places a block, or deals with it as one that fits nowhere, and for
+    /// a block that was asked for after an announcement (`asked` is how
+    /// long after) tells the owner how it ended.
+    fn place_and_tell(
+        self: &Arc<Self>,
+        block: &Block,
+        from: &str,
+        asked: Option<Duration>,
+        fits_nowhere: bool,
+    ) {
         let began = Instant::now();
-        self.place_wire_block(&block, from);
-        if let Some(after) = asked {
-            // How long it took is read before the block is measured, as
-            // the Go program reads it.
-            let took = (keeper.tip_id().1 == block.hash).then(|| began.elapsed());
-            let bytes = block_size_bytes(keeper.network(), &block);
-            let outcome = match took {
-                Some(took) => AskedBlockOutcome::Placed { bytes, took },
-                None => AskedBlockOutcome::NotPlaced { bytes },
-            };
-            say(after, outcome);
+        let placing = if fits_nowhere {
+            self.place_where_nothing_else_fits(block)
+        } else {
+            self.place_wire_block(block, from)
+        };
+        let Some(after) = asked else {
+            return;
+        };
+        // How long it took is read before the block is measured, as the Go
+        // program reads it.
+        //
+        // Go: "Checking and storing it took" is said whenever the newest
+        // block is this block afterwards, whoever placed it. That is
+        // mended here: it is said only when this arrival placed it (number
+        // 91 in `PARITY.md`).
+        let took = (placing == Placing::Placed).then(|| began.elapsed());
+        let bytes = block_size_bytes(self.keeper.network(), block);
+        let outcome = match took {
+            Some(took) => AskedBlockOutcome::Placed { bytes, took },
+            None => AskedBlockOutcome::NotPlaced { bytes },
+        };
+        self.keeper.say(Said::AskedBlock {
+            height: block.height,
+            after,
+            outcome,
+        });
+        // Go: the block was marked as arrived before it was known whether
+        // it could be placed, and stays marked, so nobody else is asked
+        // for it. That is mended here: a copy that could be neither placed
+        // nor kept is unmarked, so that another node may be asked for the
+        // block (number 90 in `PARITY.md`). Not one that lost to the
+        // newest block by the rule of rivals, nor one the chain holds by
+        // now: no other copy would do more. And not one left to a pass,
+        // because a pass is changing the chain or because this node is
+        // behind or on another branch: no copy can be placed until a pass
+        // has run, and the pass fetches the block. Unmarked, it would be
+        // asked of every address that announces it meanwhile, a whole copy
+        // each time, and each copy dropped again.
+        if placing == Placing::NotPlaced && self.keeper.hash_at(block.height) != block.hash {
+            self.neighbours.forget_announced_block_arrived(&block.hash);
         }
     }
 
@@ -235,15 +319,51 @@ impl Arrivals {
     /// parent is in place, or until the wait for the parent has run out,
     /// and is then placed in the ordinary way.
     pub fn place_after_its_parent(self: &Arc<Self>, block: &Block, from: &str) -> bool {
+        self.keep_for_its_parent(block, from, None)
+    }
+
+    /// [`Arrivals::place_after_its_parent`] for a block that may have been
+    /// asked for after an announcement: `asked` is how long after it came.
+    fn keep_for_its_parent(
+        self: &Arc<Self>,
+        block: &Block,
+        from: &str,
+        asked: Option<Duration>,
+    ) -> bool {
         // The wait is for the parent to be held, not for it to be the
         // newest block. A rival of the newest block has a parent that is
         // held and is not the newest.
+        //
+        // Go: `parentIsHeld` takes the parent for held when the chain is
+        // at or above the block's height, on whatever branch. That is
+        // mended here: the parent is held when the block the chain holds
+        // at the height below is the one this block names as its parent
+        // (number 92 in `PARITY.md`). That block is read once for each
+        // newest block, not at every look.
         let parent_is_held = {
             let keeper = Arc::clone(&self.keeper);
             let (parent, height) = (block.prev_hash.clone(), block.height);
+            let found: Mutex<Option<((i64, String), bool)>> = Mutex::new(None);
             move || {
-                let (tip_height, tip_hash) = keeper.tip_id();
-                tip_hash == parent || tip_height >= height
+                let tip = keeper.tip_id();
+                if tip.1 == parent {
+                    return true;
+                }
+                let below = height.wrapping_sub(1);
+                if tip.0 < below {
+                    return false;
+                }
+                let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some((newest, held)) = &*found
+                    && *newest == tip
+                {
+                    return *held;
+                }
+                let held = keeper
+                    .block_at(below)
+                    .is_some_and(|held| held.hash == parent);
+                *found = Some((tip, held));
+                held
             }
         };
         let Some(until) = self
@@ -258,34 +378,56 @@ impl Arrivals {
                 std::thread::sleep(PARENT_LOOKED_FOR_EVERY);
             }
             arrivals.neighbours.done_keeping(&block.prev_hash);
-            arrivals.place_wire_block(&block, &from);
+            // Go: the block is now placed in the ordinary way, also when
+            // its parent never came and the chain has gone another way,
+            // and if it was asked for nothing is said of how it ended.
+            // That is mended here: a block whose parent is not held is
+            // dealt with as a block that fits nowhere (number 92 in
+            // `PARITY.md`), and the owner is told how a block that was
+            // asked for ended, placed or not (number 90).
+            let fits_nowhere = !parent_is_held();
+            arrivals.place_and_tell(&block, &from, asked, fits_nowhere);
         });
         true
+    }
+
+    /// Checks a block that stands on the newest block and stores it, as
+    /// [`Keeper::place_on_tip_seen`] does. While it does, this thread is
+    /// marked as one that passes on what it places.
+    fn place_on_tip(&self, block: &Block) -> (bool, Verdict, bool) {
+        PASSES_ON_WHAT_IT_PLACES.with(|marked| marked.set(true));
+        let came_of_it = self.keeper.place_on_tip_seen(block);
+        PASSES_ON_WHAT_IT_PLACES.with(|marked| marked.set(false));
+        came_of_it
     }
 
     /// Puts a block that arrived from another node where it belongs: on
     /// top of the chain, beside the newest block as its rival, or nowhere,
     /// in which case the node compares chains with others (Go:
-    /// `placeWireBlock`).
-    pub fn place_wire_block(self: &Arc<Self>, block: &Block, from: &str) {
+    /// `placeWireBlock`). It says what came of it.
+    pub fn place_wire_block(self: &Arc<Self>, block: &Block, from: &str) -> Placing {
         let keeper = &self.keeper;
         if keeper.is_changing() {
             keeper.requests.note_missed();
-            return;
+            return Placing::LeftToAPass;
         }
         let tip = keeper.tip_while_still();
         if block.height == tip.height.wrapping_add(1) {
             if block.prev_hash != tip.hash {
                 keeper.request_pass_for_block();
-                return;
+                return Placing::LeftToAPass;
             }
-            let (placed, verdict) = keeper.place_on_tip_judged(block);
+            let (placed, verdict, newest_changed) = self.place_on_tip(block);
             self.neighbours
                 .hold_sender_to_block(from, block.height, placed, verdict);
             if placed {
                 self.pass_on(block);
+                return Placing::Placed;
             }
-            return;
+            if newest_changed {
+                self.newest_block_changed_meanwhile(block);
+            }
+            return self.not_placed_on_tip(verdict, newest_changed);
         }
         if block.height == tip.height && block.hash != tip.hash && block.prev_hash == tip.prev_hash
         {
@@ -298,13 +440,14 @@ impl Arrivals {
             // rival and the height is counted as a race.
             if sibling_wins(&tip, block) {
                 self.note_race(block.height, tip.height, &tip.hash, &block.hash);
-                return;
+                return Placing::LostToTheNewest;
             }
-            let Some((adopted, verdict)) = self.take_the_place_of(&tip, block) else {
+            let Some((adopted, verdict, newest_changed)) = self.take_the_place_of(&tip, block)
+            else {
                 // A pass began changing the chain since the check above.
                 // The newest block is the pass's to change now.
                 keeper.requests.note_missed();
-                return;
+                return Placing::LeftToAPass;
             };
             self.neighbours
                 .hold_sender_to_block(from, block.height, adopted, verdict);
@@ -315,25 +458,63 @@ impl Arrivals {
                     adopted: block.hash.clone(),
                     local: tip.hash.clone(),
                 });
+                return Placing::Placed;
             }
-            return;
+            if newest_changed {
+                self.newest_block_changed_meanwhile(block);
+            }
+            return Placing::NotPlaced;
         }
-        self.process_incoming_network_block(block);
+        self.place_where_nothing_else_fits(block)
+    }
+
+    /// What is to be said of a block that stood one above the newest block
+    /// and was not placed on it. A block that was not judged, with the
+    /// newest block unchanged, was either dated ahead of the clock or
+    /// turned away because a pass had begun changing the chain since the
+    /// look before; the second is left to that pass. (A pass that began
+    /// and ended in between is not seen here, and the block is then
+    /// counted as not placed, which only lets another node be asked.)
+    fn not_placed_on_tip(&self, verdict: Verdict, newest_changed: bool) -> Placing {
+        if verdict == Verdict::NotJudged && !newest_changed && self.keeper.is_changing() {
+            Placing::LeftToAPass
+        } else {
+            Placing::NotPlaced
+        }
+    }
+
+    /// A block could not be placed because the newest block changed
+    /// between the placing's look at it and the check with the chain held
+    /// still.
+    ///
+    /// Go: such a block is dropped: not judged, not noted as missed, and
+    /// no pass is asked for. That is mended here: a pass is asked for, as
+    /// it is for a block one above the newest that names another parent,
+    /// so that the block is fetched again (number 89 in `PARITY.md`). If a
+    /// pass is running the request notes the block as missed instead. And
+    /// nothing is asked if the chain holds this very block by now: another
+    /// copy of it was placed in between.
+    fn newest_block_changed_meanwhile(&self, block: &Block) {
+        if self.keeper.hash_at(block.height) != block.hash {
+            self.keeper.request_pass_for_block();
+        }
     }
 
     /// Checks a rival that beats the newest block and stores it in the
     /// newest block's place, with the chain held still. It says whether
     /// the rival was stored and what the check of it found; nothing at all
     /// if a pass has begun changing the chain. A rival is left alone, and
-    /// not judged, if the newest block is no longer the one it beat.
-    fn take_the_place_of(&self, tip: &Block, rival: &Block) -> Option<(bool, Verdict)> {
+    /// not judged, if the newest block is no longer the one it beat: the
+    /// last of the three answers says so.
+    fn take_the_place_of(&self, tip: &Block, rival: &Block) -> Option<(bool, Verdict, bool)> {
         let keeper = &self.keeper;
         let _still = keeper.hold_still();
         if keeper.is_changing() {
             return None;
         }
         let (mut adopted, mut verdict) = (false, Verdict::NotJudged);
-        if keeper.tip().hash == tip.hash {
+        let newest_changed = keeper.tip().hash != tip.hash;
+        if !newest_changed {
             verdict = keeper.judge(rival);
             if verdict == Verdict::Sound {
                 adopted = keeper.store(rival);
@@ -353,14 +534,21 @@ impl Arrivals {
                 keeper.say_block_trouble(rival);
             }
         }
-        Some((adopted, verdict))
+        Some((adopted, verdict, newest_changed))
     }
 
     /// What is left for a block that neither stands on the newest block
     /// nor beside it on the same parent (Go: `ProcessIncomingNetworkBlock`).
-    pub fn process_incoming_network_block(self: &Arc<Self>, block: &Block) {
+    /// It says whether it placed the block.
+    pub fn process_incoming_network_block(self: &Arc<Self>, block: &Block) -> bool {
+        self.place_where_nothing_else_fits(block) == Placing::Placed
+    }
+
+    /// [`Arrivals::process_incoming_network_block`], which says what came
+    /// of the block and not only whether it was placed.
+    fn place_where_nothing_else_fits(self: &Arc<Self>, block: &Block) -> Placing {
         if block.height <= 0 {
-            return; // the first block is never taken from the network
+            return Placing::NotPlaced; // the first block is never taken from the network
         }
         let keeper = &self.keeper;
         // The Go program waits here for the chain to stand still, before
@@ -369,7 +557,13 @@ impl Arrivals {
         if keeper.is_changing() {
             // A pass is comparing chains; it will fetch whatever this
             // block belongs to.
-            return;
+            //
+            // Go: the block is dropped here without being noted as missed,
+            // where the placing before it notes it. That is mended here:
+            // it is noted as missed, so that the pass asks again as soon
+            // as it ends (number 88 in `PARITY.md`).
+            keeper.requests.note_missed();
+            return Placing::LeftToAPass;
         }
         let tip = keeper.tip_while_still();
         // A different block at this node's own height that does not share
@@ -379,10 +573,10 @@ impl Arrivals {
         // touched here.
         if block.height == tip.height && block.hash != tip.hash {
             keeper.request_pass_for_block();
-            return;
+            return Placing::LeftToAPass;
         }
-        if block.height < tip.height {
-            return;
+        if block.height <= tip.height {
+            return Placing::NotPlaced;
         }
         // A block that does not attach to the newest block cannot be
         // checked in full here: its difficulty depends on a parent this
@@ -391,15 +585,18 @@ impl Arrivals {
         // pass compares chains.
         if block.height > tip.height.wrapping_add(1) {
             keeper.request_pass_for_block();
-            return;
+            return Placing::LeftToAPass;
         }
-        if block.height == tip.height.wrapping_add(1) && block.prev_hash != tip.hash {
+        if block.prev_hash != tip.hash {
             keeper.request_pass_for_block();
-            return;
+            return Placing::LeftToAPass;
         }
-        if block.height == tip.height.wrapping_add(1) && keeper.place_on_tip(block) {
+        let (placed, verdict, newest_changed) = self.place_on_tip(block);
+        if placed {
             self.pass_on(block);
+            return Placing::Placed;
         }
+        self.not_placed_on_tip(verdict, newest_changed)
     }
 
     /// A transfer came from another node. Only one that passes the full
@@ -407,14 +604,17 @@ impl Arrivals {
     /// again; and the sender of one that is refused is held to it (Go: the
     /// checker of `queueIncomingTransfer`).
     pub fn transfer_arrived(&self, transfer: Transaction, from: &str) {
-        match self.keeper.admit_transfer(transfer.clone()) {
+        match self.keeper.admit_transfer_judged(transfer.clone()) {
             Ok(()) => self.neighbours.broadcast_transfer(&transfer),
-            Err(refusal) => {
-                let network = self.keeper.network();
+            Err(refused) => {
+                // Go: `holdSenderToTransfer` makes the check of the
+                // transfer itself a second time, to decide whether its
+                // sender is at fault. That is mended here: the answer of
+                // the check made at the door is used (number 93 in
+                // `PARITY.md`).
+                let sound_in_itself = refused.sound_in_itself;
                 self.neighbours
-                    .hold_sender_to_transfer(from, &refusal.to_string(), &|| {
-                        check_transfer_standalone(network, &transfer).is_ok()
-                    });
+                    .hold_sender_to_transfer(from, &refused.why.to_string(), &|| sound_in_itself);
             }
         }
     }
@@ -427,9 +627,17 @@ impl Arrivals {
     /// and waits for nothing: the sending is done on a thread of its own.
     ///
     /// So a rival that takes the newest block's place is passed on by
-    /// this, and a block placed on the newest block is asked to be passed
-    /// on twice, of which networking does one.
+    /// this.
+    ///
+    /// Go: a block placed on the newest block is asked to be passed on
+    /// twice, once here and once by the placing, of which networking does
+    /// one. That is mended here: a block this very thread is placing is
+    /// left to the placing, which asks once when the block is placed
+    /// (number 87 in `PARITY.md`).
     pub fn block_stored(&self, block: &Block) {
+        if PASSES_ON_WHAT_IT_PLACES.with(Cell::get) {
+            return;
+        }
         if !self.keeper.is_changing() && !block.transactions.is_empty() {
             self.pass_on(block);
         }

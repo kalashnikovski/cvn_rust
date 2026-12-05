@@ -20,18 +20,20 @@ use cvn_core::amount::Amount;
 use cvn_core::block::transaction_size_bytes;
 use cvn_core::economics::BLOCK_REWARD_RESERVE_BYTES;
 use cvn_core::json::GoList;
+use cvn_core::network::Network;
 use cvn_core::records::height_key;
 use cvn_core::transfer::{TransferError, coin_key};
-use cvn_core::wire::{Block, Input, Output, Transaction};
+use cvn_core::wire::{Block, Input, Output, Transaction, decode_transfer_from_peer};
 use cvn_node::waiting::{
-    CoinView, FREE_LANE_MIN_AGE_BLOCKS, Lookup, NotAdmitted, SELECTION_LIFE, WAITING_FREE_SHARE,
-    WAITING_MAX_AGE, WAITING_MAX_TRANSACTIONS, Waiting,
+    Candidate, CoinView, FREE_LANE_MIN_AGE_BLOCKS, Lookup, NotAdmitted, Refused, SELECTION_LIFE,
+    WAITING_FREE_SHARE, WAITING_MAX_AGE, WAITING_MAX_TRANSACTIONS, Waiting,
+    fill_block_from_candidates,
 };
 use cvn_store::Table;
 
 use common::{
     TestChain, TestKey, cvn, generate_key_pair, signed, signed_test_transfer, start_test_chain,
-    test_address,
+    start_test_chain_with, test_address,
 };
 use node::start_test_node;
 
@@ -50,7 +52,12 @@ struct Beside {
 }
 
 fn beside(coins: usize, max: usize) -> Beside {
-    let mut chain = start_test_chain("devnet");
+    beside_on(coins, max, |_| {})
+}
+
+/// The same, on a development network that `prepare` has changed.
+fn beside_on(coins: usize, max: usize, prepare: impl FnOnce(&mut Network)) -> Beside {
+    let mut chain = start_test_chain_with("devnet", prepare);
     let mut timestamp = chain.network().genesis_timestamp + 100;
     let (mut keys, mut made) = (Vec::new(), Vec::new());
     for _ in 0..coins {
@@ -711,4 +718,530 @@ fn the_five_seconds_of_a_choice_begin_once_it_has_been_made() {
     clock.set(start + Duration::from_secs(3) + SELECTION_LIFE + NANOSECOND);
     choose();
     assert_eq!(made.get(), 2, "a nanosecond more");
+}
+
+// ---------------------------------------------------------------------------
+// Mended in the Rust program
+// ---------------------------------------------------------------------------
+//
+// The tests below are not worked out from the Go code. Each holds a place
+// where the Rust program does otherwise than the Go program, on purpose,
+// and names the number the Go program's way has in `PARITY.md`.
+
+impl Beside {
+    /// One more block on the chain, which pays somebody else.
+    fn one_more_block(&mut self) {
+        let timestamp = self.chain.tip().timestamp + 45;
+        self.chain
+            .extend_test_chain(timestamp, &test_address("miner"), &[]);
+    }
+}
+
+/// Number 67. A table of five keeps one place for a transfer without a fee
+/// that spends settled coins. It holds four paying transfers and one
+/// without a fee, whose coin was made in block 6: for block 8 that coin is
+/// two blocks old, and three are asked, so the transfer was let in as one
+/// that spends young coins. A paying transfer that offers less than every
+/// paying one then arrives.
+///
+/// While the next block is still block 8 the coin is young, and the
+/// transfer without a fee makes way for anything with a claim, in both
+/// programs. Once block 8 is stored the coin is three blocks old for block
+/// 9. The Go program still goes by what it decided when the transfer
+/// arrived, and has it make way. The Rust program asks afresh: the transfer
+/// now holds the one place kept for such, keeps it, and the newcomer, which
+/// pays less than the cheapest paying transfer, finds the table full.
+#[test]
+fn a_transfer_whose_coins_have_settled_while_it_waited_no_longer_makes_way_first() {
+    let set_up = || {
+        let table = beside(7, 5);
+        let without_fee = table.taken(table.spend(5, 0));
+        for n in 0..4 {
+            table.taken(table.spend(n, cvn("1") * (n as i64 + 1)));
+        }
+        assert_eq!(table.chain.tip().height, 7, "set-up");
+        assert_eq!(
+            table
+                .waiting
+                .remembered()
+                .into_iter()
+                .find(|(id, _, _)| *id == without_fee),
+            Some((without_fee.clone(), 0, false)),
+            "set-up: the coin is young when the transfer arrives"
+        );
+        (table, without_fee)
+    };
+
+    // The next block is still block 8: the coin is young.
+    let (table, without_fee) = set_up();
+    let newcomer = table.spend(4, cvn("0.5"));
+    assert_eq!(table.admit(newcomer.clone()), Ok(()));
+    assert!(!table.waiting.holds(&without_fee));
+    assert!(table.waiting.holds(&newcomer.id));
+
+    // Block 8 is stored: for block 9 the coin is settled.
+    let (mut table, without_fee) = set_up();
+    table.one_more_block();
+    assert_eq!(table.chain.tip().height, 8, "set-up");
+    let newcomer = table.spend(4, cvn("0.5"));
+    assert_eq!(table.admit(newcomer.clone()), Err(NotAdmitted::Full));
+    assert!(
+        table.waiting.holds(&without_fee),
+        "the transfer made way though its coin has settled"
+    );
+    assert!(!table.waiting.holds(&newcomer.id));
+    assert_eq!(table.waiting.len(), 5);
+    // What was found is remembered.
+    assert_eq!(
+        table
+            .waiting
+            .remembered()
+            .into_iter()
+            .find(|(id, _, _)| *id == without_fee),
+        Some((without_fee.clone(), 0, true))
+    );
+    // One that pays more than the cheapest paying transfer still gets a
+    // place, and it is the cheapest paying one that makes way.
+    let dearer = table.spend(4, cvn("1") + 1);
+    assert_eq!(table.admit(dearer.clone()), Ok(()));
+    assert!(table.waiting.holds(&without_fee) && table.waiting.holds(&dearer.id));
+    let lowest_fee = table
+        .waiting
+        .remembered()
+        .into_iter()
+        .map(|(_, fee, _)| fee)
+        .filter(|fee| *fee > 0)
+        .min();
+    assert_eq!(lowest_fee, Some(cvn("1") + 1));
+}
+
+/// Number 67 again: the question is asked afresh only of a transfer that
+/// pays no fee. A coin that has gone meanwhile is not old enough, so its
+/// transfer still makes way first.
+#[test]
+fn a_transfer_whose_coin_has_gone_while_it_waited_still_makes_way_first() {
+    let mut table = beside(7, 5);
+    let without_fee = table.taken(table.spend(5, 0));
+    for n in 0..4 {
+        table.taken(table.spend(n, cvn("1") * (n as i64 + 1)));
+    }
+    // Block 8 carries another transfer of the same coin.
+    let rival = signed_test_transfer(
+        table.chain.network(),
+        &table.keys[5],
+        &table.coins[5],
+        cvn("49"),
+    );
+    let timestamp = table.chain.tip().timestamp + 45;
+    table
+        .chain
+        .extend_test_chain(timestamp, &test_address("miner"), &[rival]);
+    let newcomer = table.spend(4, cvn("0.5"));
+    assert_eq!(table.admit(newcomer.clone()), Ok(()));
+    assert!(!table.waiting.holds(&without_fee));
+    assert!(table.waiting.holds(&newcomer.id));
+}
+
+/// Number 67 once more: a full table asks afresh about a waiting transfer
+/// at most once for a height, not at every arrival. By hand: the free lane
+/// is made so long (20 blocks) that no coin settles within this test, so the
+/// transfer without a fee, whose coin was made in the newest block, stays
+/// young throughout. It waits beside four paying transfers in a table of
+/// five. Newcomers that pay nothing and spend young coins have no claim, so
+/// each finds the table full and nothing makes way. The coin of the waiting
+/// transfer is looked at only when the question is asked afresh:
+/// - it arrived for block 10, so for block 10 it was asked already: two
+///   arrivals at that height ask nothing about it;
+/// - at block 11 the first arrival asks about it once and the second does
+///   not;
+/// - at block 12 the same again, so two in all.
+#[test]
+fn a_full_table_asks_afresh_about_a_waiting_transfer_once_for_a_height() {
+    let mut table = beside(9, 5);
+    table.waiting.set_free_lane_min_age(20);
+    assert_eq!(table.chain.tip().height, 9, "set-up");
+    let without_fee = table.taken(table.spend(8, 0));
+    for n in 0..4 {
+        table.taken(table.spend(n, cvn("1") * (n as i64 + 1)));
+    }
+    let its_coin = coin_key(&table.coins[8], 0);
+    let asked_about_it = Cell::new(0);
+    let newcomer = table.spend(4, 0);
+    let arrive = |table: &Beside| {
+        let lookup = |key: &str| {
+            if key == its_coin {
+                asked_about_it.set(asked_about_it.get() + 1);
+            }
+            table.chain.chain.coin(key).cloned()
+        };
+        let answer = table.waiting.admit(
+            table.chain.network(),
+            newcomer.clone(),
+            table.chain.tip().height + 1,
+            &lookup,
+            table.now,
+        );
+        assert_eq!(answer, Err(NotAdmitted::Full));
+        assert!(table.waiting.holds(&without_fee), "it made way");
+    };
+
+    // For block 10 it was asked when it arrived.
+    arrive(&table);
+    arrive(&table);
+    assert_eq!(asked_about_it.get(), 0, "two arrivals for block 10");
+    table.one_more_block();
+    arrive(&table);
+    assert_eq!(asked_about_it.get(), 1, "the first arrival for block 11");
+    arrive(&table);
+    assert_eq!(asked_about_it.get(), 1, "the second arrival for block 11");
+    table.one_more_block();
+    arrive(&table);
+    arrive(&table);
+    assert_eq!(asked_about_it.get(), 2, "two arrivals for block 12");
+}
+
+/// Number 68. The Go program hands the check of a new transfer a list of
+/// the coins that waiting transfers are about to spend, without those of
+/// any waiting transfer that shares a coin with the new one. The Rust
+/// program hands it no list. This holds what must be the same either way:
+/// a transfer that spends a coin a waiting transfer spends is told apart
+/// by its fee and never refused as spending a coin that is "already being
+/// spent", whatever else waits, and a transfer of other coins is let in.
+/// (It passes with the list and without it: the list could refuse
+/// nothing.)
+#[test]
+fn nothing_that_waits_refuses_a_new_transfer_as_spending_a_coin_already_being_spent() {
+    let table = beside(6, 5000);
+    let waiting_one = table.taken(table.spend(0, cvn("1")));
+    table.taken(table.spend(1, cvn("2")));
+    table.taken(table.spend(2, 0));
+    for fee in [0, 1, cvn("1") - 1] {
+        assert_eq!(
+            table.admit(table.spend(0, fee)),
+            Err(NotAdmitted::PaysNoMoreThanTheOneWaiting {
+                waiting_fee_units: cvn("1")
+            }),
+            "paying {fee} units"
+        );
+    }
+    assert_eq!(table.waiting.len(), 3);
+    let dearer = table.spend(0, cvn("1") + 1);
+    assert_eq!(table.admit(dearer.clone()), Ok(()));
+    assert!(!table.waiting.holds(&waiting_one) && table.waiting.holds(&dearer.id));
+    // The coins of the others are still about to be spent, and a transfer
+    // of yet another coin is let in beside them.
+    assert_eq!(table.admit(table.spend(3, 0)), Ok(()));
+    assert_eq!(table.waiting.len(), 4);
+    let mut pending: Vec<String> = table.waiting.pending_spends().into_iter().collect();
+    pending.sort();
+    let mut want: Vec<String> = (0..4).map(|n| coin_key(&table.coins[n], 0)).collect();
+    want.sort();
+    assert_eq!(pending, want);
+}
+
+/// A waiting transfer that is nothing but its name, its fee and when it
+/// arrived, so many seconds after `start`.
+fn made_up(id: &str, fee: i64, start: Instant, arrived_after: u64) -> Candidate {
+    Candidate {
+        tx: Transaction {
+            id: id.to_string(),
+            ..Transaction::default()
+        },
+        fee,
+        spent: Vec::new(),
+        arrived: start + Duration::from_secs(arrived_after),
+        size: 100,
+    }
+}
+
+/// Number 69. Without lanes (a network that does not sweep) every waiting
+/// transfer stands in one list, highest fee first. Of those that pay the
+/// same the Go program takes the lowest identifier first; the Rust program
+/// takes the one that waited longest, and goes by the identifier only
+/// between two that arrived at the same moment. That holds for those that
+/// pay nothing too.
+///
+/// Seven wait. "e" pays 9. "a", "b", "c" and "d" pay 5 and arrived after
+/// 30, 20, 10 and 10 seconds. "f" and "g" pay nothing and arrived after 5
+/// seconds and 1. So: "e"; then "c" and "d" (the same moment, so by
+/// identifier), "b", "a"; then "g", "f".
+#[test]
+fn without_lanes_of_those_that_pay_the_same_the_one_that_waited_longest_goes_first() {
+    let network = common::network("devnet");
+    let start = Instant::now() + Duration::from_secs(48 * 3600);
+    let waiting = || {
+        vec![
+            made_up("a", 5, start, 30),
+            made_up("b", 5, start, 20),
+            made_up("c", 5, start, 10),
+            made_up("d", 5, start, 10),
+            made_up("e", 9, start, 40),
+            made_up("f", 0, start, 5),
+            made_up("g", 0, start, 1),
+        ]
+    };
+    let chosen = |limit: usize, lanes: bool| -> Vec<String> {
+        fill_block_from_candidates(&network, waiting(), limit, 0, 100, lanes, 3)
+            .0
+            .into_iter()
+            .map(|tx| tx.id)
+            .collect()
+    };
+    // The Go program's answer here is e, a, b, c, d, f, g.
+    assert_eq!(chosen(10, false), ["e", "c", "d", "b", "a", "g", "f"]);
+    // With room for three, the two that arrived first of those that pay 5
+    // are the ones that get in.
+    assert_eq!(chosen(3, false), ["e", "c", "d"]);
+    // With lanes the paid lane is as in the Go program, by identifier, and
+    // those that pay nothing go longest waiting first, as they always did.
+    assert_eq!(chosen(10, true), ["e", "a", "b", "c", "d", "g", "f"]);
+}
+
+/// Number 93. A transfer that is not taken comes back with the answer of
+/// the check of the transfer itself, which was made once, at the door: not
+/// sound in itself, or sound and refused for something else. The Go
+/// program makes that check a second time when it holds the sender to the
+/// transfer.
+#[test]
+fn a_transfer_that_is_not_taken_comes_back_with_whether_it_was_sound_in_itself() {
+    let table = beside(4, 5000);
+    let judged = |tx: Transaction| {
+        let lookup = |key: &str| table.chain.chain.coin(key).cloned();
+        table.waiting.admit_judged(
+            table.chain.network(),
+            tx,
+            table.chain.tip().height + 1,
+            &lookup,
+            table.now,
+        )
+    };
+    // Sound, and taken.
+    let held = table.spend(0, cvn("1"));
+    assert_eq!(judged(held.clone()), Ok(()));
+    // Sound, and held already.
+    assert_eq!(
+        judged(held.clone()),
+        Err(Refused {
+            why: NotAdmitted::AlreadyKnown,
+            sound_in_itself: true
+        })
+    );
+    // Sound, and of a coin that is not there.
+    let of_no_coin = signed_test_transfer(
+        table.chain.network(),
+        &table.keys[1],
+        "TX_no_such_transaction",
+        cvn("49"),
+    );
+    let refused = judged(of_no_coin).unwrap_err();
+    assert!(refused.sound_in_itself);
+    assert_eq!(
+        refused.why,
+        NotAdmitted::Transfer(TransferError::NoSuchCoin(coin_key(
+            "TX_no_such_transaction",
+            0
+        )))
+    );
+    // Not sound in itself: the amount was changed after it was signed.
+    let mut spoilt = table.spend(1, cvn("1"));
+    spoilt.outputs.as_mut_slice()[0].amount = Amount::from_units(cvn("48"));
+    assert_eq!(
+        judged(spoilt.clone()),
+        Err(Refused {
+            why: NotAdmitted::Transfer(TransferError::IdMismatch),
+            sound_in_itself: false
+        })
+    );
+    // And one with nothing in it.
+    assert_eq!(
+        judged(Transaction::default()),
+        Err(Refused {
+            why: NotAdmitted::Transfer(TransferError::NoInputs),
+            sound_in_itself: false
+        })
+    );
+    // The plain door says the same words and leaves the answer out.
+    let lookup = |key: &str| table.chain.chain.coin(key).cloned();
+    assert_eq!(
+        table.waiting.admit(
+            table.chain.network(),
+            spoilt,
+            table.chain.tip().height + 1,
+            &lookup,
+            table.now
+        ),
+        Err(NotAdmitted::Transfer(TransferError::IdMismatch))
+    );
+
+    // A node hands the same answer on.
+    let mut mined = start_test_node("devnet");
+    let key = generate_key_pair();
+    let timestamp = mined.network().genesis_timestamp + 145;
+    let coin = mined
+        .extend_test_chain(timestamp, &key.address, &[])
+        .transactions[0]
+        .id
+        .clone();
+    let keeper = &mined.node.keeper;
+    let sound = signed_test_transfer(mined.network(), &key, &coin, cvn("49"));
+    assert_eq!(keeper.admit_transfer_judged(sound.clone()), Ok(()));
+    assert_eq!(
+        keeper.admit_transfer_judged(sound),
+        Err(Refused {
+            why: NotAdmitted::AlreadyKnown,
+            sound_in_itself: true
+        })
+    );
+    assert_eq!(
+        keeper.admit_transfer_judged(Transaction::default()),
+        Err(Refused {
+            why: NotAdmitted::Transfer(TransferError::NoInputs),
+            sound_in_itself: false
+        })
+    );
+}
+
+/// A transfer as it is read from a message in which its size is written as
+/// `size` and not as the `0` a node writes.
+fn with_its_size_written(tx: &Transaction, size: &str) -> Transaction {
+    let written = tx.to_json();
+    assert!(written.contains("\"data_size_kb\":0,"), "set-up: {written}");
+    let changed = written.replace("\"data_size_kb\":0,", &format!("\"data_size_kb\":{size},"));
+    let read = decode_transfer_from_peer(changed.as_bytes()).expect("the message is read");
+    assert!(read.size_oddly_written, "set-up: {size} is not noted");
+    assert_eq!(read.id, tx.id, "set-up");
+    read
+}
+
+/// A rule the Go program does not have yet: from the height a network
+/// names (`Network::plain_sizes_from`) no block may carry a transfer whose
+/// size was written in a form no node writes. A transfer that arrives is
+/// asked about the next block, the one above the newest.
+///
+/// The network here names block 6. With block 4 the newest, the next block
+/// is block 5: a transfer with its size oddly written is let in. With
+/// block 5 the newest, the next block is block 6: such a transfer is
+/// refused, with words of its own, and is not at fault for it. A transfer
+/// with its size plainly written is let in either way.
+///
+/// What becomes of one that was let in below the height and still waits at
+/// it goes by how this node writes it. A size that came as `0.0` is written
+/// back and passed on as `0`: the copy that waits is a plain one, it is
+/// put in block 6, and the same transfer sent again plainly written is
+/// already known. A size that came as `-0` is written back as `-0`: no
+/// block can carry it from block 6 on, and it is dropped when a miner
+/// chooses.
+#[test]
+fn a_transfer_with_its_size_oddly_written_is_let_in_only_below_the_height_a_network_names() {
+    let mut table = beside_on(4, 5000, |network| network.plain_sizes_from = Some(6));
+    assert_eq!(table.chain.tip().height, 4, "set-up");
+    let odd_early = with_its_size_written(&table.spend(0, cvn("1")), "0.0");
+    let odd_late = with_its_size_written(&table.spend(1, cvn("1")), "0.0");
+    let minus_early = with_its_size_written(&table.spend(3, cvn("1")), "-0");
+    let plain_early = table.spend(2, cvn("1"));
+    assert!(!plain_early.size_oddly_written, "set-up");
+    // How this node writes each of them back.
+    assert!(odd_early.to_json().contains("\"data_size_kb\":0,"));
+    assert!(minus_early.to_json().contains("\"data_size_kb\":-0,"));
+    assert!(odd_early.size_is_written_plain() && !minus_early.size_is_written_plain());
+
+    // The next block is block 5.
+    assert_eq!(table.admit(odd_early.clone()), Ok(()));
+    assert_eq!(table.admit(minus_early.clone()), Ok(()));
+    assert_eq!(table.admit(plain_early.clone()), Ok(()));
+    // The copies that wait: the one written back as `0` has lost its
+    // note, the one written back as `-0` keeps it.
+    let noted: Vec<(String, bool)> = table
+        .waiting
+        .transactions()
+        .into_iter()
+        .filter(|tx| tx.id != plain_early.id)
+        .map(|tx| (tx.id, tx.size_oddly_written))
+        .collect();
+    let mut want = vec![
+        (odd_early.id.clone(), false),
+        (minus_early.id.clone(), true),
+    ];
+    want.sort();
+    assert_eq!(noted, want);
+
+    // The next block is block 6.
+    table.one_more_block();
+    assert_eq!(table.chain.tip().height, 5, "set-up");
+    let refused = table.admit(odd_late.clone()).unwrap_err();
+    assert_eq!(refused, NotAdmitted::SizeOddlyWritten);
+    assert_eq!(
+        refused.to_string(),
+        "transfer gives its size in a form no node writes, and the next block may not carry such a transfer"
+    );
+    assert!(!table.waiting.holds(&odd_late.id));
+    // The same transfer with its size plainly written is let in.
+    let mut plain_late = odd_late.clone();
+    plain_late.size_oddly_written = false;
+    assert_eq!(table.admit(plain_late.clone()), Ok(()));
+    // It is refused though it is sound in itself: its sender is held to
+    // nothing.
+    let lookup = |key: &str| table.chain.chain.coin(key).cloned();
+    assert_eq!(
+        Waiting::new().admit_judged(
+            table.chain.network(),
+            odd_late.clone(),
+            6,
+            &lookup,
+            table.now
+        ),
+        Err(Refused {
+            why: NotAdmitted::SizeOddlyWritten,
+            sound_in_itself: true
+        })
+    );
+    // One block lower the same table takes it.
+    assert_eq!(
+        Waiting::new().admit(
+            table.chain.network(),
+            odd_late.clone(),
+            5,
+            &lookup,
+            table.now
+        ),
+        Ok(())
+    );
+    // A neighbour sends back, plainly written, the transfer this node
+    // passed on to it as `0`. It is the one that waits here.
+    let mut sent_back = odd_early.clone();
+    sent_back.size_oddly_written = false;
+    assert_eq!(table.admit(sent_back), Err(NotAdmitted::AlreadyKnown));
+
+    // Both that were let in below the height still wait. A miner that
+    // fills block 6 takes the one this node holds plain, with the two that
+    // came plain, and leaves out and drops the one of minus nought.
+    assert!(table.waiting.holds(&odd_early.id), "set-up");
+    assert!(table.waiting.holds(&minus_early.id), "set-up");
+    let mut chosen = table.select(10);
+    chosen.sort();
+    let mut want = vec![
+        odd_early.id.clone(),
+        plain_early.id.clone(),
+        plain_late.id.clone(),
+    ];
+    want.sort();
+    assert_eq!(chosen, want);
+    assert!(
+        table.waiting.holds(&odd_early.id),
+        "a transfer this node writes plainly was dropped at the height"
+    );
+    assert!(
+        !table.waiting.holds(&minus_early.id),
+        "a transfer no block can carry any more was kept waiting"
+    );
+
+    // On a network that names no height nothing changes: such a transfer
+    // is let in and chosen, whatever the height.
+    let table = beside(8, 5000);
+    let mut odd = table.spend(0, cvn("1"));
+    odd.size_oddly_written = true;
+    assert_eq!(table.chain.network().plain_sizes_from, None);
+    assert_eq!(table.admit(odd.clone()), Ok(()));
+    assert_eq!(table.select(10), vec![odd.id.clone()]);
+    assert!(table.waiting.holds(&odd.id));
 }

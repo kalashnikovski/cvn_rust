@@ -274,11 +274,38 @@ fn set_up(case: &Value) -> Played {
     }
 }
 
+/// The case and the step at which a source sends a block that is not
+/// valid after one that is sound. The chain grew, so the Go program
+/// remembers the source "for delivering" and does not set it aside until
+/// the next pass (number 64 in `PARITY.md`). The Rust program sets it aside
+/// in this pass, and does not remember it.
+const FOUND_OUT_AND_SET_ASIDE: (&str, usize) = (
+    "a block that breaks a rule after sound ones leaves the sound ones in place",
+    1,
+);
+
+/// The cases and the steps at which the chain grew by a block a neighbour
+/// handed over, while the source sent nothing that was stored. The Go
+/// program remembers the source "for delivering" all the same (number 63 in
+/// `PARITY.md`). The Rust program does not.
+const NOTHING_CAME_FROM_THE_SOURCE: [(&str, usize); 3] = [
+    ("a pass gives up comparing when blocks keep arriving", 1),
+    (
+        "a block that arrives while another branch is measured ends the pass, and nobody is blamed",
+        1,
+    ),
+    (
+        "a block that arrives while blocks are on their way, and is not one of them, ends the pass",
+        1,
+    ),
+];
+
 #[test]
 fn a_pass_ends_as_the_go_programs_does() {
     let cases = cases();
     let mut compared = Compared::default();
     let mut steps = 0;
+    let mut mended_steps = 0;
     for case in &cases {
         let name = text(case, "name");
         let played = set_up(case);
@@ -352,11 +379,45 @@ fn a_pass_ends_as_the_go_programs_does() {
                 .iter()
                 .map(|line| without_the_files_own_words(line))
                 .collect();
+            // Where the Go program's answer is one of two odd things, the
+            // Rust program does otherwise, on Nikola's word. Everything
+            // else of the step is compared as recorded.
+            let found_out = FOUND_OUT_AND_SET_ASIDE == (name, at + 1);
+            let nothing_came = NOTHING_CAME_FROM_THE_SOURCE.contains(&(name, at + 1));
+            if found_out || nothing_came {
+                mended_steps += 1;
+                assert_eq!(
+                    (texts(after, "delivered"), texts(after, "set_aside")),
+                    (vec!["A".to_string()], Vec::new()),
+                    "{}",
+                    what(
+                        "the Go program is recorded as remembering the source, and not setting it aside"
+                    )
+                );
+            }
+            let mut lines = lines;
+            if found_out {
+                // Number 64: the source is set aside in the pass that
+                // finds the bad block, and the owner is told so last.
+                let last = lines.pop().unwrap_or_default();
+                assert!(
+                    last.ends_with(
+                        "[SYNC] <A> claimed a better chain and did not deliver one. Not asking it again for 10 minutes."
+                    ),
+                    "{}: {last:?}",
+                    what("the last thing the owner was told")
+                );
+            }
             compared.check(what("what the owner was told"), lines, go_lines);
+            let go_set_aside = if found_out {
+                vec!["A".to_string()]
+            } else {
+                texts(after, "set_aside")
+            };
             compared.check(
                 what("set aside"),
                 names_of(&|url| keeper.sources.is_set_aside(url, now)),
-                texts(after, "set_aside"),
+                go_set_aside,
             );
             let excused = keeper.sources.excused();
             compared.check(
@@ -365,10 +426,17 @@ fn a_pass_ends_as_the_go_programs_does() {
                 texts(after, "excused"),
             );
             let remembered = keeper.sources.remembered_for_delivering();
+            // Numbers 63 and 64: a source nothing was fetched from and
+            // stored, and one that was found out, are not remembered.
+            let go_remembered = if found_out || nothing_came {
+                Vec::new()
+            } else {
+                texts(after, "delivered")
+            };
             compared.check(
                 what("remembered for delivering"),
                 names_of(&|url| remembered.iter().any(|held| held == url)),
-                texts(after, "delivered"),
+                go_remembered,
             );
             compared.check(
                 what("changing"),
@@ -468,6 +536,11 @@ fn a_pass_ends_as_the_go_programs_does() {
         compared.differing.join("\n")
     );
     assert_eq!(compared.count, 983, "how many answers were compared");
+    assert_eq!(
+        mended_steps,
+        1 + NOTHING_CAME_FROM_THE_SOURCE.len(),
+        "the steps of numbers 63 and 64"
+    );
     assert_eq!(cases.len(), 48, "how many cases were played");
     assert_eq!(steps, 58, "how many steps were played");
 }

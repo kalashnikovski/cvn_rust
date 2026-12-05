@@ -14,6 +14,13 @@
 //! in the answers; it is tried in `standing_at_the_limits.rs`.
 //!
 //! Each test lists every answer that differs, and says how many it compared.
+//!
+//! Some of the Go program's answers here are odd things that the Rust
+//! program mends on purpose (numbers 32, 35, 36, 38, 39, 40 and 41 in
+//! `PARITY.md`). At each such answer the test says what the Rust program
+//! gives, worked out by hand, and holds it to that; it also counts those
+//! answers, so that none is passed over unseen. Every other answer is
+//! compared with the Go program's as before.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -114,6 +121,9 @@ fn unhex(text: &str) -> Vec<u8> {
 struct Differences {
     compared: usize,
     found: Vec<String>,
+    /// How many answers were met where the Rust program does not give the
+    /// Go program's answer, on purpose.
+    mended: usize,
 }
 
 impl Differences {
@@ -122,6 +132,37 @@ impl Differences {
         if rust != go {
             self.found.push(format!(
                 "{at}: {what}: Rust gives {rust:?}, Go gives {go:?}"
+            ));
+        }
+    }
+
+    /// `check`, for an answer that may be one where an odd thing of the Go
+    /// program is mended in the Rust program (those of `PARITY.md` that the
+    /// tests name). `mended` is then what the Rust program gives there,
+    /// worked out by hand, and the Go program's answer must be another. For
+    /// every other answer `mended` is nothing, and the two are compared as
+    /// everywhere.
+    fn check_or_mended<T: PartialEq + std::fmt::Debug>(
+        &mut self,
+        at: &str,
+        what: &str,
+        rust: T,
+        go: T,
+        mended: Option<T>,
+    ) {
+        let Some(mended) = mended else {
+            return self.check(at, what, rust, go);
+        };
+        self.compared += 1;
+        self.mended += 1;
+        if rust != mended {
+            self.found.push(format!(
+                "{at}: {what}: Rust gives {rust:?}, where it is mended to give {mended:?}"
+            ));
+        }
+        if go == mended {
+            self.found.push(format!(
+                "{at}: {what}: Go gives {go:?} too, so nothing is mended here"
             ));
         }
     }
@@ -365,17 +406,25 @@ fn an_address_is_named_as_the_go_program_names_it() {
     for case in list(&answers, "hosts") {
         let host = text(case, "host");
         let at = format!("{host:?}");
-        differences.check(
+        // The Go program keeps a link-local address with a zone after it
+        // under its whole text, and one without a zone under its first 64
+        // bits: its answers here are number 32 in `PARITY.md`. The Rust
+        // program takes the zone off and keeps a link-local address whole,
+        // and such a name is then one the limits keep.
+        let link_local = matches!(host, "fe80::1" | "fe80::1%eth0");
+        differences.check_or_mended(
             &at,
             "the name its limits are kept under",
             limit_key(host),
             text(case, "limit_key").to_string(),
+            link_local.then(|| "fe80::1".to_string()),
         );
-        differences.check(
+        differences.check_or_mended(
             &at,
             "whether it is such a name",
             looks_like_limit_key(host),
             flag(case, "looks_like_limit_key"),
+            (host == "fe80::1").then_some(true),
         );
         let mut own = OwnHosts::new("");
         own.note(host);
@@ -392,6 +441,7 @@ fn an_address_is_named_as_the_go_program_names_it() {
             text(case, "host_of_address").to_string(),
         );
     }
+    assert_eq!(differences.mended, 3, "the answers mended on purpose");
     differences.finish("names of addresses", 264);
 }
 
@@ -419,21 +469,59 @@ fn an_address_with_its_port_is_read_as_the_go_program_reads_it() {
             ("cvn_testnet", "listed_on_cvn_testnet"),
         ] {
             let params = NetParams::named(network).expect("a network");
-            let listed = listed_peer_address(address, params.gossip_port, |host| {
-                params.seed_hosts.iter().any(|seed| seed == host)
-            });
-            differences.check(
-                &at,
-                &format!("as an entry of another node's list on {network}"),
-                listed,
-                (
-                    text(&case[name], "address").to_string(),
-                    flag(&case[name], "taken"),
-                ),
+            let go = (
+                text(&case[name], "address").to_string(),
+                flag(&case[name], "taken"),
             );
+            // The Go program asks nothing about where the node lives. The
+            // Rust program is asked both ways: as a node that was given a
+            // loopback address to live at, and as any other.
+            for lives_at_loopback in [true, false] {
+                let listed =
+                    listed_peer_address(address, params.gossip_port, lives_at_loopback, |host| {
+                        params.seed_hosts.iter().any(|seed| seed == host)
+                    });
+                // Two kinds of the Go program's answers are number 40 in
+                // `PARITY.md`. It drops a zone written after an IPv4
+                // address in its IPv6 form and takes the entry, where the
+                // Rust program refuses an entry with a zone whatever the
+                // form. And it takes an entry that names a loopback
+                // address, which the Rust program passes over unless the
+                // node lives at one itself. (On the other network each of
+                // these is at the wrong port, and refused by both.)
+                let with_a_zone = [
+                    "[::ffff:203.0.113.9%eth0]:18080",
+                    "[::ffff:cb00:7109%1]:28080",
+                ]
+                .contains(&address);
+                let names_loopback = [
+                    "127.0.0.1:18080",
+                    "127.0.0.1:28080",
+                    "[::ffff:127.0.0.1]:18080",
+                    "[::1]:18080",
+                ]
+                .contains(&address);
+                let passed_over = with_a_zone || (names_loopback && !lives_at_loopback);
+                let mended = (passed_over && go.1).then(|| (String::new(), false));
+                let lives = if lives_at_loopback {
+                    "that lives at a loopback address"
+                } else {
+                    "that does not live at a loopback address"
+                };
+                differences.check_or_mended(
+                    &at,
+                    &format!("as an entry of another node's list on {network}, to a node {lives}"),
+                    listed,
+                    go.clone(),
+                    mended,
+                );
+            }
         }
     }
-    differences.finish("addresses with a port", 632);
+    // Two entries with a zone, each asked both ways, and four that name a
+    // loopback address, each asked once of a node that does not live at one.
+    assert_eq!(differences.mended, 8, "the answers mended on purpose");
+    differences.finish("addresses with a port", 948);
 }
 
 #[test]
@@ -529,6 +617,26 @@ fn table_of(value: &Value) -> BTreeMap<String, i64> {
         .map(|(key, number)| (key.clone(), number.as_i64().expect("a whole number")))
         .collect()
 }
+
+/// Number 94 in `PARITY.md`, mended in the Rust program: nothing is counted
+/// against an address while it is refused. In this script the Go program
+/// gives the address it refused at step 7 one point at step 9, "one more
+/// while refused", and the address holds that point to the end of the
+/// script. The script, the address, and the steps.
+const NOT_COUNTED_WHILE_REFUSED: (&str, &str, std::ops::RangeInclusive<usize>) = (
+    "points add up to a refusal of five minutes",
+    "203.0.113.40",
+    9..=14,
+);
+
+/// Number 94 again: the owner is told that a seed reached ten points at
+/// most once in ten minutes. In this script a seed reaches ten points at
+/// step 1 and again at step 2, a moment later, and the Go program says so
+/// both times. The script and the step.
+const A_SEEDS_POINTS_ARE_SAID_ONCE: (&str, usize) = (
+    "a seed is not shut out, and its owner is told once in ten minutes",
+    2,
+);
 
 #[test]
 fn faults_refusals_and_good_records_go_as_in_the_go_program() {
@@ -633,7 +741,11 @@ fn faults_refusals_and_good_records_go_as_in_the_go_program() {
                 other => panic!("{at}: no such step as {other:?}"),
             };
             let says: Vec<String> = said.iter().map(ToString::to_string).collect();
-            differences.check(&at, "what is said", says, texts(step, "says"));
+            let said_once = ((note, place + 1) == A_SEEDS_POINTS_ARE_SAID_ONCE).then(Vec::new);
+            differences.check_or_mended(&at, "what is said", says, texts(step, "says"), said_once);
+            let not_counted = (note == NOT_COUNTED_WHILE_REFUSED.0
+                && NOT_COUNTED_WHILE_REFUSED.2.contains(&(place + 1)))
+            .then_some(NOT_COUNTED_WHILE_REFUSED.1);
             differences.check(
                 &at,
                 "whether the address is refused",
@@ -671,18 +783,37 @@ fn faults_refusals_and_good_records_go_as_in_the_go_program() {
                 good.len() as i64,
                 whole(step, "good_count"),
             );
-            differences.check(
+            differences.check_or_mended(
                 &at,
                 "how many have points",
                 faults.len() as i64,
                 whole(step, "faults_count"),
+                not_counted.map(|_| whole(step, "faults_count") - 1),
             );
             for (name, table) in [("refused", &refused), ("good", &good), ("faults", &faults)] {
                 // A table of more than twelve is left out of the answers,
                 // and an empty one too.
                 if table.len() <= 12 {
                     let go = step.get(name).map(table_of).unwrap_or_default();
-                    differences.check(&at, &format!("the table of {name}"), table.clone(), go);
+                    // Where the Go program counted a point against an
+                    // address it had refused, the Rust program holds the
+                    // same table without that point.
+                    let mended = not_counted.filter(|_| name == "faults").map(|address| {
+                        let mut without = go.clone();
+                        assert_eq!(
+                            without.remove(address),
+                            Some(1),
+                            "{at}: the point the Go program counted"
+                        );
+                        without
+                    });
+                    differences.check_or_mended(
+                        &at,
+                        &format!("the table of {name}"),
+                        table.clone(),
+                        go,
+                        mended,
+                    );
                 }
             }
             let mut gone: Vec<String> = refused_before
@@ -700,6 +831,8 @@ fn faults_refusals_and_good_records_go_as_in_the_go_program() {
             differences.check(&at, "what left the tables", gone, texts(step, "gone"));
         }
     }
+    // Six steps with a count and a table each, and one sentence.
+    assert_eq!(differences.mended, 13, "the answers mended on purpose");
     differences.finish("faults, refusals and good records", 1567);
 }
 
@@ -709,6 +842,82 @@ fn entries(value: &Value, name: &str) -> Vec<(String, i64)> {
         .iter()
         .map(|entry| (text(entry, "key").to_string(), whole(entry, "seconds")))
         .collect()
+}
+
+/// A table worked out by hand: a name and a number of seconds for each.
+type ByHand = Vec<(String, i64)>;
+
+/// A table worked out by hand, as `entries` gives one.
+fn by_hand(table: &[(&str, i64)]) -> ByHand {
+    table
+        .iter()
+        .map(|(key, seconds)| (key.to_string(), *seconds))
+        .collect()
+}
+
+/// A file of records as the tests show one, each moment as `moment`: what
+/// the file holds when it is written with these entries in this order.
+fn file_shown(entries: &[(&str, &str)], moment_name: &str) -> String {
+    if entries.is_empty() {
+        return "[]".to_string();
+    }
+    let shown: Vec<String> = entries
+        .iter()
+        .map(|(address, moment)| {
+            format!("  {{\n    \"address\": \"{address}\",\n    \"{moment_name}\": {moment}\n  }}")
+        })
+        .collect();
+    format!("[\n{}\n]", shown.join(",\n"))
+}
+
+/// `file_shown` for a table worked out by hand, with `N` for each moment.
+fn shape_of(table: &[(String, i64)], moment_name: &str) -> String {
+    let entries: Vec<(&str, &str)> = table.iter().map(|(key, _)| (key.as_str(), "N")).collect();
+    file_shown(&entries, moment_name)
+}
+
+/// Where reading the file of refusals is mended in the Rust program, by the
+/// note of the case: how many addresses it reports, and, where that differs
+/// from the Go program's answer too, who is refused afterwards and for how
+/// many seconds, in the order of their names.
+fn refusals_mended(note: &str) -> Option<(i64, Option<ByHand>)> {
+    match note {
+        // Number 35 in `PARITY.md`. The Go program passes over the two
+        // refusals that end at a number too large to count from the year 1
+        // (198.51.100.8 and 198.51.100.11): they wrap round into the past.
+        // The Rust program takes them as dated far ahead and cuts them down
+        // to ten minutes, like 198.51.100.3, .5, .10 and .12. So nine are
+        // taken where the Go program takes seven.
+        "refusals that are sound, ended, far ahead, and at the limits of a number" => Some((
+            9,
+            Some(by_hand(&[
+                ("198.51.100.1", 300),
+                ("198.51.100.10", 600),
+                ("198.51.100.11", 600),
+                ("198.51.100.12", 600),
+                ("198.51.100.13", 5),
+                ("198.51.100.3", 600),
+                ("198.51.100.4", 590),
+                ("198.51.100.5", 600),
+                ("198.51.100.8", 600),
+            ])),
+        )),
+        // Number 41. The Go program takes `0.0.0.0`, `127.0.0.1` and
+        // `::/64` from the file with the two others. The Rust program
+        // passes those three over: two are taken, not five.
+        "names that are and are not what the limits keep" => Some((
+            2,
+            Some(by_hand(&[("2001:db8::/64", 300), ("fe80::/64", 300)])),
+        )),
+        // Number 36. The file names 198.51.100.30 three times, and .31 and
+        // .32 once each. The Go program counts five entries. The Rust
+        // program counts the three addresses. Who is refused, and for how
+        // long, is the same in both.
+        "the same address twice, and one already refused for longer and one for less" => {
+            Some((3, None))
+        }
+        _ => None,
+    }
 }
 
 #[test]
@@ -735,11 +944,16 @@ fn the_file_of_refusals_is_read_and_written_as_the_go_program_does() {
             standing.set_refused_until(&key, now.plus(seconds * SECOND));
         }
         let read = standing.load_refusals(&path, now);
-        differences.check(
+        // Where the Go program's answers are odd things of `PARITY.md` that
+        // the Rust program mends: see `refusals_mended`.
+        let (mended_taken, mended_after) = refusals_mended(note).unzip();
+        let mended_after = mended_after.flatten();
+        differences.check_or_mended(
             note,
             "how many were taken",
             read.taken as i64,
             whole(case, "taken"),
+            mended_taken,
         );
         let says: Vec<String> = read
             .said
@@ -753,11 +967,12 @@ fn the_file_of_refusals_is_read_and_written_as_the_go_program_does() {
             standing.refusals_to_write(),
             flag(case, "to_write"),
         );
-        differences.check(
+        differences.check_or_mended(
             note,
             "how many are refused afterwards",
             standing.refusals().len() as i64,
             whole(case, "after_count"),
+            mended_after.as_ref().map(|after| after.len() as i64),
         );
         if standing.refusals().len() <= 12 {
             let mut after: Vec<(String, i64)> = standing
@@ -766,11 +981,12 @@ fn the_file_of_refusals_is_read_and_written_as_the_go_program_does() {
                 .map(|(key, until)| (key.clone(), rounded_seconds(until.since(base_moment))))
                 .collect();
             after.sort();
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "who is refused afterwards, and for how long",
                 after,
                 entries(case, "after"),
+                mended_after.clone(),
             );
         }
         let _ = std::fs::remove_file(&path);
@@ -782,14 +998,18 @@ fn the_file_of_refusals_is_read_and_written_as_the_go_program_does() {
         );
         if standing.refusals().len() <= 12 {
             let saved = std::fs::read_to_string(&path).unwrap_or_default();
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "the file as written",
                 with_moments(&saved, |_| "N".to_string()),
                 text_or_none(case, "saved_shape").to_string(),
+                mended_after.as_ref().map(|after| shape_of(after, "until")),
             );
         }
     }
+    // Four answers of each of two cases (numbers 35 and 41), and one of a
+    // third (number 36).
+    assert_eq!(differences.mended, 9, "the answers mended on purpose");
     differences.finish("the file of refusals", 157);
 }
 
@@ -821,11 +1041,33 @@ fn the_file_of_good_records_is_read_and_written_as_the_go_program_does() {
         }
         standing.set_to_write(false, false);
         let taken = standing.load_good_records(&path, now);
-        differences.check(
+        // Number 35 in `PARITY.md`. The Go program passes over the two
+        // records dated at a number too large to count from the year 1
+        // (198.51.100.8 and 198.51.100.11): they wrap round into the far
+        // past, and are older than a day. The Rust program takes them as
+        // dated ahead of the clock and dates them now, like 198.51.100.4,
+        // .5 and .10. So eight are taken where the Go program takes six.
+        let mended = (note
+            == "records that are fresh, a day old, ahead of the clock, and at the limits of a number")
+            .then(|| {
+                by_hand(&[
+                    ("198.51.100.1", 300),
+                    ("198.51.100.10", 0),
+                    ("198.51.100.11", 0),
+                    ("198.51.100.12", 5),
+                    ("198.51.100.2", 86390),
+                    ("198.51.100.4", 0),
+                    ("198.51.100.5", 0),
+                    ("198.51.100.8", 0),
+                ])
+            });
+        let mended_count = mended.as_ref().map(|after| after.len() as i64);
+        differences.check_or_mended(
             note,
             "how many were taken",
             taken as i64,
             whole(case, "taken"),
+            mended_count,
         );
         differences.check(
             note,
@@ -833,11 +1075,12 @@ fn the_file_of_good_records_is_read_and_written_as_the_go_program_does() {
             standing.good_records_to_write(),
             flag(case, "to_write"),
         );
-        differences.check(
+        differences.check_or_mended(
             note,
             "how many have a good record afterwards",
             standing.good_records().len() as i64,
             whole(case, "after_count"),
+            mended_count,
         );
         if standing.good_records().len() <= 12 {
             let mut after: Vec<(String, i64)> = standing
@@ -846,11 +1089,12 @@ fn the_file_of_good_records_is_read_and_written_as_the_go_program_does() {
                 .map(|(key, at)| (key.clone(), rounded_seconds(base_moment.since(*at))))
                 .collect();
             after.sort();
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "who has a good record afterwards, and how old",
                 after,
                 entries(case, "after"),
+                mended.clone(),
             );
         }
         let _ = std::fs::remove_file(&path);
@@ -862,14 +1106,16 @@ fn the_file_of_good_records_is_read_and_written_as_the_go_program_does() {
         );
         if standing.good_records().len() <= 12 {
             let saved = std::fs::read_to_string(&path).unwrap_or_default();
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "the file as written",
                 with_moments(&saved, |_| "N".to_string()),
                 text_or_none(case, "saved_shape").to_string(),
+                mended.as_ref().map(|after| shape_of(after, "at")),
             );
         }
     }
+    assert_eq!(differences.mended, 4, "the answers mended on purpose");
     differences.finish("the file of good records", 62);
 }
 
@@ -944,12 +1190,32 @@ fn the_list_of_known_nodes_is_kept_as_the_go_program_keeps_it() {
             shown.len() as i64,
             whole(case, "known_count"),
         );
+        // Number 39 in `PARITY.md`. The file names 198.51.100.20:28080
+        // three ways: reached ten seconds ago, five seconds ago (as an IPv4
+        // address in its IPv6 form), and two hundred seconds ago (with a
+        // nought in front of the port). The Go program keeps the last, the
+        // oldest, and the node is tried last of the four. The Rust program
+        // keeps the newest, five seconds ago, and it is tried first.
+        let mended = (note
+            == "addresses that are and are not usable, and the same node written several ways")
+            .then_some([
+                ("198.51.100.20:28080", "<-5>"),
+                ("198.51.100.21:28080", "<-20>"),
+                ("[2001:db8::1]:28080", "<-100>"),
+                ("198.51.100.25:9", "<-110>"),
+            ]);
         if shown.len() <= 12 {
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "who is known, in the order they are tried",
                 shown.clone(),
                 known_in(case, "known"),
+                mended.map(|known| {
+                    known
+                        .iter()
+                        .map(|(address, moment)| (address.to_string(), moment.to_string()))
+                        .collect()
+                }),
             );
         } else {
             differences.check(
@@ -976,11 +1242,12 @@ fn the_list_of_known_nodes_is_kept_as_the_go_program_keeps_it() {
         );
         if shown.len() <= 12 {
             let saved = std::fs::read_to_string(&path).unwrap_or_default();
-            differences.check(
+            differences.check_or_mended(
                 note,
                 "the file as written again",
                 with_moments(&saved, |number| shown_moment(number, BASE)),
                 text_or_none(case, "saved_text").to_string(),
+                mended.map(|known| file_shown(&known, "last_seen")),
             );
         }
         // A running node has the list hand its text over and writes the
@@ -1033,6 +1300,7 @@ fn the_list_of_known_nodes_is_kept_as_the_go_program_keeps_it() {
             differences.check(&at, "who is known", shown, known_in(step, "known"));
         }
     }
+    assert_eq!(differences.mended, 2, "the answers mended on purpose");
     differences.finish("the list of known nodes", 72);
 }
 
@@ -1048,11 +1316,35 @@ fn a_node_asks_and_calls_whom_the_go_program_would() {
         for (n, address) in texts(case, "known").iter().enumerate() {
             known.set_last_seen(address, BASE - 10 * n as i64);
         }
-        differences.check(
+        // Three of the Go program's answers are number 38 in `PARITY.md`.
+        // It looks for `//host:` in each address listed already, so it does
+        // not find an IPv6 host, which stands in square brackets there, and
+        // asks it again; and it asks a node remembered under two ports
+        // twice. The Rust program compares the hosts, and asks each once.
+        let mended: Option<&[&str]> = match note {
+            // 2001:db8::3 is listed already, like 198.51.100.1 and .4.
+            "seven known, three listed already" => Some(&[
+                "http://198.51.100.2:18081",
+                "http://198.51.100.5:18081",
+                "http://198.51.100.6:18081",
+                "http://198.51.100.7:18081",
+            ]),
+            // 207.148.67.11 is remembered at ports 18080 and 9999.
+            "a seed among the known, and this node is a seed" => {
+                Some(&["http://207.148.67.11:18081", "http://198.51.100.1:18081"])
+            }
+            // 198.51.100.1 is remembered at ports 28080 and 28081.
+            "a known node on the development network" => {
+                Some(&["http://198.51.100.1:28081", "http://198.51.100.2:28081"])
+            }
+            _ => None,
+        };
+        differences.check_or_mended(
             note,
             "whom it asks for blocks",
             known.http_gateways(&texts(case, "already_listed"), params.sync_port, |_| true),
             texts(case, "gateways"),
+            mended.map(|asked| asked.iter().map(|address| address.to_string()).collect()),
         );
         let seeds: Vec<String> = params
             .seed_hosts
@@ -1068,6 +1360,7 @@ fn a_node_asks_and_calls_whom_the_go_program_would() {
             texts(case, "call_first"),
         );
     }
+    assert_eq!(differences.mended, 3, "the answers mended on purpose");
     differences.finish("whom a node asks and calls", 12);
 }
 

@@ -5,7 +5,7 @@ program must match. This one says which parts of the Go program have been
 written again in Rust so far, where each went, what was changed on purpose,
 and how the result was checked.
 
-It describes the Rust code as of 4 December 2026. The first answer files
+It describes the Rust code as of 5 December 2026. The first answer files
 were made from the Go program at commit `beae5f9`, and storage was written
 against commit `e451ed9`, which differs from `beae5f9` in tests and guides
 only. The later answer files were made at commit `9d14634`; each section
@@ -187,7 +187,8 @@ None of these changes what a block or a transfer is judged to be.
   machines where it cannot set the switch; the Rust code follows it and
   puts two things in it right (see `src\float.rs`).
 - **A key the Go engine would stop dead on gives an error.** See number 25
-  in `PARITY.md`.
+  in `PARITY.md`. From a height a network names, the Rust engine makes
+  the programs as published RandomX does, and no key stops it that way.
 - **Reasons for refusal are values.** Each rule's refusals are an enum, and
   its text is the Go program's text, letter for letter. The answer files
   compare the text. One text is not: a refused amount is quoted back
@@ -358,6 +359,221 @@ numbers, and the answer files hold what it does.
   most 200 are kept. How often an address's connections were over early
   is forgotten two hours after the last time. (`Uplinks::to_open` in
   `uplink.rs`.)
+
+### The odd things mended on 5 December 2026
+
+Most of the odd things in `PARITY.md` were mended in the Rust program on 5
+December 2026, on Nikola's word. He named them: "25 with 26, 44, 45 and the
+divisor of nought; 6, 46 and 47; 37; 42 and 43; 97 and 98; and 101", and
+then "also fix all the oddities that have 'any' under 'when'". Asked where,
+he chose for the rule mends (25, 26, 44, 45, the divisor of nought, 6, 46
+and 47) "Rust, behind a height", and for all the others "Rust only". The Go
+program and the answer files (`vectors\*.json`) were not touched: the Go
+program still does as `PARITY.md` says, and the answer files hold what it
+does. The table in `PARITY.md` gives the standing of each of the 108
+numbers. Below is what each mend does and where it is.
+
+The rules behind a height. Two heights in a network's settings
+(`network.rs`), `plain_sizes_from` and `published_randomx_from`. Both are
+`None` on every published network, and a test holds that, so until a network
+names one the Rust program judges every block as the Go program does. See
+"Two rules a network switches on at a height" in `PARITY.md`.
+
+- **A transfer whose size came written as anything but `0` is refused from
+  a height a network names** (numbers 6, 46, 47). The Go program reads
+  `-0`, `0.0`, `1e-400`, `null` and a number of thousands of digits as
+  nought and takes the transfer. The reader now notes such a size; from
+  `plain_sizes_from` a block that carries one is refused, a waiting one is
+  refused for the next block's height, and a miner leaves one out
+  (`size_is_refused_at`; `admit_sound` and `select_for_block` in
+  `waiting.rs`).
+- **A block's proof is worked out from a height a network names the way
+  published RandomX makes a key's programs** (numbers 25, 26, 44, 45 and
+  the divisor of nought). The Go engine differs from published RandomX in
+  the places those numbers name. `Maker::Published` in `superscalar.rs` of `cvn-randomx`
+  is written beside `Maker::AsGo`, and the block's height chooses between
+  them. It draws a divisor again for nought, so the divisor that stops the
+  Go program dead cannot happen that way. Numbers 26, 44 and 45 are
+  written from published RandomX's source, and no key is known that
+  reaches them.
+
+The chain and the store.
+
+- **The store refuses a block that is not dated after its parent, or that
+  claims more difficulty than the rule gives** (number 20). The Go store
+  checks neither. `plan_store` in `chain.rs` of `cvn-core`, with the new
+  refusals `NotDatedAfterParent` and `WrongDifficulty`. Where the block the
+  difficulty rule reads cannot be read, the store does not hold the block
+  to the figure, so a node with a damaged file can still put its own
+  blocks back.
+- **A parent that is there and cannot be read is this node's own damage**
+  (number 27), where the Go program says the block is not judged
+  (`judge_block` in `chain.rs`). A parent that is not held is still not
+  judged.
+- **A block refused for a coin that cannot be read says so** (number 28),
+  where the Go store says "coin does not exist". `plan_store` notes the
+  first such coin, and `StoreError::CoinCannotBeRead` counts as the node's
+  own damage.
+- **A branch is measured only from a block this node holds** (number 24).
+  The Go program trusts its caller. `measure_branch` now gives no work and
+  no proof if the hash given is empty or is not the block held at that
+  height.
+- **`.` is no amount** (number 9; `parse_cvn` in `amount.rs`), and **the
+  check of a signature by itself takes only the form the transfer format
+  takes** (number 11; `verify_signature` in `signature.rs`). The first has
+  no caller in the program; the second has one, which already required
+  that form.
+
+Addresses and tables (`cvn-net`).
+
+- **An address is counted under a name with no zone, and the room, the
+  moment and the files of standing are kept right** (numbers 32 to 36, 38,
+  39, 41). The zone is taken off an IPv6 address, so a link-local address is
+  counted whole and every other IPv6 address by its first 64 bits
+  (`address_key` in `room.rs`). An address that takes nothing from the room
+  is not written into the table (`take_for`). A count of room stops at the
+  largest number (all in `room.rs`). A moment too large to count is dated
+  far ahead and never long past (`Moment::from_unix`). The file of
+  refusals counts each address once and shuts out neither `0.0.0.0` nor
+  `127.0.0.1` nor `::/64` (`take_refusals` in `standing.rs`). A host is
+  asked for blocks once (`http_gateways`), and the newest moment of a node
+  named twice is kept (`take`, both in `known.rs`).
+- **A node the owner named by name is looked up, and its numbers are never
+  refused** (number 37). `numbers_of_a_name`, `Privacy::look_up_owner_named`
+  and `set_owner_lists` in `private.rs`. The lookup is on a thread of its
+  own, at the start, when the settings file changes and every ten minutes;
+  a name that fails keeps what was known, and a late answer for older lists
+  is dropped. The Go program refuses by number, so the name never matches.
+  `Program.look_up` in `run.rs` is handed in by `cvn-miner`.
+- **An entry of another node's list that names loopback or has a zone is
+  passed over** (number 40), unless the node was itself given a loopback
+  address to live at, which several nodes on one machine are
+  (`listed_peer_address` in `hosts.rs`). The Go program acts on a loopback
+  entry.
+
+How blocks and transfers travel.
+
+- **A source that says "busy" or whose answer was lost is kept, and an
+  announcer that gives way is not noted as having announced** (numbers 48,
+  49). `wire_chain_status` in `asks.rs`; `follow_announced_block` in
+  `relay.rs`. A node says someone subscribed only when the connection was
+  taken (number 60, `register_subscriber`).
+- **On a connection a node opened, an empty message uses none of the
+  allowance, and a block or transfer that cannot be read, and a message not
+  signed, each cost a point** (numbers 54, 55). `serve_uplink` and
+  `flag_malformed_far_end` in `uplink.rs`. The Go program counts them for
+  nothing on such a connection. Only the point is added: the owner is not
+  told "not signed" there.
+- **The time a seed last answered is kept whole, a node named again is noted
+  afresh, and the port of a web address is read** (numbers 53, 56, 57).
+  `last_seed_answer` and `Privacy::is_trusted_address` in `private.rs`;
+  `note_candidates` in `uplink.rs`. An owner-named host at another port,
+  written as a web address, is trusted only as it was written.
+- **A block's identifier is asked the older way only after "not found"**
+  (number 62; `Asker::block_hash` in `sync.rs`).
+- **A pass remembers no source for delivering when the chain grew from a
+  neighbour's blocks, and sets a source aside in the pass that finds its
+  chain breaks a rule** (numbers 63, 64). `settle_with`, and
+  `Ending::sent_a_block_not_valid` in `pass.rs`. The set-aside is only for
+  a block that breaks a rule while standing on the block held below it.
+  A source asked down its own connection is still spared if it left a
+  question unanswered, as in Go.
+- **A block with no identifier is a block that fails, and records of work
+  that run backwards end the pass without blame** (numbers 65, 66). `follow`
+  in `pass.rs`; the second says one sentence (`Said::KeepingUncounted`) and
+  no branch wins by such records.
+
+The router and Bitcoin.
+
+- **By UPnP only an answer from the router's own address is believed, a
+  description that points at another machine is not followed, and what
+  stands between the tags must be an address that can be an outside
+  address** (numbers 42, 43). `discover_gateway`, `is_believed`,
+  `control_url_from_description` and `external_ip` in `upnp.rs`. With no
+  gateway known the Go rule is kept. The fetches follow no redirect.
+- **What a waiting node tells its owner goes by one reading of the clock**
+  (number 79; `AnchorWait::look` in `anchor_wait.rs`).
+- **A computer on the Bitcoin network is read as Bitcoin writes** (number
+  80): a second greeting is not acknowledged again, a reply of headers is
+  taken only if laid out as Bitcoin lays one out, and a count is written as
+  Bitcoin writes one of any size. **A height too large for 64 bits is no
+  answer** (number 81). `BitcoinPeer::greet`, `headers_of_reply`,
+  `write_count` and `anchor_from_source` in `bitcoin_peers.rs`.
+
+What arrives and what waits (`cvn-node`).
+
+- **Whether waiting transfers are settled is asked again, and a new
+  transfer is checked against the coins it spends** (numbers 67, 68, 69,
+  93). `admit_sound` asks again which are settled, only when the table is
+  full, at most once per height; the check of a new transfer is handed only
+  the coins it spends; on a network without lanes the transfer that waited
+  longest goes first (the paid lane of a sweeping network still orders
+  equal fees by identifier, as in Go); a refused transfer is judged once
+  and the answer is handed on (`waiting.rs`, `fill_block_from_candidates`).
+- **A block placed on the newest block is passed on once, the placing says
+  only what it did, and a parent counts as held only at the height below**
+  (numbers 87, 88, 89, 91, 92). `arrivals.rs`, with
+  `process_incoming_network_block`, `newest_block_changed_meanwhile`,
+  `place_wire_block` and `keep_for_its_parent`. A block whose newest block
+  changed meanwhile asks for a pass unless the chain holds it already.
+- **An announced block that could not be placed is unmarked, but not while
+  a pass runs or the node is behind, and a refused address is not counted
+  against** (numbers 90, 94). `place_and_tell`; `Relay::forget_announced_block_arrived`
+  in `relay.rs`; `Standing::note_fault` in `standing.rs`. A block kept for
+  its parent that was asked for is told how it ended. A seed's sentence has
+  a ten-minute moment of its own.
+
+The pages and the work server.
+
+- **The pages answer as they should** (numbers 70, 71, 73, 74, 75).
+  A coin whose amount no node writes, or with no address, is passed over
+  for the balances (`Balances::recount`); the balance of an address is found
+  with spaces round it; the refusal for coin lists keeps its JSON label and
+  has no `nosniff`; and a page that only reads answers 405 with
+  `Allow: GET, HEAD` to anything else (`pages.rs`). Every caller found uses
+  `GET`.
+- **The work server counts places and refusals as it should** (numbers 82,
+  83, 84). Giving back the place of an address that holds none changes no
+  count; a refusal that has not ended survives a fresh count
+  (`MinerLimits` in `work_server.rs`). A request for work before a login is
+  answered "log in first" and the connection closed (`WorkServer::converse`).
+
+The start of a node.
+
+- **What the owner types is read and kept more carefully** (numbers 95 to
+  101, 107). `--network` given twice with different networks ends the
+  program; `--seeds` on a network with seeds of its own is said not to be
+  used; a name with other capitals is said not to be read; blank entries in
+  the list of nodes are dropped; a host that looks like an IPv4 number and
+  is none is not a pool's address (`chosen.rs`). A setting that is no text
+  is written back as its owner wrote it (`go_json.rs`, `run.rs`). A settings
+  file with a mistake is copied before `--generate-wallet` writes over it
+  (`generate_wallet`). A chain file another program holds is waited for, and
+  the owner is told after five seconds and then once a minute
+  (`open_chain_file`).
+- **A Windows console has its colours switched on, a person is watching only
+  at a terminal, and the processors are the fewer of two counts** (numbers
+  102, 106, 108). `switch_colours_on`, `a_person_is_watching` (through
+  `IsTerminal`) and `cores` in `machine.rs` of `cvn-miner`.
+
+Not mended, and why. Number 29: calling a sound block this node's damage
+because a damaged coin was in sight would stop a node on a sound block; the
+check of the file at the start is the place for it. Number 30: reading the
+records before the tie-break would cost a read of the disk for every losing
+rival. Number 50: knowing whether the node holds a block by its identifier
+needs a table from identifier to height in the chain file and a new question
+of the chain, more than a mend. Number 72: the empty
+`Access-Control-Allow-Origin` is what stops a web page open in the miner's
+own browser reading the mining address off the node's small page; `*` would
+let it. Number 77: only the name of an answer, and the one place that acts
+on it already treats an empty run of headers as nothing. Number 84 in two of
+its three parts (a nonce in capital hex taken as written, and `null`
+answered "unknown method"): harmless. Number 105: nothing to mend, since
+the Rust program already clears nothing there. Numbers 1, 2, 4, 5, 7, 8, 12,
+14 to 19, 22, 51, 52, 61 and 103 wait until the Go program is frozen, since
+each changes what nodes say to each other or accept from each other. Numbers
+3, 10, 13, 21, 23, 31, 76, 85 and 86 are kept as harmless or never reached.
+Number 104 was a fixed order in the Rust program from the start.
 
 ## Not ported from the files above
 
@@ -1198,14 +1414,16 @@ UPnP." On Nikola's word that fallback was built with this piece.
 
 - **Ported:** UPnP, as `nat_traversal.go` has it. The search, the reading
   of the router's description, the two requests and the sentences the owner
-  reads are the Go program's, character for character.
+  reads are the Go program's, character for character (but for numbers 42
+  and 43 in `PARITY.md`, mended on 5 December 2026).
 - **Added, and not in the Go program:** when UPnP gives nothing, the router
   is asked by PCP (RFC 6887) and, if it does not speak that, by NAT-PMP
   (RFC 6886). Both were written from the two standards, whose message
   layouts were read again for this and are quoted in the tests.
 
-Where UPnP works nothing is different from the Go program: the other two
-ways are not tried at all. This is the first improvement made during the
+Where UPnP works nothing is different from the Go program, but for numbers
+42 and 43 in `PARITY.md` (mended on 5 December 2026): the other two ways
+are not tried at all. This is the first improvement made during the
 port, against the rule "nothing is improved while porting". It was kept
 apart so that it cannot blur the port: it is in files of its own, runs only
 after the ported path has failed, and has no part in what nodes say to each
@@ -2501,7 +2719,9 @@ differences, all at the edges:
   counted for itself under the limits by the Go server, zone and all.
   The Rust server counted all of them on a link as one. Mended, but for
   one thing: the Go program writes the zone as the link's name, the Rust
-  code as its number.
+  code as its number. Since 5 December 2026 (number 32) the Rust server
+  keeps no zone: a link-local address is counted whole and every other IPv6
+  address by its first 64 bits.
 - **Listening on `::`, on an empty host, or on a name** is the Go
   library's doing in the Go program: `::` takes callers over IPv4 as
   well on every system, an empty host means every address, and a name
@@ -2859,8 +3079,9 @@ own.
   no address named, which is so on every published network, that is
   every address of the machine, IPv4 and IPv6 with one socket.
 - `machine.rs` in `cvn-miner`: whether somebody is watching, and how many
-  processors there are, asked as Go's library asks (numbers 106 and 108
-  in `PARITY.md`). These are the only lines outside tests that call the
+  processors there are, asked as Go's library asks until 5 December 2026
+  (numbers 106 and 108 in `PARITY.md`, mended in the Rust program since).
+  These are the only lines outside tests that call the
   system directly, in three small `unsafe` blocks: the two crates they
   come from, `windows-sys` and `libc`, were already among those the
   port builds with.
@@ -2981,7 +3202,8 @@ All but the last part of the thirteenth are mended:
    four seconds early. The Go program's clears nothing (number 105 in
    `PARITY.md`); nor does the Rust program's now.
 7. **Whether somebody is watching** was asked the way Rust asks. Mended
-   (number 106).
+   (number 106); on 5 December 2026 that was mended again, on purpose
+   (see "The odd things mended on 5 December 2026").
 8. **Two tables stayed locked while their files were written.** Mended:
    the text is taken with the table held and written with it let go.
 9. **What a connection this node opened had learned was lost at a
@@ -2993,12 +3215,174 @@ All but the last part of the thirteenth are mended:
     was taken was told in Rust's words. Mended; the first needed the Go
     program's reading of a pool's address, which is ported with its
     answers.
-12. **The count of processors** was Rust's. Mended (number 108).
+12. **The count of processors** was Rust's. Mended (number 108); on 5
+    December 2026 that was mended again, on purpose (see "The odd things
+    mended on 5 December 2026").
 13. **Weak tests.** One accepted either of two answers; one could not
     fail; one asserted nothing on a machine started a minute ago; none
     held the room given back after a fault, the sentence about the work
     server, or the key made ready ahead. All are mended or written. What
     is still in no test is under "What the checks do not show".
+
+### The odd things mended: how it was checked
+
+- **How the work was done.** Each mend was made by a helper working from a
+  written brief, in batches: the rules behind a height (by the lead, in a
+  copy of the tree that was then merged); the chain and the store;
+  addresses and tables; how blocks travel; the router and Bitcoin; what
+  arrives and what waits; the pages and the work server; the start of a
+  node. One helper worked in the tree at a time. None touched the Go
+  program or the answer files.
+- **The replays of the Go program's answers changed only at the cases that
+  now differ.** Each such case asserts the new answer, names the number, and
+  keeps the Go answer beside it; every other answer is still compared. The
+  main replays that differ: `amounts.json` (`.`, number 9); `signatures.json`
+  and `edges.json` (the odd forms, number 11); `replaced_chain.json`
+  (events 54 and 80, numbers 24 and 20, and the last two events are played
+  again, see below); `wire.json` and `standing.json` (numbers 32 to 36, 41,
+  94); `relay.json` (48, 49); `uplink.json` (55, 57); `pass.json` (63, 64); `waiting.json` (69: 46 of the 100 fills);
+  `arrivals.json` (90, 94); `pages.json` (70, 71, 73, 74, 75); `work.json`
+  (82, 83, 84); `fetching.json` (80, 81); `start.json` (97, 98, 99, 107).
+- **A test worked out by hand for each mend**, and most of them were seen to
+  fail with the mend undone. The undoing was done by editing, then the mend
+  was put back and everything run again. In the addresses batch every
+  by-hand test and every mended replay failed; in the chain and store batch
+  all eight by-hand tests and three replays failed; in the router and
+  Bitcoin batch all fifteen by-hand tests and three replays failed. In the
+  batch of how blocks travel, the tests for 60, 62, 64 and 65 were seen to
+  fail; 48 and 66 were not undone then, and both were seen to fail when the
+  faults were put in (below). In the batch of what arrives and what
+  waits every mend but 68, 93 and the second half of 92 had a test that
+  failed without it. In the pages batch the tests and the pages replay
+  failed with all the mends undone together, not one at a time. In the start
+  batch the tests for 99, 107, the miner mining the published way from the
+  height its network names, and the names looked up the way the program was
+  handed were seen to fail; the rest assert sentences or functions that do
+  not exist without the mend, and were not broken one by one.
+- **The published RandomX hashes.** The test for the published way holds the
+  official value and, for the key number 25 names, the hashes from the
+  second outside review's run of published RandomX (`83cf7e10...` for the
+  input `abc` and `84c67c7f...` for the empty input, with the published
+  settings). Numbers 26, 44 and 45 have no such test.
+- **The full run.** The first full run after the mends, before the seven
+  corrections below, passed 1,154 tests, with `cargo clippy` and
+  `cargo fmt --check` clean. After the corrections: After the corrections, and with the five tests the faults below
+  asked for, the whole of it passed 1,167 tests, none failed and 4 are
+  marked not to run unless asked for, with `cargo clippy` and
+  `cargo fmt --check` clean; and `cvn_miner --network devnet
+  --show-genesis` gave the Go program's answer, 957 bytes, to the byte.
+- **Faults put in on purpose.** 167 faults were put into the mended lines
+  of a spare copy of the tree, one at a time, and the tests of that piece
+  run each time (`break_mends2.py`, which is not in the tree). 150 were
+  caught at once. Two had been aimed at the wrong tests, and were caught
+  when aimed right: one of number 24, run against the store's tests where
+  the test is in `cvn-core`, and one of number 90 that named the wrong
+  crate. Five showed that a test was missing. Each was written and seen to
+  fail with its fault: a verifier whose first question is asked the
+  published way (number 25, `published_maker.rs`); `Proofs::wanted`
+  marking a block's proof published from the height its network names,
+  and the engine asked that way (`rule_heights.rs` of `cvn-node`); the
+  lookup of a name itself, asked for `localhost` (number 37); a far end's
+  list with loopback entries, read on a connection the node opened
+  (number 40); and a full table that asks afresh about a waiting transfer
+  once for a height (number 67). Ten are caught by no test and are left.
+  Eight are in the published maker at the places of numbers 26, 44 and
+  45, which no known key reaches. One is a key remade for the other maker
+  not being kept in place of the old one, which changes how often a key
+  is made and no hash. One is the second half of number 92, which ends
+  the same either way. Three numbers were left out of the list: 68 and
+  93, which cannot be seen from outside, and 102, which needs a real
+  console. Every fault of the rule for sizes (numbers 6, 46 and 47) was
+  caught.
+
+### The odd things mended: read by two reviewers
+
+Two reviewers read everything that was changed, one the rules and the chain
+and the other the networking and the node. Neither found a mend that
+breaks a promise. The reviewer of the networking and the node ran nothing
+and worked from the changes and the Go callers. What they found, most
+serious first, and what was done:
+
+1. **Number 90 unmarked a block the pass would fetch anyway.** While a pass
+   runs, or the node is behind, an announced block was dropped and
+   unmarked, so each address that announced it later was asked for a whole
+   copy. Mended: the block stays marked wherever it is left to a pass. That
+   is while a pass changes the chain, and when a pass was asked for because
+   the block does not stand on the newest block (above the next height, at
+   the next height on another parent, or at the same height on another
+   branch). It is still unmarked when it is not sound, is dated ahead, is
+   below the newest block, or the newest block changed meanwhile. A pass
+   that begins and ends between the look and the check is argued in a
+   comment and has no test.
+2. **Number 37 looked names up only at the start and when the settings file
+   changed.** A lookup that failed at boot was never tried again. Mended:
+   the names are looked up again every ten minutes.
+3. **Number 42 still followed redirects.** A forged answer could point at
+   any path on the router, and a redirect from there could leave it. Mended: the fetches
+   follow no redirect. The other half is left (below).
+4. **Number 32 put all link-local IPv6 miners under one name.** Mended: a
+   link-local address is counted whole and every other IPv6 address by its
+   first 64 bits. The work server names a caller from a number that carries
+   no zone, so the rule covers a link-local address without a zone too:
+   `fe80::1` is counted as `fe80::1`, where the Go program counts it under
+   `fe80::/64`. `looks_like_limit_key` in `hosts.rs` takes such a name, or a
+   refusal of a link-local address would not be read back from its file.
+   One machine of a local network can take many link-local addresses and so
+   many places; in the Go program it can too, where they come with a zone.
+5. **Number 64 could set aside an honest source.** If a source replaced
+   two or more of its newest blocks between two fetches, the first block of
+   the next fetch did not attach and the source was set aside. Mended: a
+   source is set aside only for a block that breaks a rule while standing on
+   the block held below it.
+6. **The size note did not survive a node's own writing evenly.** A size
+   written `0.0`, `1e-400` or `null` is written back as `0`, so a node that
+   took such a transfer held it flagged and its peers held it plain, and a
+   comment said a node writes `0` for every such size. Mended: the note is
+   cleared when a transfer is let in to wait and would be written back as
+   `0`, the comment is corrected, and a test judges a block read from bytes.
+7. **`chains.rs` skipped the last two events of the replaced chain.** The
+   replay stopped after event 80 (number 20), and event 82, the only block
+   not held that is offered below the newest, lost its check. Mended: the
+   replay plays events 81 and 82 again. Event 81 is held to the Rust
+   program's answer (not judged, and the store says it does not attach),
+   where the Go program judged it sound and stored it: that follows from
+   number 20, since the block of event 80 is no longer stored. Event 82 is
+   compared with the Go program's answer in full. After each the chain is
+   checked unchanged, in place of the Go program's totals.
+
+Found right, by reading: with no height named, the size reader parses as
+before and `Maker::AsGo` is unchanged in all four places; the divisor redraw,
+the limit of 512 and the commit failure of `Maker::Published` match the
+reference, and the choice of maker goes by the block's height in every
+caller; the store's two new checks repeat the verdict's on the same records,
+and every store in the node follows a sound verdict; 24, 27, 28, 63, 65 and
+66 set no honest source aside; 41 and 94 only make the node more lenient;
+54, 55, 57, 62, 80, 81, 74, 87, 88, 89, 67, 97, 98 and 101 hold, and for 74
+every caller found uses `GET`; and the reasoning for leaving number 72 holds
+(a page in the owner's browser could read `miner_address` if `*` were sent).
+
+Left as they are, and why:
+
+- **Number 40 on a mixed one-machine network.** A Rust node not given a
+  loopback address to live at passes over `127.0.0.x` entries that a Go
+  node would greet. Nobody is penalised; only a mixed local test network
+  sees it.
+- **Number 42 with a VPN as the default route.** The router's answer comes
+  from an address other than the system's gateway, so it is not believed
+  and nothing is mapped by UPnP, where the Go program believed it. Not
+  tried on a real router.
+- **Test engines that wrap a real `Verifier` do not hand on
+  `hash_published`** (`Recording`, `Shared`, `SomeProofsChecked`,
+  `SplitEngine` and the `Engine`s in `arrivals.rs`, `work_server.rs` and
+  `proof_ahead.rs`). Harmless today; a later test that names a height
+  through one would test the Go way.
+- **`Proofs::wanted` choosing the published way by height had no test.**
+  It has one since the faults were put in (see "how it was checked"
+  above).
+- **Whether the `cvn-node` and `cvn-net` tests still held with numbers 20,
+  24, 27 and 28 mended**, since the batch that mended them did not run
+  them, was an open question of the reviewer of the rules. The full run
+  answers it.
 
 ### Built on Nikola's word on 4 December 2026
 
@@ -3248,7 +3632,8 @@ What was mended after this pass has itself been read by nobody else. On the fini
 - **One oddity of the Go engine is shown by no test** (number 26 in
   `PARITY.md`: a program is never stopped at 512 instructions). The Rust
   engine was written to do the same, by reading. Among four million keys no
-  program was longer than 494.
+  program was longer than 494. (Behind a height, the Rust program now ends a
+  program at 512 as published RandomX does; no test shows that either.)
 - **Published RandomX was run by a reviewer, not by the mining software.**
   The reference program gives other hashes than the Go and Rust engines
   for the key of number 25, as the reading said it would. Nobody has yet
@@ -3347,10 +3732,45 @@ What was mended after this pass has itself been read by nobody else. On the fini
   IPv6. A machine without IPv6 takes the other branch of `listen_on`,
   which no test here reaches.
 
+- **Several of the odd things mended on 5 December 2026 were not tried in
+  their real setting.** Number 102 was not run on a real Windows console,
+  number 106 not at a real terminal or in a Git Bash window (where the
+  window is now drawn, and the screen is cleared with `cmd /c cls`, which
+  may clear nothing there), and number 108 not inside a container with a
+  processor-time limit. Number 84 was not tried against real mining
+  software: XMRig's source was not read, and `MINING_SOFTWARE.md` and the Go
+  test miner both log in first. Numbers 42 and 43 were not tried against a
+  real router, since every router in the tests is a pretend one on this
+  machine; and with a VPN as the default route the router is no longer
+  believed, where the Go program believed it. The lookup of a name itself
+  (`numbers_of_a_name`, number 37) is tried for `localhost` only: no test
+  asks a name server.
+- **Some of those mends have no test that fails without them.** Number 68
+  and number 93 cannot be seen from outside; the second half of number 92
+  reaches the same outcome as before; a key remade for the other maker
+  that is not kept in place of the old one changes no hash; the question
+  number 42 asks the system, which machine is its default gateway, has no
+  test of its own; and the test engines that wrap a real
+  `Verifier` do not hand on `hash_published`. Number 87 relies on the store
+  calling back on the storing thread, as `joined.rs` does. Four replays
+  were loosened beyond one case and rest on a test worked out by hand: the
+  wrapping counts of room (`wire.rs`, steps 2 to 7), four steps on a
+  connection the Rust work server hung up on (`work_server.rs`), 46 of the
+  100 fills of `waiting.rs`, which are held to an ordering rule and three
+  totals from a script that is not in the tree, and the owner's lines at
+  the step of number 90 in `arrivals.rs`, which are sorted before they are
+  compared.
+- **Numbers 26, 44 and 45 are shown by no test.** `Maker::Published` is
+  written from published RandomX's source, and by a reviewer's reading it
+  matches. No key is known that reaches any of the three, so no hash tests
+  them. Only numbers 25 and the divisor of nought stand on published
+  hashes.
+
 ## Odd things kept
 
-They are listed in `PARITY.md` under "Odd things the Go program does". One
-more turned up while reading the Go code and is kept: a reward transaction
+They are listed in `PARITY.md` under "Odd things the Go program does", with
+the standing of each since 5 December 2026: most are mended in the Rust
+program. One more turned up while reading the Go code and is kept: a reward transaction
 whose fee field holds something that is not a number passes the check of its
 shape, because an amount that cannot be read counts as nought there. No
 answer file tries it yet.
@@ -3381,6 +3801,8 @@ In the order they are meant to be done.
    whether to leave it (miners using published mining software would find
    nothing for a day, about once in 530,000 keys), or to bring the Go
    engine into line with published RandomX, which is a change of rule.
+   Since 5 December 2026 the Rust program has the published way behind a
+   height (follow-up 21).
 4. Run the Go and Rust message readers side by side on made-up messages.
    Done once, by review R1. Not kept as a test here.
 5. An outside review of both crates, as the Go rules have had. A first
@@ -3396,7 +3818,8 @@ In the order they are meant to be done.
 8. A fault of the Go program, found while porting, for Nikola to decide
    where it is mended: a node the owner named by name, and not by number,
    is not kept from being refused (number 37 in `PARITY.md`). The seeds
-   are written as numbers and are not touched by it.
+   are written as numbers and are not touched by it. Mended in the Rust
+   program on 5 December 2026.
 
 9. Two things a reviewer saw in the Go program, which change no hash:
    after a hash made with machine code the Go engine leaves the processor
@@ -3485,6 +3908,29 @@ In the order they are meant to be done.
     and say the three sentences the Go program tells its owner that are
     not said yet (a block announced and asked for, a large message not
     kept, nothing heard from a node for 90 seconds).
+
+21. For Nikola to decide: when a network names `plain_sizes_from` and
+    `published_randomx_from` (numbers 6, 46, 47 and numbers 25, 26, 44, 45
+    in `PARITY.md`). No published network names either. Before one does,
+    the Go program must have the same two rules from the same height, and
+    a review round of the two rules is due, since a block that one node
+    takes and another refuses parts a network.
+
+22. Number 50 in `PARITY.md` is left. Mending it needs a table from block
+    identifier to height in the chain file (`cvn-store`), a new question of
+    the chain (a new method of `Chain`, with about twelve implementers),
+    and `Relay::have_block` asking it. That is more than a mend, and is
+    Nikola's to decide.
+
+23. Try numbers 42 and 43 against a real router, and number 84 against real
+    mining software (XMRig's source was not read). Try numbers 102, 106 and
+    108 as well: on a real Windows console, at a real terminal and in a Git
+    Bash window, and in a container with a processor-time limit.
+
+24. The node's block explorer, `E:\cvn_explorer`, is a separate Rust
+    program that repeats the node's reward, vault and sweep rules. It is to
+    be looked at when a height is named, so that it changes with them. It
+    asks the pages only with `GET`, which number 74 still answers.
 
 ### After the change-over, and not before
 

@@ -22,11 +22,12 @@
 //! handed in.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::net::{IpAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::chain::Node;
-use crate::hosts::{host_of_address, is_loopback, parse_ip, split_host_port};
+use crate::hosts::{host_of_address, ip_text, is_loopback, parse_ip, split_host_port, web_address};
 use crate::known::{KnownNodes, gossip_address};
 use crate::mesh::Mesh;
 use crate::moment::{MINUTE, Moment, SECOND, Span};
@@ -134,6 +135,31 @@ fn drop_oldest(table: &mut HashMap<String, Moment>, now: Moment) {
     }
 }
 
+/// Looks up the numbers a name stands for. It gives nothing for a name that
+/// cannot be looked up. A running node is handed [`numbers_of_a_name`], and
+/// a test a stand-in.
+pub type LookUp = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
+
+/// The numbers a name stands for, as this machine looks them up, asked
+/// through Rust's own library.
+pub fn numbers_of_a_name(name: &str) -> Vec<IpAddr> {
+    (name, 0)
+        .to_socket_addrs()
+        .map(|found| found.map(|address| address.ip()).collect())
+        .unwrap_or_default()
+}
+
+/// What was last looked up of the names among the nodes the owner named.
+#[derive(Default)]
+struct NumbersOfNames {
+    /// How many times the owner's lists have been handed over. An answer
+    /// that comes late, for lists handed over before, is let go.
+    handed_over: u64,
+    /// A name the owner wrote -> the names the limits keep for the numbers
+    /// it stands for.
+    keys: HashMap<String, Vec<String>>,
+}
+
 /// One of the places for a call back. It is given back when this is let go.
 pub struct CallBackPlace {
     under_way: Arc<AtomicUsize>,
@@ -152,14 +178,23 @@ pub struct Privacy {
     listen_host: String,
     private: AtomicBool,
     serves: AtomicBool,
-    /// When a seed, or a node the owner named, last answered this node, in
-    /// whole seconds.
-    last_seed_answer: AtomicI64,
+    /// When a seed, or a node the owner named, last answered this node, as
+    /// finely as the clock gives it.
+    ///
+    /// Go: `lastSeedAnswer` is `time.Now().Unix()`, whole seconds, so the
+    /// ninety seconds of quiet are counted from the start of the second
+    /// the answer came in, and the seeds can be taken for quiet up to a
+    /// second early. That is mended here: the moment is kept whole
+    /// (number 53 in `PARITY.md`).
+    last_seed_answer: Mutex<Moment>,
     /// The nodes this node's owner named: in its settings file, with
     /// `--connect`, and the network's own further download addresses. With
     /// nothing named in the settings file, the first of these is the seeds
     /// themselves.
     owner_named: Mutex<Vec<String>>,
+    /// The numbers that the names among those nodes stand for, as they
+    /// were last looked up.
+    numbers_of_names: Arc<Mutex<NumbersOfNames>>,
     proofs: Mutex<Proofs>,
     call_backs: Arc<AtomicUsize>,
 }
@@ -177,8 +212,9 @@ impl Privacy {
             listen_host: listen_host.to_string(),
             private: AtomicBool::new(false),
             serves: AtomicBool::new(false),
-            last_seed_answer: AtomicI64::new(0),
+            last_seed_answer: Mutex::new(Moment::from_unix(0)),
             owner_named: Mutex::new(owner_named),
+            numbers_of_names: Arc::default(),
             proofs: Mutex::default(),
             call_backs: Arc::new(AtomicUsize::new(0)),
         }
@@ -206,7 +242,7 @@ impl Privacy {
     /// starts with it.
     pub fn set_private(&self, private: bool, now: Moment) {
         self.private.store(private, Ordering::SeqCst);
-        self.last_seed_answer.store(now.unix(), Ordering::SeqCst);
+        *locked(&self.last_seed_answer) = now;
     }
 
     /// Says whether the node serves the network: a seed or a pool. It only
@@ -222,6 +258,67 @@ impl Privacy {
 
     pub fn owner_named(&self) -> Vec<String> {
         locked(&self.owner_named).clone()
+    }
+
+    /// Looks up the names among the nodes the owner named, on a thread of
+    /// its own, and gives that thread, if there was a name to look up. The
+    /// numbers a name stands for are put in as each answer comes; nobody
+    /// waits for them. A name that cannot be looked up changes nothing:
+    /// what was known of it before is kept. What was known of a name the
+    /// owner no longer names is let go at once.
+    ///
+    /// Go: refusals go by the number of an address, and the list of who is
+    /// never refused holds a node as its owner wrote it. So a node the
+    /// owner named by name, and not by number, is not kept from being
+    /// refused: no number matches the name. That is mended here, with
+    /// [`Privacy::is_number_of_a_named_node`] (number 37 in `PARITY.md`).
+    pub fn look_up_owner_named(&self, look_up: LookUp) -> Option<std::thread::JoinHandle<()>> {
+        let mut names: Vec<String> = locked(&self.owner_named)
+            .iter()
+            .map(|named| host_of_address(named))
+            .filter(|host| !host.is_empty() && parse_ip(host).is_none())
+            .collect();
+        names.sort();
+        names.dedup();
+        let table = Arc::clone(&self.numbers_of_names);
+        let handed_over = {
+            let mut table = locked(&table);
+            table.handed_over += 1;
+            table.keys.retain(|name, _| names.contains(name));
+            table.handed_over
+        };
+        if names.is_empty() {
+            return None;
+        }
+        Some(std::thread::spawn(move || {
+            for name in names {
+                let keys: Vec<String> = look_up(&name)
+                    .into_iter()
+                    .map(|number| address_key(&ip_text(number)))
+                    .collect();
+                let mut table = locked(&table);
+                if table.handed_over != handed_over {
+                    // The lists were handed over again meanwhile, and the
+                    // names in them are being looked up afresh.
+                    return;
+                }
+                if !keys.is_empty() {
+                    table.keys.insert(name, keys);
+                }
+            }
+        }))
+    }
+
+    /// Whether a name the limits keep is that of a number which a name the
+    /// owner wrote stands for. Such an address is never refused, like one
+    /// the owner named by number. This only reads what was last looked up:
+    /// nothing is looked up when an address is judged.
+    pub fn is_number_of_a_named_node(&self, key: &str) -> bool {
+        locked(&self.numbers_of_names)
+            .keys
+            .values()
+            .flatten()
+            .any(|kept| kept == key)
     }
 
     /// Whether there is any node a private node keeps to: a seed, or one
@@ -413,21 +510,22 @@ impl Privacy {
     /// Starts the count of how long the seeds have been quiet. It is called
     /// when the node is about to ask its first node.
     pub fn count_seed_silence_from(&self, now: Moment) {
-        self.last_seed_answer.store(now.unix(), Ordering::SeqCst);
+        *locked(&self.last_seed_answer) = now;
     }
 
     /// Records an answer from a node this one called.
     pub fn note_answer_from(&self, address: &str, now: Moment) {
         if self.is_trusted_address(address) {
-            self.last_seed_answer.store(now.unix(), Ordering::SeqCst);
+            *locked(&self.last_seed_answer) = now;
         }
     }
 
     /// Whether no seed has answered for so long that a private node may
-    /// connect to other nodes as well. The moment of the last answer is
-    /// kept in whole seconds, as in the Go program.
+    /// connect to other nodes as well. The ninety seconds are counted from
+    /// the very moment of the last answer (the Go program counts them from
+    /// the start of that second: number 53 in `PARITY.md`).
     pub fn seeds_have_gone_quiet(&self, now: Moment) -> bool {
-        let last = Moment::from_unix(self.last_seed_answer.load(Ordering::SeqCst));
+        let last = *locked(&self.last_seed_answer);
         now.since(last) > PRIVATE_FALLBACK_AFTER
     }
 
@@ -442,10 +540,24 @@ impl Privacy {
         // A node-to-node address is trusted at the network's own ports, or
         // exactly as this node's owner wrote it. A list from a stranger can
         // name any port of a seed's machine.
-        let off_port = !address.contains("://")
-            && split_host_port(address).is_some_and(|(_, port)| {
-                port != self.net.gossip_port.to_string() && port != self.net.sync_port.to_string()
-            });
+        //
+        // Go: `isTrustedAddress` looks at the port only when the address is
+        // written as a host and a port, so any port of a seed's machine,
+        // written as a web address, is the seed. Here the port is read the
+        // same way from both written forms: an address is the seed's when
+        // the host is the seed's and the port is one of the network's own.
+        // A web address with no port written has none to go by, like a
+        // bare host. This is mended here, number 57 in `PARITY.md`.
+        let written_port = if address.contains("://") {
+            web_address(address)
+                .map(|parts| parts.port)
+                .filter(|port| !port.is_empty())
+        } else {
+            split_host_port(address).map(|(_, port)| port.to_string())
+        };
+        let off_port = written_port.is_some_and(|port| {
+            port != self.net.gossip_port.to_string() && port != self.net.sync_port.to_string()
+        });
         // The seeds first: they are the usual answer.
         if !off_port && self.is_seed_host(&host) {
             return true;
@@ -535,6 +647,9 @@ pub struct Neighbours {
     static_seeds: Mutex<Vec<String>>,
     is_own: Mutex<IsOwn>,
     call_back: Mutex<CallBack>,
+    /// How a name among the nodes the owner named is looked up, once the
+    /// node has been told how. Until then no name is looked up.
+    look_up: Mutex<Option<LookUp>>,
 }
 
 impl Neighbours {
@@ -548,7 +663,30 @@ impl Neighbours {
             known: Mutex::new(known),
             is_own: Mutex::new(Arc::new(|_| false)),
             call_back: Mutex::new(Arc::new(|_| {})),
+            look_up: Mutex::new(None),
         }
+    }
+
+    /// Says how a name is looked up, and has the names among the nodes the
+    /// owner named so far looked up, without waiting for the answers. From
+    /// then on they are looked up each time the owner's lists are handed
+    /// over (see [`Privacy::look_up_owner_named`]).
+    pub fn look_names_up_with(&self, look_up: LookUp) {
+        *locked(&self.look_up) = Some(Arc::clone(&look_up));
+        self.privacy.look_up_owner_named(look_up);
+    }
+
+    /// Has the names among the nodes the owner named looked up once more,
+    /// on a thread of its own, and gives that thread, if the node has been
+    /// told how names are looked up and there is a name. A node calls this
+    /// from time to time while it runs: a name that could not be looked up
+    /// when the node started, the network not being up yet, is found
+    /// later, and a name that stands for another number by now is followed
+    /// (number 37 in `PARITY.md`). A name that cannot be looked up this
+    /// time keeps the numbers it had.
+    pub fn look_names_up_again(&self) -> Option<std::thread::JoinHandle<()>> {
+        let look_up = locked(&self.look_up).clone()?;
+        self.privacy.look_up_owner_named(look_up)
     }
 
     /// Says how this node tells its own address, and how it calls a node
@@ -574,7 +712,8 @@ impl Neighbours {
     /// the seeds), what was named with `--connect`, and the network's own
     /// further download addresses. Whom the node asks and keeps
     /// connections to is the first; whom it trusts is all three, in that
-    /// order, as the Go program lists them.
+    /// order, as the Go program lists them. The names among them are then
+    /// looked up, on a thread of their own, if the node has been told how.
     pub fn set_owner_lists(
         &self,
         in_settings_file: Vec<String>,
@@ -586,6 +725,10 @@ impl Neighbours {
         named.extend(connect.iter().cloned());
         named.extend(extra.iter().cloned());
         self.privacy.set_owner_named(named);
+        let look_up = locked(&self.look_up).clone();
+        if let Some(look_up) = look_up {
+            self.privacy.look_up_owner_named(look_up);
+        }
     }
 
     /// Joins this to the networking of the node it belongs to: an address

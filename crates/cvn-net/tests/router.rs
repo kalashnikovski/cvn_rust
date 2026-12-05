@@ -51,6 +51,9 @@ enum Mood {
     /// Grants, and says its outside address is one of an internet provider's
     /// own translation.
     BehindCarrierGradeNat,
+    /// Grants, and puts this between the tags its outside address is read
+    /// from.
+    SaysItsAddressIs(&'static str),
 }
 
 /// One request the pretend router was sent over HTTP.
@@ -65,10 +68,33 @@ struct Asked {
 struct UpnpRouter {
     /// Where the search is to be sent.
     search_address: SocketAddr,
+    /// The port its description is read from and its requests are sent to.
+    http_port: u16,
     /// Every search it heard.
     searches: Arc<Mutex<Vec<String>>>,
     /// Every request it was sent over HTTP.
     asked: Arc<Mutex<Vec<Asked>>>,
+    /// Where it sends on whoever asks it over HTTP, if anywhere.
+    sends_on: Arc<Mutex<SendsOn>>,
+}
+
+/// Where a pretend router redirects what it is asked over HTTP. A real
+/// router redirects nothing.
+#[derive(Default)]
+struct SendsOn {
+    /// Whoever reads its description, with a status of 302.
+    description: Option<String>,
+    /// Whoever sends it a request, with a status of 307, which has the
+    /// same request sent again to the place named.
+    requests: Option<String>,
+}
+
+/// Answers with a redirect to `to`.
+fn redirect(stream: &mut std::net::TcpStream, status: &str, to: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
 }
 
 const DESCRIPTION: &str = r#"<?xml version="1.0"?>
@@ -128,17 +154,29 @@ impl UpnpRouter {
     /// answer to the search as the place its description is read from;
     /// a real router names itself.
     fn start_located_at(mood: Mood, located_at: &str) -> UpnpRouter {
-        let search = UdpSocket::bind((LOCAL, 0)).expect("a socket for the search");
+        UpnpRouter::start_as(mood, LOCAL, located_at, "/ctl/IPConn")
+    }
+
+    /// Starts a pretend router that answers the search from `answers_from`,
+    /// names `located_at` as the host its description is read from, and
+    /// names `control` in that description as the place its requests are
+    /// sent to. A real router answers from its own address, names itself,
+    /// and names a place on itself.
+    fn start_as(mood: Mood, answers_from: Ipv4Addr, located_at: &str, control: &str) -> UpnpRouter {
+        let search = UdpSocket::bind((answers_from, 0)).expect("a socket for the search");
         // The description is served at the address the answer names, so
         // that a node which went there would find it.
         let host: Ipv4Addr = located_at.parse().expect("an address");
         let http = TcpListener::bind((host, 0)).expect("a socket for HTTP");
         let http_port = http.local_addr().expect("an address").port();
         let location = format!("http://{located_at}:{http_port}/rootDesc.xml");
+        let description = DESCRIPTION.replace("/ctl/IPConn", control);
         let router = UpnpRouter {
             search_address: search.local_addr().expect("an address"),
+            http_port,
             searches: Arc::default(),
             asked: Arc::default(),
+            sends_on: Arc::default(),
         };
 
         let searches = router.searches.clone();
@@ -160,6 +198,7 @@ impl UpnpRouter {
         });
 
         let asked = router.asked.clone();
+        let sends_on = router.sends_on.clone();
         std::thread::spawn(move || {
             for stream in http.incoming() {
                 let Ok(mut stream) = stream else { continue };
@@ -180,8 +219,17 @@ impl UpnpRouter {
                     content_type: header("content-type"),
                     body: body.clone(),
                 });
+                let (description_elsewhere, requests_elsewhere) = {
+                    let sends_on = sends_on.lock().expect("where it sends on");
+                    (sends_on.description.clone(), sends_on.requests.clone())
+                };
                 if first_line.starts_with("GET /rootDesc.xml ") {
-                    answer(&mut stream, "200 OK", DESCRIPTION);
+                    match description_elsewhere {
+                        Some(to) => redirect(&mut stream, "302 Found", &to),
+                        None => answer(&mut stream, "200 OK", &description),
+                    }
+                } else if let Some(to) = requests_elsewhere {
+                    redirect(&mut stream, "307 Temporary Redirect", &to);
                 } else if soap_action.ends_with("#AddPortMapping\"") {
                     let expires = !body.contains("<NewLeaseDuration>0</NewLeaseDuration>");
                     let error = |code: u16, description: &str| {
@@ -220,6 +268,13 @@ impl UpnpRouter {
                             &mut stream,
                             "200 OK",
                             "<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress>100.72.3.4</NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>",
+                        ),
+                        Mood::SaysItsAddressIs(said) => answer(
+                            &mut stream,
+                            "200 OK",
+                            &format!(
+                                "<s:Envelope><s:Body><u:GetExternalIPAddressResponse><NewExternalIPAddress>{said}</NewExternalIPAddress></u:GetExternalIPAddressResponse></s:Body></s:Envelope>"
+                            ),
                         ),
                         _ => answer(
                             &mut stream,
@@ -382,7 +437,9 @@ fn the_loopback_address_counts_as_home(ip: IpAddr) -> bool {
 }
 
 /// Settings that send the UPnP search and the PCP and NAT-PMP requests to
-/// the given pretend routers, and do not wait long for silence.
+/// the given pretend routers, and do not wait long for silence. The node's
+/// router is said to be at 127.0.0.1, so the system is never asked which
+/// machine its router is, and only a pretend router there is believed.
 fn settings(search_address: SocketAddr, mapping_router: SocketAddr) -> Settings {
     Settings {
         ssdp_address: search_address,
@@ -613,6 +670,260 @@ fn a_description_that_lives_on_another_machine_than_the_one_that_answered_is_not
         router.asked().is_empty(),
         "a description on another machine was read"
     );
+}
+
+// Number 42 in `PARITY.md`. The Go program believes any device with a home
+// address that answers the search and serves its own description, so
+// anybody on the home network can pass for the router. Here the node's
+// router is 127.0.0.1, and a device at 127.77.42.1 answers the search,
+// serves a description and would grant the ports.
+#[test]
+fn a_device_of_the_home_network_that_is_not_this_machines_router_is_not_believed() {
+    let device = Ipv4Addr::new(127, 77, 42, 1);
+    let pretender = UpnpRouter::start_as(Mood::Grants, device, "127.77.42.1", "/ctl/IPConn");
+    let fallback = MappingRouter::silent();
+    let settings = settings(pretender.search_address, fallback.address);
+    assert_eq!(settings.gateway, Some(LOCAL), "set-up: the node's router");
+    let refused = map_ports(&settings, LOCAL, &PORTS).expect_err("nothing is believed");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    assert_eq!(
+        pretender.searches.lock().expect("the list").len(),
+        4,
+        "set-up: the searches arrived"
+    );
+    assert!(
+        pretender.asked().is_empty(),
+        "a device that is not the router was asked: {:#?}",
+        pretender.asked()
+    );
+
+    // The same device is believed by a node whose router it is: the rule is
+    // about which machine the router is, and nothing else here differs.
+    let mut its_own_node = settings.clone();
+    its_own_node.gateway = Some(device);
+    let mapped = map_ports(&its_own_node, LOCAL, &PORTS).expect("the router grants the ports");
+    assert_eq!(mapped.way, Way::Upnp);
+    assert_eq!(pretender.asked().len(), 4, "{:#?}", pretender.asked());
+}
+
+// Number 42 in `PARITY.md`. The Go program sends its requests wherever the
+// router's description says, on any machine. Here the router at 127.0.0.1
+// names a place on 127.77.42.2, where a machine listens that would grant
+// the ports.
+#[test]
+fn a_description_that_points_requests_at_another_machine_is_not_followed() {
+    let elsewhere = UpnpRouter::start_as(
+        Mood::Grants,
+        Ipv4Addr::new(127, 77, 42, 2),
+        "127.77.42.2",
+        "/ctl/IPConn",
+    );
+    let control = format!("http://127.77.42.2:{}/ctl/IPConn", elsewhere.http_port);
+    let router = UpnpRouter::start_as(Mood::Grants, LOCAL, "127.0.0.1", &control);
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("the description is not followed");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    // The router's description was read, and that is all that was asked of
+    // anybody.
+    let asked = router.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].first_line.starts_with("GET /rootDesc.xml "));
+    assert!(
+        elsewhere.asked().is_empty(),
+        "requests were sent to another machine: {:#?}",
+        elsewhere.asked()
+    );
+
+    // A place written in full on the router itself is followed.
+    let honest = UpnpRouter::start_as(Mood::Grants, LOCAL, "127.0.0.1", "/ctl/IPConn");
+    let control = format!("http://127.0.0.1:{}/ctl/IPConn", honest.http_port);
+    let router = UpnpRouter::start_as(Mood::Grants, LOCAL, "127.0.0.1", &control);
+    let mapped = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect("the router grants the ports");
+    assert_eq!(mapped.way, Way::Upnp);
+    // Each port, and the outside address: on the port the description named.
+    assert_eq!(honest.asked().len(), 3, "{:#?}", honest.asked());
+}
+
+// Number 42 in `PARITY.md` again. The Go program's HTTP client follows a
+// redirect, so the router can lead it to another machine after the host of
+// the description was checked. Here no redirect is followed.
+//
+// The router at 127.0.0.1 answers the search and names itself, and says of
+// its description that it is to be read at 127.77.42.3, where a machine
+// listens that serves one and would grant the ports. The answer is not
+// taken, nothing is asked of the other machine, and no router is found.
+#[test]
+fn a_description_the_router_says_is_on_another_machine_is_not_fetched_there() {
+    let elsewhere = UpnpRouter::start_as(
+        Mood::Grants,
+        Ipv4Addr::new(127, 77, 42, 3),
+        "127.77.42.3",
+        "/ctl/IPConn",
+    );
+    let router = UpnpRouter::start(Mood::Grants);
+    router
+        .sends_on
+        .lock()
+        .expect("where it sends on")
+        .description = Some(format!(
+        "http://127.77.42.3:{}/rootDesc.xml",
+        elsewhere.http_port
+    ));
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("a redirect is not a description");
+    assert_eq!(refused.upnp, UpnpError::NoRouterAnswered);
+    // The router was asked for its description, and that is all that was
+    // asked of anybody.
+    let asked = router.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(asked[0].first_line.starts_with("GET /rootDesc.xml "));
+    assert!(
+        elsewhere.asked().is_empty(),
+        "the description was fetched from another machine: {:#?}",
+        elsewhere.asked()
+    );
+
+    // Set-up: the same router is believed once it redirects nothing.
+    *router.sends_on.lock().expect("where it sends on") = SendsOn::default();
+    let mapped = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect("the router grants the ports");
+    assert_eq!(mapped.way, Way::Upnp);
+}
+
+// The same for a request. The router serves its own description, and then
+// answers each request with a redirect that has the request sent again to
+// 127.77.42.4, where a machine listens that would grant the ports. The
+// request is not sent there: the redirect is the router's answer, and it is
+// not a grant.
+#[test]
+fn a_request_the_router_sends_on_to_another_machine_is_not_sent_there() {
+    let elsewhere = UpnpRouter::start_as(
+        Mood::Grants,
+        Ipv4Addr::new(127, 77, 42, 4),
+        "127.77.42.4",
+        "/ctl/IPConn",
+    );
+    let router = UpnpRouter::start(Mood::Grants);
+    router.sends_on.lock().expect("where it sends on").requests = Some(format!(
+        "http://127.77.42.4:{}/ctl/IPConn",
+        elsewhere.http_port
+    ));
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("a redirect is not a grant");
+    assert_eq!(
+        refused.upnp,
+        UpnpError::Refused {
+            port: 18080,
+            reason: "HTTP 307".to_string()
+        }
+    );
+    // The description, and the first port once: nothing after the refusal.
+    let asked = router.asked();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    assert!(asked[1].soap_action.ends_with("#AddPortMapping\""));
+    assert!(
+        elsewhere.asked().is_empty(),
+        "a request was sent to another machine: {:#?}",
+        elsewhere.asked()
+    );
+}
+
+// Number 43 in `PARITY.md`. The Go program takes whatever stands between
+// the tags of the router's answer for the node's outside address and shows
+// it to the owner. Here it must be an address, and one a router can have, as
+// by PCP and NAT-PMP (`an_outside_address_that_is_no_address_is_not_believed`
+// below). The ports are forwarded all the same, and the address is taken as
+// not said.
+#[test]
+fn what_a_router_says_by_upnp_is_its_outside_address_only_if_it_can_be_one() {
+    let fallback = MappingRouter::silent();
+    for said in [
+        // The same addresses that are not believed by PCP and NAT-PMP.
+        "0.0.0.0",
+        "127.0.0.1",
+        "255.255.255.255",
+        "224.0.0.1",
+        "0.1.2.3",
+        "240.0.0.1",
+        "169.254.7.7",
+        // And what is no address at all.
+        "",
+        "not an address",
+        "203.0.113.7 or so",
+        "203.0.113.7:80",
+        "203.0.113",
+        "203.0.113.256",
+        "203.0.113.07",
+        "example.com",
+        "2001:db8::1",
+        "</s:Body>",
+    ] {
+        let router = UpnpRouter::start(Mood::SaysItsAddressIs(said));
+        let settings = settings(router.search_address, fallback.address);
+        let mapped = map_ports(&settings, LOCAL, &PORTS).expect("the router grants the ports");
+        assert_eq!(mapped.way, Way::Upnp, "{said:?}");
+        assert_eq!(
+            mapped.external_ip, "",
+            "{said:?} was taken for the node's address"
+        );
+        // The owner is told the ports are forwarded, and is not shown what
+        // the router said.
+        let (told, hosts, _) = keep_for(&settings, &a_public_node(), 1);
+        assert_eq!(
+            told,
+            [Said::Mapped {
+                ports: "18080-18081".to_string(),
+                external_ip: String::new()
+            }],
+            "{said:?}"
+        );
+        assert_eq!(hosts, [""], "{said:?}");
+    }
+    // An address a router can have is taken as before, with the blank space
+    // round it taken off: one of the internet, and one of a home network,
+    // which a router behind another router has.
+    for (said, taken) in [
+        ("198.51.100.20", "198.51.100.20"),
+        ("\n 198.51.100.20\t", "198.51.100.20"),
+        ("192.168.5.5", "192.168.5.5"),
+        ("10.0.0.2", "10.0.0.2"),
+    ] {
+        let router = UpnpRouter::start(Mood::SaysItsAddressIs(said));
+        let mapped = map_ports(
+            &settings(router.search_address, fallback.address),
+            LOCAL,
+            &PORTS,
+        )
+        .expect("the router grants the ports");
+        assert_eq!(
+            (mapped.way, mapped.external_ip.as_str()),
+            (Way::Upnp, taken)
+        );
+    }
 }
 
 #[test]

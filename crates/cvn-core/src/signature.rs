@@ -12,7 +12,7 @@ use num_bigint::BigUint;
 use p256::ecdsa::signature::hazmat::{PrehashSigner, PrehashVerifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 
-use crate::hash::{decode_hex, hex_lower, sha256};
+use crate::hash::{decode_hex, hex_lower, is_lower_hex, sha256};
 
 const ORDER_HEX: &[u8] = b"ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
 
@@ -36,22 +36,6 @@ pub enum SigningError {
     PrivateKeyUnusable,
 }
 
-/// A number as the Go program reads one written in hex: an optional sign,
-/// then one or more hex digits in either case, and nothing else. Returns
-/// whether the number is below nought, and its size.
-fn hex_number(text: &[u8]) -> Option<(bool, BigUint)> {
-    let (negative, digits) = match text.first()? {
-        b'+' => (false, &text[1..]),
-        b'-' => (true, &text[1..]),
-        _ => (false, text),
-    };
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    let value = BigUint::parse_bytes(digits, 16)?;
-    Some((negative && value != BigUint::ZERO, value))
-}
-
 /// A number as 32 bytes, highest first, or nothing if it needs more.
 fn as_32_bytes(number: &BigUint) -> Option<[u8; 32]> {
     let bytes = number.to_bytes_be();
@@ -64,40 +48,30 @@ fn as_32_bytes(number: &BigUint) -> Option<[u8; 32]> {
 /// Whether the two numbers `r` and `s` are a signature of `message` by the
 /// key `public_key_hex`.
 ///
-/// This check alone takes forms the transfer format refuses before it is
-/// reached: capital letters, a plus sign, noughts in front. That is how the
-/// Go program's check behaves, and it is kept.
+/// Go: `VerifyTransactionSignature` reads each number as Go reads a number written in
+/// hex, and so takes capital letters, a plus sign and noughts in front, and
+/// a key with digits after its 128th. The transfer format refuses all of
+/// those before this check is reached. That is mended here: the check
+/// itself takes only what the format takes, each number of the signature as
+/// exactly 64 lower-case hex digits and the key as exactly 128. (Number 11
+/// in `PARITY.md`.)
 pub fn verify_signature(public_key_hex: &str, message: &str, r: &str, s: &str) -> bool {
-    let key = public_key_hex.as_bytes();
-    if r.is_empty() || s.is_empty() || key.len() < 128 {
+    if !is_lower_hex(public_key_hex, 128) || !is_lower_hex(r, 64) || !is_lower_hex(s, 64) {
         return false;
     }
-    let numbers = (
-        hex_number(r.as_bytes()),
-        hex_number(s.as_bytes()),
-        hex_number(&key[..64]),
-        hex_number(&key[64..]),
-    );
-    let (Some(r), Some(s), Some(x), Some(y)) = numbers else {
+    let (Some(key), Some(r), Some(s)) = (decode_hex(public_key_hex), decode_hex(r), decode_hex(s))
+    else {
         return false;
     };
-    // A number below nought is never part of a key or a signature, and
-    // neither number of a signature may be nought.
-    if r.0 || s.0 || x.0 || y.0 || r.1 == BigUint::ZERO || s.1 == BigUint::ZERO {
+    // Neither number of a signature may be nought.
+    if r.iter().all(|byte| *byte == 0) || s.iter().all(|byte| *byte == 0) {
         return false;
     }
-    let (Some(r), Some(s), Some(x), Some(y)) = (
-        as_32_bytes(&r.1),
-        as_32_bytes(&s.1),
-        as_32_bytes(&x.1),
-        as_32_bytes(&y.1),
-    ) else {
-        return false;
-    };
+    let (x, y) = key.split_at(32);
     let mut point = [0u8; 65];
     point[0] = 4; // both coordinates follow, in full
-    point[1..33].copy_from_slice(&x);
-    point[33..].copy_from_slice(&y);
+    point[1..33].copy_from_slice(x);
+    point[33..].copy_from_slice(y);
     let Ok(key) = VerifyingKey::from_sec1_bytes(&point) else {
         return false; // not a point of the curve
     };

@@ -7,12 +7,19 @@
 //! is what the Go code does, read from `sweep.go`, `vault.go` and
 //! `database_core.go`.
 //!
-//! The last four pin what a review of the finished code found (see
+//! The next four pin what a review of the finished code found (see
 //! `PORTING.md`, "Storage, read by a reviewer").
+//!
+//! The last three hold odd things the Go program does that are mended in
+//! the Rust program alone, on Nikola's word, where the mend shows only on a
+//! damaged file (numbers 24, 27 and 28 in `PARITY.md`). Each fails without
+//! its mend.
 
-use cvn_core::chain::Verdict;
+use cvn_core::block::block_work;
+use cvn_core::chain::{StoreError, Verdict};
 use cvn_core::records::{swept_from_json, swept_json, vault_json, work_json};
-use cvn_core::transfer::coin_key;
+use cvn_core::transfer::{BlockRuleError, TransferError, coin_key};
+use cvn_core::wire::Block;
 use cvn_store::Table;
 
 use crate::common::NoRandomX;
@@ -380,4 +387,160 @@ fn one_look_at_the_coins_shows_them_as_they_stood_when_it_began() {
             assert!(lookup(&made).is_some());
         })
         .expect("the file can be looked at");
+}
+
+// ---------------------------------------------------------------------------
+// Odd things of the Go program, mended in the Rust program
+// ---------------------------------------------------------------------------
+
+/// Number 27 in `PARITY.md`. The Go program leaves a block "not judged"
+/// when the record of its parent is there and cannot be read, as if the
+/// parent were not held. Every other record the check needs and cannot read
+/// makes the block this node's own damage, and now this one does too. A
+/// parent that is not held at all still leaves the block "not judged".
+#[test]
+fn a_parent_that_is_there_and_cannot_be_read_is_this_nodes_own_damage() {
+    // The parent is the newest block.
+    let mut node = start_test_node("devnet");
+    let mut timestamp = node.network().genesis_timestamp + 100;
+    node.mine_to(&mut timestamp, 3, &test_address("miner"));
+    let block4 = node.mine_test_block(timestamp + 45, &test_address("miner"), &[], 0);
+    assert_eq!(node.judge(&block4), Verdict::Sound, "set-up: block 4");
+    // Block 5 stands on a block 4 that only the copy in memory holds.
+    assert!(node.shadow.store(block4.clone()), "set-up");
+    let block5 = node
+        .shadow
+        .mine_test_block(timestamp + 90, &test_address("miner"), &[], 0);
+    assert_eq!(
+        node.judge(&block5),
+        Verdict::NotJudged,
+        "a block whose parent is not held"
+    );
+    node.put_at(Table::Blocks, 3, b"{corrupt");
+    assert_eq!(
+        node.judge(&block4),
+        Verdict::OwnDamage,
+        "a block whose parent is there and cannot be read"
+    );
+    assert_eq!(
+        node.judge(&block5),
+        Verdict::NotJudged,
+        "a block whose parent is not held, on a damaged file"
+    );
+    assert!(!node.store(block4), "block 4 was stored on such a parent");
+
+    // The parent is the block below the newest: a rival of the newest.
+    let mut node = start_test_node("devnet");
+    let mut timestamp = node.network().genesis_timestamp + 100;
+    node.mine_to(&mut timestamp, 2, &test_address("miner"));
+    let rival = node.mine_test_block(timestamp + 46, &test_address("rival"), &[], 0);
+    node.mine_next(&mut timestamp, &test_address("miner"), &[]);
+    assert_eq!(node.judge(&rival), Verdict::Sound, "set-up: the rival");
+    node.put_at(Table::Blocks, 2, b"{corrupt");
+    assert_eq!(
+        node.judge(&rival),
+        Verdict::OwnDamage,
+        "a rival of the newest block whose parent cannot be read"
+    );
+}
+
+/// Number 28 in `PARITY.md`. The Go program's store refuses a block that
+/// spends a coin it cannot read with "coin does not exist", as if the block
+/// were at fault. The store now says that the coin cannot be read, with an
+/// error of its own that counts as this node's own damage. A coin that is
+/// truly not there is refused as before.
+#[test]
+fn the_store_says_that_a_coin_cannot_be_read_and_not_that_it_does_not_exist() {
+    let build = || -> (TestNode, String, Block) {
+        let mut node = start_test_node("devnet");
+        let owner = generate_key_pair();
+        let timestamp = node.network().genesis_timestamp + 100;
+        let first = node.extend_test_chain(timestamp, &owner.address, &[]);
+        let paid = &first.transactions[0].id;
+        let transfer = signed_test_transfer(node.network(), &owner, paid, cvn("49"));
+        let block = node.mine_test_block(timestamp + 45, &test_address("miner"), &[transfer], 0);
+        assert_eq!(node.judge(&block), Verdict::Sound, "set-up: the block");
+        (node, coin_key(paid, 0), block)
+    };
+
+    // The coin is there and cannot be read.
+    let (mut node, key, block) = build();
+    node.put(Table::Coins, &key, b"{corrupt");
+    assert_eq!(node.judge(&block), Verdict::OwnDamage);
+    let before = node.state();
+    let refusal = node
+        .try_store(block)
+        .expect_err("a block was stored that spends a coin that cannot be read");
+    assert_eq!(refusal, StoreError::CoinCannotBeRead(key.clone()));
+    assert!(refusal.is_own_damage());
+    assert!(
+        refusal.to_string().contains("cannot be read") && refusal.to_string().contains(&key),
+        "what the store says: {refusal}"
+    );
+    node.want_nothing_changed(&before, "after the refused block");
+
+    // The coin is not there.
+    let (mut node, key, block) = build();
+    node.delete(Table::Coins, &key);
+    assert_eq!(node.judge(&block), Verdict::BreaksARule);
+    let refusal = node
+        .try_store(block)
+        .expect_err("a block was stored that spends a coin that is not there");
+    assert!(
+        matches!(
+            &refusal,
+            StoreError::Rules(BlockRuleError::Transfer {
+                source: TransferError::NoSuchCoin(missing),
+                ..
+            }) if *missing == key
+        ),
+        "what the store says: {refusal:?}"
+    );
+    assert!(!refusal.is_own_damage());
+}
+
+/// Number 24 in `PARITY.md`. The Go program measures another node's branch
+/// from the block its caller says both hold, and never looks whether the
+/// node holds it. Now the block must be the one this node holds at that
+/// height. Here it is the right block, and its record cannot be read: the
+/// branch is measured as proving nothing. (A caller that names a block the
+/// node does not hold is tried in `cvn-core`, in `mended.rs`.)
+#[test]
+fn a_branch_measured_from_a_shared_block_that_cannot_be_read_proves_nothing() {
+    let mut node = start_test_node("devnet");
+    let mut timestamp = node.network().genesis_timestamp + 100;
+    node.mine_to(&mut timestamp, 3, &test_address("miner"));
+    let shared = node.tip();
+    // Another node's blocks 4 and 5, which only the copy in memory holds.
+    let mut theirs = Vec::new();
+    for _ in 0..2 {
+        timestamp += 45;
+        let block = node
+            .shadow
+            .mine_test_block(timestamp, &test_address("theirs"), &[], 0);
+        assert!(node.shadow.store(block.clone()), "set-up");
+        theirs.push(block);
+    }
+    let measure = |node: &TestNode| {
+        let mut serve = |start: i64| -> Vec<Block> {
+            theirs
+                .iter()
+                .filter(|block| block.height >= start)
+                .cloned()
+                .collect()
+        };
+        node.node()
+            .measure_candidate_branch(&mut serve, 3, &shared.hash, 5, 0, &NoRandomX)
+    };
+    assert_eq!(
+        measure(&node),
+        (block_work(&theirs[0]), true),
+        "set-up: with the file whole the branch proves its work"
+    );
+    node.put_at(Table::Blocks, 3, b"{corrupt");
+    assert_eq!(
+        measure(&node),
+        (0, false),
+        "a branch measured from a block that cannot be read"
+    );
 }

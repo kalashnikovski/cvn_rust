@@ -5,10 +5,12 @@
 //! was wrong, or one somebody altered. What the Go program does with a
 //! number at the far ends of what a number can be follows from how it
 //! counts time, so a moment is counted the same way here: seconds since the
-//! year 1, in 64 bits that wrap round when a moment is made from a number,
-//! and a difference between two moments that stops at the largest it can
-//! hold. The Go functions this follows are `time.Unix`, `Time.Add`,
-//! `Time.Sub`, `Time.After` and `Time.Before`.
+//! year 1, in 64 bits, and a difference between two moments that stops at
+//! the largest it can hold. The Go functions this follows are `time.Unix`,
+//! `Time.Add`, `Time.Sub`, `Time.After` and `Time.Before`. In one thing it
+//! does not follow them: where Go's count wraps round when a moment is made
+//! from a number too large, this one stops at the last moment there can be
+//! (see `Moment::from_unix`).
 //!
 //! The Go program reads the machine's clock where it needs the time. Here
 //! the time is handed in, so that a test can say what moment it is.
@@ -43,11 +45,17 @@ impl Moment {
     pub const NEVER: Moment = Moment { sec: 0, nsec: 0 };
 
     /// The moment so many whole seconds after the start of 1970, or before
-    /// it. A number too large to count from the year 1 wraps round into the
-    /// far past, as it does in the Go program.
+    /// it.
+    ///
+    /// Go: `time.Unix` wraps round, so a number too large to count from the
+    /// year 1 comes out in the far past, and a refusal in a node's file
+    /// that ends at such a number is passed over as long ended. That is
+    /// mended here: such a number is the last moment there can be, so it is
+    /// dated far ahead like any other and cut down the same way (number 35
+    /// in `PARITY.md`).
     pub fn from_unix(seconds: i64) -> Self {
         Moment {
-            sec: seconds.wrapping_add(UNIX_TO_INTERNAL),
+            sec: seconds.saturating_add(UNIX_TO_INTERNAL),
             nsec: 0,
         }
     }
@@ -144,16 +152,29 @@ mod tests {
         assert!(at.before(Moment::from_unix(1_796_000_001)));
     }
 
+    // Go: `time.Unix(last+1, 0)` wraps round and is before every moment a
+    // clock shows (number 35 in `PARITY.md`). Here the count stops: every
+    // number past the last that can be counted is that last moment, which
+    // is 62,135,596,800 seconds short of the largest number, and none of
+    // them is in the past.
     #[test]
-    fn a_number_too_large_to_count_from_the_year_one_wraps_into_the_past() {
+    fn a_number_too_large_to_count_from_the_year_one_is_the_last_moment_and_never_the_past() {
         let now = Moment::from_unix(1_796_000_000);
-        // The largest number that still counts forward.
+        // The largest number that can be counted from the year 1.
         let last = i64::MAX - UNIX_TO_INTERNAL;
+        assert_eq!(last, 9_223_371_974_719_179_007);
         assert!(Moment::from_unix(last).after(now));
-        assert!(Moment::from_unix(last + 1).before(now));
-        assert!(Moment::from_unix(i64::MAX).before(now));
+        for too_large in [last + 1, last + 2, i64::MAX - 1, i64::MAX] {
+            let moment = Moment::from_unix(too_large);
+            assert!(moment.after(now), "{too_large} is in the past");
+            assert!(!moment.before(now), "{too_large} is in the past");
+            assert_eq!(moment, Moment::from_unix(last), "{too_large}");
+            assert_eq!(moment.unix(), last, "{too_large}");
+            assert_eq!(moment.since(now), Span::MAX, "{too_large}");
+        }
         // The smallest number there is does not wrap: it is far in the past.
         assert!(Moment::from_unix(i64::MIN).before(now));
+        assert_eq!(Moment::from_unix(i64::MIN).unix(), i64::MIN);
     }
 
     #[test]
@@ -166,7 +187,7 @@ mod tests {
         // Further apart than a span can hold.
         assert_eq!(now.since(Moment::NEVER), Span::MAX);
         assert_eq!(Moment::NEVER.since(now), Span::MIN);
-        assert_eq!(Moment::from_unix(i64::MAX).since(now), Span::MIN);
+        assert_eq!(Moment::from_unix(i64::MAX).since(now), Span::MAX);
         assert_eq!(
             Moment::from_unix(i64::MAX - UNIX_TO_INTERNAL).since(now),
             Span::MAX

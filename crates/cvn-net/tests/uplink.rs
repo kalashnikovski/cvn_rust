@@ -222,10 +222,39 @@ fn a_node_is_private_or_public_as_the_go_program_decides() {
     );
 }
 
+/// The addresses the Rust program does not trust where the Go program
+/// does: the setting's name and the address. Each is written as a web
+/// address and names a port that is neither of the network's two, on the
+/// machine of a seed or of a node the owner named at another port. The Go
+/// program reads the port only of an address written as a host and a port
+/// (number 57 in `PARITY.md`); the Rust program reads both written forms
+/// one way, on Nikola's word.
+const NOT_TRUSTED_AT_ANOTHER_PORT: [(&str, &str); 6] = [
+    ("two seeds by number", "http://198.51.100.7:9999/x"),
+    (
+        "a seed, and a node named with a port of its own",
+        "http://198.51.100.7:9999/x",
+    ),
+    (
+        "a seed, and a node named as a web address",
+        "http://198.51.100.7:9999/x",
+    ),
+    (
+        "a seed, and a node named as a web address",
+        "http://203.0.113.9:4000",
+    ),
+    (
+        "a seed, and a further download address of the network",
+        "http://198.51.100.7:9999/x",
+    ),
+    ("no seed, and a node named", "http://203.0.113.9:4000"),
+];
+
 #[test]
 fn a_node_trusts_and_may_call_whom_the_go_program_does() {
     let answers = answers();
     let mut compared = Compared::default();
+    let mut mended = 0;
     for setting in list(&answers, "trust") {
         let name = text(setting, "name");
         let net = net_with(texts(setting, "seeds"));
@@ -238,10 +267,22 @@ fn a_node_trusts_and_may_call_whom_the_go_program_does() {
         for case in list(setting, "cases") {
             let address = text(case, "address");
             let what = format!("{name}, {address:?}");
+            // Where the Go program's answer is number 57, the Rust program
+            // does not trust the address, and a private node may not call
+            // it while its seeds answer. The other two answers of the case
+            // are compared as recorded.
+            let at_another_port = NOT_TRUSTED_AT_ANOTHER_PORT.contains(&(name, address));
+            if at_another_port {
+                mended += 1;
+                assert!(
+                    flag(case, "trusted") && flag(case, "a_private_node_may_call"),
+                    "{what}: the Go program is recorded as trusting it"
+                );
+            }
             compared.check(
                 format!("{what}: trusted"),
                 privacy.is_trusted_address(address),
-                flag(case, "trusted"),
+                flag(case, "trusted") && !at_another_port,
             );
             privacy.set_private(false, noon());
             compared.check(
@@ -253,7 +294,7 @@ fn a_node_trusts_and_may_call_whom_the_go_program_does() {
             compared.check(
                 format!("{what}: a private node may call"),
                 privacy.may_call(address, noon()),
-                flag(case, "a_private_node_may_call"),
+                flag(case, "a_private_node_may_call") && !at_another_port,
             );
             privacy.count_seed_silence_from(noon().plus(-200 * SECOND));
             compared.check(
@@ -265,6 +306,7 @@ fn a_node_trusts_and_may_call_whom_the_go_program_does() {
         }
     }
     compared.end("answers about whom a node trusts", 7 * (1 + 33 * 4));
+    assert_eq!(mended, NOT_TRUSTED_AT_ANOTHER_PORT.len());
 }
 
 #[test]
@@ -438,6 +480,39 @@ fn unsigned_frame(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+/// The steps at which the Rust program counts a point against the far end
+/// of a connection it opened, where the Go program counts none: the
+/// conversation's name and the step. At the first three a transfer or a
+/// block cannot be read; at the last three a message is not signed. On a
+/// connection another node opened both programs count a point for each
+/// (number 55 in `PARITY.md`, mended in the Rust program on Nikola's word).
+const POINTS_THE_GO_PROGRAM_DOES_NOT_COUNT: [(&str, usize); 6] = [
+    (
+        "messages that cannot be read count for nothing on a connection a node opened",
+        1,
+    ),
+    (
+        "messages that cannot be read count for nothing on a connection a node opened",
+        2,
+    ),
+    (
+        "messages that cannot be read count for nothing on a connection a node opened",
+        4,
+    ),
+    (
+        "a message that is not signed ends the connection, and a stranger is left alone for two minutes",
+        1,
+    ),
+    (
+        "a message that is not signed from a seed, which is left alone for twenty seconds",
+        1,
+    ),
+    (
+        "a message that is not signed after one that was: the address is not left alone",
+        2,
+    ),
+];
+
 /// One conversation, and every answer of it that differs.
 fn hold_conversation(
     talk: &Value,
@@ -503,6 +578,9 @@ fn hold_conversation(
     let (mut far, _) = listener.accept().expect("the node calls");
 
     let mut steps = 0;
+    // The points the Rust program has counted in this conversation that
+    // the Go program does not count (number 55).
+    let mut points_of_number_55 = 0;
     let mut ended_by_itself = false;
     if flag(talk, "the_far_end_says_nothing") {
         std::thread::sleep(Duration::from_millis(300));
@@ -650,7 +728,17 @@ fn hold_conversation(
                 .get("127.0.0.1")
                 .copied()
                 .unwrap_or(0);
-            compared.check(what("faults counted"), faults, whole(step, "faults"));
+            // Everything else of the step is compared as recorded. The
+            // count of faults is the Go program's, and one more for each
+            // step so far at which only the Rust program counts a point.
+            if POINTS_THE_GO_PROGRAM_DOES_NOT_COUNT.contains(&(talk_name, at)) {
+                points_of_number_55 += 1;
+            }
+            compared.check(
+                what("faults counted"),
+                faults,
+                whole(step, "faults") + points_of_number_55,
+            );
             compared.check(
                 what("refused"),
                 mesh.is_refused("127.0.0.1"),
@@ -667,6 +755,14 @@ fn hold_conversation(
     }
     running.join().expect("the connection ends");
     assert_eq!(steps, list(talk, "steps").len());
+    assert_eq!(
+        points_of_number_55,
+        POINTS_THE_GO_PROGRAM_DOES_NOT_COUNT
+            .iter()
+            .filter(|(of, _)| *of == talk_name)
+            .count() as i64,
+        "{talk_name}: every step of number 55 was played"
+    );
 
     compared.check(
         format!("{talk_name}: the node ended the connection"),

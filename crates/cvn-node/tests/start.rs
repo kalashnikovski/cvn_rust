@@ -33,13 +33,13 @@ use cvn_node::start::join_check::{
 };
 use cvn_node::start::places::select_network;
 use cvn_node::start::run::{Decided, Program, decide, recovery_words_lines};
-use cvn_node::start::voice::{Kept, Voice};
+use cvn_node::start::voice::{Kept, Voice, file_stamp_at};
 use cvn_node::start::window::{
     Readings, Shown, Speeds, activity_line, append_keeping, colour_log_tags, dashboard_log_lines,
     drawn, format_hashrate,
 };
 use serde_json::Value;
-use support::{NoRandomX, SetClock};
+use support::{NOW, NoRandomX, SetClock};
 
 fn answers() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/start.json");
@@ -89,13 +89,74 @@ fn command_line(value: &Value) -> Vec<String> {
 // The settings file
 // ---------------------------------------------------------------------------
 
+/// The files in which the owner had settings that are no texts, by the
+/// case's note, and those settings as they stand in the file. The Go
+/// program writes such a file again without them (number 97 in
+/// `PARITY.md`); the Rust program writes them back as they stood, on
+/// Nikola's word.
+const KEPT_AS_WRITTEN: [(&str, &[(&str, &str)]); 8] = [
+    (
+        "what is not a text is passed over",
+        &[
+            ("a", "null"),
+            ("b", r#"["x"]"#),
+            ("c", r#"{"d": "e"}"#),
+            ("miner", "5"),
+            ("mining", "true"),
+        ],
+    ),
+    (
+        "a later entry that is no text removes the earlier text",
+        &[("miner", "7")],
+    ),
+    ("a number too small to tell from nought", &[("a", "1e-999")]),
+    (
+        "the nodes its owner listed",
+        &[(
+            "static_mesh_seeds",
+            r#"["203.0.113.5:28080", " 203.0.113.9:28080 "]"#,
+        )],
+    ),
+    (
+        "a list of nodes with other things in it",
+        &[("static_mesh_seeds", r#"["", 5, null, " ", "a:1"]"#)],
+    ),
+    ("an empty list of nodes", &[("static_mesh_seeds", "[]")]),
+    (
+        "a list of nodes with nothing usable",
+        &[("static_mesh_seeds", r#"["", 7]"#)],
+    ),
+    ("a number with a capital E", &[("a", "1E5")]),
+];
+
+/// A settings file as the Go program wrote it, with further settings put
+/// in under their names, each where its name belongs in order. It is for
+/// files in which no name holds a quote and no value ends in a comma.
+fn with_members(written: &str, further: &[(&str, &str)]) -> String {
+    let mut members: BTreeMap<String, String> = written
+        .lines()
+        .filter_map(|line| {
+            let (name, value) = line.strip_prefix("  \"")?.split_once("\": ")?;
+            Some((name.to_string(), value.trim_end_matches(',').to_string()))
+        })
+        .collect();
+    for (name, value) in further {
+        members.insert(name.to_string(), value.to_string());
+    }
+    let lines: Vec<String> = members
+        .iter()
+        .map(|(name, value)| format!("  \"{name}\": {value}"))
+        .collect();
+    format!("{{\n{}\n}}", lines.join(",\n"))
+}
+
 #[test]
 fn the_settings_file_is_read_as_the_go_program_reads_it() {
     let answers = answers();
     let address = text(&answers["address_saved"]);
     let cases = answers["settings"].as_array().unwrap();
     assert!(cases.len() >= 60, "{} cases", cases.len());
-    let mut problems = 0;
+    let (mut problems, mut kept, mut blank_entries) = (0, 0, 0);
     for case in cases {
         let note = text(&case["note"]);
         let raw = from_hex(text(&case["raw_hex"]));
@@ -107,11 +168,20 @@ fn the_settings_file_is_read_as_the_go_program_reads_it() {
             .map(|(name, value)| (name.clone(), text(value).to_string()))
             .collect();
         assert_eq!(settings.texts, expected, "{note}: the settings read");
-        assert_eq!(
-            settings.listed_nodes,
-            texts(&case["listed"]),
-            "{note}: the nodes listed"
-        );
+        if note == "a list of nodes with other things in it" {
+            // The Go program's answer here is number 99 in `PARITY.md`: it
+            // keeps the entry of blank space as an empty entry. The Rust
+            // program drops it.
+            assert_eq!(texts(&case["listed"]), vec!["", "a:1"], "{note}");
+            assert_eq!(settings.listed_nodes, vec!["a:1"], "{note}");
+            blank_entries += 1;
+        } else {
+            assert_eq!(
+                settings.listed_nodes,
+                texts(&case["listed"]),
+                "{note}: the nodes listed"
+            );
+        }
         let problem = settings_problem(raw.as_deref()).unwrap_or_default();
         assert_eq!(
             problem,
@@ -119,13 +189,46 @@ fn the_settings_file_is_read_as_the_go_program_reads_it() {
             "{note}: what is wrong with it"
         );
         problems += usize::from(!problem.is_empty());
-        assert_eq!(
-            settings_with_address(raw.as_deref(), address),
-            text(&case["saved"]),
-            "{note}: the file with a new address saved in it"
+        // Where the owner had settings that are no texts, the Go program's
+        // answer is number 97 in `PARITY.md`: the file without them. The
+        // Rust program's is that file with each of them back under its
+        // name, as it stood.
+        let saved = settings_with_address(raw.as_deref(), address);
+        let go_saved = text(&case["saved"]);
+        match KEPT_AS_WRITTEN.iter().find(|(of, _)| *of == note) {
+            Some((_, further)) => {
+                assert_eq!(saved, with_members(go_saved, further), "{note}");
+                assert_ne!(saved, go_saved, "{note}");
+                kept += 1;
+            }
+            None => assert_eq!(
+                saved, go_saved,
+                "{note}: the file with a new address saved in it"
+            ),
+        }
+        // Whatever the file held, what was written is read back to the
+        // same settings, with the new address in them.
+        let again = read_settings(Some(saved.as_bytes()));
+        let mut texts_expected = settings.texts.clone();
+        texts_expected.insert("miner_address".to_string(), address.to_string());
+        texts_expected.insert(
+            "address_saved_by".to_string(),
+            format!("cvn program: {address}"),
         );
+        assert_eq!(again.texts, texts_expected, "{note}: read back");
+        assert_eq!(
+            again.listed_nodes, settings.listed_nodes,
+            "{note}: read back"
+        );
+        assert_eq!(
+            again.kept_as_written, settings.kept_as_written,
+            "{note}: read back"
+        );
+        assert_eq!(settings_problem(Some(saved.as_bytes())), None, "{note}");
     }
     assert!(problems >= 30, "only {problems} files with something wrong");
+    assert_eq!(kept, KEPT_AS_WRITTEN.len());
+    assert_eq!(blank_entries, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -275,26 +378,49 @@ fn the_owners_choices_are_read_as_the_go_program_reads_them() {
 // The networks
 // ---------------------------------------------------------------------------
 
+/// What looks like an IPv4 number and is none, and a single digit: the Go
+/// program takes each for the name of a machine (number 107 in
+/// `PARITY.md`), and the Rust program for no pool's address.
+const NO_NAMES_AND_NO_NUMBERS: [&str; 4] = ["203.0.113.09", "256.1.1.1", "1.2.3", "1"];
+
 #[test]
 fn a_pools_address_is_read_as_the_go_program_reads_it() {
     let answers = answers();
     let cases = answers["pool_addresses"].as_array().unwrap();
     assert!(cases.len() >= 77, "the answer file holds too few addresses");
-    let (mut read, mut refused) = (0, 0);
+    let (mut read, mut refused, mut no_names) = (0, 0, 0);
     for case in cases {
         let written = text(&case["text"]);
         let (target, error) = match pool_mine_target(written, 3333) {
             Ok(target) => (target, String::new()),
             Err(why) => (String::new(), why),
         };
-        assert_eq!(target, text(&case["target"]), "{written:?}: the address");
-        assert_eq!(error, text(&case["error"]), "{written:?}: what is said");
+        if NO_NAMES_AND_NO_NUMBERS.contains(&written) {
+            // The Go program's answer here is number 107 in `PARITY.md`: it
+            // takes each for a machine's name. The Rust program refuses
+            // them, in the words every other refusal is made in.
+            assert_eq!(text(&case["target"]), format!("{written}:3333"));
+            assert_eq!(text(&case["error"]), "");
+            assert_eq!(target, "", "{written:?}: the address");
+            assert_eq!(
+                error,
+                format!(
+                    "\"{written}\" is not a pool's address. Give the machine's name or number, with or without a port, and nothing else: pool.example.org or pool.example.org:3333"
+                ),
+                "{written:?}: what is said"
+            );
+            no_names += 1;
+        } else {
+            assert_eq!(target, text(&case["target"]), "{written:?}: the address");
+            assert_eq!(error, text(&case["error"]), "{written:?}: what is said");
+        }
         if error.is_empty() {
             read += 1;
         } else {
             refused += 1;
         }
     }
+    assert_eq!(no_names, NO_NAMES_AND_NO_NUMBERS.len());
     assert!(
         read >= 20 && refused >= 40,
         "{read} read, {refused} refused"
@@ -524,6 +650,8 @@ fn program_in(
             Some([made.wrapping_add(7); 32])
         }),
         join_retry_every: Duration::from_millis(1),
+        // No test looks a name up on the network: no name stands for a number.
+        look_up: Arc::new(|_| Vec::new()),
     };
     (program, screen, log)
 }
@@ -533,6 +661,7 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
     let answers = answers();
     let cases = answers["programs"].as_array().unwrap();
     assert!(cases.len() >= 40, "{} cases", cases.len());
+    let mut mended = 0;
     for case in cases {
         let note = text(&case["note"]);
         let folder = tempfile::tempdir().expect("a folder for the case");
@@ -551,11 +680,37 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
         };
         let is_masked = case["masked"].as_bool().unwrap();
         let mask = |text: String| if is_masked { masked(&text) } else { text };
-        assert_eq!(
-            mask(screen.text()),
-            text(&case["screen"]),
-            "{note}: the screen"
-        );
+        let mut screen_expected = text(&case["screen"]).to_string();
+        let mut after_expected = text(&case["settings_after"]).to_string();
+        // The copy a new wallet leaves of a settings file it wrote over.
+        let mut kept_as = None;
+        match note {
+            // The Go program's answer here is number 98 in `PARITY.md`: the
+            // broken file is written over and what it held is gone. The
+            // Rust program first keeps it beside the new one, and says so
+            // in one line before the wallet is shown.
+            "a broken settings file does not stop a new wallet" => {
+                let name = format!("miner_config.json.before-{}", file_stamp_at(NOW));
+                screen_expected = screen_expected.replacen(
+                    "\n\n",
+                    &format!(
+                        "\n💾 miner_config.json has a mistake in it and is written afresh, with the new address alone. What it held is kept in {name}\n\n"
+                    ),
+                    1,
+                );
+                kept_as = Some(name);
+                mended += 1;
+            }
+            // The Go program's answer here is number 97 in `PARITY.md`: the
+            // file afterwards is without the owner's `"threads": 4`. The
+            // Rust program writes it back.
+            "a new wallet, with settings to keep" => {
+                after_expected = with_members(&after_expected, &[("threads", "4")]);
+                mended += 1;
+            }
+            _ => {}
+        }
+        assert_eq!(mask(screen.text()), screen_expected, "{note}: the screen");
         assert_eq!(log.text(), text(&case["log"]), "{note}: the log");
         assert_eq!(
             i64::from(answer),
@@ -567,10 +722,31 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
             .unwrap_or_else(|_| "none".to_string());
         assert_eq!(
             mask(after),
-            text(&case["settings_after"]),
+            after_expected,
             "{note}: the settings file afterwards"
         );
+        // What else is in the folder: the copy, where one is kept, holding
+        // what the settings file held, and nowhere else anything.
+        let mut others: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name != "miner_config.json")
+            .collect();
+        others.sort();
+        assert_eq!(
+            others,
+            kept_as.iter().cloned().collect::<Vec<_>>(),
+            "{note}"
+        );
+        if let Some(name) = kept_as {
+            assert_eq!(
+                std::fs::read(folder.path().join(name)).ok(),
+                from_hex(text(&case["settings_hex"])),
+                "{note}: the copy kept"
+            );
+        }
     }
+    assert_eq!(mended, 2);
 }
 
 #[test]

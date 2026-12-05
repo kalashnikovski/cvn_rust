@@ -12,7 +12,9 @@ use cvn_core::address::{
     address_checksum, address_of_public_key, address_with_body, complete_older_address,
     looks_like_address,
 };
-use cvn_core::amount::{MAX_AMOUNT_UNITS, UNITS_PER_CVN, add_units, format_units, parse_cvn};
+use cvn_core::amount::{
+    AmountError, MAX_AMOUNT_UNITS, UNITS_PER_CVN, add_units, format_units, parse_cvn,
+};
 use cvn_core::block::{
     block_hash, block_size_bytes, block_work, check_block_format, check_reward_format,
     header_encoding, pow_commitment, reward_transaction_id, transactions_digest,
@@ -156,6 +158,23 @@ fn amounts_are_read_shown_and_added_as_the_go_program_does() {
     for case in cases(&answers, "typed_by_a_person") {
         let typed = text(case, "text");
         let read = parse_cvn(typed);
+        // A point with no digit on either side of it. The Go program's
+        // answer there, nought and no refusal, is number 9 in `PARITY.md`;
+        // the Rust program is mended and says it is not a number.
+        if typed.trim() == "." {
+            assert_eq!(
+                (whole(case, "units"), text(case, "error")),
+                (0, ""),
+                "{typed:?}: the Go program's answer is no longer the one that was mended"
+            );
+            differences.check(
+                typed,
+                "refusal of a point alone",
+                read,
+                Err(AmountError::NotANumber(".".to_string())),
+            );
+            continue;
+        }
         differences.check(
             typed,
             "units",
@@ -300,6 +319,17 @@ fn addresses_are_made_and_judged_as_the_go_program_does() {
 // Signatures
 // ---------------------------------------------------------------------------
 
+/// The cases of the signature check where the Rust program no longer
+/// answers as the Go program does: forms of a key or a number that the
+/// transfer format refuses, which the Go program's check by itself takes
+/// (number 11 in `PARITY.md`, mended in the Rust program on Nikola's word).
+const ODD_FORMS_NO_LONGER_TAKEN: [&str; 4] = [
+    "odd form: the key in capital letters",
+    "odd form: the numbers in capital letters",
+    "odd form: a plus sign before the first number",
+    "odd form: noughts before the first number",
+];
+
 #[test]
 fn signatures_are_checked_and_made_as_the_go_program_does() {
     let answers = answers("signatures.json");
@@ -343,6 +373,7 @@ fn signatures_are_checked_and_made_as_the_go_program_does() {
             text(key, "address").to_string(),
         );
     }
+    let mut odd_forms_refused = 0;
     for case in cases(&answers, "checked") {
         let valid = verify_signature(
             text(case, "public_key"),
@@ -350,8 +381,27 @@ fn signatures_are_checked_and_made_as_the_go_program_does() {
             text(case, "r"),
             text(case, "s"),
         );
+        // The four forms the Go program's check takes and the transfer
+        // format refuses before the check is reached. The Go program's
+        // answer to each, "valid", is number 11 in `PARITY.md`; the Rust
+        // program's check is mended and takes none of them.
+        if ODD_FORMS_NO_LONGER_TAKEN.contains(&text(case, "name")) {
+            assert!(
+                flag(case, "valid"),
+                "{}: the Go program's answer is no longer the one that was mended",
+                text(case, "name")
+            );
+            odd_forms_refused += 1;
+            differences.check(text(case, "name"), "refused, as mended", valid, false);
+            continue;
+        }
         differences.check(text(case, "name"), "valid", valid, flag(case, "valid"));
     }
+    assert_eq!(
+        odd_forms_refused,
+        ODD_FORMS_NO_LONGER_TAKEN.len(),
+        "the answer file no longer holds every odd form that was mended"
+    );
     for case in cases(&answers, "fixed_signatures") {
         let key = keys
             .iter()

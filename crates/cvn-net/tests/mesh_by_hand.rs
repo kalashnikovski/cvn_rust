@@ -484,12 +484,18 @@ fn sixteen_nodes_of_a_list_are_greeted_and_none_already_heard_from() {
     let mut net = NetParams::devnet();
     net.gossip_port = port;
     let network = Network::named("devnet").expect("the development network");
-    let mesh = Arc::new(Mesh::new(
+    let mut mesh = Mesh::new(
         net,
         network,
         Arc::new(TestNode::default()),
         Standing::new(|_| false),
-    ));
+    );
+    // The node is given a loopback address to live at, as one of several
+    // nodes on one machine is. Any other node passes over an entry that
+    // names a loopback address (number 40 in `PARITY.md`; see
+    // `a_node_that_does_not_live_at_loopback_greets_no_loopback_address_of_a_list`).
+    mesh.listen_host = "127.0.0.1".to_string();
+    let mesh = Arc::new(mesh);
     let key = mesh.key.clone();
     // The first on the list is heard from already, the second is at
     // another port, the third is written twice.
@@ -536,6 +542,80 @@ fn sixteen_nodes_of_a_list_are_greeted_and_none_already_heard_from() {
     // the list.
     assert!(greeted.contains(&format!("127.0.1.18:{port}")));
     assert!(!greeted.contains(&format!("127.0.1.19:{port}")));
+}
+
+// Go: `askForPeers` leaves out only an entry that begins "127.0.0.1", so an
+// entry that names any other loopback address is greeted, though the same
+// address is never remembered as a known node (number 40 in `PARITY.md`).
+// That is mended in the Rust program: only a node that was given a loopback
+// address to live at, one of several on one machine, greets a loopback
+// address of a list.
+//
+// By hand: the list names two nodes on this machine, 127.77.40.1 and
+// 127.77.40.2, and both listen. A node with no address to live at greets
+// neither. A node that lives at 127.0.0.1 greets both.
+#[test]
+fn a_node_that_does_not_live_at_loopback_greets_no_loopback_address_of_a_list() {
+    for (listen_host, want) in [("", 0), ("127.0.0.1", 2)] {
+        let first = TcpListener::bind("127.77.40.1:0").expect("a port on this machine");
+        let port = first.local_addr().expect("its address").port();
+        let second = TcpListener::bind(format!("127.77.40.2:{port}")).expect("the same port");
+        let greeted: Arc<Mutex<Vec<String>>> = Arc::default();
+        for listener in [first, second] {
+            let greeted = greeted.clone();
+            std::thread::spawn(move || {
+                if let Ok((mut conn, _)) = listener.accept() {
+                    let mut heard = Vec::new();
+                    let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
+                    let _ = conn.read_to_end(&mut heard);
+                    if !heard.is_empty() {
+                        let at = listener.local_addr().expect("its address").to_string();
+                        greeted.lock().expect("the list").push(at);
+                    }
+                }
+            });
+        }
+
+        let mut net = NetParams::devnet();
+        net.gossip_port = port;
+        let network = Network::named("devnet").expect("the development network");
+        let mut mesh = Mesh::new(
+            net,
+            network,
+            Arc::new(TestNode::default()),
+            Standing::new(|_| false),
+        );
+        mesh.listen_host = listen_host.to_string();
+        let mesh = Arc::new(mesh);
+        assert_eq!(mesh.lives_at_loopback(), !listen_host.is_empty());
+        let key = mesh.key.clone();
+        let answer = format!("PEER_LIST:[\"127.77.40.1:{port}\",\"[::ffff:127.77.40.2]:{port}\"]");
+        let asked = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+        let address = asked.local_addr().expect("its address").to_string();
+        std::thread::spawn(move || {
+            let (mut conn, _) = asked.accept().expect("the call");
+            let _ = read_frame(&mut conn);
+            send_frame(&conn, &key, answer.as_bytes());
+            std::thread::sleep(Duration::from_millis(200));
+        });
+        mesh.ask_for_peers(&address);
+
+        // Whoever is greeted is greeted at once, on a thread of its own.
+        let waited_from = Instant::now();
+        while greeted.lock().expect("the list").len() < 2
+            && waited_from.elapsed() < Duration::from_millis(if want == 0 { 700 } else { 5000 })
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut greeted = greeted.lock().expect("the list").clone();
+        greeted.sort();
+        let all = [format!("127.77.40.1:{port}"), format!("127.77.40.2:{port}")];
+        assert_eq!(
+            greeted,
+            all[..want],
+            "a node that lives at {listen_host:?} greeted these of the list"
+        );
+    }
 }
 
 // Go: `noteHeardFrom` keeps `MaxPeerMapCapacity` (200) nodes. When the list

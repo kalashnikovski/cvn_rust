@@ -82,12 +82,12 @@ fn a_caller_has_ten_coin_lists_at_once_and_then_one_every_two_seconds() {
     let refused = get(&pages, "198.51.100.7:5001", "/utxos?address=x");
     assert_eq!(refused.status, 429);
     assert_eq!(body(&refused), TOO_OFTEN);
-    // `http.Error` puts its own kind of content in place of the page's.
-    assert_eq!(
-        header(&refused, "Content-Type"),
-        "text/plain; charset=utf-8"
-    );
-    assert_eq!(header(&refused, "X-Content-Type-Options"), "nosniff");
+    // Go: `http.Error` puts its own label, plain text, in place of the
+    // page's, and says the label is not to be guessed at (number 73 in
+    // `PARITY.md`). That is mended in the Rust program: the refusal is JSON
+    // and is labelled JSON, as the page's other answers are.
+    assert_eq!(header(&refused, "Content-Type"), "application/json");
+    assert_eq!(refused.header("X-Content-Type-Options"), None);
     assert_eq!(header(&refused, "Access-Control-Allow-Origin"), "*");
     // The same address written as an IPv6 address has the same allowance.
     assert_eq!(
@@ -174,8 +174,11 @@ fn four_coin_lists_are_made_at_once_and_a_fifth_caller_is_told_the_node_is_busy(
     for n in 1..=10 {
         let busy = get(&pages, "198.51.100.7:5000", "/utxos?address=x");
         assert_eq!((busy.status, body(&busy).as_str()), (503, BUSY), "ask {n}");
-        assert_eq!(header(&busy, "Content-Type"), "text/plain; charset=utf-8");
-        assert_eq!(header(&busy, "X-Content-Type-Options"), "nosniff");
+        // Go: `http.Error` labels this plain text (number 73 in
+        // `PARITY.md`). That is mended in the Rust program: it is labelled
+        // JSON, which it is.
+        assert_eq!(header(&busy, "Content-Type"), "application/json");
+        assert_eq!(busy.header("X-Content-Type-Options"), None);
         assert_eq!(header(&busy, "Access-Control-Allow-Origin"), "*");
     }
     // Ten asks were all told the node is busy, and the eleventh that the
@@ -1084,4 +1087,318 @@ fn a_caller_that_ends_its_request_among_the_header_lines_is_told_it_asked_badly(
     stream.shutdown(Shutdown::Write).unwrap();
     let (came, _) = until_hung_up(&mut stream);
     assert!(came.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{came:?}");
+}
+
+// ---------------------------------------------------------------------------
+// The Go program's oddities that are mended here
+// ---------------------------------------------------------------------------
+//
+// The numbers are those of `PARITY.md`. What the Go program does is worked
+// out from the Go code named, and what the Rust program does from the mend.
+
+/// Asks the first set of pages for a path in a way of the caller's
+/// choosing.
+fn ask(pages: &Pages, remote: &str, method: &str, target: &str) -> Response {
+    let raw = format!("{method} {target} HTTP/1.1\r\nHost: node.example\r\n\r\n");
+    let request = request_from_bytes(raw.as_bytes(), remote).expect("a request");
+    pages.answer(&request, &mut BodyInMemory(Vec::new()))
+}
+
+/// Writes a coin straight into the file, as no block could make it.
+fn write_coin(mined: &Mined, key: &str, record: &str) {
+    mined
+        .node
+        .keeper
+        .with_file(|chain| chain.raw_set(Table::Coins, key.as_bytes(), Some(record.as_bytes())))
+        .expect("a coin written into the file");
+}
+
+fn count_afresh(mined: &Mined) {
+    let keeper = &mined.node.keeper;
+    keeper.with_chain(|chain| keeper.balances.recount(chain));
+}
+
+fn balance_page(units: i64, shown: &str, address: &str, there: bool) -> String {
+    format!(
+        "{{\"account_status\":\"VALIDATED_ON_CHAIN\",\"address\":\"{address}\",\"balance\":{shown},\"balance_units\":{units},\"exists\":{there}}}\n"
+    )
+}
+
+/// Number 70. Go: `UnitsAmount.UnmarshalJSON` reads an amount that is not
+/// plain digits within range without an error, as nought, so
+/// `RebuildStateBalanceCacheInternal` adds nought to the address's balance
+/// and the address is in `StateBalanceCache`: "there", holding nothing. The
+/// Rust program passes such a coin over, as both pass over a record that
+/// is no record at all.
+#[test]
+fn a_coin_whose_amount_no_node_writes_is_passed_over_for_the_balances() {
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    // The most there can be is 2,100,000,000 CVN of 100,000,000 units.
+    write_coin(
+        &mined,
+        "TXA_0",
+        r#"{"amount":-5,"recipient":"below nought"}"#,
+    );
+    write_coin(
+        &mined,
+        "TXB_0",
+        r#"{"amount":1.5,"recipient":"a fraction"}"#,
+    );
+    write_coin(
+        &mined,
+        "TXC_0",
+        r#"{"amount":"20000","recipient":"in quotes"}"#,
+    );
+    write_coin(
+        &mined,
+        "TXD_0",
+        r#"{"amount":210000000000000001,"recipient":"past the most"}"#,
+    );
+    write_coin(
+        &mined,
+        "TXE_0",
+        r#"{"amount":210000000000000000,"recipient":"the most"}"#,
+    );
+    // One address with a coin of 700 units, and a coin that is passed over
+    // with 40 units set aside on it.
+    write_coin(
+        &mined,
+        "TXF_0",
+        r#"{"amount":700,"recipient":"one good coin"}"#,
+    );
+    write_coin(
+        &mined,
+        "TXF_1",
+        r#"{"amount":-1,"held":40,"recipient":"one good coin"}"#,
+    );
+    // A coin of nought with 50 units set aside is what a sweep leaves of a
+    // small coin: a node writes it so, and it is counted.
+    write_coin(
+        &mined,
+        "TXG_0",
+        r#"{"amount":0,"held":50,"recipient":"all set aside"}"#,
+    );
+    write_coin(&mined, "TXH_0", "not a record");
+    count_afresh(&mined);
+    let balances = &mined.node.keeper.balances;
+    for nobody in ["below nought", "a fraction", "in quotes", "past the most"] {
+        assert_eq!(balances.of(nobody), None, "{nobody}");
+        let page = get(
+            &pages,
+            "203.0.113.5:1",
+            &format!("/audit?address={}", nobody.replace(' ', "+")),
+        );
+        assert_eq!(body(&page), balance_page(0, "0", nobody, false));
+    }
+    assert_eq!(balances.of("the most"), Some(210_000_000_000_000_000));
+    assert_eq!(balances.of("one good coin"), Some(700));
+    assert_eq!(balances.of("all set aside"), Some(50));
+    // What is set aside is counted on the coins that are counted: 50, and
+    // not the 40 on the coin passed over.
+    assert_eq!(balances.set_aside(), 50);
+    assert_eq!(
+        body(&get(
+            &pages,
+            "203.0.113.5:1",
+            "/audit?address=one+good+coin"
+        )),
+        balance_page(700, "0.000007", "one good coin", true)
+    );
+    // None of the four is listed as holding something either, which was so
+    // before the mend too: a balance of nought is not listed.
+    let listed = body(&get(&pages, "203.0.113.5:1", "/addresses"));
+    assert_eq!(
+        listed,
+        "{\"all set aside\":5e-7,\"one good coin\":0.000007,\"the most\":2100000000}\n"
+    );
+}
+
+/// Number 71. Go: `/audit` reads `StateBalanceCache[targetAddress]` with
+/// the address as it was asked, while `RebuildStateBalanceCacheInternal`
+/// keeps every balance under `strings.TrimSpace(utxo.Recipient)` and
+/// `ListSpendableCoins` compares with `strings.TrimSpace(address)`. So an
+/// address asked with a space after it is "not there", though its coins are
+/// listed. The Rust program takes the spaces off for the balance too.
+#[test]
+fn the_balance_of_an_address_is_found_with_spaces_round_it_as_its_coins_are() {
+    let mut mined = start_test_node("devnet");
+    let miner = test_address("miner");
+    let at = mined.network().genesis_timestamp + 145;
+    mined.extend_test_chain(at, &miner, &[]);
+    let pages = pages_of(&mined);
+    // A space before the address and one after it, each written its own
+    // way. The answer names the address as it was asked.
+    let asked = format!("%20{miner}+");
+    assert_eq!(
+        body(&get(
+            &pages,
+            "203.0.113.5:1",
+            &format!("/audit?address={asked}")
+        )),
+        balance_page(5_000_000_000, "50", &format!(" {miner} "), true)
+    );
+    // The same address written so has its coin listed, before and after
+    // the mend.
+    let coins = body(&get(
+        &pages,
+        "203.0.113.5:1",
+        &format!("/utxos?address={asked}"),
+    ));
+    assert!(coins.contains("\"amount\":5000000000"), "{coins}");
+    // Written without spaces it is found as it always was, and an address
+    // that holds nothing is not there with or without them.
+    assert_eq!(
+        body(&get(
+            &pages,
+            "203.0.113.5:1",
+            &format!("/audit?address={miner}")
+        )),
+        balance_page(5_000_000_000, "50", &miner, true)
+    );
+    assert_eq!(
+        body(&get(&pages, "203.0.113.5:1", "/audit?address=+nobody+")),
+        balance_page(0, "0", " nobody ", false)
+    );
+}
+
+/// Number 75. Go: `RebuildStateBalanceCacheInternal` keeps the balance of a
+/// coin whose recipient is empty under the empty name, and `/addresses`
+/// lists every name that holds more than nought. The Rust program passes
+/// such a coin over: it is nobody's.
+#[test]
+fn a_coin_with_no_address_is_nobodys_and_is_not_listed() {
+    let mut mined = start_test_node("devnet");
+    let miner = test_address("miner");
+    let at = mined.network().genesis_timestamp + 145;
+    mined.extend_test_chain(at, &miner, &[]);
+    let pages = pages_of(&mined);
+    write_coin(&mined, "TXA_0", r#"{"amount":7,"recipient":""}"#);
+    // Spaces alone are no address either, once they are taken off.
+    write_coin(
+        &mined,
+        "TXB_0",
+        r#"{"amount":9,"held":3,"recipient":"   "}"#,
+    );
+    assert_eq!(
+        body(&get(&pages, "203.0.113.5:1", "/addresses")),
+        format!("{{\"{miner}\":50}}\n"),
+        "the first look counts afresh"
+    );
+    let balances = &mined.node.keeper.balances;
+    assert_eq!(balances.of(""), None);
+    assert_eq!(balances.set_aside(), 0);
+    // Asked about with spaces alone, which are taken off (number 71), no
+    // address is "there": the coins are not found under an empty name.
+    assert_eq!(
+        body(&get(&pages, "203.0.113.5:1", "/audit?address=+")),
+        balance_page(0, "0", " ", false)
+    );
+    // And an empty address is still asked badly.
+    assert_eq!(get(&pages, "203.0.113.5:1", "/audit?address=").status, 400);
+}
+
+/// Number 74. Go: only `/transaction` looks at `r.Method` (and the first
+/// page, for `OPTIONS`); every other handler in `syncAPI` and `statusAPI`
+/// answers whatever the method. The Rust program answers a page that only
+/// reads to `GET` and `HEAD`, and anything else with 405 and the ways the
+/// page may be asked.
+#[test]
+fn a_page_that_only_reads_is_answered_to_get_and_head_and_to_nothing_else() {
+    let mut mined = start_test_node("devnet");
+    let miner = test_address("miner");
+    let at = mined.network().genesis_timestamp + 145;
+    mined.extend_test_chain(at, &miner, &[]);
+    let pages = pages_of(&mined);
+    let caller = "203.0.113.5:1";
+    for target in [
+        "/tip",
+        "/block",
+        "/blockhash?height=1",
+        "/blocks/batch?start=0",
+        "/utxos?address=x",
+        "/audit?address=x",
+    ] {
+        for method in [
+            "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "CONNECT", "get", "FETCH",
+        ] {
+            let refused = ask(&pages, caller, method, target);
+            assert_eq!(refused.status, 405, "{method} {target}");
+            assert_eq!(header(&refused, "Allow"), "GET, HEAD", "{method} {target}");
+            assert_eq!(body(&refused), "", "{method} {target}");
+            assert_eq!(header(&refused, "Content-Type"), "application/json");
+        }
+        for method in ["GET", "HEAD"] {
+            let answered = ask(&pages, caller, method, target);
+            assert_eq!(answered.status, 200, "{method} {target}");
+            assert_eq!(answered.header("Allow"), None, "{method} {target}");
+            assert!(!answered.body.is_empty(), "{method} {target}");
+        }
+    }
+
+    // The first page and the pages beside it also say what may be asked of
+    // them, as they did: `if r.Method == "OPTIONS"`.
+    for target in ["/", "/index.html", "/addresses", "/peers"] {
+        for method in ["POST", "PUT", "DELETE", "CONNECT"] {
+            let refused = ask(&pages, caller, method, target);
+            assert_eq!(refused.status, 405, "{method} {target}");
+            assert_eq!(header(&refused, "Allow"), "GET, HEAD, OPTIONS");
+            assert_eq!(header(&refused, "Access-Control-Allow-Origin"), "*");
+            assert_eq!(body(&refused), "", "{method} {target}");
+        }
+        let what_may_be_asked = ask(&pages, caller, "OPTIONS", target);
+        assert_eq!(what_may_be_asked.status, 200, "{target}");
+        assert_eq!(what_may_be_asked.header("Allow"), None, "{target}");
+        for method in ["GET", "HEAD"] {
+            let answered = ask(&pages, caller, method, target);
+            assert_eq!(answered.status, 200, "{method} {target}");
+            assert!(!answered.body.is_empty(), "{method} {target}");
+        }
+    }
+    // A page that is not there is not there, however it is asked.
+    assert_eq!(ask(&pages, caller, "POST", "/nothing").status, 404);
+    assert_eq!(ask(&pages, caller, "POST", "/pool.json").status, 404);
+
+    // The small page, of the second set.
+    let small = |method: &str| {
+        let raw = format!("{method} /status HTTP/1.1\r\nHost: node.example\r\n\r\n");
+        pages.status(&request_from_bytes(raw.as_bytes(), caller).expect("a request"))
+    };
+    for method in ["POST", "DELETE", "OPTIONS"] {
+        let refused = small(method);
+        assert_eq!(refused.status, 405, "{method}");
+        assert_eq!(header(&refused, "Allow"), "GET, HEAD", "{method}");
+        assert_eq!(body(&refused), "", "{method}");
+    }
+    assert_eq!(small("GET").status, 200);
+    assert_eq!(small("HEAD").status, 200);
+
+    // The page that takes a transfer is asked with `POST` on purpose, and
+    // is as it was: `if r.Method != http.MethodPost {
+    // w.WriteHeader(http.StatusMethodNotAllowed) }`, with no `Allow`.
+    let handed_in = ask(&pages, caller, "POST", "/transaction");
+    assert_eq!(handed_in.status, 400);
+    assert_eq!(
+        body(&handed_in),
+        "{\"error\":\"transaction is not valid JSON\"}\n"
+    );
+    assert_eq!(ask(&pages, caller, "OPTIONS", "/transaction").status, 200);
+    let read = ask(&pages, caller, "GET", "/transaction");
+    assert_eq!((read.status, read.header("Allow")), (405, None));
+
+    // A list of coins asked for in a way the page refuses costs the caller
+    // nothing of its allowance: after twenty such, its ten lists are still
+    // to be had, and the eleventh is not.
+    let another = "198.51.100.30:1";
+    for _ in 0..20 {
+        assert_eq!(ask(&pages, another, "POST", "/utxos?address=x").status, 405);
+    }
+    for n in 1..=10 {
+        assert_eq!(
+            ask(&pages, another, "GET", "/utxos?address=x").status,
+            200,
+            "list {n}"
+        );
+    }
+    assert_eq!(ask(&pages, another, "GET", "/utxos?address=x").status, 429);
 }

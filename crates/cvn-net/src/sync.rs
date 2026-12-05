@@ -948,23 +948,29 @@ impl Asker<'_> {
             return self.asks.wire_block_hash(source, height);
         }
         let url = format!("{}/blockhash?height={height}", base_of(source));
-        if let Some((status, body, _)) = get(
+        // Go: `fetchBlockHash` asks the older way whenever the small
+        // request was not answered "done" or with another status than "not
+        // found": so also when no answer came at all, which costs four
+        // seconds and then thirty at every height asked. Its own comment
+        // says the older way is for a node that answers "not found". Here
+        // a source that gave no answer at all is not asked the older way
+        // (number 62 in `PARITY.md`).
+        let (status, body, _) = get(
             &url,
             SYNC_PROBE_TIMEOUT,
             BLOCK_HASH_LIMIT_BYTES,
             Wanted::FirstRecord,
-        ) {
-            if status == 200 {
-                return first_record(&body)
-                    .and_then(|record| read_text_field(record, "hash").ok())
-                    .filter(|hash| !hash.is_empty());
-            }
-            if status != 404 {
-                return None;
-            }
-            // 404: either it has no block there, or it is an older node
-            // without this request. It is asked the older way.
+        )?;
+        if status == 200 {
+            return first_record(&body)
+                .and_then(|record| read_text_field(record, "hash").ok())
+                .filter(|hash| !hash.is_empty());
         }
+        if status != 404 {
+            return None;
+        }
+        // 404: either it has no block there, or it is an older node
+        // without this request. It is asked the older way.
         let (batch, delivered) = self.block_batch(source, height);
         if !delivered {
             return None;

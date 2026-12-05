@@ -34,7 +34,20 @@ pub trait RandomX {
     /// The RandomX hash of `input` under `key`: 32 bytes in the order
     /// RandomX gives them. Nothing is returned when no engine could be made
     /// for the key (each needs about 256 MB of memory).
+    ///
+    /// The key's programs are made as the Go program makes them.
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]>;
+
+    /// The same hash with the key's programs made as published RandomX
+    /// makes them. For all but about one key in 530,000 the two are the
+    /// same hash (number 25 in `PARITY.md`).
+    ///
+    /// An engine that stands in for RandomX in a test, and makes no
+    /// programs at all, need not say this twice. An engine that hands the
+    /// work to another must hand this on too.
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.hash(key, input)
+    }
 }
 
 /// What a node can say of a block's proof of work.
@@ -48,6 +61,22 @@ pub struct ProofVerdict {
 }
 
 impl Network {
+    /// The RandomX hash of a block's mining blob at a height, with the
+    /// key's programs made the way this network makes them there.
+    pub fn randomx_hash(
+        &self,
+        engine: &dyn RandomX,
+        height: i64,
+        key: &[u8],
+        input: &[u8],
+    ) -> Option<[u8; 32]> {
+        if self.randomx_is_published_at(height) {
+            engine.hash_published(key, input)
+        } else {
+            engine.hash(key, input)
+        }
+    }
+
     /// The height of the block whose identifier is the RandomX key for
     /// blocks at `height`. The key changes every `key_epoch_blocks`, and the
     /// key block is always more than `key_lag_blocks` behind. The earliest
@@ -103,6 +132,23 @@ pub fn checked_work_value(engine: &dyn RandomX, key: &[u8], input: &[u8]) -> Opt
     engine.hash(key, input).map(|hash| work_value(&hash))
 }
 
+/// The same for a block at a height of a network: with the key's programs
+/// made the way the network makes them there.
+pub fn checked_work_value_at(
+    network: &Network,
+    height: i64,
+    engine: &dyn RandomX,
+    key: &[u8],
+    input: &[u8],
+) -> Option<String> {
+    if key.is_empty() || input.is_empty() {
+        return None;
+    }
+    network
+        .randomx_hash(engine, height, key, input)
+        .map(|hash| work_value(&hash))
+}
+
 /// Judges a block's proof of work under the algorithm in force at its
 /// height. `block.hash` must already be known to be the block's own
 /// identifier. `key_block_hash` is the identifier of the block that is the
@@ -136,7 +182,7 @@ pub fn judge_proof(
     else {
         return verdict(false, true);
     };
-    match checked_work_value(engine, &key, &blob) {
+    match checked_work_value_at(network, block.height, engine, &key, &blob) {
         Some(work) => verdict(work <= target_hex(difficulty), true),
         None => verdict(false, false),
     }

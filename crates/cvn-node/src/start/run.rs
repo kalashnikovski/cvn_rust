@@ -11,6 +11,7 @@
 //! mining at a pool, the fast miner, backups, the speed test) is refused
 //! in one sentence at the place where the Go program would turn to it.
 
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,13 +33,14 @@ use cvn_store::{OpenError, StoredChain};
 
 use super::chosen::{
     self, Getenv, Miner, SettingsFile, backup_settings, chosen_miner, fast_miner_unpacked,
-    has_argument, mining_switched_off, pool_address_requested, pool_mine_requested,
-    pool_mine_target, pool_pay_requested, read_settings, requested_network_name,
-    resolve_miner_address, seeds_given, settings_problem, unreadable_seeds_lines,
+    has_argument, mining_switched_off, names_with_other_capitals, network_named_twice,
+    pool_address_requested, pool_mine_requested, pool_mine_target, pool_pay_requested,
+    read_settings, requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
+    settings_problem, unreadable_seeds_lines,
 };
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
-use super::voice::Voice;
+use super::voice::{Voice, file_stamp_at};
 use super::window::{self, DASHBOARD_INTERVAL, Readings, Shown, Speeds};
 use crate::anchor_wait::{
     ANCHOR_FRESHNESS, AnchorTrouble, AnchorWait, Outside, anchor_lookup_allowed, argument_value,
@@ -70,10 +72,19 @@ pub const JANITOR_EVERY: Duration = Duration::from_secs(10 * 60);
 /// How long a chain file another program holds is waited for before it is
 /// tried again (Go's database library: 50 milliseconds, for ever).
 pub const FILE_IN_USE_RETRY: Duration = Duration::from_millis(50);
+/// How long such a file is waited for before the owner is told what the
+/// node waits for.
+pub const FILE_IN_USE_TOLD_AFTER: Duration = Duration::from_secs(5);
+/// How often the owner is told again while the node goes on waiting.
+pub const FILE_IN_USE_TOLD_EVERY: Duration = Duration::from_secs(60);
 /// How often what the parts of the node have to say is collected and said.
 pub const SAID_EVERY: Duration = Duration::from_millis(100);
 /// How often the settings file is looked at for a changed list of nodes.
 pub const SETTINGS_LOOKED_AT_EVERY: Duration = Duration::from_secs(1);
+/// How often the names among the nodes the owner named are looked up
+/// again while the node runs, so that the numbers they stand for are never
+/// refused (number 37 in `PARITY.md`; the Go program looks no name up).
+pub const NAMES_LOOKED_UP_EVERY: Duration = Duration::from_secs(10 * 60);
 /// How often the file of nodes remembered is written, if it has changed.
 pub const KNOWN_NODES_SAVED_EVERY: Duration = Duration::from_secs(30);
 /// How often the files of refusals and of good records are written, if
@@ -122,6 +133,9 @@ pub struct Program {
     /// How long a node that waits for the other machines leaves between
     /// rounds of asking.
     pub join_retry_every: Duration,
+    /// Looks up the numbers a name stands for, for the nodes the owner
+    /// named by name: those numbers are never refused either.
+    pub look_up: cvn_net::private::LookUp,
 }
 
 /// What a node is started with.
@@ -181,11 +195,17 @@ pub fn decide(program: &Program) -> Decided {
         Decided::Ends(1)
     };
 
+    // A node never starts on a network its owner did not mean (number 95
+    // in `PARITY.md`: the Go program takes the first network named).
+    if let Some(twice) = network_named_twice(args) {
+        return refuse(twice);
+    }
     // Pick the network before anything opens a file or a connection.
     let mut chosen = match select_network(&requested_network_name(args, getenv), getenv) {
         Ok(chosen) => chosen,
         Err(why) => return refuse(why),
     };
+    let mut seeds_not_used = None;
     if chosen.net.seed_hosts.is_empty() {
         let (hosts, unreadable) = seeds_given(args, getenv);
         chosen.net.seed_hosts = hosts;
@@ -193,11 +213,19 @@ pub fn decide(program: &Program) -> Decided {
             voice.print_lines(&unreadable_seeds_lines(&unreadable));
             return Decided::Ends(1);
         }
+    } else {
+        seeds_not_used = seeds_not_used_line(args, getenv, &chosen.network.name);
     }
     voice.print(&format!(
         "🌐 NETWORK: {} {LONG_DASH} {}",
         chosen.network.name, chosen.places.description
     ));
+    // Seeds given on a network that has its own are not used, and the
+    // owner is told (number 96 in `PARITY.md`: the Go program says
+    // nothing).
+    if let Some(line) = seeds_not_used {
+        voice.print(&line);
+    }
     if chosen.net.seed_hosts.is_empty() {
         voice.print("🌐 This network has no seeds. To join other machines, start every one with --seeds HOST,HOST,...");
     }
@@ -226,6 +254,11 @@ pub fn decide(program: &Program) -> Decided {
         return refuse(problem);
     }
     let settings = read_settings(raw.as_deref());
+    // A name written with other capitals is not read, and its owner is
+    // told (number 100 in `PARITY.md`: the Go program says nothing).
+    for sentence in names_with_other_capitals(&settings) {
+        voice.print(&format!("{WARNING}{AS_PICTURE} {sentence}"));
+    }
     // A mistyped miner choice is better refused now than discovered later.
     let unpacked = fast_miner_unpacked(program.program_folder.as_deref());
     let miner = match chosen_miner(args, getenv, &settings, unpacked) {
@@ -398,6 +431,37 @@ pub fn new_wallet_lines(private_key: &str, public_key: &str, address: &str) -> V
 /// machine's mining address, and gives the program's answer.
 fn generate_wallet(program: &Program) -> i32 {
     let voice = &program.voice;
+    // Go: a settings file with a mistake in it does not stop a new wallet,
+    // and is then written afresh with the new address alone, so that what
+    // its owner had written is gone. That is mended here: such a file is
+    // first kept beside the new one, under a name with the date and time in
+    // it (UTC, by the program's clock), and its owner is told where. If it
+    // cannot be kept, no wallet is made (number 98 in `PARITY.md`).
+    let raw = program.settings_raw();
+    if let Some(raw) = &raw
+        && settings_problem(Some(raw.as_slice())).is_some()
+    {
+        let kept_as = format!(
+            "{}.before-{}",
+            chosen::SETTINGS_FILE,
+            file_stamp_at(program.clock.unix())
+        );
+        // Never over a file that is there already.
+        let kept = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(program.folder.join(&kept_as))
+            .and_then(|mut copy| copy.write_all(raw));
+        if let Err(why) = kept {
+            voice.print(&format!(
+                "🚨 No wallet was created. miner_config.json has a mistake in it and would be written afresh, and it could not first be kept as {kept_as}: {why}"
+            ));
+            return 1;
+        }
+        voice.print(&format!(
+            "💾 miner_config.json has a mistake in it and is written afresh, with the new address alone. What it held is kept in {kept_as}"
+        ));
+    }
     // One draw in four thousand million is not a key of the curve; the
     // next is then taken.
     let made = (0..64).find_map(|_| {
@@ -453,6 +517,10 @@ struct SharedEngine(Arc<dyn RandomX + Send + Sync>);
 impl RandomX for SharedEngine {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_published(key, input)
     }
 }
 
@@ -578,9 +646,16 @@ pub fn look_at_readiness(running: &Running, voice: &Voice) {
     }
 }
 
-/// Opens the chain file. A file another program holds is waited for
-/// without a word, as the Go program's database library waits. What comes
-/// back otherwise is the program's answer, the owner having been told.
+/// Opens the chain file. A file another program holds is waited for, for
+/// as long as it is held, as the Go program's database library waits. What
+/// comes back otherwise is the program's answer, the owner having been
+/// told.
+///
+/// Go: the wait is without a word, so a second node started in a folder
+/// where one runs shows nothing for as long as the first one runs. That is
+/// mended here: after five seconds by the program's clock the owner is
+/// told what is waited for, and again once a minute (number 101 in
+/// `PARITY.md`). The node waits as before.
 fn open_chain_file(
     program: &Program,
     plan: &Plan,
@@ -590,10 +665,25 @@ fn open_chain_file(
     let file = &plan.chosen.places.database_file;
     let path = program.folder.join(file);
     const MOVE_AWAY: &str = "   Move that file away, and put back a backup (--restore-backup) or start the node again to download the chain";
+    let began = program.clock.instant();
+    let mut last_told: Option<Instant> = None;
     loop {
         match StoredChain::open(&path, network.clone()) {
             Ok(chain) => return Ok(chain),
-            Err(OpenError::InUse(_)) => std::thread::sleep(FILE_IN_USE_RETRY),
+            Err(OpenError::InUse(_)) => {
+                let now = program.clock.instant();
+                let due = match last_told {
+                    None => now.saturating_duration_since(began) >= FILE_IN_USE_TOLD_AFTER,
+                    Some(told) => now.saturating_duration_since(told) >= FILE_IN_USE_TOLD_EVERY,
+                };
+                if due {
+                    last_told = Some(now);
+                    voice.print(&format!(
+                        "⏳ The chain file {file} is held by another program, most likely another copy of the node running in this folder. This one waits for it to be let go."
+                    ));
+                }
+                std::thread::sleep(FILE_IN_USE_RETRY);
+            }
             Err(OpenError::CannotOpen { reason, .. }) => {
                 voice.print(&format!(
                     "🚨 CRITICAL STORAGE FAULT: Unable to allocate BoltDB file handles: {reason}"
@@ -696,6 +786,14 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         },
         known,
     );
+    // The names among the nodes the owner named are looked up, now, each
+    // time the settings file changes and every ten minutes besides (see
+    // `SettingsWatch`), so that the numbers they stand for are never
+    // refused either (number 37 in `PARITY.md`). It is done on a thread of
+    // its own: the start does not wait for an answer.
+    node.joined
+        .near
+        .look_names_up_with(Arc::clone(&program.look_up));
 
     // The miner's workers may claim heights from the stored chain's upward.
     let switches = Arc::new(MinerSwitches::default());
@@ -1128,33 +1226,82 @@ fn ask_the_router(program: &Arc<Program>, running: &Arc<Running>) {
 
 /// Looks at the settings file every second and, when it has changed,
 /// reads the nodes its owner listed again (Go: `staticMeshSeeds`, which
-/// looks each time it is asked).
+/// looks each time it is asked). The same loop has the names among the
+/// nodes the owner named looked up again every ten minutes.
 fn watch_the_settings_file(program: &Arc<Program>, running: &Arc<Running>) {
     let (program, running) = (Arc::clone(program), Arc::clone(running));
     in_background("settings file", move || {
-        let path = program.folder.join(chosen::SETTINGS_FILE);
-        let stamp_of = || {
-            std::fs::metadata(&path)
-                .ok()
-                .map(|file| (file.modified().ok(), file.len()))
-        };
-        let mut stamp = stamp_of();
+        let mut watch = SettingsWatch::begin(&program, Instant::now());
         loop {
             std::thread::sleep(SETTINGS_LOOKED_AT_EVERY);
-            let now = stamp_of();
-            if now == stamp {
-                continue;
-            }
-            stamp = now;
-            let settings = read_settings(std::fs::read(&path).ok().as_deref());
-            let joined = &running.node.joined;
+            watch.round(&running, Instant::now());
+        }
+    });
+}
+
+/// When the settings file was last changed, and how long it is.
+type FileStamp = Option<(Option<std::time::SystemTime>, u64)>;
+
+/// What the watcher of the settings file keeps from one look to the next.
+pub struct SettingsWatch {
+    path: PathBuf,
+    stamp: FileStamp,
+    /// When the names among the nodes the owner named were last handed
+    /// over to be looked up.
+    names_looked_up: Instant,
+}
+
+impl SettingsWatch {
+    /// Begins watching at the moment `now`, which is when the node was
+    /// started and had the names looked up for the first time.
+    pub fn begin(program: &Program, now: Instant) -> Self {
+        let path = program.folder.join(chosen::SETTINGS_FILE);
+        let stamp = Self::stamp_of(&path);
+        SettingsWatch {
+            path,
+            stamp,
+            names_looked_up: now,
+        }
+    }
+
+    fn stamp_of(path: &Path) -> FileStamp {
+        std::fs::metadata(path)
+            .ok()
+            .map(|file| (file.modified().ok(), file.len()))
+    }
+
+    /// One look, at the moment `now`. It says whether it had the names
+    /// looked up.
+    ///
+    /// A settings file that has changed is read, and the nodes its owner
+    /// listed are handed over, which has the names among them looked up.
+    /// And when the names were last looked up [`NAMES_LOOKED_UP_EVERY`]
+    /// ago or longer, they are looked up again: at the start the network
+    /// may not have been up, and a name may come to stand for another
+    /// number while the node runs (number 37 in `PARITY.md`). Nothing
+    /// waits for an answer, and a name that cannot be looked up keeps the
+    /// numbers it had.
+    pub fn round(&mut self, running: &Running, now: Instant) -> bool {
+        let joined = &running.node.joined;
+        let stamp = Self::stamp_of(&self.path);
+        if stamp != self.stamp {
+            self.stamp = stamp;
+            let settings = read_settings(std::fs::read(&self.path).ok().as_deref());
             joined.near.set_owner_lists(
                 settings.listed_nodes,
                 &Others::operator_sources(&**joined),
                 &running.plan.chosen.places.extra_sync_urls,
             );
+            self.names_looked_up = now;
+            return true;
         }
-    });
+        if now.saturating_duration_since(self.names_looked_up) < NAMES_LOOKED_UP_EVERY {
+            return false;
+        }
+        self.names_looked_up = now;
+        joined.near.look_names_up_again();
+        true
+    }
 }
 
 /// Watches the block this network started from, and the seeds' first

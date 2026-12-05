@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::superscalar::Maker;
 use crate::{Cache, Settings};
 
 /// How many keys' memory is held at once, counting any being made.
@@ -39,6 +40,14 @@ impl<C: Clone> Kept<C> {
         let cache = entry.1.clone();
         self.caches.insert(0, entry);
         Some(cache)
+    }
+
+    /// Puts another memory in the place of the one most lately used: the
+    /// same key's, with its programs made another way.
+    fn replace_in_use(&mut self, cache: C) {
+        if let Some(entry) = self.caches.first_mut() {
+            entry.1 = cache;
+        }
     }
 
     /// Lets the least lately used go until one more can be made without
@@ -126,15 +135,25 @@ impl Verifier {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The memory for a key, made now if it is not kept.
-    fn cache_for(&self, key: &[u8]) -> Option<Arc<Cache>> {
+    /// The memory for a key, made now if it is not kept, with its programs
+    /// made the way of one maker.
+    fn cache_for(&self, maker: Maker, key: &[u8]) -> Option<Arc<Cache>> {
         let mut kept = self.kept();
         if let Some(cache) = kept.in_use(key) {
-            return Some(cache);
+            if cache.maker() == maker {
+                return Some(cache);
+            }
+            // The key's memory is kept, with its programs made the other
+            // way. The memory is the same whoever makes the programs, so
+            // only they are made again, and the one entry for the key is
+            // kept: a key never counts twice toward the two.
+            let remade = Arc::new(cache.remade_by(maker, key).ok()?);
+            kept.replace_in_use(Arc::clone(&remade));
+            return Some(remade);
         }
         // Room is made first, so that no more than two are ever held.
         kept.make_room();
-        let cache = Arc::new(Cache::new(key, &self.settings).ok()?);
+        let cache = Arc::new(Cache::made_by(maker, key, &self.settings).ok()?);
         kept.keep(key, Arc::clone(&cache));
         Some(cache)
     }
@@ -168,11 +187,24 @@ impl Verifier {
         kept.done_making(key, made)
     }
 
-    /// The RandomX hash of `input` under `key`: 32 bytes in the order
-    /// RandomX gives them. Nothing is returned when no memory could be made
-    /// for the key.
+    /// The RandomX hash of `input` under `key`, with the key's programs
+    /// made as the Go program makes them: 32 bytes in the order RandomX
+    /// gives them. Nothing is returned when no memory could be made for
+    /// the key, or its programs cannot be made (a divisor of nought, where
+    /// the Go program stops dead).
     pub fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
-        let cache = self.cache_for(key)?;
+        self.hash_as(Maker::AsGo, key, input)
+    }
+
+    /// The same, with the key's programs made as published RandomX makes
+    /// them. For all but about one key in 530,000 it is the same hash.
+    pub fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.hash_as(Maker::Published, key, input)
+    }
+
+    /// The hash with the key's programs made the way of one maker.
+    pub fn hash_as(&self, maker: Maker, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        let cache = self.cache_for(maker, key)?;
         Some(cache.hash(input))
     }
 }

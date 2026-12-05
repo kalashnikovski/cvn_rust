@@ -11,6 +11,7 @@ use std::path::Path;
 use cvn_core::address::{complete_older_address, looks_like_address};
 use cvn_core::amount::quoted;
 use cvn_core::hash::lowercase_as_go;
+use cvn_core::network::Network;
 use cvn_net::hosts::{join_host_port, parse_ip, split_host_port};
 
 use super::go_json::{self, Value};
@@ -30,19 +31,68 @@ pub fn has_argument(args: &[String], option: &str) -> bool {
     args.iter().any(|arg| arg == option)
 }
 
+/// Every network named on the command line, in the order given: the word
+/// after `--network`, which is then no option itself, or what follows
+/// `--network=`.
+fn networks_named(args: &[String]) -> Vec<&str> {
+    let mut named = Vec::new();
+    let mut place = 0;
+    while place < args.len() {
+        if args[place] == "--network" && place + 1 < args.len() {
+            named.push(args[place + 1].as_str());
+            place += 1;
+        } else if let Some(name) = args[place].strip_prefix("--network=") {
+            named.push(name);
+        }
+        place += 1;
+    }
+    named
+}
+
 /// The network asked for on the command line (`--network NAME`) or,
 /// failing that, in `CVN_NETWORK` (Go: `requestedNetworkName`). The first
 /// one given on the command line counts.
 pub fn requested_network_name(args: &[String], getenv: Getenv) -> String {
-    for (place, arg) in args.iter().enumerate() {
-        if arg == "--network" && place + 1 < args.len() {
-            return args[place + 1].clone();
-        }
-        if let Some(name) = arg.strip_prefix("--network=") {
-            return name.to_string();
-        }
+    match networks_named(args).first() {
+        Some(name) => name.to_string(),
+        None => getenv("CVN_NETWORK"),
     }
-    getenv("CVN_NETWORK")
+}
+
+/// What the owner is told when `--network` was given more than once and
+/// names different networks, or nothing.
+///
+/// Go: the first one counts and the rest are passed over without a word,
+/// where the last counts of every other option. So a node could start on
+/// a network its owner did not mean. That is mended here: the program
+/// ends (number 95 in `PARITY.md`). The same network named twice, under
+/// any of its names, is as before.
+pub fn network_named_twice(args: &[String]) -> Option<String> {
+    let named = networks_named(args);
+    let which =
+        |name: &str| Network::named(name).map_or_else(|_| name.to_string(), |network| network.name);
+    let first = named.first()?;
+    let other = named.iter().find(|name| which(name) != which(first))?;
+    Some(format!(
+        "--network was given more than once, and names different networks: {} and {}. Give it once",
+        quoted(first),
+        quoted(other)
+    ))
+}
+
+/// What the owner is told when seeds were given, with `--seeds` or in
+/// `CVN_SEEDS`, on a network that has seeds of its own, or nothing.
+///
+/// Go: `applySeedOverride` passes them over without a word. They are
+/// still not used; the owner is now told so (number 96 in `PARITY.md`).
+pub fn seeds_not_used_line(args: &[String], getenv: Getenv, network: &str) -> Option<String> {
+    let given = !argument_value(args, "--seeds").trim().is_empty()
+        || !getenv("CVN_SEEDS").trim().is_empty();
+    given.then(|| {
+        format!(
+            "🌐 The seeds given with --seeds (or in CVN_SEEDS) are not used: the {network} network has seeds of its own. --seeds is for a network that has none."
+        )
+    })
 }
 
 /// The seeds given with `--seeds HOST,HOST,...` or in `CVN_SEEDS`, and the
@@ -95,7 +145,23 @@ pub struct SettingsFile {
     /// the seeds as the nodes to ask and keep connections to (Go:
     /// `loadStaticMeshSeeds`). Each is trimmed; none listed is empty.
     pub listed_nodes: Vec<String>,
+    /// Every setting that is not a text (a number, a list, `true`), with
+    /// its value exactly as it is written in the file. The program reads
+    /// none of them but the list of nodes; they are kept so that they can
+    /// be written back when the file is written again.
+    pub kept_as_written: BTreeMap<String, String>,
 }
+
+/// The names the program reads in the settings file. (The Go program also
+/// reads `xmrig_path`, for the fast miner, which is not ported.)
+pub const SETTINGS_NAMES: [&str; 6] = [
+    "miner_address",
+    ADDRESS_SAVED_BY_KEY,
+    "miner",
+    "mining",
+    POOL_MINE_SETTING,
+    "static_mesh_seeds",
+];
 
 impl SettingsFile {
     /// A setting, or an empty text.
@@ -109,24 +175,64 @@ impl SettingsFile {
 /// settings at all.
 pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
     let mut settings = SettingsFile::default();
-    let Some(Ok(anything)) = raw.map(go_json::read_map) else {
+    let Some(raw) = raw else {
         return settings;
     };
+    let Ok(anything) = go_json::read_map(raw) else {
+        return settings;
+    };
+    // Go: an entry of blank space is kept as an empty entry, and a list
+    // that holds nothing else still stands in place of the seeds. That is
+    // mended here: a blank entry is dropped like an empty one, and a list
+    // left empty names no nodes, so the seeds stand (number 99 in
+    // `PARITY.md`).
     if let Some(Value::List(listed)) = anything.get("static_mesh_seeds") {
         settings.listed_nodes = listed
             .iter()
             .filter_map(|entry| match entry {
-                Value::Text(node) if !node.is_empty() => Some(node.trim().to_string()),
+                Value::Text(node) if !node.trim().is_empty() => Some(node.trim().to_string()),
                 _ => None,
             })
             .collect();
     }
+    let mut as_written = go_json::members_as_written(raw);
     for (name, value) in anything {
         if let Value::Text(text) = &value {
             settings.texts.insert(name, text.trim().to_string());
+        } else if let Some(written) = as_written.remove(&name) {
+            settings.kept_as_written.insert(name, written);
         }
     }
     settings
+}
+
+/// One sentence for each name in the settings file that is one of the
+/// program's own names written with other capitals.
+///
+/// Go: a name is matched as it is written, so `"Miner"` is not `"miner"`
+/// and is passed over without a word. It is still not used; its owner is
+/// now told so, and how it must be written (number 100 in `PARITY.md`). A
+/// name the program does not know at all gets no sentence.
+pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
+    let mut written: Vec<&String> = settings
+        .texts
+        .keys()
+        .chain(settings.kept_as_written.keys())
+        .collect();
+    written.sort();
+    written
+        .into_iter()
+        .filter_map(|name| {
+            let meant = SETTINGS_NAMES
+                .iter()
+                .find(|own| name.eq_ignore_ascii_case(own) && name != *own)?;
+            Some(format!(
+                "{} in miner_config.json is not read: a name must be written as the program writes it, capitals and all. Write it {}",
+                quoted(name),
+                quoted(meant)
+            ))
+        })
+        .collect()
 }
 
 /// Reads the settings file from a folder.
@@ -166,16 +272,29 @@ pub fn address_saved_by_program(address: &str) -> String {
 }
 
 /// The settings file with a new mining address in it and every other
-/// setting that is a text as it was (Go: `saveMinerAddress`). Settings
-/// that are not texts are not kept, as in the Go program.
+/// setting as it was (Go: `saveMinerAddress`).
+///
+/// Go: the file is written again from the texts alone, so every setting
+/// that is not a text is gone from it afterwards, the list of nodes under
+/// `static_mesh_seeds` among them. That is mended here: each such setting
+/// is written back under its name with its value exactly as it stood in
+/// the file (number 97 in `PARITY.md`). The texts are written as the Go
+/// program writes them.
 pub fn settings_with_address(raw: Option<&[u8]>, address: &str) -> String {
-    let mut texts = read_settings(raw).texts;
+    let settings = read_settings(raw);
+    let mut texts = settings.texts;
     texts.insert("miner_address".to_string(), address.to_string());
     texts.insert(
         ADDRESS_SAVED_BY_KEY.to_string(),
         address_saved_by_program(address),
     );
-    go_json::write_texts_indented(&texts)
+    let mut written = settings.kept_as_written;
+    written.extend(
+        texts
+            .iter()
+            .map(|(name, text)| (name.clone(), cvn_core::json::quoted(text))),
+    );
+    go_json::write_indented(&written)
 }
 
 /// Writes a new mining address to the settings file in a folder.
@@ -425,8 +544,19 @@ pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
 
 /// Whether a text is written as the name of a machine: letters, digits and
 /// hyphens, in parts separated by dots (Go: `looksLikeHostName`).
+///
+/// Go: a name may be all digits and dots, so what looks like an IPv4
+/// number and is none (`256.1.1.1`, `203.0.113.09`, `1.2.3`) is taken for
+/// a machine's name, and so is a single digit. That is mended here: a
+/// name whose last part is all digits is no name, since no name on the
+/// internet ends so (number 107 in `PARITY.md`). A true IPv4 number is
+/// read as a number before this is asked.
 fn looks_like_host_name(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+    let last = host.rsplit('.').next().unwrap_or_default();
+    if last.bytes().all(|c| c.is_ascii_digit()) {
         return false;
     }
     host.split('.').all(|part| {

@@ -361,19 +361,66 @@ fn sixteen_announcers_are_remembered_for_one_block_and_a_preferred_one_makes_the
         "the last gives way"
     );
     assert_eq!(held.waiting[15].0, "a14");
+    // Go: the one that gave way stays in `heard`, so nothing it announces
+    // later puts it back on the list (number 49 in `PARITY.md`). In the
+    // Rust program it is noted no longer, and its next announcement is a
+    // first one, taken by the same rule as any first announcement.
+    assert!(
+        !held.heard.iter().any(|(from, _)| from == "a15"),
+        "the one that gave way is still noted as having announced"
+    );
 
-    follow(&relay, &line, "a15", 1, base);
+    // With the list full there is no room for it, down either connection,
+    // as there was none for the 17th; and it is not noted.
+    for connection in [&line, &other] {
+        follow(&relay, connection, "a15", 1, base);
+        let after = relay.followed(&block).expect("followed");
+        assert_eq!(after.waiting, held.waiting, "the list is full");
+        assert!(!after.heard.iter().any(|(from, _)| from == "a15"));
+        assert!(after.again.is_empty());
+    }
+
+    // Four seconds on the first in turn is asked, and a place is free. The
+    // one that gave way announces again down the same connection, and is
+    // put at the end of the list like any other.
+    let later = base + secs(4);
+    match relay.next_to_ask(&block, false, later) {
+        Next::Ask(_, from) => assert_eq!(from, "p"),
+        _ => panic!("the first in turn was not asked"),
+    }
+    assert_eq!(follow(&relay, &line, "a15", 1, later), Follow::Nothing);
     let after = relay.followed(&block).expect("followed");
+    assert_eq!(after.waiting.len(), 16);
     assert_eq!(
-        after.waiting, held.waiting,
-        "the one that gave way is not put back when it announces again down the same connection"
+        after.waiting[15],
+        ("a15".to_string(), line.id()),
+        "with a place free, the one that gave way is put back when it announces again"
     );
-    follow(&relay, &other, "a15", 1, base);
+    assert!(after.heard.contains(&("a15".to_string(), line.id())));
+
+    // One with a good record that gave way takes a place again by the
+    // rule for a first announcement: it goes to the front, and the last
+    // gives way. Here "a15" makes way once more, for a seed, and comes
+    // back with a good record.
+    relay.follow_announced_block(&line, "seed", &announced(1), true, later);
     let after = relay.followed(&block).expect("followed");
-    assert_eq!(
-        after.waiting, held.waiting,
-        "nor when it announces down another connection, with the list full"
+    assert_eq!(after.waiting[0].0, "seed");
+    assert_eq!(after.waiting[15].0, "a14", "a15 gave way again");
+    relay.follow_announced_block(&line, "a15", &announced(1), true, later);
+    let after = relay.followed(&block).expect("followed");
+    assert_eq!(after.waiting.len(), 16);
+    assert_eq!(after.waiting[0].0, "a15", "it goes to the front");
+    assert_eq!(after.waiting[1].0, "seed");
+    assert!(
+        !after.waiting.iter().any(|(from, _)| from == "a14"),
+        "the last gives way"
     );
+    assert!(!after.heard.iter().any(|(from, _)| from == "a14"));
+    // Nobody is on the list twice.
+    let mut names: Vec<&String> = after.waiting.iter().map(|(from, _)| from).collect();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 16);
 }
 
 /// Blocks begun, one address after another: `shares` says how many each
@@ -751,7 +798,9 @@ fn sent_to(relay: &Relay) -> HashSet<LineId> {
 
 // Go: `registerRelaySubscriber` notes a connection when
 // `already || len(relaySubscribers) < relayMaxSubscribers` (256). It logs the
-// subscription whether it noted it or not, as the Rust says it is news.
+// subscription whether it noted it or not, and again each time one it did
+// not note asks (number 60 in `PARITY.md`). In the Rust program a connection
+// is news only when it was taken, once.
 #[test]
 fn two_hundred_fifty_six_connections_may_subscribe_and_the_257th_is_not_noted() {
     let relay = Relay::new();
@@ -774,7 +823,12 @@ fn two_hundred_fifty_six_connections_may_subscribe_and_the_257th_is_not_noted() 
     assert_eq!(sent.len(), 256, "the 256th is noted");
     assert!(sent.contains(&lines[255].id()));
 
-    relay.register_subscriber(&lines[256], "10.1.2.0");
+    for asking in 1..=2 {
+        assert!(
+            !relay.register_subscriber(&lines[256], "10.1.2.0"),
+            "the 257th was not taken, and is no news (asking {asking})"
+        );
+    }
     let sent = sent_to(&relay);
     assert_eq!(sent.len(), 256, "the 257th is not noted");
     assert!(
@@ -795,7 +849,14 @@ fn two_hundred_fifty_six_connections_may_subscribe_and_the_257th_is_not_noted() 
     assert!(sent.contains(&lines[3].id()));
 
     relay.unregister_subscriber(lines[0].id());
-    relay.register_subscriber(&lines[256], "10.1.2.0");
+    assert!(
+        relay.register_subscriber(&lines[256], "10.1.2.0"),
+        "with a place free the 257th is taken, and that is news"
+    );
+    assert!(
+        !relay.register_subscriber(&lines[256], "10.1.2.0"),
+        "and it is news once"
+    );
     let sent = sent_to(&relay);
     assert_eq!(sent.len(), 256);
     assert!(
@@ -1534,6 +1595,39 @@ fn an_answer_about_a_chain_of_4096_bytes_is_read_and_one_of_4097_is_not() {
         status(answer_of(4097)),
         ((0, None), false),
         "an answer of 4,097 bytes is not read, and the source is asked no more"
+    );
+}
+
+// Go: `wireChainStatus` hands whatever came to `json.Unmarshal`, and forgets
+// the source when that fails. `busy` and `lost` fail there, though
+// `wireBlockHash` and `wireBlockBatch` take the same two words for no answer
+// (`noteWireUnanswered`) and forget nothing. That is number 48 in
+// `PARITY.md`, mended in the Rust program: for this question too the two
+// words are no answer. Any other word that is no record still has the
+// source forgotten.
+#[test]
+fn a_source_that_says_busy_or_whose_answer_was_lost_is_kept_when_asked_how_high_its_chain_is() {
+    let asked = |word: &'static str| {
+        answered_with(word, |asks, source| {
+            let (height, work) = asks.wire_chain_status(source);
+            (
+                height,
+                work.is_some(),
+                asks.wire_source_gave_no_answer(source),
+            )
+        })
+    };
+    for word in ["busy", "lost"] {
+        assert_eq!(
+            asked(word),
+            ((0, false, true), true),
+            "{word}: no height, no work, noted as having given no answer, and still a source"
+        );
+    }
+    assert_eq!(
+        asked("none"),
+        ((0, false, false), false),
+        "a word that is no record and no such answer has the source forgotten"
     );
 }
 

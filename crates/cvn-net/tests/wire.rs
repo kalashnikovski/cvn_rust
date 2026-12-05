@@ -9,6 +9,11 @@
 //! these is a way two nodes could fail to understand each other.
 //!
 //! The test lists every answer that differs, and says how many it compared.
+//!
+//! Three of the Go program's answers about room and names are odd things
+//! that the Rust program mends on purpose (numbers 32, 33 and 34 in
+//! `PARITY.md`). The tests say where, and hold the Rust program there to
+//! what it gives.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -420,10 +425,28 @@ fn four_bytes_that_are_not_a_length_are_guessed_at_as_the_go_program_guesses() {
     differences.finish("guesses", 24);
 }
 
+/// The script whose steps from the second on are not replayed, and that
+/// step. There the Go program takes room for the largest number there is:
+/// its count wraps round to far below nought, and every step after counts
+/// from that. The Rust program's counts stop and never wrap (number 34 in
+/// `PARITY.md`, mended in the Rust program on Nikola's word), so it says no
+/// at that step and its counts part from the Go program's for good. The
+/// whole script is held, with the Rust program's answers worked out by
+/// hand, by `a_count_of_room_stops_at_the_largest_number_and_never_wraps`
+/// in `allowances.rs`.
+const MENDED_FROM: (&str, usize) = ("counts so large that they wrap round", 2);
+
+/// The step at which an address takes nothing from a room shared out. The
+/// Go program writes the address into the table with nought beside it; the
+/// Rust program writes nothing for nothing (number 33 in `PARITY.md`,
+/// mended likewise). Every other answer of that step is compared.
+const NOTHING_TAKEN_AT: (&str, usize) = ("a room shared out among addresses", 23);
+
 #[test]
 fn a_room_is_counted_as_the_go_program_counts_it() {
     let answers = answers();
     let mut differences = Differences::default();
+    let (mut left_at_a_mended_step, mut mended) = (0, 0);
     for script in list(&answers, "rooms") {
         let room = FrameRoom::shared_out(
             whole(script, "most"),
@@ -431,6 +454,10 @@ fn a_room_is_counted_as_the_go_program_counts_it() {
             whole(script, "newcomers_most"),
         );
         for (number, step) in list(script, "steps").iter().enumerate() {
+            if (text(script, "note"), number + 1) == MENDED_FROM {
+                left_at_a_mended_step += 1;
+                break;
+            }
             let at = format!("{}, step {} ({step})", text(script, "note"), number + 1);
             let key = text_or_none(step, "key");
             let newcomer = step
@@ -465,25 +492,64 @@ fn a_room_is_counted_as_the_go_program_counts_it() {
                 .iter()
                 .map(|(key, held)| (key.clone(), held.as_i64().expect("a count")))
                 .collect();
+            if (text(script, "note"), number + 1) == NOTHING_TAKEN_AT {
+                mended += 1;
+                assert_eq!(
+                    by_address,
+                    BTreeMap::from([("f".to_string(), 0)]),
+                    "{at}: the Go program's answer is no longer the odd one"
+                );
+                assert_eq!(
+                    room.by_address(),
+                    BTreeMap::new(),
+                    "{at}: an address that took nothing is written into the table"
+                );
+                continue;
+            }
             differences.check(&at, "held by each address", room.by_address(), by_address);
         }
     }
-    differences.finish("rooms", 256);
+    assert_eq!(
+        (left_at_a_mended_step, mended),
+        (1, 1),
+        "the script left at a mended step, and the one answer mended on purpose"
+    );
+    // Six steps of four answers each are not replayed, and one answer is
+    // held to what the Rust program gives.
+    differences.finish("rooms", 231);
 }
 
 #[test]
 fn an_address_is_kept_under_the_name_the_go_program_keeps_it_under() {
     let answers = answers();
     let mut differences = Differences::default();
+    let mut mended = 0;
     for case in list(&answers, "address_keys") {
+        let host = text(case, "host");
+        // The Go program keeps a link-local address with a zone after it
+        // under its whole text, and one without a zone under its first 64
+        // bits: its answers here are number 32 in `PARITY.md`. The Rust
+        // program takes the zone off and keeps a link-local address whole.
+        let go = match host {
+            "fe80::1%eth0" => Some("fe80::1%eth0"),
+            "fe80::1" => Some("fe80::/64"),
+            _ => None,
+        };
+        if let Some(go) = go {
+            mended += 1;
+            assert_eq!(text(case, "key"), go, "the Go program's answer");
+            assert_eq!(address_key(host), "fe80::1");
+            continue;
+        }
         differences.check(
-            &format!("{:?}", text(case, "host")),
+            &format!("{host:?}"),
             "the name it is kept under",
-            address_key(text(case, "host")),
+            address_key(host),
             text(case, "key").to_string(),
         );
     }
-    differences.finish("address names", 25);
+    assert_eq!(mended, 2, "the two answers mended on purpose");
+    differences.finish("address names", 23);
 }
 
 // The two tests below are not held to an answer of the Go program. What

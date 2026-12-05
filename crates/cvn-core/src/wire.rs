@@ -52,6 +52,17 @@ pub struct Transaction {
     pub fee: Amount,
     /// `data_size_kb`: not used; must be nought.
     pub data_size_kb: f64,
+    /// Whether the size came written as anything but `0`: as `-0`, `0.0`,
+    /// `1e-400` or `null`, or as a number thousands of digits long that is
+    /// read as nought. A node that makes a transfer or a block writes `0`.
+    /// A node that passes one on writes the size it read, and that is `0`
+    /// again for every one of those forms but one: a size read as minus
+    /// nought is written back as `-0`, as the Go program writes it (see
+    /// [`Transaction::size_is_written_plain`]). This is noted when a
+    /// message or a stored block is read, and is not itself sent or
+    /// stored. From the height a network names, a block that carries such
+    /// a transfer is refused (numbers 6, 46 and 47 in `PARITY.md`).
+    pub size_oddly_written: bool,
     /// `witness`: the sender's address, or the miner's in a reward.
     pub witness: String,
     /// `extra`: not used; must be empty.
@@ -229,7 +240,12 @@ fn read_transaction(reader: &mut Reader, into: &mut Transaction) -> Result<(), J
             read_amount(reader, &mut into.fee);
             Ok(())
         } else if json::names_field(name, "data_size_kb") {
-            json::read_f64(reader, &mut into.data_size_kb, "data_size_kb")
+            json::read_f64_noting_its_form(
+                reader,
+                &mut into.data_size_kb,
+                &mut into.size_oddly_written,
+                "data_size_kb",
+            )
         } else if json::names_field(name, "witness") {
             json::read_text(reader, &mut into.witness, "witness")
         } else if json::names_field(name, "extra") {
@@ -442,6 +458,13 @@ impl Transaction {
         let mut out = String::new();
         write_transaction(&mut out, self);
         out
+    }
+
+    /// Whether this node writes the size as the text `0`, whatever form it
+    /// came in. It does for nought. It does not for minus nought, which is
+    /// written `-0`, nor for any other number.
+    pub fn size_is_written_plain(&self) -> bool {
+        self.data_size_kb == 0.0 && self.data_size_kb.is_sign_positive()
     }
 }
 

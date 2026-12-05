@@ -38,7 +38,7 @@ use crate::balances::Balances;
 use crate::own_damage::{OwnDamage, block_trouble, own_damage_sentence};
 use crate::proofs::Proofs;
 use crate::said::Said;
-use crate::waiting::{CoinView, Lookup, NotAdmitted, Waiting};
+use crate::waiting::{CoinView, Lookup, NotAdmitted, Refused, Waiting};
 
 /// The clock a node goes by.
 pub trait Clock: Send + Sync {
@@ -466,6 +466,14 @@ impl Keeper {
     /// be mined on the chain as it stands. This is the only way one enters
     /// (Go: `AdmitTransactionToMempool`).
     pub fn admit_transfer(&self, transfer: Transaction) -> Result<(), NotAdmitted> {
+        self.admit_transfer_judged(transfer)
+            .map_err(|refused| refused.why)
+    }
+
+    /// [`Keeper::admit_transfer`], which also says of a transfer it does
+    /// not take whether the transfer was sound in itself: the answer of
+    /// the check made at the door, for whoever holds a sender to it.
+    pub fn admit_transfer_judged(&self, transfer: Transaction) -> Result<(), Refused> {
         admit_to(
             &self.waiting,
             &self.network,
@@ -529,14 +537,23 @@ impl Keeper {
     /// the chain was being changed, or the block does not stand on the
     /// newest block.
     pub fn place_on_tip_judged(&self, block: &Block) -> (bool, Verdict) {
+        let (placed, verdict, _) = self.place_on_tip_seen(block);
+        (placed, verdict)
+    }
+
+    /// [`Keeper::place_on_tip_judged`], which also says whether the block
+    /// was left unchecked because, with the chain held still, it did not
+    /// stand on the newest block. A caller that looked at the newest block
+    /// first learns from it that the newest block changed in between.
+    pub fn place_on_tip_seen(&self, block: &Block) -> (bool, Verdict, bool) {
         let _still = self.hold_still();
         if self.is_changing() {
             self.requests.note_missed();
-            return (false, Verdict::NotJudged);
+            return (false, Verdict::NotJudged, false);
         }
         let tip = self.tip();
         if block.height != tip.height.wrapping_add(1) || block.prev_hash != tip.hash {
-            return (false, Verdict::NotJudged);
+            return (false, Verdict::NotJudged, true);
         }
         let mut verdict = self.judge(block);
         if verdict == Verdict::Sound && !self.store(block) {
@@ -549,7 +566,7 @@ impl Keeper {
         if verdict == Verdict::OwnDamage {
             self.own_trouble_with_block(block, &tip.hash);
         }
-        (verdict == Verdict::Sound, verdict)
+        (verdict == Verdict::Sound, verdict, false)
     }
 
     /// [`Keeper::place_on_tip_judged`] for a caller with nobody to hold to
@@ -634,8 +651,8 @@ fn admit_to(
     chain: &StoredChain,
     clock: &dyn Clock,
     transfer: Transaction,
-) -> Result<(), NotAdmitted> {
-    waiting.admit(
+) -> Result<(), Refused> {
+    waiting.admit_judged(
         network,
         transfer,
         next_height(chain),

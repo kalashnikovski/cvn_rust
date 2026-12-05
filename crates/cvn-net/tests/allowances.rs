@@ -273,3 +273,115 @@ fn a_node_allows_an_address_fifty_messages_at_once_and_twenty_more_each_second()
     assert_eq!(limiters.kept(), cvn_net::room::LIMITERS_KEPT);
     assert_eq!(together(&mut limiters, now + Duration::from_secs(1)), 20);
 }
+
+// Go: `takeFor` does `r.byAddress[key] += n` for any `n` that is not below
+// nought, so an address that takes nothing is written into the table with
+// nought beside it (number 33 in `PARITY.md`). That is mended in the Rust
+// program: the table holds only addresses that hold room.
+//
+// By hand, in a room of 1000 where one address may hold 300: an address
+// that takes nothing is given its nothing and is not in the table. When it
+// takes 300 it is there with 300, and taking nothing more changes nothing.
+// It gives back 100 and stands at 200, gives back the 200 and is gone.
+#[test]
+fn an_address_that_takes_nothing_from_the_room_is_not_written_into_the_table() {
+    let room = FrameRoom::shared_out(1000, 300, 500);
+    let table =
+        |room: &FrameRoom| -> Vec<(String, i64)> { room.by_address().into_iter().collect() };
+
+    assert!(room.take_for("f", true, 0), "nothing was not given");
+    assert!(
+        table(&room).is_empty(),
+        "an address that took nothing is in the table"
+    );
+    assert_eq!((room.held(), room.newcomers_held()), (0, 0));
+
+    assert!(room.take_for("f", false, 300));
+    assert_eq!(table(&room), [("f".to_string(), 300)]);
+    assert!(room.take_for("f", false, 0));
+    assert!(room.take_for("g", true, 0));
+    assert_eq!(table(&room), [("f".to_string(), 300)]);
+
+    room.give_for("f", false, 100);
+    assert_eq!(table(&room), [("f".to_string(), 200)]);
+    room.give_for("f", false, 200);
+    assert!(
+        table(&room).is_empty(),
+        "an address whose room fell to nought is still in the table"
+    );
+    assert_eq!(room.held(), 0);
+}
+
+// Go: the counts of room are `int64`, and `r.held+n` wraps round. In a room
+// of 100 that holds 10, room for the largest number there is comes to far
+// below nought, which is not over 100, so it is given (number 34 in
+// `PARITY.md`). That is mended in the Rust program: a count stops at the
+// largest number, so the room says no, and nothing is ever below nought.
+//
+// These are the seven steps of the Go program's own script "counts so large
+// that they wrap round" in `vectors/wire.json` (a room of 100, 50 for one
+// address, 60 for newcomers), with the Rust program's answers worked out by
+// hand. `wire.rs` replays that script up to its second step.
+#[test]
+fn a_count_of_room_stops_at_the_largest_number_and_never_wraps() {
+    let room = FrameRoom::shared_out(100, 50, 60);
+    let largest = i64::MAX;
+    let counts = |room: &FrameRoom| {
+        let table: Vec<(String, i64)> = room.by_address().into_iter().collect();
+        (room.held(), room.newcomers_held(), table)
+    };
+    let a_holds = |held: i64| vec![("a".to_string(), held)];
+
+    // 1. Ten are taken.
+    assert!(room.take(10));
+    assert_eq!(counts(&room), (10, 0, vec![]));
+    // 2. Ten and the largest number is more than any number, and more than
+    // 100: no. (The Go program says yes, and holds -9223372036854775799.)
+    assert!(
+        !room.take(largest),
+        "room was given past the largest number"
+    );
+    assert_eq!(counts(&room), (10, 0, vec![]));
+    // 3. The largest number is given back, though it was never taken. More
+    // is given back than is held, so nothing is held: never less.
+    room.give(largest);
+    assert_eq!(counts(&room), (0, 0, vec![]));
+    // 4. A newcomer takes one.
+    assert!(room.take_for("a", true, 1));
+    assert_eq!(counts(&room), (1, 1, a_holds(1)));
+    // 5. And then the largest number: no, and nothing is changed. (The Go
+    // program says yes, with three counts far below nought.)
+    assert!(!room.take_for("a", true, largest));
+    assert_eq!(counts(&room), (1, 1, a_holds(1)));
+    // 6. It gives the largest number back: it holds nothing, and neither
+    // does the room.
+    room.give_for("a", true, largest);
+    assert_eq!(counts(&room), (0, 0, vec![]));
+    // 7. And one more: still nothing, never less.
+    room.give_for("a", true, 1);
+    assert_eq!(counts(&room), (0, 0, vec![]));
+
+    // The same for each count on its own. A room that holds 90 of its 100
+    // has no room for the largest number, whoever asks.
+    assert!(room.take_for("b", false, 40));
+    assert!(room.take(50));
+    assert!(!room.take(largest));
+    assert!(!room.take_for("c", false, largest));
+    assert_eq!(room.held(), 90);
+    // An address that holds 40 of its 50 may not take the largest number,
+    // in a room with no other limit that would stop it.
+    let wide = FrameRoom::shared_out(largest, 50, 0);
+    assert!(wide.take_for("b", false, 40));
+    assert!(
+        !wide.take_for("b", false, largest),
+        "an address was given room past the largest number"
+    );
+    // Nor may newcomers that hold 40 of their 60 between them.
+    let wide = FrameRoom::shared_out(largest, 0, 60);
+    assert!(wide.take_for("b", true, 40));
+    assert!(
+        !wide.take_for("c", true, largest),
+        "newcomers were given room past the largest number"
+    );
+    assert_eq!((wide.held(), wide.newcomers_held()), (40, 40));
+}

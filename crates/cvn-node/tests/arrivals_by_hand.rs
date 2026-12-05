@@ -19,30 +19,33 @@ mod node;
 mod support;
 
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use cvn_core::block::{block_hash, sibling_wins};
+use cvn_core::block::{block_hash, block_size_bytes, sibling_wins};
 use cvn_core::chain::Verdict;
+use cvn_core::difficulty::HEARTBEAT_MAX_FUTURE_DRIFT_SECONDS;
 use cvn_core::records::height_key;
 use cvn_core::transfer::coin_key;
 use cvn_core::wallet::build_signed_transfer;
 use cvn_core::wire::{Block, Transaction};
 use cvn_net::chain::{Chain, Node};
+use cvn_net::line::Line;
 use cvn_net::mesh::Mesh;
 use cvn_net::params::NetParams;
-use cvn_net::relay::BLOCK_FETCH_PATIENCE;
+use cvn_net::relay::{BLOCK_FETCH_PATIENCE, Follow};
 use cvn_net::standing::Standing;
 use cvn_net::talk::Announcement;
-use cvn_node::arrivals::{Arrivals, MeshSide, Networking};
+use cvn_node::arrivals::{Arrivals, MeshSide, Networking, Placing};
 use cvn_node::races::Races;
 use cvn_node::said::AskedBlockOutcome;
-use cvn_node::{Keeper, Said};
-use cvn_store::Table;
+use cvn_node::{Clock, Keeper, Others, Said};
+use cvn_store::{StoredChain, Table};
+use num_bigint::BigUint;
 
 use common::{cvn, generate_key_pair, test_address};
 use helpers::DATED;
-use neighbours::{Arriving, a_line, arriving};
+use neighbours::{Arriving, RealNeighbours, a_line, arriving};
 use node::{Mined, start_test_node};
 use support::StandIn;
 
@@ -402,6 +405,13 @@ fn with_the_mesh_gone_a_block_is_still_placed_and_nothing_else_is_done() {
 // "placed in the ordinary way": it stands two above the newest block, so a
 // pass is asked for (`ProcessIncomingNetworkBlock`, `blockchain_core.go:160`)
 // and the newest block stays.
+//
+// The child was itself announced and asked for. Go: the owner is told that
+// it is kept, and nothing more of it. That is mended in the Rust program
+// (number 90 in `PARITY.md`): when the wait is over the owner is told that
+// it was not placed. It stays marked as arrived, as in the Go program: it
+// stands two above the newest block, no copy of it can be placed until a
+// pass has run, and the pass that is asked for fetches it.
 #[test]
 fn a_kept_block_whose_parent_never_comes_is_dealt_with_when_the_wait_is_over() {
     let (mut mined, timestamp) = a_chain_of_blocks(2);
@@ -421,9 +431,18 @@ fn a_kept_block_whose_parent_never_comes_is_dealt_with_when_the_wait_is_over() {
         false,
         asked,
     );
+    assert_eq!(
+        announced(&near, &line, "203.0.113.41", &child, asked),
+        Follow::AskNow
+    );
+    let _ = keeper.take_said();
 
     arrivals.block_arrived(child.clone(), "203.0.113.41");
     assert_eq!(near.relay.kept_in_all(), 1, "the child is not kept");
+    assert!(
+        near.relay.followed(&child.hash).expect("followed").arrived,
+        "while it is kept it is marked as arrived"
+    );
     // Half-way through the wait it is still kept.
     std::thread::sleep(BLOCK_FETCH_PATIENCE);
     assert_eq!(near.relay.kept_in_all(), 1, "let go after half the wait");
@@ -439,6 +458,21 @@ fn a_kept_block_whose_parent_never_comes_is_dealt_with_when_the_wait_is_over() {
     assert_eq!(near.relay.kept_in_all(), 0, "the place was not given back");
     assert_eq!(keeper.tip().hash, before.hash, "the newest block changed");
     assert!(!near.is_banned("203.0.113.41"));
+    // The Go program's answer here is the first sentence alone: number 90
+    // in `PARITY.md`.
+    assert_eq!(
+        told_of_asked_blocks(&keeper, child.height),
+        vec![
+            AskedBlockOutcome::KeptForItsParent,
+            AskedBlockOutcome::NotPlaced {
+                bytes: block_size_bytes(mined.network(), &child)
+            }
+        ]
+    );
+    assert!(
+        near.relay.followed(&child.hash).expect("followed").arrived,
+        "a kept block that is left to a pass is no longer marked as arrived"
+    );
     assert!(
         a_pass_was_asked_for(&keeper),
         "the child was dropped: no pass was asked for a block two above the newest"
@@ -639,10 +673,12 @@ struct SeenWhileChanging {
 //
 // Go: `ProcessIncomingNetworkBlock` (`blockchain_core.go:131` to `135`): "A
 // pass is comparing chains; it will fetch whatever this block belongs to":
-// nothing is asked and nothing noted. `placeWireBlock` (line 271 to 274):
-// the block is noted as missed, and nothing else is done with it. And the
-// end of `SaveBlockToStorageInternal` (`database_core.go:591`): a block
-// stored while the chain is being changed is not passed on.
+// nothing is asked and nothing noted. That is mended in the Rust program:
+// the block is noted as missed there too (number 88 in `PARITY.md`).
+// `placeWireBlock` (line 271 to 274): the block is noted as missed, and
+// nothing else is done with it. And the end of
+// `SaveBlockToStorageInternal` (`database_core.go:591`): a block stored
+// while the chain is being changed is not passed on.
 #[test]
 fn while_a_pass_changes_the_chain_a_block_is_left_to_it_and_what_is_stored_is_not_passed_on() {
     let mut mined = start_test_node("devnet");
@@ -677,13 +713,16 @@ fn while_a_pass_changes_the_chain_a_block_is_left_to_it_and_what_is_stored_is_no
             // ask for a pass at any other time.
             let far = a_made_up_block(keeper.height() + 5, 'a', &"b".repeat(64));
             let door = Arc::clone(&arrivals);
-            now.door_came_back = comes_back(move || door.process_incoming_network_block(&far));
+            now.door_came_back = comes_back(move || {
+                door.process_incoming_network_block(&far);
+            });
             now.missed_after_the_door = keeper.requests.has_missed();
             // Placed in the ordinary way, a block below the newest.
             let low = a_made_up_block(1, 'c', &"d".repeat(64));
             let placing = Arc::clone(&arrivals);
-            now.placing_came_back =
-                comes_back(move || placing.place_wire_block(&low, "203.0.113.50"));
+            now.placing_came_back = comes_back(move || {
+                placing.place_wire_block(&low, "203.0.113.50");
+            });
             now.missed_after_placing = keeper.requests.has_missed();
             arrivals.block_stored(&stored);
             *seen.lock().unwrap() = now;
@@ -701,9 +740,11 @@ fn while_a_pass_changes_the_chain_a_block_is_left_to_it_and_what_is_stored_is_no
     );
     assert!(!seen.missed_before, "set-up: a block was noted as missed");
     assert!(seen.door_came_back, "the second door did not come back");
+    // The Go program's answer here is "not noted": number 88 in
+    // `PARITY.md`, mended in the Rust program.
     assert!(
-        !seen.missed_after_the_door,
-        "by the second door a pass was asked for while the chain was being changed"
+        seen.missed_after_the_door,
+        "by the second door a block dropped while the chain was being changed was not noted as missed"
     );
     assert!(seen.placing_came_back, "placing did not come back");
     assert!(
@@ -715,6 +756,12 @@ fn while_a_pass_changes_the_chain_a_block_is_left_to_it_and_what_is_stored_is_no
         "a block stored while the chain was being changed was passed on"
     );
     assert!(!near.is_banned("203.0.113.50"));
+    // Neither door asked for a pass because of a block: a request made now
+    // is not turned away as one made within thirty seconds of another.
+    assert!(
+        !a_pass_was_asked_for(&keeper),
+        "a pass was asked for while the chain was being changed"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1075,4 +1122,724 @@ fn nothing_is_judged_against_a_newest_block_or_a_parent_that_cannot_be_read() {
         "a block was judged against a newest block that cannot be read"
     );
     assert!(!arrivals.block_carries_bad_work(&beside));
+}
+
+// ---------------------------------------------------------------------------
+// j. Mended in the Rust program
+// ---------------------------------------------------------------------------
+//
+// The tests below are not worked out from the Go code alone. Each holds a
+// place where the Rust program does otherwise than the Go program, on
+// purpose, and names the number the Go program's way has in `PARITY.md`.
+
+/// Notes that `from` announced a block down a connection at a moment, and
+/// says what is to be done about it.
+fn announced(
+    near: &RealNeighbours,
+    line: &Arc<Line>,
+    from: &str,
+    block: &Block,
+    at: Instant,
+) -> Follow {
+    near.relay.follow_announced_block(
+        line,
+        from,
+        &Announcement {
+            height: block.height,
+            hash: block.hash.clone(),
+        },
+        false,
+        at,
+    )
+}
+
+/// What the owner was told of a block that was asked for, for each block
+/// by its height, in the order it was said.
+fn told_of_asked_blocks(keeper: &Keeper, height: i64) -> Vec<AskedBlockOutcome> {
+    keeper
+        .take_said()
+        .into_iter()
+        .filter_map(|said| match said {
+            Said::AskedBlock {
+                height: of,
+                outcome,
+                ..
+            } if of == height => Some(outcome),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Networking that notes every time it is asked to pass a block on, and
+/// then does as the tests' networking does.
+struct CountsWhatItIsAsked {
+    inner: RealNeighbours,
+    asked_to_pass_on: Mutex<Vec<String>>,
+}
+
+impl Networking for CountsWhatItIsAsked {
+    fn note_announced_block_arrived(&self, hash: &str) -> Option<Duration> {
+        self.inner.note_announced_block_arrived(hash)
+    }
+    fn forget_announced_block_arrived(&self, hash: &str) {
+        self.inner.forget_announced_block_arrived(hash);
+    }
+    fn keep_until_parent(
+        &self,
+        parent: &str,
+        parent_is_held: &dyn Fn() -> bool,
+    ) -> Option<Instant> {
+        self.inner.keep_until_parent(parent, parent_is_held)
+    }
+    fn done_keeping(&self, parent: &str) {
+        self.inner.done_keeping(parent);
+    }
+    fn hold_sender_to_block(&self, from: &str, height: i64, placed: bool, verdict: Verdict) {
+        self.inner
+            .hold_sender_to_block(from, height, placed, verdict);
+    }
+    fn hold_sender_to_transfer(
+        &self,
+        from: &str,
+        refusal: &str,
+        sound_in_itself: &dyn Fn() -> bool,
+    ) {
+        self.inner
+            .hold_sender_to_transfer(from, refusal, sound_in_itself);
+    }
+    fn broadcast_block(&self, block: &Block) {
+        self.asked_to_pass_on
+            .lock()
+            .unwrap()
+            .push(block.hash.clone());
+        self.inner.broadcast_block(block);
+    }
+    fn broadcast_transfer(&self, transfer: &Transaction) {
+        self.inner.broadcast_transfer(transfer);
+    }
+}
+
+/// The rest of a node with nobody to catch up from, which does when a block
+/// is stored what a node does: it hands the block to the arrivals
+/// (`joined.rs`, `Others::block_stored`).
+struct TellsArrivalsWhatIsStored {
+    arrivals: OnceLock<Weak<Arrivals>>,
+}
+
+impl Others for TellsArrivalsWhatIsStored {
+    fn tiers(&self) -> Vec<Vec<String>> {
+        vec![vec![], vec![], vec![]]
+    }
+    fn chain_status(&self, _source: &str) -> (i64, Option<BigUint>) {
+        (0, None)
+    }
+    fn block_hash(&self, _source: &str, _height: i64) -> Option<String> {
+        None
+    }
+    fn block_batch(&self, _source: &str, _start: i64) -> (Vec<Block>, bool) {
+        (Vec::new(), false)
+    }
+    fn block_stored(&self, block: &Block) {
+        if let Some(arrivals) = self.arrivals.get().and_then(Weak::upgrade) {
+            arrivals.block_stored(block);
+        }
+    }
+}
+
+/// Two sound blocks for the place above the newest block: the one that
+/// loses by the rule of rivals, and the one that wins.
+fn a_loser_and_a_winner(mined: &mut Mined, timestamp: i64) -> (Block, Block) {
+    let one = mined.mine_test_block(timestamp + 45, &test_address("one"), &[], 0);
+    let other = mined.mine_test_block(timestamp + 45, &test_address("other"), &[], 0);
+    assert_ne!(one.hash, other.hash, "set-up: two different blocks");
+    // `sibling_wins(held, came)` says that the block held stays.
+    if sibling_wins(&one, &other) {
+        (other, one)
+    } else {
+        (one, other)
+    }
+}
+
+// Number 87. Go: a block placed on the newest block is asked to be passed
+// on twice: by the store (`SaveBlockToStorageInternal`,
+// `database_core.go:591`) and by the placing (`placeWireBlock`,
+// `blockchain_core.go:286`), and `BroadcastNewBlock` does it once. Here it
+// is asked once, by the placing. A rival that takes the newest block's
+// place is asked once in both programs, by the store.
+//
+// The node here is one whose store tells the arrivals, as a real node's
+// does. Blocks 1 and 2 arrive and are placed; then the loser of two rivals
+// for block 3, which is placed, and the winner, which takes its place. Four
+// blocks, four requests, in that order.
+#[test]
+fn a_block_placed_on_the_newest_block_is_asked_to_be_passed_on_once() {
+    const SENDER: &str = "203.0.113.80";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let (loser, winner) = a_loser_and_a_winner(&mut mined, timestamp);
+    let chain = mined.local_chain();
+
+    let folder = tempfile::tempdir().expect("a folder for the test");
+    let file = StoredChain::open(folder.path().join("chain.redb"), mined.network().clone())
+        .expect("a new chain file");
+    let others = Arc::new(TellsArrivalsWhatIsStored {
+        arrivals: OnceLock::new(),
+    });
+    let keeper = Arc::new(Keeper::new(
+        file,
+        Box::new(support::NoRandomX),
+        1,
+        Arc::clone(&mined.node.clock) as Arc<dyn Clock>,
+        Arc::clone(&others) as Arc<dyn Others>,
+        "cvn_devnet.db",
+    ));
+    let near = Arc::new(CountsWhatItIsAsked {
+        inner: RealNeighbours::new(),
+        asked_to_pass_on: Mutex::new(Vec::new()),
+    });
+    let arrivals = Arc::new(Arrivals::new(
+        Arc::clone(&keeper),
+        Arc::new(Races::new()),
+        Arc::clone(&near) as Arc<dyn Networking>,
+    ));
+    assert!(others.arrivals.set(Arc::downgrade(&arrivals)).is_ok());
+
+    let mut want = Vec::new();
+    for block in [&chain[1], &chain[2], &loser, &winner] {
+        arrivals.block_arrived(block.clone(), SENDER);
+        keeper.wait_for_background();
+        assert_eq!(
+            keeper.tip().hash,
+            block.hash,
+            "set-up: block #{} was not placed",
+            block.height
+        );
+        want.push(block.hash.clone());
+        assert_eq!(
+            *near.asked_to_pass_on.lock().unwrap(),
+            want,
+            "how often networking was asked to pass blocks on, after block #{}",
+            block.height
+        );
+    }
+    assert_eq!(hashes_passed_on(&near.inner), want, "what was passed on");
+}
+
+/// Has a block placed while the chain is held still for a reader. The
+/// placing takes its look at the newest block and then waits for the chain
+/// to be let go; meanwhile `change` is made to the chain, as another part
+/// of the node would have made it with the chain held still. It says what
+/// came of the placing.
+fn placed_while_the_newest_block_changes(
+    keeper: &Arc<Keeper>,
+    arrivals: &Arc<Arrivals>,
+    block: &Block,
+    from: &str,
+    change: impl FnOnce(),
+) -> Placing {
+    let mut change = Some(change);
+    let mut placing = None;
+    Chain::held_still(&**keeper, &mut || {
+        let (arrivals, block, from) = (Arc::clone(arrivals), block.clone(), from.to_string());
+        placing = Some(std::thread::spawn(move || {
+            arrivals.place_wire_block(&block, &from)
+        }));
+        // Long enough for the placing to have looked at the newest block
+        // and to be waiting for the chain.
+        std::thread::sleep(Duration::from_millis(500));
+        if let Some(change) = change.take() {
+            change();
+        }
+    });
+    placing
+        .expect("the placing was started")
+        .join()
+        .expect("the placing ended")
+}
+
+// Number 89. Go: `placeWireBlock` looks at the newest block
+// (`blockchain_core.go:275` to `277`), and `placeOnTipJudged` looks again
+// with the chain held still (line 202). If another block was placed in
+// between, the block is "not judged" and dropped: not noted as missed, and
+// no pass is asked for (line 203 to 205). Here a pass is asked for, as it
+// is for a block one above the newest that names another parent.
+//
+// Two sound blocks stand on the newest block. The placing of the first
+// has looked; the second is stored; the first then finds the newest block
+// changed. It is not placed, nobody is held to it, and a pass is asked.
+#[test]
+fn a_block_whose_newest_block_changed_before_it_was_checked_is_fetched_again() {
+    const SENDER: &str = "203.0.113.81";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let first = mined.mine_test_block(timestamp + 45, &test_address("one"), &[], 0);
+    let second = mined.mine_test_block(timestamp + 45, &test_address("other"), &[], 0);
+
+    let came_of_it =
+        placed_while_the_newest_block_changes(&keeper, &arrivals, &first, SENDER, || {
+            assert!(keeper.store(&second), "set-up: the other block");
+        });
+
+    assert_eq!(came_of_it, Placing::NotPlaced);
+    assert_eq!(keeper.tip().hash, second.hash, "the newest block");
+    assert!(!near.is_banned(SENDER) && !near.has_good_record(SENDER));
+    assert!(hashes_passed_on(&near).is_empty());
+    assert!(
+        a_pass_was_asked_for(&keeper),
+        "the block was dropped: no pass was asked for"
+    );
+}
+
+// Number 89 again: if what was placed in between is this very block, from
+// another node, there is nothing to fetch, and no pass is asked for.
+#[test]
+fn a_block_that_another_copy_of_was_placed_meanwhile_asks_for_nothing() {
+    const SENDER: &str = "203.0.113.82";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let block = mined.mine_test_block(timestamp + 45, &test_address("one"), &[], 0);
+
+    let came_of_it =
+        placed_while_the_newest_block_changes(&keeper, &arrivals, &block, SENDER, || {
+            assert!(keeper.store(&block), "set-up: the other copy");
+        });
+
+    assert_eq!(came_of_it, Placing::NotPlaced);
+    assert_eq!(keeper.tip().hash, block.hash, "the newest block");
+    assert!(!near.has_good_record(SENDER));
+    assert!(
+        !a_pass_was_asked_for(&keeper),
+        "a pass was asked for a block the chain holds"
+    );
+}
+
+// Number 89, for a rival. Go: `placeWireBlock`, lines 304 to 337: with the
+// chain held still the newest block is read again (`liveTip`), and if it
+// is no longer the block the rival beat, the rival is dropped unjudged. Here
+// a pass is asked for.
+//
+// The newest block is the loser of two rivals. The placing of the winner
+// has looked and found that it wins; then the next block is stored on the
+// loser. The winner is not judged, no race is counted, and a pass is asked.
+#[test]
+fn a_rival_whose_newest_block_changed_before_it_was_checked_is_fetched_again() {
+    const SENDER: &str = "203.0.113.83";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let (loser, winner) = a_loser_and_a_winner(&mut mined, timestamp);
+    mined.node.hold(&loser);
+    let next = mined.mine_test_block(timestamp + 90, &test_address("next"), &[], 0);
+    assert_eq!(
+        next.prev_hash, loser.hash,
+        "set-up: the next block's parent"
+    );
+    let _ = keeper.take_said();
+
+    let came_of_it =
+        placed_while_the_newest_block_changes(&keeper, &arrivals, &winner, SENDER, || {
+            assert!(keeper.store(&next), "set-up: the next block");
+        });
+
+    assert_eq!(came_of_it, Placing::NotPlaced);
+    assert_eq!(keeper.tip().hash, next.hash, "the newest block");
+    assert_eq!(keeper.hash_at(loser.height), loser.hash);
+    assert!(!near.is_banned(SENDER) && !near.has_good_record(SENDER));
+    assert_eq!(arrivals.races.count(next.height).0, 0, "a race was counted");
+    let said = keeper.take_said();
+    assert!(said.is_empty(), "the owner was told {said:?}");
+    assert!(
+        a_pass_was_asked_for(&keeper),
+        "the rival was dropped: no pass was asked for"
+    );
+}
+
+// Number 90. Go: `noteAnnouncedBlockArrived` (`block_relay.go:458`) marks a
+// block as arrived when a copy comes in, before it is known whether the
+// copy can be placed, and from then on nobody else is asked for it. Here a
+// copy that could be neither placed nor kept takes the mark off again,
+// unless it is left to a pass.
+//
+// A block on the newest block was announced and asked for. Its copy comes,
+// dated further ahead than this node's clock allows: it is not judged and
+// not placed, nobody is held to it and no pass is asked for. Another copy
+// may be good in a moment. The block is followed still and is not marked
+// as arrived, so the next node that announces it is put in turn to be asked
+// (the Go program does nothing about that announcement). A block that is
+// placed stays marked, and nobody else is asked for it.
+#[test]
+fn an_announced_block_that_could_not_be_placed_may_be_asked_of_another_node() {
+    const FIRST: &str = "203.0.113.84";
+    const SECOND: &str = "203.0.113.85";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let before = mined.tip();
+    let soon = keeper.clock.unix() + HEARTBEAT_MAX_FUTURE_DRIFT_SECONDS + 3600;
+    let early = mined.mine_test_block(soon, &test_address("early"), &[], 0);
+    let next = mined.mine_test_block(timestamp + 45, &test_address("next"), &[], 0);
+    let (line, _far) = a_line();
+    let (other_line, _other_far) = a_line();
+    let _ = keeper.take_said();
+
+    assert_eq!(
+        announced(&near, &line, FIRST, &early, Instant::now()),
+        Follow::AskNow
+    );
+    arrivals.block_arrived(early.clone(), FIRST);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, before.hash, "the newest block changed");
+    assert!(!near.is_banned(FIRST) && !near.has_good_record(FIRST));
+    assert_eq!(
+        told_of_asked_blocks(&keeper, early.height),
+        vec![AskedBlockOutcome::NotPlaced {
+            bytes: block_size_bytes(mined.network(), &early)
+        }]
+    );
+    let followed = near.relay.followed(&early.hash).expect("it is followed");
+    assert!(
+        !followed.arrived,
+        "a copy that could not be placed left the block marked as arrived"
+    );
+    assert_eq!(
+        announced(&near, &other_line, SECOND, &early, Instant::now()),
+        Follow::AskLater,
+        "the next node that announces it is not put in turn to be asked"
+    );
+    assert!(
+        !a_pass_was_asked_for(&keeper),
+        "a pass was asked for a block dated ahead of the clock"
+    );
+
+    // Another block for the same place was announced too. The copy that
+    // comes is placed, the block stays marked, and the next announcement
+    // of it asks nothing.
+    assert_eq!(
+        announced(&near, &line, FIRST, &next, Instant::now()),
+        Follow::AskNow
+    );
+    arrivals.block_arrived(next.clone(), FIRST);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, next.hash, "set-up: the block was placed");
+    assert!(near.relay.followed(&next.hash).expect("followed").arrived);
+    assert_eq!(
+        announced(&near, &other_line, SECOND, &next, Instant::now()),
+        Follow::Nothing
+    );
+}
+
+// Number 90, where the mend stops. A block two above the newest was
+// announced and asked for. Its copy comes: it fits nowhere, the node is
+// behind, and a pass is asked for. No copy of it can be placed until a pass
+// has run, and the pass fetches it. So it stays marked as arrived, as in
+// the Go program, and the next node that announces it is asked nothing:
+// asked, it would send a whole copy that is dropped in the same way.
+#[test]
+fn an_announced_block_far_above_the_newest_is_left_to_a_pass_and_asked_of_nobody_else() {
+    const FIRST: &str = "203.0.113.92";
+    const SECOND: &str = "203.0.113.93";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let before = mined.tip();
+    let (_parent, child) = a_parent_and_its_child(&mut mined, timestamp);
+    let (line, _far) = a_line();
+    let (other_line, _other_far) = a_line();
+    let _ = keeper.take_said();
+
+    assert_eq!(
+        announced(&near, &line, FIRST, &child, Instant::now()),
+        Follow::AskNow
+    );
+    arrivals.block_arrived(child.clone(), FIRST);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, before.hash, "the newest block changed");
+    assert_eq!(
+        told_of_asked_blocks(&keeper, child.height),
+        vec![AskedBlockOutcome::NotPlaced {
+            bytes: block_size_bytes(mined.network(), &child)
+        }]
+    );
+    assert!(
+        near.relay.followed(&child.hash).expect("followed").arrived,
+        "a block left to a pass is no longer marked as arrived"
+    );
+    assert_eq!(
+        announced(&near, &other_line, SECOND, &child, Instant::now()),
+        Follow::Nothing,
+        "the next node that announces a block left to a pass is asked for it"
+    );
+    assert!(
+        a_pass_was_asked_for(&keeper),
+        "no pass was asked for a block two above the newest"
+    );
+}
+
+// Number 90, where the mend stops, while a pass changes the chain. The
+// state is reached as in the test of section e: a pass downloads blocks
+// from another node, one in each answer, and what is tried is tried from
+// that node's answer.
+//
+// A block was announced and asked for, and its copy comes while the chain
+// is being changed (`processWireBlockFrom`, `blockchain_core.go:240`): it
+// is noted as missed and the owner is told it is left to the pass. No copy
+// can be placed until the pass ends, so it stays marked as arrived, as in
+// the Go program, and the next node that announces it is asked nothing.
+#[test]
+fn an_announced_block_that_comes_while_a_pass_changes_the_chain_is_asked_of_nobody_else() {
+    const FIRST: &str = "203.0.113.94";
+    const SECOND: &str = "203.0.113.95";
+    let mut mined = start_test_node("devnet");
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let full = mined.build_test_chain(6);
+    mined.roll_back_to(3);
+    let peer = StandIn::honest("seed", &full);
+    *peer.batch_size.lock().unwrap() = 1;
+    // The newest block of the other node's chain: the pass fetches it last.
+    let newest = full.last().expect("a chain").clone();
+    let (line, _far) = a_line();
+    let (other_line, _other_far) = a_line();
+    // What was found the first time the chain was being changed: whether
+    // the block was marked as arrived afterwards, what the second
+    // announcement led to, and whether a block was noted as missed.
+    let seen: Arc<Mutex<Option<(bool, Follow, bool)>>> = Arc::new(Mutex::new(None));
+    {
+        let (seen, arrivals, keeper, near) = (
+            Arc::clone(&seen),
+            Arc::clone(&arrivals),
+            Arc::clone(&keeper),
+            Arc::clone(&near),
+        );
+        let newest = newest.clone();
+        peer.on_request(move |path, _| {
+            if path != "/blocks/batch" || !keeper.is_changing() || seen.lock().unwrap().is_some() {
+                return;
+            }
+            let first = announced(&near, &line, FIRST, &newest, Instant::now());
+            assert_eq!(first, Follow::AskNow, "set-up: the first announcement");
+            arrivals.block_arrived(newest.clone(), FIRST);
+            let marked = near.relay.followed(&newest.hash).expect("followed").arrived;
+            let second = announced(&near, &other_line, SECOND, &newest, Instant::now());
+            *seen.lock().unwrap() = Some((marked, second, keeper.requests.has_missed()));
+        });
+    }
+    mined.as_only_seed(&peer);
+
+    assert!(keeper.run_one_pass(), "the pass did not run");
+    keeper.wait_for_background();
+
+    let (marked, second, missed) = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("set-up: the chain was never found being changed");
+    assert!(missed, "the block was not noted as missed");
+    assert!(
+        marked,
+        "a block that came while the chain was being changed is no longer marked as arrived"
+    );
+    assert_eq!(
+        second,
+        Follow::Nothing,
+        "the next node that announces a block left to the pass is asked for it"
+    );
+    assert_eq!(
+        told_of_asked_blocks(&keeper, newest.height),
+        vec![AskedBlockOutcome::LeftToThePass]
+    );
+    assert!(!near.is_banned(FIRST));
+    assert_eq!(keeper.tip().hash, newest.hash, "the pass fetched the block");
+}
+
+// Number 90, the sentence. Go: `processWireBlockFrom` says of a block that
+// was asked for and is kept for its parent that it is kept
+// (`blockchain_core.go:251`), and nothing more of it, whatever becomes of
+// it. Here it gets its sentence when its wait ends.
+//
+// Parent and child were both announced and asked for. The child comes
+// first and is kept: one sentence. The parent comes and is placed, and the
+// child on it: the child's second sentence says it was checked and stored,
+// with its size.
+#[test]
+fn a_block_asked_for_and_kept_for_its_parent_is_said_to_be_placed_when_its_wait_ends() {
+    const FROM: &str = "203.0.113.86";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let (parent, child) = a_parent_and_its_child(&mut mined, timestamp);
+    let (line, _far) = a_line();
+    for block in [&parent, &child] {
+        assert_eq!(
+            announced(&near, &line, FROM, block, Instant::now()),
+            Follow::AskNow
+        );
+    }
+    let _ = keeper.take_said();
+
+    arrivals.block_arrived(child.clone(), FROM);
+    assert_eq!(near.relay.kept_in_all(), 1, "the child is not kept");
+    arrivals.block_arrived(parent.clone(), FROM);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, child.hash, "the child was not placed");
+
+    let said = keeper.take_said();
+    let told = |height: i64| -> Vec<&AskedBlockOutcome> {
+        said.iter()
+            .filter_map(|said| match said {
+                Said::AskedBlock {
+                    height: of,
+                    outcome,
+                    ..
+                } if *of == height => Some(outcome),
+                _ => None,
+            })
+            .collect()
+    };
+    let of_the_child = told(child.height);
+    assert_eq!(
+        of_the_child.len(),
+        2,
+        "what was said of the child: {said:?}"
+    );
+    assert_eq!(*of_the_child[0], AskedBlockOutcome::KeptForItsParent);
+    assert!(
+        matches!(
+            of_the_child[1],
+            AskedBlockOutcome::Placed { bytes, .. }
+                if *bytes == block_size_bytes(mined.network(), &child)
+        ),
+        "how the child ended: {:?}",
+        of_the_child[1]
+    );
+    assert!(matches!(
+        told(parent.height)[..],
+        [AskedBlockOutcome::Placed { .. }]
+    ));
+    // It was placed, so it stays marked as arrived.
+    assert!(near.relay.followed(&child.hash).expect("followed").arrived);
+}
+
+// Number 91. Go: `processWireBlockFrom`, `blockchain_core.go:258` to `261`:
+// "Checking and storing it took" is said whenever the newest block is the
+// block afterwards (`latestTipID`), whoever placed it. Here it is said only
+// when this arrival placed it.
+//
+// A block was announced and asked for. Before its copy comes, another part
+// of the node has stored the same block. The copy that comes places
+// nothing: the owner is told it was not placed, and its sender earns no
+// good record. The chain holds the block, so it stays marked as arrived.
+// The next block, which this arrival does place, gets the other sentence.
+#[test]
+fn checking_and_storing_is_said_only_of_a_block_this_arrival_placed() {
+    const SENDER: &str = "203.0.113.87";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let (line, _far) = a_line();
+    let (other_line, _other_far) = a_line();
+    let block = mined.mine_test_block(timestamp + 45, &test_address("next"), &[], 0);
+    assert_eq!(
+        announced(&near, &line, SENDER, &block, Instant::now()),
+        Follow::AskNow
+    );
+    mined.node.hold(&block);
+    let _ = keeper.take_said();
+
+    arrivals.block_arrived(block.clone(), SENDER);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, block.hash);
+    assert_eq!(
+        told_of_asked_blocks(&keeper, block.height),
+        vec![AskedBlockOutcome::NotPlaced {
+            bytes: block_size_bytes(mined.network(), &block)
+        }]
+    );
+    assert!(!near.has_good_record(SENDER));
+    assert!(near.relay.followed(&block.hash).expect("followed").arrived);
+    assert_eq!(
+        announced(&near, &other_line, "203.0.113.88", &block, Instant::now()),
+        Follow::Nothing
+    );
+
+    let next = mined.mine_test_block(timestamp + 90, &test_address("after"), &[], 0);
+    assert_eq!(
+        announced(&near, &line, SENDER, &next, Instant::now()),
+        Follow::AskNow
+    );
+    arrivals.block_arrived(next.clone(), SENDER);
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, next.hash);
+    let told = told_of_asked_blocks(&keeper, next.height);
+    assert!(
+        matches!(told[..], [AskedBlockOutcome::Placed { .. }]),
+        "what was said of a block this arrival placed: {told:?}"
+    );
+    assert!(near.has_good_record(SENDER));
+}
+
+// Number 92. Go: `parentIsHeld` (`block_relay.go:596` to `599`): `tip ==
+// block.PrevHash || height >= block.Index`. A parent counts as held when
+// the chain is at or above the block's height, on whatever branch. Here a
+// parent is held when the block the chain holds at the height below is the
+// one the block names.
+//
+// The chain is three blocks high. A block at height 3 names a parent that
+// is on another branch, and that parent was asked for seven and a half
+// seconds ago, so the wait for it has half a second left. By the Go
+// program's count the parent is held (3 >= 3) and the block is not kept.
+// Here it is kept for that half second; then, its parent still not held,
+// it is dealt with as a block that fits nowhere: another block at the
+// newest height asks for a pass.
+//
+// A rival of the newest block, whose parent is held below the newest and
+// was asked for a moment ago, is not kept, in either program.
+#[test]
+fn a_parent_is_held_only_if_the_chain_holds_it_at_the_height_below() {
+    let (mined, _) = a_chain_of_blocks(3);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let tip = mined.tip();
+    let (line, _far) = a_line();
+
+    let held_parent = keeper.block_at(tip.height - 1).expect("the block below");
+    assert_eq!(
+        announced(&near, &line, "203.0.113.89", &held_parent, Instant::now()),
+        Follow::AskNow
+    );
+    let rival = a_made_up_block(tip.height, 'd', &held_parent.hash);
+    assert!(
+        !arrivals.place_after_its_parent(&rival, ""),
+        "a rival of the newest block was kept waiting for a parent that is held"
+    );
+    assert_eq!(near.relay.kept_in_all(), 0);
+
+    let parent_elsewhere = a_made_up_block(tip.height - 1, 'a', &"b".repeat(64));
+    let asked = Instant::now()
+        .checked_sub(2 * BLOCK_FETCH_PATIENCE - Duration::from_millis(500))
+        .expect("a moment that long ago");
+    assert_eq!(
+        announced(&near, &line, "203.0.113.91", &parent_elsewhere, asked),
+        Follow::AskNow
+    );
+    let block = a_made_up_block(tip.height, 'c', &parent_elsewhere.hash);
+    let came = Instant::now();
+    arrivals.block_arrived(block.clone(), "203.0.113.90");
+    assert_eq!(
+        near.relay.kept_in_all(),
+        1,
+        "a block whose parent is on another branch was not kept for it"
+    );
+    keeper.wait_for_background();
+    assert!(
+        came.elapsed() >= Duration::from_millis(300),
+        "the wait was not waited out"
+    );
+    assert_eq!(near.relay.kept_in_all(), 0, "the place was not given back");
+    assert_eq!(keeper.tip().hash, tip.hash, "the newest block changed");
+    assert!(
+        a_pass_was_asked_for(&keeper),
+        "the block was not dealt with as one that fits nowhere"
+    );
 }

@@ -17,7 +17,8 @@
 //! Which page a path leads to, and where a request for an untidy path is
 //! sent on to, is decided as the Go library's `ServeMux` decides it. Every
 //! status, header and body here is held to the Go program's own by
-//! `vectors/pages.json`.
+//! `vectors/pages.json`, but where an oddity of the Go program is mended:
+//! that is said at the place, with its number in `PARITY.md`.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -146,6 +147,32 @@ fn sent_on(request: &Request, target: &[u8]) -> Response {
         body.extend_from_slice(format!("\">{}</a>.\n\n", status_text(307)).as_bytes());
         response.body = body;
     }
+    response
+}
+
+/// How a page that only reads may be asked.
+const READ_ONLY: &str = "GET, HEAD";
+
+/// How the first page and those beside it may be asked: they also say what
+/// may be asked of them.
+const READ_OR_ASK_WHAT: &str = "GET, HEAD, OPTIONS";
+
+/// Whether a request only reads: `GET`, or `HEAD`, which is `GET` answered
+/// without its body.
+fn only_reads(request: &Request) -> bool {
+    request.method == "GET" || request.method == "HEAD"
+}
+
+/// Makes an answer the refusal of a request that asked a page that only
+/// reads to do something else, and names the ways the page may be asked.
+///
+/// Go: most pages do not look at how they were asked, so `POST /tip` and
+/// `DELETE /tip` are answered like `GET /tip`. That is mended here (number
+/// 74 in `PARITY.md`). Every program that asks a node for these pages, the
+/// Go program, this one and the block explorer among them, asks with `GET`.
+fn asked_the_wrong_way(mut response: Response, allowed: &str) -> Response {
+    response.status = 405;
+    response.set("Allow", allowed);
     response
 }
 
@@ -302,6 +329,12 @@ impl Pages {
             Found::Other => return self.first_page(request),
             Found::Page(page) => page,
         };
+        // The pages that only read. The page of one address's balance keeps
+        // its own header here, as on its other answers.
+        if matches!(page, 0..=3 | 5 | 6) && !only_reads(request) {
+            let origin = if page == 6 { "" } else { "*" };
+            return asked_the_wrong_way(self.json(200, origin), READ_ONLY);
+        }
         match page {
             0 => self.blocks_in_a_batch(request),
             1 => self.newest_in_short(),
@@ -329,6 +362,9 @@ impl Pages {
     pub fn status(&self, request: &Request) -> Response {
         match find(STATUS_PAGES, request) {
             Found::SentOn(response) => response,
+            Found::Page(_) if !only_reads(request) => {
+                asked_the_wrong_way(self.json(200, ""), READ_ONLY)
+            }
             Found::Page(_) => self.small_page(request),
             Found::Other | Found::Nowhere => {
                 let mut response = Response::new(200);
@@ -357,7 +393,12 @@ impl Pages {
         if request.method == "OPTIONS" {
             return response;
         }
-        match request.address.path.as_slice() {
+        let path = request.address.path.as_slice();
+        if matches!(path, b"/addresses" | b"/peers" | b"/" | b"/index.html") && !only_reads(request)
+        {
+            return asked_the_wrong_way(response, READ_OR_ASK_WHAT);
+        }
+        match path {
             b"/addresses" => {
                 response.set("Content-Type", "application/json");
                 // A full recount reads every coin. Anyone can ask for this
@@ -562,21 +603,28 @@ impl Pages {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .allow(&address_key(host), self.keeper.clock.instant());
+        // Go: the two refusals below are JSON sent with `http.Error`, which
+        // puts its own label, plain text, in place of the page's. That is
+        // mended here: they are labelled JSON, as the page's other answers
+        // are, and are the same bytes (number 73 in `PARITY.md`).
+        let refused = |mut response: Response, status: u16, words: &str| {
+            response.status = status;
+            response.body = object(&[("error", quoted(words))]);
+            response
+        };
         if !allowed {
-            error(
-                &mut response,
+            return refused(
+                response,
                 429,
-                r#"{"error":"too many requests for coins from this address; try again in a few seconds"}"#,
+                "too many requests for coins from this address; try again in a few seconds",
             );
-            return response;
         }
         let Some(place) = self.take_list_place() else {
-            error(
-                &mut response,
+            return refused(
+                response,
                 503,
-                r#"{"error":"the node is busy listing coins for others; try again in a moment"}"#,
+                "the node is busy listing coins for others; try again in a moment",
             );
-            return response;
         };
         // The place is kept until the list has been sent, as the Go
         // program keeps it: a caller that is slow to take its list holds
@@ -609,10 +657,15 @@ impl Pages {
             response.status = 400;
             return response;
         }
-        // An address is looked up as it is written, to the byte.
+        // Go: the address is looked up as it is written, to the byte, while
+        // the balances are counted with the spaces round an address taken
+        // off, and so is the list of an address's coins. That is mended
+        // here: the spaces are taken off before it is looked up, so the
+        // three agree (number 71 in `PARITY.md`). The answer still names
+        // the address as it was asked.
         let balance = std::str::from_utf8(&address)
             .ok()
-            .and_then(|address| self.keeper.balances.of(address));
+            .and_then(|address| self.keeper.balances.of(address.trim()));
         let units = balance.unwrap_or(0);
         response.body = object(&[
             ("account_status", quoted("VALIDATED_ON_CHAIN")),

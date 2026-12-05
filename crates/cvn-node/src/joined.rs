@@ -136,10 +136,17 @@ pub fn join(
     // named is asked each time, as the Go program asks it (`isNeverRefused`
     // reads `ownerNamedNodes`): the list in the settings file may change
     // while the node runs.
+    //
+    // Go: the list holds a node as its owner wrote it, so one named by
+    // name, and not by number, is refused like a stranger. That is mended
+    // here: the numbers such a name stands for count too, as they were last
+    // looked up (number 37 in `PARITY.md`). Nothing is looked up here.
     let standing = {
         let (seeds, joined) = (net.seed_hosts.clone(), Arc::clone(&joined));
         Standing::new(move |key| {
-            never_refused_keys(&seeds, &joined.near.privacy.owner_named()).contains(key)
+            let privacy = &joined.near.privacy;
+            never_refused_keys(&seeds, &privacy.owner_named()).contains(key)
+                || privacy.is_number_of_a_named_node(key)
         })
     };
     let keeper = Arc::new(Keeper::new(

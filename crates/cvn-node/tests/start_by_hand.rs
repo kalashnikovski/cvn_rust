@@ -38,10 +38,11 @@ use cvn_node::start::join_check::{
 };
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
-    Decided, MakeReady, Plan, Program, Running, decide, look_at_readiness, not_ported_yet, start,
+    Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
+    Plan, Program, Running, SettingsWatch, decide, look_at_readiness, not_ported_yet, start,
     warm_next_key, window_round,
 };
-use cvn_node::start::voice::{Kept, Voice, log_stamp_at, time_of_day_at};
+use cvn_node::start::voice::{Kept, Voice, file_stamp_at, log_stamp_at, time_of_day_at};
 use cvn_node::start::window::Readings;
 use cvn_store::StoredChain;
 
@@ -77,6 +78,8 @@ struct Stage {
     screen: Kept,
     log: Kept,
     cleared: Arc<AtomicUsize>,
+    /// The program's clock, for a test to let time pass on.
+    clock: Arc<SetClock>,
     folder: tempfile::TempDir,
 }
 
@@ -100,15 +103,25 @@ fn stage_made(
     engine: Arc<dyn cvn_core::pow::RandomX + Send + Sync>,
     make_ready: MakeReady,
 ) -> Stage {
+    stage_changed(args, on_screen, |program| {
+        program.engine = engine;
+        program.make_ready = make_ready;
+    })
+}
+
+/// A program in a folder of its own, with anything of what it is handed
+/// changed before it is started.
+fn stage_changed(args: &[&str], on_screen: bool, change: impl FnOnce(&mut Program)) -> Stage {
     let folder = tempfile::tempdir().expect("a folder for the test");
     let (screen, log) = (Kept::new(), Kept::new());
-    let clock: Arc<dyn Clock> = Arc::new(SetClock::new());
+    let set_clock = Arc::new(SetClock::new());
+    let clock: Arc<dyn Clock> = set_clock.clone();
     let cleared = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&cleared);
     let mut command_line = vec!["cvn_miner".to_string()];
     command_line.extend(args.iter().map(|arg| arg.to_string()));
     let env: BTreeMap<String, String> = BTreeMap::new();
-    let program = Program {
+    let mut program = Program {
         args: command_line,
         getenv: Arc::new(move |name| env.get(name).cloned().unwrap_or_default()),
         folder: folder.path().to_path_buf(),
@@ -120,8 +133,8 @@ fn stage_made(
             Box::new(log.clone()),
         )),
         clock,
-        engine,
-        make_ready,
+        engine: Arc::new(NoRandomX),
+        make_ready: Arc::new(|_| false),
         cores: 1,
         on_screen,
         terminal_rows: Arc::new(|| 0),
@@ -132,12 +145,16 @@ fn stage_made(
         bitcoin_setting: BitcoinSetting::default(),
         random_bytes: Arc::new(|| Some([9u8; 32])),
         join_retry_every: Duration::from_millis(100),
+        // No test looks a name up on the network: no name stands for a number.
+        look_up: Arc::new(|_| Vec::new()),
     };
+    change(&mut program);
     Stage {
         program: Arc::new(program),
         screen,
         log,
         cleared,
+        clock: set_clock,
         folder,
     }
 }
@@ -809,8 +826,15 @@ fn a_file_that_is_no_chain_file_is_refused() {
     assert!(TcpStream::connect(("127.77.9.13", GOSSIP_PORT)).is_err());
 }
 
+// Go: the database library waits for a file another program holds, for
+// ever and without a word. The Rust program waits as long, and after five
+// seconds tells its owner what it waits for, and again once a minute
+// (number 101 in `PARITY.md`). The seconds are the program's clock's, which
+// the test moves on.
 #[test]
-fn a_chain_file_another_program_holds_is_waited_for_without_a_word() {
+fn a_chain_file_another_program_holds_is_waited_for_and_the_owner_is_told_what_for() {
+    assert_eq!(FILE_IN_USE_TOLD_AFTER, Duration::from_secs(5));
+    assert_eq!(FILE_IN_USE_TOLD_EVERY, Duration::from_secs(60));
     let stage = Arc::new(stage(&["--network", "devnet", "--no-mining"], false));
     let plan = plan_for(&stage, "127.77.9.14", &[]);
     let held = StoredChain::open(chain_file(stage.folder.path()), plan.chosen.network.clone())
@@ -823,15 +847,48 @@ fn a_chain_file_another_program_holds_is_waited_for_without_a_word() {
             *outcome.lock().unwrap() = Some(result.is_ok());
         });
     }
+    const TOLD: &str = "⏳ The chain file cvn_devnet.db is held by another program, most likely another copy of the node running in this folder. This one waits for it to be let go.\n";
+    let told = || stage.screen.text().matches(TOLD).count();
     std::thread::sleep(Duration::from_millis(700));
     assert!(
         outcome.lock().unwrap().is_none(),
         "the node did not wait for the file"
     );
+    // Within the first five seconds nothing is said.
+    assert_eq!(told(), 0, "{}", stage.screen.text());
     assert!(
         !stage.screen.text().contains("🚨"),
         "{}",
         stage.screen.text()
+    );
+    // Five seconds on, the owner is told, once.
+    stage.clock.move_on(Duration::from_secs(5));
+    assert!(
+        until(|| told() == 1, Duration::from_secs(10)),
+        "{}",
+        stage.screen.text()
+    );
+    // It is not said again at each look at the file, nor fifty seconds
+    // later; it is at a minute.
+    stage.clock.move_on(Duration::from_secs(50));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(told(), 1, "{}", stage.screen.text());
+    stage.clock.move_on(Duration::from_secs(10));
+    assert!(
+        until(|| told() == 2, Duration::from_secs(10)),
+        "{}",
+        stage.screen.text()
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(told(), 2, "{}", stage.screen.text());
+    // And the node still waits, and says nothing but that.
+    assert!(
+        outcome.lock().unwrap().is_none(),
+        "the node did not go on waiting for the file"
+    );
+    assert_eq!(
+        stage.screen.text().lines().skip(2).collect::<Vec<_>>(),
+        vec![TOLD.trim_end(); 2]
     );
     drop(held);
     assert!(
@@ -954,6 +1011,37 @@ fn the_nodes_listed_in_the_settings_file_are_read_again_when_it_changes() {
         "the owner's list is still {:?}",
         near.privacy.owner_named()
     );
+    // A list that holds blank space alone names no node, and does not
+    // stand in place of the seeds: here there are none. (The Go program
+    // keeps one empty entry for the first of these two, which then stands
+    // in place of the seeds: number 99 in `PARITY.md`.)
+    std::fs::write(
+        &settings,
+        r#"{"mining": "off", "static_mesh_seeds": ["   ", "\t"]}"#,
+    )
+    .unwrap();
+    assert!(
+        until(
+            || near.privacy.owner_named().is_empty(),
+            Duration::from_secs(10)
+        ),
+        "the owner's list is still {:?}",
+        near.privacy.owner_named()
+    );
+    assert!(near.seeds_and_known().is_empty());
+    std::fs::write(
+        &settings,
+        r#"{"mining": "off", "static_mesh_seeds": ["127.77.9.43:39490"]}"#,
+    )
+    .unwrap();
+    assert!(
+        until(
+            || near.privacy.owner_named() == vec!["127.77.9.43:39490"],
+            Duration::from_secs(10)
+        ),
+        "the owner's list is still {:?}",
+        near.privacy.owner_named()
+    );
     // With the list taken away, the seeds stand again: here there are none.
     std::fs::write(&settings, r#"{"mining": "off"}"#).unwrap();
     assert!(
@@ -964,6 +1052,20 @@ fn the_nodes_listed_in_the_settings_file_are_read_again_when_it_changes() {
         "the owner's list is still {:?}",
         near.privacy.owner_named()
     );
+}
+
+// Number 99 in `PARITY.md`, where the settings file is read.
+#[test]
+fn blank_entries_in_the_list_of_nodes_are_dropped() {
+    use cvn_node::start::chosen::read_settings;
+
+    let listed = |file: &str| read_settings(Some(file.as_bytes())).listed_nodes;
+    assert_eq!(
+        listed(r#"{"static_mesh_seeds": ["  ", " a:1 ", "", "\t\n", 5, "b:2"]}"#),
+        vec!["a:1", "b:2"]
+    );
+    // The Go program reads one empty entry here.
+    assert!(listed(r#"{"static_mesh_seeds": ["   "]}"#).is_empty());
 }
 
 // Go: `json.Unmarshal` reads values nested up to 10,000 deep and refuses one
@@ -1615,4 +1717,676 @@ fn what_the_window_says_of_mining_is_what_the_last_look_saw() {
     );
     assert_eq!(seen.status(false, 0), ("UP TO DATE".to_string(), true));
     assert!(!running.switches.hold.load(Ordering::SeqCst));
+}
+
+// ---------------------------------------------------------------------------
+// f. Odd things the Go program does at the start, mended in the Rust program
+// ---------------------------------------------------------------------------
+
+/// The program's answer where it ends before a node is started.
+fn ends(stage: &Stage) -> i32 {
+    match decide(&stage.program) {
+        Decided::Ends(answer) => answer,
+        Decided::Node(_) => panic!("a node would be started:\n{}", stage.screen.text()),
+    }
+}
+
+/// An environment in which one name is set.
+fn with_one_set(name: &'static str, to: &'static str) -> impl FnOnce(&mut Program) {
+    move |program| {
+        program.getenv = Arc::new(move |asked| {
+            if asked == name {
+                to.to_string()
+            } else {
+                String::new()
+            }
+        });
+    }
+}
+
+// Go: `requestedNetworkName` takes the first `--network` and passes the rest
+// over. The Rust program ends when they name different networks (number 95
+// in `PARITY.md`).
+#[test]
+fn a_network_named_twice_with_different_networks_ends_the_program() {
+    let cases: [(&[&str], &str, &str); 3] = [
+        (
+            &[
+                "--network",
+                "devnet",
+                "--network",
+                "cvn_testnet",
+                "--no-mining",
+            ],
+            "devnet",
+            "cvn_testnet",
+        ),
+        (
+            &["--network=devnet", "--no-mining", "--network", "other"],
+            "devnet",
+            "other",
+        ),
+        (
+            &["--network=", "--network=Devnet", "--show-genesis"],
+            "",
+            "Devnet",
+        ),
+    ];
+    for (args, first, other) in cases {
+        let stage = stage(args, false);
+        assert_eq!(ends(&stage), 1, "{args:?}");
+        // One sentence, and nothing before it: no network was chosen.
+        assert_eq!(
+            stage.screen.text(),
+            format!(
+                "🚨 --network was given more than once, and names different networks: \"{first}\" and \"{other}\". Give it once\n"
+            ),
+            "{args:?}"
+        );
+        assert_eq!(stage.log.text(), "", "{args:?}");
+    }
+
+    // The same network named twice, under any of its names, is as before.
+    let same = stage(
+        &[
+            "--network",
+            "devnet",
+            "--network=DEVNET",
+            "--network",
+            " devnet ",
+            "--show-genesis",
+        ],
+        false,
+    );
+    assert_eq!(ends(&same), 0);
+    assert!(
+        same.screen.text().starts_with("🌐 NETWORK: devnet "),
+        "{}",
+        same.screen.text()
+    );
+    let same = stage(
+        &["--network=", "--network", "cvn-testnet", "--no-mining"],
+        false,
+    );
+    assert_eq!(ends(&same), 1);
+    assert!(
+        same.screen.text().starts_with("🌐 NETWORK: cvn_testnet "),
+        "{}",
+        same.screen.text()
+    );
+    // The word after `--network` is a network's name and no option, as in
+    // the Go program.
+    let named_oddly = stage(&["--network", "--network=devnet"], false);
+    assert_eq!(ends(&named_oddly), 1);
+    assert_eq!(
+        named_oddly.screen.text(),
+        "🚨 unknown network \"--network=devnet\" (known: cvn_testnet, devnet)\n"
+    );
+    // A network in the environment is not a second `--network`: the
+    // command line comes first, as it always did.
+    let with_environment = stage_changed(
+        &["--network", "devnet", "--show-genesis"],
+        false,
+        with_one_set("CVN_NETWORK", "cvn_testnet"),
+    );
+    assert_eq!(ends(&with_environment), 0);
+    assert!(
+        with_environment
+            .screen
+            .text()
+            .starts_with("🌐 NETWORK: devnet ")
+    );
+}
+
+// Go: `applySeedOverride` passes seeds over without a word on a network that
+// has seeds of its own. The Rust program passes them over too, and says so
+// (number 96 in `PARITY.md`).
+#[test]
+fn seeds_given_on_a_network_with_seeds_of_its_own_are_said_not_to_be_used() {
+    const NOT_USED: &str = "🌐 The seeds given with --seeds (or in CVN_SEEDS) are not used: the cvn_testnet network has seeds of its own. --seeds is for a network that has none.";
+    const NOT_SCHEDULED: &str = "🚨 the cvn_testnet network has not been scheduled yet.";
+    let screen_of = |stage: &Stage| {
+        assert_eq!(ends(stage), 1);
+        let screen = stage.screen.text();
+        screen.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    // On the command line, in the environment, and written so that they
+    // could not be read on a network that reads them: one line, after the
+    // line that names the network, and the program goes on as it did.
+    let given = [
+        stage(&["--seeds", "203.0.113.5", "--no-mining"], false),
+        stage(&["--no-mining", "--seeds=a b,http://x"], false),
+        stage_changed(
+            &["--no-mining"],
+            false,
+            with_one_set("CVN_SEEDS", "203.0.113.5,203.0.113.9"),
+        ),
+    ];
+    for stage in &given {
+        let lines = screen_of(stage);
+        assert!(
+            lines[0].starts_with("🌐 NETWORK: cvn_testnet "),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], NOT_USED, "{lines:?}");
+        assert_eq!(lines[2], NOT_SCHEDULED, "{lines:?}");
+    }
+    // With none given, and with blank space given, nothing is said.
+    for stage in [
+        stage(&["--no-mining"], false),
+        stage(&["--no-mining", "--seeds", "  "], false),
+    ] {
+        let lines = screen_of(&stage);
+        assert_eq!(lines[1], NOT_SCHEDULED, "{lines:?}");
+    }
+    // A network with no seeds of its own uses the seeds given, and says
+    // nothing of them.
+    let devnet = stage(
+        &[
+            "--network",
+            "devnet",
+            "--seeds",
+            "203.0.113.5",
+            "--show-genesis",
+        ],
+        false,
+    );
+    assert_eq!(ends(&devnet), 0);
+    assert!(!devnet.screen.text().contains("are not used"));
+}
+
+// Go: `saveMinerAddress` writes the file again from the texts alone. The
+// Rust program writes every other setting back as it stood (number 97 in
+// `PARITY.md`).
+#[test]
+fn a_new_address_is_saved_with_every_setting_that_is_no_text_as_its_owner_wrote_it() {
+    use cvn_node::start::chosen::{read_settings, read_settings_in, settings_with_address};
+
+    const BEFORE: &str = r#"{
+  "miner": " xmrig ",
+  "threads": 4,
+  "static_mesh_seeds": [
+    "203.0.113.5:28080",
+    " node.example:28080 "
+  ],
+  "watch": true,
+  "limits": {"a": [1, 2.50], "b": null},
+  "miner_address": 7
+}
+"#;
+    // The texts as the Go program writes them (trimmed, in the order of
+    // their names), and the rest between them, each as it stood. An
+    // address that was no text is replaced like one that was.
+    const AFTER: &str = r#"{
+  "address_saved_by": "cvn program: CVN_new",
+  "limits": {"a": [1, 2.50], "b": null},
+  "miner": "xmrig",
+  "miner_address": "CVN_new",
+  "static_mesh_seeds": [
+    "203.0.113.5:28080",
+    " node.example:28080 "
+  ],
+  "threads": 4,
+  "watch": true
+}"#;
+    assert_eq!(
+        settings_with_address(Some(BEFORE.as_bytes()), "CVN_new"),
+        AFTER
+    );
+    // What was written is read back to the same settings.
+    let (before, after) = (
+        read_settings(Some(BEFORE.as_bytes())),
+        read_settings(Some(AFTER.as_bytes())),
+    );
+    let nodes = vec!["203.0.113.5:28080", "node.example:28080"];
+    assert_eq!(before.listed_nodes, nodes);
+    assert_eq!(after.listed_nodes, nodes);
+    assert_eq!(after.text("miner"), "xmrig");
+    assert_eq!(after.text("miner_address"), "CVN_new");
+    assert_eq!(after.kept_as_written["threads"], "4");
+    assert_eq!(after.kept_as_written["watch"], "true");
+    assert_eq!(
+        after.kept_as_written["limits"],
+        r#"{"a": [1, 2.50], "b": null}"#
+    );
+    // Saved a second time, nothing changes but the address.
+    assert_eq!(
+        settings_with_address(Some(AFTER.as_bytes()), "CVN_new"),
+        AFTER
+    );
+
+    // And so through the program: a new wallet leaves the owner's list of
+    // nodes in the file.
+    let stage = stage(&["--network", "devnet", "--generate-wallet"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), BEFORE).unwrap();
+    assert_eq!(ends(&stage), 0);
+    let saved = read_settings_in(stage.folder.path());
+    assert_eq!(saved.listed_nodes, nodes);
+    assert_eq!(saved.kept_as_written["threads"], "4");
+    assert_eq!(saved.text("miner"), "xmrig");
+    assert!(
+        saved.text("miner_address").starts_with("CVN_") && saved.text("miner_address").len() == 52,
+        "{:?}",
+        saved.texts
+    );
+    assert_eq!(
+        saved.text("address_saved_by"),
+        format!("cvn program: {}", saved.text("miner_address"))
+    );
+}
+
+#[test]
+fn a_moment_in_the_name_of_a_file_is_its_date_and_time() {
+    assert_eq!(file_stamp_at(1_794_614_400), "20261114-000000");
+    assert_eq!(file_stamp_at(951_782_399), "20000228-235959");
+    assert_eq!(file_stamp_at(3_661), "19700101-010101");
+    assert_eq!(file_stamp_at(NOW), "20650124-052000");
+}
+
+// Go: a settings file with a mistake in it does not stop `--generate-wallet`,
+// which writes the file afresh, so that what its owner wrote is gone. The
+// Rust program keeps the old file first (number 98 in `PARITY.md`).
+#[test]
+fn a_settings_file_with_a_mistake_is_kept_before_a_new_wallet_writes_over_it() {
+    use cvn_node::start::chosen::{read_settings_in, settings_problem};
+
+    // A comma too many: none of it can be read.
+    const BROKEN: &str =
+        "{\n  \"miner\": \"xmrig\",\n  \"static_mesh_seeds\": [\"203.0.113.5:28080\"],\n}";
+    // The program's clock, in UTC.
+    const KEPT_AS: &str = "miner_config.json.before-20650124-052000";
+    let args = ["--network", "devnet", "--generate-wallet"];
+    let files_in = |stage: &Stage| {
+        let mut names: Vec<String> = std::fs::read_dir(stage.folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+
+    let stage = self::stage(&args, false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(&settings, BROKEN).unwrap();
+    assert!(
+        settings_problem(Some(BROKEN.as_bytes())).is_some(),
+        "set-up"
+    );
+    assert_eq!(ends(&stage), 0);
+    assert_eq!(files_in(&stage), vec!["miner_config.json", KEPT_AS]);
+    assert_eq!(
+        std::fs::read_to_string(stage.folder.path().join(KEPT_AS)).unwrap(),
+        BROKEN
+    );
+    let screen = stage.screen.text();
+    assert_eq!(
+        screen.lines().nth(2),
+        Some(
+            format!(
+                "💾 miner_config.json has a mistake in it and is written afresh, with the new address alone. What it held is kept in {KEPT_AS}"
+            )
+            .as_str()
+        ),
+        "{screen}"
+    );
+    assert!(screen.contains("\n NEW WALLET\n"), "{screen}");
+    // The new file can be read, and holds the new address.
+    assert_eq!(
+        settings_problem(std::fs::read(&settings).ok().as_deref()),
+        None
+    );
+    assert!(
+        read_settings_in(stage.folder.path())
+            .text("miner_address")
+            .starts_with("CVN_")
+    );
+
+    // The old file cannot be kept, here because that name is taken: no
+    // wallet is made, nothing is written, and the program says why.
+    let stage = self::stage(&args, false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(&settings, BROKEN).unwrap();
+    std::fs::write(stage.folder.path().join(KEPT_AS), "kept earlier").unwrap();
+    assert_eq!(ends(&stage), 1);
+    let screen = stage.screen.text();
+    assert!(
+        screen.lines().nth(2).is_some_and(|line| line.starts_with(&format!(
+            "🚨 No wallet was created. miner_config.json has a mistake in it and would be written afresh, and it could not first be kept as {KEPT_AS}: "
+        ))),
+        "{screen}"
+    );
+    assert_eq!(screen.lines().count(), 3, "{screen}");
+    assert!(!screen.contains("PRIVATE KEY"), "{screen}");
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), BROKEN);
+    assert_eq!(
+        std::fs::read_to_string(stage.folder.path().join(KEPT_AS)).unwrap(),
+        "kept earlier"
+    );
+
+    // A file without a mistake is written again as it always was, and no
+    // copy is kept of it.
+    let stage = self::stage(&args, false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(&settings, r#"{"miner": "xmrig"}"#).unwrap();
+    assert_eq!(ends(&stage), 0);
+    assert_eq!(files_in(&stage), vec!["miner_config.json"]);
+    assert!(!stage.screen.text().contains("has a mistake"));
+}
+
+// Go: a name in the settings file is matched as it is written, and one
+// written with other capitals is passed over without a word. The Rust
+// program passes it over too, and says so (number 100 in `PARITY.md`).
+#[test]
+fn a_name_written_with_other_capitals_is_said_not_to_be_read() {
+    use cvn_node::start::chosen::read_settings;
+
+    const FILE: &str = r#"{"Miner": "xmrig", "MINING": "off", "Static_Mesh_Seeds": ["a:1"],
+        "colour": "blue", "Colour": 1, "miner": "builtin", "threads": 2}"#;
+    let stage = stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), FILE).unwrap();
+    assert_eq!(ends(&stage), 0);
+    let screen = stage.screen.text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let sign: String = [0x26a0, 0xfe0f]
+        .into_iter()
+        .filter_map(char::from_u32)
+        .collect();
+    let told = |written: &str, meant: &str| {
+        format!(
+            "{sign} \"{written}\" in miner_config.json is not read: a name must be written as the program writes it, capitals and all. Write it \"{meant}\""
+        )
+    };
+    // One line for each, whatever it holds, after the two lines of the
+    // network and before anything else.
+    assert_eq!(
+        lines[2..5],
+        [
+            told("MINING", "mining"),
+            told("Miner", "miner"),
+            told("Static_Mesh_Seeds", "static_mesh_seeds"),
+        ],
+        "{screen}"
+    );
+    assert!(lines[5].starts_with("===="), "{screen}");
+    // Names the program does not know at all get no line.
+    assert_eq!(screen.matches("is not read").count(), 3, "{screen}");
+    // And such a setting is still not used.
+    let settings = read_settings(Some(FILE.as_bytes()));
+    assert_eq!(settings.text("mining"), "");
+    assert_eq!(settings.text("miner"), "builtin");
+    assert!(settings.listed_nodes.is_empty());
+
+    // A file with its names as the program writes them gets no line.
+    let stage = self::stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(
+        stage.folder.path().join("miner_config.json"),
+        r#"{"miner": "builtin", "mining": "off", "static_mesh_seeds": [], "mine_at_pool": ""}"#,
+    )
+    .unwrap();
+    assert_eq!(ends(&stage), 0);
+    assert!(!stage.screen.text().contains("is not read"));
+}
+
+// Go: `looksLikeHostName` takes anything of digits and dots for a machine's
+// name. The Rust program takes nothing for one whose last part is digits
+// alone (number 107 in `PARITY.md`).
+#[test]
+fn what_ends_in_digits_and_is_no_ipv4_number_is_no_pools_address() {
+    use cvn_node::start::chosen::pool_mine_target;
+
+    for no_address in [
+        "256.1.1.1",
+        "203.0.113.09",
+        "1.2.3",
+        "1.2.3.4.5",
+        "1",
+        "7",
+        "999",
+        "pool.example.123",
+        "0x10.1",
+        "256.1.1.1:3333",
+        "tcp://1.2.3",
+        "[1.2.3]:3333",
+    ] {
+        let refused = pool_mine_target(no_address, 28083).expect_err(no_address);
+        assert!(
+            refused.contains(" is not a pool's address. Give the machine's name or number"),
+            "{no_address}: {refused}"
+        );
+    }
+    for (address, read_as) in [
+        ("203.0.113.9", "203.0.113.9:28083"),
+        ("1.2.3.4:5", "1.2.3.4:5"),
+        ("0.0.0.0", "0.0.0.0:28083"),
+        // A single letter is still a name, and so is a part that begins
+        // with a digit, or one of digits that is not the last.
+        ("p", "p:28083"),
+        ("1a", "1a:28083"),
+        ("123.example", "123.example:28083"),
+        ("pool.example.a1", "pool.example.a1:28083"),
+        ("1.2.3.example:4444", "1.2.3.example:4444"),
+    ] {
+        assert_eq!(
+            pool_mine_target(address, 28083),
+            Ok(read_as.to_string()),
+            "{address}"
+        );
+    }
+}
+
+/// A RandomX engine whose two ways of making a key's programs could not
+/// differ more: made as the Go program makes them, no hash has any work;
+/// made as published RandomX makes them, every hash has all the work
+/// there can be. It counts how often each was asked for.
+#[derive(Default)]
+struct OnlyThePublishedWayHasTheWork {
+    as_go: AtomicUsize,
+    published: AtomicUsize,
+}
+
+impl cvn_core::pow::RandomX for OnlyThePublishedWayHasTheWork {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.as_go.fetch_add(1, Ordering::SeqCst);
+        Some([0xff; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.published.fetch_add(1, Ordering::SeqCst);
+        Some([0x00; 32])
+    }
+}
+
+// A network may name a height from which a RandomX key's programs are made
+// as published RandomX makes them (`Network::published_randomx_from`). The
+// miner asks the engine it was handed, and the node checks what was mined
+// through an engine that hands the work on to that one (`SharedEngine`):
+// both must ask the way the height asks for.
+#[test]
+fn a_miner_mines_the_published_way_from_the_height_its_network_names() {
+    use cvn_core::network::{PowAlgorithm, PowEra};
+
+    let address = test_address("a miner of two ways");
+    let miner_on = |host: &str, published_from: i64| {
+        let engine = Arc::new(OnlyThePublishedWayHasTheWork::default());
+        let stage = stage_with(
+            &["--network", "devnet", "--miner-address", &address],
+            false,
+            engine.clone(),
+        );
+        let port = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .map(|address| address.port())
+            .expect("a port on this machine");
+        let mut plan = plan_for(&stage, host, &[]);
+        plan.chosen.network = test_network("devnet", |network| {
+            network.pow_schedule = vec![PowEra {
+                from_height: 1,
+                algorithm: PowAlgorithm::RandomX,
+                min_difficulty: 32,
+                start_difficulty: 0,
+            }];
+            network.initial_difficulty = 32;
+            network.published_randomx_from = Some(published_from);
+        });
+        plan.chosen.places.stratum_port = i64::from(port);
+        let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+            panic!(
+                "the node was not started (the program's answer is {answer}):\n{}\n{}",
+                stage.screen.text(),
+                stage.log.text()
+            )
+        });
+        (stage, running, engine)
+    };
+
+    // Named from the first block mined: the miner finds a block at once,
+    // and the node stores it, so both asked the published way.
+    let (stage, running, engine) = miner_on("127.77.9.57", 1);
+    assert!(
+        until(
+            || running.node.keeper.height() >= 1,
+            Duration::from_secs(30)
+        ),
+        "nothing was mined:\n{}\n{}",
+        stage.screen.text(),
+        stage.log.text()
+    );
+    running.switches.stop.store(true, Ordering::SeqCst);
+    assert!(engine.published.load(Ordering::SeqCst) >= 1);
+    assert_eq!(engine.as_go.load(Ordering::SeqCst), 0);
+
+    // Named far above the chain: the miner asks the way the Go program
+    // makes them, hundreds of times, and no hash has the work.
+    let (stage, running, engine) = miner_on("127.77.9.58", 1_000);
+    assert!(
+        until(
+            || engine.as_go.load(Ordering::SeqCst) >= 500,
+            Duration::from_secs(30)
+        ),
+        "the miner did not try:\n{}\n{}",
+        stage.screen.text(),
+        stage.log.text()
+    );
+    running.switches.stop.store(true, Ordering::SeqCst);
+    assert_eq!(running.node.keeper.height(), 0);
+    assert_eq!(engine.published.load(Ordering::SeqCst), 0);
+}
+
+// Go has no such thing: number 37 in `PARITY.md` is mended in the Rust
+// program by looking up the names among the nodes an owner names. The start
+// hands the node how names are looked up (`Program::look_up`). Here that is
+// a stand-in, and the name is one the node never calls: it is named as
+// trusted alone, after the node has started, so nothing asks the network
+// about it.
+#[test]
+fn the_names_an_owner_names_are_looked_up_the_way_the_program_was_handed() {
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let noted = Arc::clone(&asked);
+    let stage = stage_changed(&["--network", "devnet", "--no-mining"], false, |program| {
+        program.look_up = Arc::new(move |name| {
+            noted.lock().unwrap().push(name.to_string());
+            vec!["203.0.113.88".parse().expect("a number")]
+        });
+    });
+    let running = started(&stage, "127.77.9.59", &[]);
+    let near = &running.node.joined.near;
+    // Nobody was named, so nothing was looked up.
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(!near.privacy.is_number_of_a_named_node("203.0.113.88"));
+
+    near.set_owner_lists(Vec::new(), &["node.example:39490".to_string()], &[]);
+    assert!(
+        until(
+            || near.privacy.is_number_of_a_named_node("203.0.113.88"),
+            Duration::from_secs(10)
+        ),
+        "the name was not looked up; asked: {:?}",
+        asked.lock().unwrap()
+    );
+    assert_eq!(*asked.lock().unwrap(), vec!["node.example"]);
+    // The node keeps no connection to it and asks it nothing.
+    assert!(near.seeds_and_known().is_empty());
+}
+
+// Number 37 again. The names are looked up when the node starts and when
+// the settings file changes. A lookup that fails then, the network not
+// being up yet, was never made again, and a name that came to stand for
+// another number was never followed. The loop that watches the settings
+// file now has the names looked up again every ten minutes
+// (`NAMES_LOOKED_UP_EVERY`).
+//
+// One round of that loop is made here by hand, with the moment handed in,
+// so nothing waits. The stand-in knows no number the first time it is
+// asked, one number the second time, nothing the third time and another
+// number the fourth. A lookup that fails keeps what was known.
+#[test]
+fn a_name_that_could_not_be_looked_up_at_the_start_is_looked_up_again_every_ten_minutes() {
+    const FIRST: &str = "203.0.113.89";
+    const SECOND: &str = "203.0.113.90";
+    assert_eq!(NAMES_LOOKED_UP_EVERY, Duration::from_secs(600));
+    let asked: Arc<AtomicUsize> = Arc::default();
+    let counted = Arc::clone(&asked);
+    let stage = stage_changed(&["--network", "devnet", "--no-mining"], false, |program| {
+        program.look_up = Arc::new(move |_name| match counted.fetch_add(1, Ordering::SeqCst) {
+            1 => vec![FIRST.parse().expect("a number")],
+            3 => vec![SECOND.parse().expect("a number")],
+            _ => Vec::new(),
+        });
+    });
+    let running = started(&stage, "127.77.9.60", &[]);
+    let near = &running.node.joined.near;
+    let began = Instant::now();
+    let mut watch = SettingsWatch::begin(&stage.program, began);
+    let times_asked = || asked.load(Ordering::SeqCst);
+    let known = |number: &str| near.privacy.is_number_of_a_named_node(number);
+
+    // The owner names a node by name. It is looked up at once, and the
+    // lookup fails.
+    near.set_owner_lists(Vec::new(), &["node.example:39490".to_string()], &[]);
+    assert!(until(|| times_asked() == 1, Duration::from_secs(10)));
+    assert!(!known(FIRST));
+
+    // A second short of ten minutes later nothing is looked up.
+    let almost = began + NAMES_LOOKED_UP_EVERY - Duration::from_secs(1);
+    assert!(!watch.round(&running, almost), "looked up too soon");
+    assert_eq!(times_asked(), 1);
+
+    // At ten minutes it is looked up again, and this time there is an
+    // answer: the number is never refused from now on.
+    let mut at = began + NAMES_LOOKED_UP_EVERY;
+    assert!(watch.round(&running, at), "not looked up after ten minutes");
+    assert!(
+        until(|| known(FIRST), Duration::from_secs(10)),
+        "the name was not looked up again; asked {} times",
+        times_asked()
+    );
+    assert_eq!(times_asked(), 2);
+
+    // The ten minutes begin again with each lookup.
+    assert!(!watch.round(&running, at + Duration::from_secs(1)));
+    assert!(!watch.round(
+        &running,
+        at + NAMES_LOOKED_UP_EVERY - Duration::from_secs(1)
+    ));
+    assert_eq!(times_asked(), 2);
+
+    // The third lookup fails: what was known is kept.
+    at += NAMES_LOOKED_UP_EVERY;
+    assert!(watch.round(&running, at));
+    assert!(until(|| times_asked() == 3, Duration::from_secs(10)));
+    assert!(known(FIRST), "a lookup that failed let the number go");
+
+    // By the fourth the name stands for another number, which takes the
+    // place of the first.
+    at += NAMES_LOOKED_UP_EVERY;
+    assert!(watch.round(&running, at));
+    assert!(
+        until(|| known(SECOND), Duration::from_secs(10)),
+        "the name's new number was not noticed"
+    );
+    assert!(
+        !known(FIRST),
+        "the number the name stood for before is kept"
+    );
+    assert_eq!(times_asked(), 4);
 }

@@ -647,6 +647,43 @@ fn an_answer_that_sends_the_node_elsewhere_is_no_answer_and_ends_nothing() {
     );
 }
 
+// Go: in `fetchBlockHash` the older way (`fetchBlockBatchChecked`) is asked
+// whenever the small request did not end in "done" or in a status other
+// than "not found": after "not found", as its comment says, and also after
+// no answer at all (`err != nil`). That second is number 62 in `PARITY.md`,
+// and is mended in the Rust program: a source that took the call and gave
+// no answer is not asked the older way as well. One that answers "not
+// found" still is.
+#[test]
+fn a_source_is_asked_for_a_block_the_older_way_only_after_it_answers_not_found() {
+    let ask = |answer: &'static [u8]| {
+        let (url, requests) = raw_web_server(answer);
+        let asks = cvn_net::asks::Asks::new();
+        let hash = cvn_net::sync::Asker { asks: &asks }.block_hash(&url, 5);
+        (hash, requests.load(std::sync::atomic::Ordering::SeqCst))
+    };
+    // The far end takes the call, reads the request and hangs up.
+    assert_eq!(
+        ask(b""),
+        (None, 1),
+        "a source that gave no answer at all was asked the older way as well"
+    );
+    // "Not found" to both requests: the older way was asked, and its
+    // answer was no answer either.
+    assert_eq!(
+        ask(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+        (None, 2),
+        "a source that answered \"not found\" is asked the older way"
+    );
+    // Any other status ends it, as in the Go program.
+    assert_eq!(
+        ask(
+            b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+        (None, 1)
+    );
+}
+
 // Go reads nothing of an answer that is not "done", and stops reading an
 // answer about a chain or about one block at the end of its first record.
 // A node that sends its record and then holds the line open is not waited

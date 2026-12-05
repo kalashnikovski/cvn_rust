@@ -266,7 +266,7 @@ pub fn mining_worker(
             let mut identifier = String::new();
             let solved = if uses_randomx {
                 let work = pow_blob(&commitment, candidate.nonce as u32)
-                    .and_then(|blob| engine.hash(&key, &blob));
+                    .and_then(|blob| network.randomx_hash(&*engine, next_height, &key, &blob));
                 match work {
                     Some(work) => {
                         let solved = work_value(&work) <= target;

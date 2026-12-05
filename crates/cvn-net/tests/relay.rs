@@ -454,12 +454,33 @@ struct Waiter {
     wakes: Instant,
 }
 
+/// The announcers that give way to one with a good record on a full list:
+/// the script's name, the step at which each gives way, and how the Go
+/// program goes on noting it as having announced. The Go program keeps it
+/// noted for as long as the block is followed, so nothing it announces
+/// later puts it back on the list (number 49 in `PARITY.md`). The Rust
+/// program notes it no longer from that step on, on Nikola's word. Neither
+/// announces again in the script, so nothing else of it differs.
+const GAVE_WAY_AND_ARE_NOTED_NO_LONGER: [(&str, usize, &str); 2] = [
+    (
+        "more nodes announce a block than are remembered for it",
+        20,
+        "10.0.0.17 on A",
+    ),
+    (
+        "more nodes announce a block than are remembered for it",
+        25,
+        "10.0.0.16 on A",
+    ),
+];
+
 #[test]
 fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
     let answers = answers();
     let mut differing = Vec::new();
     let mut compared = 0;
     let mut events_in_all = 0;
+    let mut mended_lists = 0;
 
     for (at, script) in list(&answers, "announced_scripts").iter().enumerate() {
         let name = text(script, "name");
@@ -645,11 +666,23 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
                     texts(event, "waiting")
                 ));
             }
-            if heard != texts(event, "heard") {
-                noted(format!(
-                    "heard: Rust {heard:?} Go {:?}",
-                    texts(event, "heard")
-                ));
+            // The Go program's list, without those that have given way by
+            // this step (number 49). Everything else is as recorded.
+            let mut their_heard = texts(event, "heard");
+            for (of, from, gave_way) in GAVE_WAY_AND_ARE_NOTED_NO_LONGER {
+                if of == name && step >= from {
+                    let before = their_heard.len();
+                    their_heard.retain(|entry| entry != gave_way);
+                    assert_eq!(
+                        their_heard.len() + 1,
+                        before,
+                        "{name}, step {step}: the Go program is recorded as still noting {gave_way}"
+                    );
+                    mended_lists += 1;
+                }
+            }
+            if heard != their_heard {
+                noted(format!("heard: Rust {heard:?} Go {their_heard:?}"));
             }
             if held.again != texts(event, "again") {
                 noted(format!(
@@ -665,6 +698,11 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
     }
 
     fail_if_any(differing, compared, "answers about announced blocks");
+    assert_eq!(
+        mended_lists,
+        8 + 5,
+        "the first that gives way is noted in eight later lists of the Go program, the second in five"
+    );
     assert_eq!(list(&answers, "announced_scripts").len(), 9);
     assert_eq!(
         (events_in_all, compared),
@@ -927,19 +965,36 @@ fn an_answer_that_comes_back_is_made_the_same_thing_of() {
     };
     let shown = |text: &[u8]| String::from_utf8_lossy(&text[..text.len().min(70)]).into_owned();
 
+    let mut mended_status_answers = 0;
     for case in list(&answers, "status_answers") {
         let answer = bytes(case, "answer");
         as_source(&answer);
         let (height, work) = asks.wire_chain_status(SOURCE);
         let work = work.map(|work| work.to_string()).unwrap_or_default();
         let known = asks.sources_in_order().iter().any(|name| name == SOURCE);
+        // The Go program forgets a source that answers `busy`, or whose
+        // answer was lost on the way: number 48 in `PARITY.md`. The Rust
+        // program keeps it, and notes that it gave no answer, as both
+        // programs do for the other two questions. The height and the
+        // work are compared as recorded.
+        let mended = answer == b"busy" || answer == b"lost";
+        if mended {
+            mended_status_answers += 1;
+            assert!(
+                !flag(case, "still_known"),
+                "the Go program is recorded as forgetting a source that answers {:?}",
+                shown(&answer)
+            );
+            assert!(
+                asks.wire_source_gave_no_answer(SOURCE),
+                "a source that answers {:?} is noted as having given no answer",
+                shown(&answer)
+            );
+        }
+        let still_known = flag(case, "still_known") || mended;
         compared += 3;
         if (height, work.as_str(), known)
-            != (
-                whole(case, "height"),
-                text(case, "work"),
-                flag(case, "still_known"),
-            )
+            != (whole(case, "height"), text(case, "work"), still_known)
         {
             differing.push(format!(
                 "a chain's height and work from {:?}: Rust {height} {work:?} {known}, Go {} {:?} {}",
@@ -1014,4 +1069,8 @@ fn an_answer_that_comes_back_is_made_the_same_thing_of() {
 
     fail_if_any(differing, compared, "answers about answers");
     assert_eq!(compared, 34 * 3 + 11 * 3 + 9 * 3 + 16 * 2);
+    assert_eq!(
+        mended_status_answers, 2,
+        "the two answers of number 48, `busy` and `lost`"
+    );
 }

@@ -92,12 +92,27 @@ impl Balances {
             ..Counted::default()
         };
         let newest = chain.visit_readable_coins(&mut |_, coin| {
+            // Go: a coin whose amount is not written as a node writes one
+            // (below nought, with a fraction, in quotes, past the most
+            // there can be) is counted as a coin of nought, and its address
+            // is then "there" with a balance of nought. That is mended
+            // here: such a coin is passed over, as a record that is no
+            // record at all is (number 70 in `PARITY.md`).
+            if !coin.amount.is_valid_fee() {
+                return;
+            }
+            // Go: a coin with no address at all is counted under an empty
+            // name, and listed under it on the page of addresses. That is
+            // mended here: it is nobody's and is passed over, as the reward
+            // of a block that names no address is above (number 75 in
+            // `PARITY.md`).
+            let recipient = coin.recipient.trim();
+            if recipient.is_empty() {
+                return;
+            }
             // An address's balance is what its coins give when spent: what
             // a sweep has set aside on a coin is still its owner's.
-            let balance = fresh
-                .of
-                .entry(coin.recipient.trim().to_string())
-                .or_insert(0);
+            let balance = fresh.of.entry(recipient.to_string()).or_insert(0);
             *balance = balance.wrapping_add(coin.spend_units());
             fresh.set_aside = fresh.set_aside.wrapping_add(coin.held_units);
         });

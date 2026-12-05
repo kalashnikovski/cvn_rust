@@ -1,0 +1,322 @@
+//! Two rules that a network switches on at a height it names.
+//!
+//! Both mend something the Go program does (`PARITY.md`, numbers 6, 46 and
+//! 47; and 25, 26, 44 and 45). Each changes which blocks are taken, so
+//! every node of a network must change at the same height, and the Go
+//! program has neither rule yet. So no network names a height, and until
+//! one does the Rust program judges every block as the Go program does.
+//! These tests name heights of their own.
+//!
+//! - From `plain_sizes_from`, a block is refused if a transfer in it came
+//!   with its size written as anything but `0`.
+//! - From `published_randomx_from`, a block's proof of work is worked out
+//!   with the key's programs made as published RandomX makes them.
+
+mod common;
+
+use common::{start_test_chain_with, test_address};
+use cvn_core::chain::Verdict;
+use cvn_core::network::Network;
+use cvn_core::pow::{RandomX, checked_work_value_at, judge_proof};
+use cvn_core::transfer::{BlockRuleError, size_is_refused_at, validate_block_transactions};
+use cvn_core::wire::{Block, Transaction, decode_block_from_peer, decode_transfer_from_peer};
+
+fn read_with_size(size: &str) -> Transaction {
+    let message = format!("{{\"data_size_kb\":{size}}}");
+    decode_transfer_from_peer(message.as_bytes()).expect("the message is read")
+}
+
+// ---------------------------------------------------------------------------
+// How a size was written
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_size_written_as_a_node_writes_it_is_not_noted() {
+    for plain in ["0", " 0", "0 "] {
+        let read = read_with_size(plain);
+        assert!(!read.size_oddly_written, "{plain:?}");
+        assert_eq!(read.data_size_kb.to_bits(), 0);
+    }
+    // A transfer that gives no size at all has the size a node writes.
+    let read = decode_transfer_from_peer(b"{}").expect("the message is read");
+    assert!(!read.size_oddly_written);
+    assert!(!Transaction::default().size_oddly_written);
+}
+
+#[test]
+fn a_size_that_reads_as_nought_and_was_written_otherwise_is_noted() {
+    // Number 6: these read as nought.
+    for odd in ["-0", "0.0", "0e0", "0E5", "1e-400", "-0.0", "null"] {
+        let read = read_with_size(odd);
+        assert!(read.size_oddly_written, "{odd:?}");
+        assert_eq!(read.data_size_kb, 0.0, "{odd:?}");
+    }
+    // Number 46: the number one, written as nought, a point, 99,999
+    // noughts, a one and an exponent of 100,000, is read as nought.
+    let one_as_nought = format!("0.{}1e100000", "0".repeat(99_999));
+    let read = read_with_size(&one_as_nought);
+    assert_eq!(read.data_size_kb, 0.0);
+    assert!(read.size_oddly_written);
+    // Number 47 is about whole numbers of thousands of digits. Any such
+    // number is noted, whatever it is read as.
+    let long = format!("92{}e-5000", "0".repeat(4_998));
+    assert!(read_with_size(&long).size_oddly_written);
+}
+
+#[test]
+fn a_size_once_noted_stays_noted_however_often_the_field_is_given() {
+    let twice = |first: &str, second: &str| {
+        let message = format!("{{\"data_size_kb\":{first},\"data_size_kb\":{second}}}");
+        decode_transfer_from_peer(message.as_bytes()).expect("the message is read")
+    };
+    assert!(twice("0.0", "0").size_oddly_written);
+    assert!(twice("0", "-0").size_oddly_written);
+    assert!(!twice("0", "0").size_oddly_written);
+}
+
+// ---------------------------------------------------------------------------
+// The rule about sizes, from its height
+// ---------------------------------------------------------------------------
+
+#[test]
+fn no_published_network_names_a_height_for_either_rule() {
+    for network in [Network::devnet(), Network::cvn_testnet()] {
+        assert_eq!(network.plain_sizes_from, None, "{}", network.name);
+        assert_eq!(network.published_randomx_from, None, "{}", network.name);
+        for height in [0, 1, 1_000_000, i64::MAX] {
+            assert!(!network.sizes_must_be_plain_at(height));
+            assert!(!network.randomx_is_published_at(height));
+        }
+    }
+}
+
+#[test]
+fn a_block_is_refused_for_a_size_oddly_written_only_from_the_height_named() {
+    let odd = Transaction {
+        id: "an odd one".to_string(),
+        size_oddly_written: true,
+        ..Transaction::default()
+    };
+    let mut block = Block {
+        height: 10,
+        ..Block::default()
+    };
+    block.transactions.push(odd.clone());
+    let judged = |from: Option<i64>| {
+        let network = Network {
+            plain_sizes_from: from,
+            ..Network::devnet()
+        };
+        validate_block_transactions(&network, &block, &|_| None, 0).map(|_| ())
+    };
+    let for_its_size = Err(BlockRuleError::SizeOddlyWritten("an odd one".to_string()));
+    assert_eq!(judged(Some(10)), for_its_size);
+    assert_eq!(judged(Some(0)), for_its_size);
+    // Before the height, and with no height named, the block is refused
+    // for whatever else is wrong with it (this one has no proper reward),
+    // and not for the size.
+    for from in [None, Some(11), Some(i64::MAX)] {
+        let refused = judged(from).expect_err("the block has no proper reward");
+        assert!(
+            !matches!(refused, BlockRuleError::SizeOddlyWritten(_)),
+            "{from:?}: {refused}"
+        );
+    }
+
+    // A transfer that waits is asked about the block it would go in.
+    let network = Network {
+        plain_sizes_from: Some(10),
+        ..Network::devnet()
+    };
+    assert!(size_is_refused_at(&network, 10, &odd));
+    assert!(!size_is_refused_at(&network, 9, &odd));
+    assert!(!size_is_refused_at(&network, 10, &Transaction::default()));
+    assert!(!size_is_refused_at(&Network::devnet(), 10, &odd));
+}
+
+#[test]
+fn on_a_chain_a_sound_block_with_a_size_oddly_written_is_taken_below_the_height_and_not_from_it() {
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.plain_sizes_from = Some(2);
+    });
+    let miner = test_address("miner");
+    let mut date = chain.network().genesis_timestamp + 100;
+
+    // Block 1: below the height. However its reward's size was written,
+    // it is sound, as in the Go program.
+    let mut first = chain.mine_test_block(date, &miner, &[], 0);
+    assert_eq!(first.height, 1);
+    first.transactions.as_mut_slice()[0].size_oddly_written = true;
+    chain.now = date;
+    assert_eq!(chain.judge(&first), Verdict::Sound);
+    assert!(chain.store(first));
+
+    // Block 2: at the height. The same block is sound as a node writes
+    // it, and breaks a rule if its reward's size came written otherwise.
+    date += 100;
+    let second = chain.mine_test_block(date, &miner, &[], 0);
+    assert_eq!(second.height, 2);
+    chain.now = date;
+    let mut oddly = second.clone();
+    oddly.transactions.as_mut_slice()[0].size_oddly_written = true;
+    assert_eq!(chain.judge(&oddly), Verdict::BreaksARule);
+    assert_eq!(chain.judge(&second), Verdict::Sound);
+    assert!(chain.store(second));
+}
+
+/// A block as it is read from the bytes a node sends, with the reward's
+/// size written as `size` in place of the `0` the node wrote.
+fn read_with_the_rewards_size_written(block: &Block, network: &Network, size: &str) -> Block {
+    let written = block.to_json();
+    let as_a_node_writes_it = "\"data_size_kb\":0,";
+    assert_eq!(
+        written.matches(as_a_node_writes_it).count(),
+        1,
+        "set-up: the block holds its reward alone, with its size written 0: {written}"
+    );
+    let changed = written.replace(as_a_node_writes_it, &format!("\"data_size_kb\":{size},"));
+    decode_block_from_peer(changed.as_bytes(), network).expect("the block is read")
+}
+
+// The two tests above put the note on by hand. Here it comes from the
+// reader, as it does in a node: a sound block of the test chain is written
+// as a node sends it (`Block::to_json`), the size of its reward is changed
+// in those bytes, and the block is read back as one another node sent
+// (`decode_block_from_peer`). Nothing else in the bytes differs, and
+// neither the block's identifier nor the reward's covers the size.
+#[test]
+fn a_block_read_from_bytes_with_a_size_oddly_written_is_sound_below_the_height_and_not_from_it() {
+    for odd in ["0.0", "-0"] {
+        let mut chain = start_test_chain_with("devnet", |network| {
+            network.plain_sizes_from = Some(2);
+        });
+        let network = chain.network().clone();
+        let miner = test_address("miner");
+        let mut date = network.genesis_timestamp + 100;
+
+        // Block 1: below the height.
+        let first = chain.mine_test_block(date, &miner, &[], 0);
+        assert_eq!(first.height, 1);
+        chain.now = date;
+        let as_written = read_with_the_rewards_size_written(&first, &network, "0");
+        assert_eq!(as_written, first, "{odd}: the bytes as they were written");
+        assert!(!as_written.transactions[0].size_oddly_written);
+        let oddly = read_with_the_rewards_size_written(&first, &network, odd);
+        assert!(oddly.transactions[0].size_oddly_written, "{odd}");
+        assert_eq!(oddly.transactions[0].data_size_kb, 0.0, "{odd}");
+        assert_eq!(oddly.hash, first.hash, "{odd}");
+        // Sound however the size was written, as in the Go program.
+        assert_eq!(chain.judge(&as_written), Verdict::Sound, "{odd}");
+        assert_eq!(chain.judge(&oddly), Verdict::Sound, "{odd}");
+        assert!(chain.store(oddly), "{odd}: block 1 is stored");
+
+        // Block 2: at the height.
+        date += 100;
+        let second = chain.mine_test_block(date, &miner, &[], 0);
+        assert_eq!(second.height, 2);
+        chain.now = date;
+        let as_written = read_with_the_rewards_size_written(&second, &network, "0");
+        assert_eq!(as_written, second, "{odd}: the bytes as they were written");
+        let oddly = read_with_the_rewards_size_written(&second, &network, odd);
+        assert!(oddly.transactions[0].size_oddly_written, "{odd}");
+        // The very same block, but for how one size is written.
+        let mut but_for_the_note = oddly.clone();
+        but_for_the_note.transactions.as_mut_slice()[0].size_oddly_written = false;
+        but_for_the_note.transactions.as_mut_slice()[0].data_size_kb = 0.0;
+        assert_eq!(but_for_the_note, second, "{odd}");
+        assert_eq!(chain.judge(&oddly), Verdict::BreaksARule, "{odd}");
+        assert_eq!(
+            validate_block_transactions(&network, &oddly, &|_| None, 0).map(|_| ()),
+            Err(BlockRuleError::SizeOddlyWritten(
+                oddly.transactions[0].id.clone()
+            )),
+            "{odd}"
+        );
+        assert!(!chain.store(oddly), "{odd}: block 2 was stored");
+        assert_eq!(chain.judge(&as_written), Verdict::Sound, "{odd}");
+        assert!(chain.store(as_written), "{odd}: block 2 is stored");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The way a key's programs are made, from its height
+// ---------------------------------------------------------------------------
+
+/// An engine whose two hashes differ: the Go program's way has all the
+/// work there can be, published RandomX's way has none.
+struct TwoHashes;
+
+impl RandomX for TwoHashes {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0x00; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0xff; 32])
+    }
+}
+
+/// An engine that makes no programs, and so says its one hash once.
+struct OneHash;
+
+impl RandomX for OneHash {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0x00; 32])
+    }
+}
+
+#[test]
+fn a_proof_is_worked_out_the_published_way_only_from_the_height_named() {
+    let key = "ab".repeat(32);
+    let block = Block {
+        height: 7,
+        difficulty: 5000,
+        nonce: 1,
+        ..Block::default()
+    };
+    let proof = |from: Option<i64>, engine: &dyn RandomX| {
+        let network = Network {
+            published_randomx_from: from,
+            ..Network::devnet()
+        };
+        judge_proof(&network, &block, 5000, &key, engine)
+    };
+    // No height named, or a later one: the Go program's way.
+    for from in [None, Some(8), Some(i64::MAX)] {
+        let judged = proof(from, &TwoHashes);
+        assert!(judged.valid && judged.checked, "{from:?}");
+    }
+    // From the height: published RandomX's way.
+    for from in [Some(7), Some(1), Some(0)] {
+        let judged = proof(from, &TwoHashes);
+        assert!(!judged.valid && judged.checked, "{from:?}");
+    }
+    // An engine with one hash gives it either way.
+    assert!(proof(Some(7), &OneHash).valid);
+    assert!(proof(None, &OneHash).valid);
+
+    let network = Network {
+        published_randomx_from: Some(7),
+        ..Network::devnet()
+    };
+    let work = |height| checked_work_value_at(&network, height, &TwoHashes, b"a key", b"a blob");
+    assert_eq!(work(6), Some("00".repeat(32)));
+    assert_eq!(work(7), Some("ff".repeat(32)));
+    assert_eq!(
+        network.randomx_hash(&TwoHashes, 8, b"a key", b"a blob"),
+        Some([0xff; 32])
+    );
+    assert_eq!(
+        network.randomx_hash(&TwoHashes, 6, b"a key", b"a blob"),
+        Some([0x00; 32])
+    );
+    // An empty key or input is given no answer, as before.
+    assert_eq!(
+        checked_work_value_at(&network, 7, &TwoHashes, b"", b"a blob"),
+        None
+    );
+    assert_eq!(
+        checked_work_value_at(&network, 7, &TwoHashes, b"a key", b""),
+        None
+    );
+}

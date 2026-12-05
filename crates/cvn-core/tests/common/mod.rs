@@ -67,6 +67,10 @@ impl RandomX for OwnRandomX {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
     }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_published(key, input)
+    }
 }
 
 /// Turns a figure written in CVN, such as "120.25", into units.

@@ -358,6 +358,7 @@ fn proofs_on_several_cores_are_faster() {
             blob: blob.clone(),
             // Every hash meets it: only the answers matter here.
             target: "f".repeat(64),
+            published: false,
         })
         .collect();
     let started = Instant::now();

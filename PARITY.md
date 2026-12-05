@@ -22,7 +22,9 @@ other makes. After it, the Go program is kept as it stood, as a record.
 
 During the port nothing is improved. Where the Go program does something
 odd, the Rust program does the same odd thing, and the oddity is written down
-below. Mending it is a later change, made in one place, on purpose.
+below. Mending it is a later change, made in one place, on purpose. On 5
+December 2026 most of them were mended in the Rust program, which is the
+change; "Odd things the Go program does" says which.
 
 ## What must be the same to the last character
 
@@ -115,8 +117,9 @@ What must be the same:
   "this node's own trouble", never "the block breaks a rule". The cases are a
   coin that is there and cannot be read; a record needed to see the coins
   before the newest block; the vault after the parent; a block the
-  difficulty rule reads; the RandomX key block. A parent that cannot be read
-  leaves the block not judged.
+  difficulty rule reads; the RandomX key block. A parent that is not held
+  leaves the block not judged; a parent that is there and cannot be read is
+  this node's own damage (number 27, mended on 5 December 2026).
 - A total of work is read from its record or added up from every block, and
   is never given with a block left out.
 
@@ -163,7 +166,10 @@ The same as the Go program, character for character:
   `SOAPAction`; and the renewal every twenty minutes, or the retry every
   thirty;
 - that only a device on the home network, serving its own description, is
-  believed to be the router;
+  believed to be the router (since 5 December 2026 the Rust program goes
+  further, and believes only an answer from the router's own address when
+  it knows it, and follows no description that points at another machine:
+  number 42);
 - that a private node asks nothing, and that `CVN_DISABLE_UPNP` switches the
   asking off;
 - the five sentences the owner reads.
@@ -511,7 +517,8 @@ The same as the Go program, answer for answer:
   nowhere else; the newest block is told to a far end that says it
   understands announcements, once; large messages that find no room never
   end the connection; and the four things in numbers 54 and 55 of the odd
-  things below.
+  things below (which the Rust program no longer does since 5 December
+  2026).
 - **A private node that called a stranger while its seeds were quiet**
   hangs up within fifteen seconds of a seed answering again.
 - **A far end that turns out to be this node itself** is noted, and not
@@ -848,7 +855,9 @@ The same as the Go program, to the byte:
   it, how an amount in CVN is written (0.00000101, and 9.9e-7 below a
   millionth), `null` for no blocks, an empty value for
   `Access-Control-Allow-Origin` where the Go program sends one, and the
-  words of every refusal.
+  words of every refusal. (Numbers 70, 71, 73, 74 and 75 of the odd things
+  below are mended in the Rust program since 5 December 2026, and its
+  pages answer otherwise in those places.)
 - **Which page a path leads to.** A path is matched part by part with
   its escapes undone, so `/t%69p` is `/tip` and `/blocks%2Fbatch` is no
   page. A path that is not tidy (`//tip`, `/./tip`, `/a/../tip`) is sent
@@ -1135,7 +1144,9 @@ Not the same, and why:
   both.
 - **The zone of an address good on one link only** is written as the
   link's number where the Go program writes its name. It is only the
-  name the limits keep for such an address.
+  name the limits keep for such an address. (Since 5 December 2026, number
+  32, the Rust work server keeps no zone: a link-local address is counted
+  whole and every other IPv6 address by its first 64 bits.)
 - **What the owner is told is handed to the caller.**
 
 ## What a node makes of what another node sends must match
@@ -1295,7 +1306,8 @@ The same as the Go program, answer for answer:
   port is a number from 1 to 65535 written the plain way; an IPv6 number
   may stand in brackets; and a host is a number, or a name of letters,
   digits and hyphens in parts separated by dots. What is none of that is
-  refused with the Go program's sentence. (Mining at the pool is not
+  refused with the Go program's sentence. (Since 5 December 2026, number
+  107, a host that looks like an IPv4 number and is none is refused too.) (Mining at the pool is not
   ported: an address that is one is told so in the next sentence.)
 - **Where a node listens.** At the address its network names, or, when
   the network names none, which is so on every published network, at
@@ -1307,9 +1319,10 @@ The same as the Go program, answer for answer:
   it the fault happened in. A node is never left half running. The one
   exception is the Go library's own: a fault while one page is served
   ends that connection and nothing else.
-- **Whether somebody is watching** is decided as the Go program decides
-  it (number 106 below), and **the processors it mines with** are counted
-  as Go counts them (number 108).
+- **Whether somebody is watching** was decided as the Go program decides
+  it (number 106 below), and **the processors it mines with** were counted
+  as Go counts them (number 108). Both are mended in the Rust program
+  since 5 December 2026 and differ from the Go program on purpose.
 - **The window's beat.** It is drawn every four seconds by the clock,
   however long a drawing takes. After a drawing that overran, the next
   follows at once, and those missed beyond that one are let go.
@@ -1320,6 +1333,45 @@ The same as the Go program, answer for answer:
 What the Rust program does not do yet is under "Changed on purpose" in
 `PORTING.md`: the parts not ported are refused in one sentence, the time
 shown is UTC, and the height of the terminal is not known.
+
+## Two rules a network switches on at a height
+
+Two of the odd things mended on 5 December 2026 are mended behind a height.
+A network's settings (`crates\cvn-core\src\network.rs`) hold two heights,
+`plain_sizes_from` and `published_randomx_from`. Both are `None` on every
+published network, and a test holds that. So until a network names one,
+the Rust program judges every block as the Go program does.
+
+They are behind a height because each changes which blocks are taken. If
+one node took a block that another refused, the network would part. So
+every node of a network, Go nodes included, must change at the same
+height. The Go program has neither rule yet. Before any network names a
+height, the Go program must have the same rule from the same height.
+
+- **`plain_sizes_from`: numbers 6, 46 and 47.** The reader notes when a
+  transfer's size came written as anything but `0`: `-0`, `0.0`, `1e-400`,
+  `null`, or a number thousands of digits long. From the height, a block
+  that carries such a transfer is refused; a transfer that waits is
+  refused for the next block's height; and a miner leaves one out of a
+  block. Until the height, such a size still counts as nought. A node
+  writes every one of those forms back as `0` but `-0`, which it writes as
+  `-0`; so a transfer let in to wait below the height loses its note unless
+  its size is `-0`, and a block this node makes carries it plain.
+- **`published_randomx_from`: numbers 25, 26, 44, 45 and the divisor of
+  nought.** Published RandomX's way of making the programs a key is turned
+  into is written beside the Go program's (`Maker::Published` in
+  `crates\cvn-randomx\src\superscalar.rs`). From the height, a block's
+  proof is worked out that way. For the key number 25 names it gives
+  published RandomX's own hashes, taken from the second outside review's
+  run of published RandomX: `83cf7e10...` for the input `abc` and
+  `84c67c7f...` for the empty input, with the published settings.
+  Published RandomX draws a divisor again for nought, so the divisor of
+  nought that stops the Go program dead cannot happen that way. Numbers
+  26, 44 and 45 are written from published RandomX's source. No key is
+  known that reaches them, so no hash tests them.
+
+Until a network names a height, a Rust node and a Go node judge every block
+alike. Naming a height is Nikola's to decide (follow-up 21 in `PORTING.md`).
 
 ## What the public pages promise
 
@@ -1452,7 +1504,9 @@ those in the same shapes.
 
 ## Odd things the Go program does
 
-Each of these is in the answer files, so the Rust program is held to it.
+Each of these is in the answer files, so the Rust program was held to it
+until 5 December 2026. The table after the list says which are mended in the
+Rust program since.
 The first five matter most: Rust's usual way of reading JSON does the
 opposite, so the Rust reader of messages has to be written to behave this way.
 
@@ -1927,77 +1981,200 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     two processors' time on a machine with sixteen mines with sixteen
     threads.
 
-**Numbers 58, 59 and 78 are no longer kept by the Rust program.** On 4
-December 2026 Nikola asked for them to be mended in the Rust program.
-The Go program still does as written above, and the answer files still
-hold what it does. What the Rust program does instead is in
-`PORTING.md` under "Changed on purpose". None of the three touches what
-a block or a transfer is judged to be, and none changes what one node
-says to another.
+**On 5 December 2026 Nikola had most of these odd things mended in the Rust
+program. The Go program still does every one of them as written above, and
+the answer files still hold what the Go program does.** Numbers 58, 59 and
+78 had been mended the day before, on 4 December, on his word, and are in
+the table too. What the Rust program does instead is in `PORTING.md` under
+"Changed on purpose". Where the standing says "mended behind a height", the
+Rust program does the mend only from a height a network names, and no
+network names one (see "Two rules a network switches on at a height" above).
+Where a replay of the Go program's answers now differs, the test names the
+number and holds the new answer beside the old.
+
+| Number | Standing | What the Rust program does now, or why it is kept |
+|---|---|---|
+| 1 | kept: waits until the Go program is frozen | A field's name is still matched whatever its capitals. |
+| 2 | kept: waits until the Go program is frozen | A field given twice is still read twice into the same place. |
+| 3 | kept: harmless or never reached | A field it does not know is still passed over, whatever it holds. |
+| 4 | kept: waits until the Go program is frozen | `null` is still read as an empty transfer or block. |
+| 5 | kept: waits until the Go program is frozen | Extra data given as a list of numbers is still read as bytes. |
+| 6 | mended behind a height | A transfer whose size came written as anything but `0` is noted; from the height a block that carries one is refused, a waiting one is refused for the next block's height, and a miner leaves one out. A transfer let in to wait below the height loses the note if this node writes its size back as `0`, which it does for every form but `-0`. |
+| 7 | kept: waits until the Go program is frozen | An amount that is not plain digits still does not stop the message being read. |
+| 8 | kept: waits until the Go program is frozen | An input that states no amount still passes the checks that need no coins. |
+| 9 | mended | `.` is no amount (`parse_cvn` in `amount.rs`). |
+| 10 | kept: harmless or never reached | The lowest whole number is still shown as before; no amount in the rules can be that number. |
+| 11 | mended | The check of a signature by itself takes only 64 and 64 small hex digits and a key of exactly 128. |
+| 12 | kept: waits until the Go program is frozen | A hash is still compared with a difficulty as text. |
+| 13 | kept: harmless or never reached | The node's own RandomX check still gives no answer for an empty key or input. |
+| 14 to 19 | kept: waits until the Go program is frozen | The message reader still reads lists, `null`, odd letters, bad bytes, base64 and depth as the Go program does; each is a change in what a node accepts from another. |
+| 20 | mended | The store refuses a block that is not dated after its parent or that claims more difficulty than the rule gives (`plan_store`). Where the block the difficulty rule reads cannot be read, the store does not hold the block to the figure. |
+| 21 | kept: harmless or never reached | The newest block offered a second time is still judged sound and not stored again. |
+| 22 | kept: waits until the Go program is frozen | White space round a parent's identifier is still passed over when a branch is measured. |
+| 23 | kept: harmless or never reached | Taking off every block still takes nothing off (the Rust chain did so from the start). |
+| 24 | mended | A branch is measured only from a block the node itself holds at the height said; otherwise it proves nothing (`measure_branch`). |
+| 25 | mended behind a height | From `published_randomx_from` the proof is worked out with published RandomX's way of making programs, which draws the divisor again for nought and for every power of two. |
+| 26 | mended behind a height | The same: a program ends at 512 instructions. Written from published RandomX's source; no key is known that reaches it. |
+| 27 | mended | A parent that is there and cannot be read is this node's own damage (`judge_block`). A parent not held is still not judged. |
+| 28 | mended | A block refused for a coin that cannot be read says so (`StoreError::CoinCannotBeRead`), not "coin does not exist". |
+| 29 | kept: on purpose | Calling a sound block this node's damage because a damaged coin was in sight would stop a node on a sound block. The check of the file at the start is the place for it. |
+| 30 | kept: on purpose | Reading the records before the tie-break would cost a read of the disk for every losing rival. |
+| 31 | kept: harmless or never reached | The ends of a stream are still named as before. |
+| 32 | mended | The zone is taken off an IPv6 address (`address_key`): a link-local address is counted whole, every other IPv6 address by its first 64 bits. A link-local address that comes without a zone is counted whole too, where the Go program counts it under `fe80::/64`. |
+| 33 | mended | An address that takes nothing from the shared room is not written into the table. |
+| 34 | mended | A count of room stops at the largest number and never wraps. |
+| 35 | mended | A moment in a file that is too large a number is dated far ahead and never long past (`Moment::from_unix`). |
+| 36 | mended | Reading the file of refusals counts each address of the file once. |
+| 37 | mended | A node the owner named by name is looked up (on a thread of its own, at the start, when the settings file changes and every ten minutes) and its numbers are never refused. A name that fails keeps what was known. |
+| 38 | mended | A host is asked for blocks once, however it is listed or remembered. |
+| 39 | mended | When the file of known nodes names one node more than once, the newest moment is kept. |
+| 40 | mended | An entry of another node's list that names loopback or has a zone is passed over, unless the node was itself given a loopback address to live at; a zone always refuses. |
+| 41 | mended | The file of refusals shuts out neither `0.0.0.0` nor `127.0.0.1` nor `::/64`. |
+| 42 | mended | By UPnP only an answer from the router's own address is believed when it is known, and a description that points at another machine is not followed. A redirect the router itself answers with is no longer followed. |
+| 43 | mended | What stands between the tags must be an IPv4 address that can be an outside address, or it is taken as not said. |
+| 44 | mended behind a height | A program is stopped when an operation cannot be scheduled the second time. Written from published RandomX's source; no key is known that reaches it. |
+| 45 | mended behind a height | After 256 throw-aways in a row the instruction in hand is dropped. Written from the source; no key is known that reaches it. |
+| 46 | mended behind a height | With number 6: a size not written as `0` is noted, so a size that Go reads as nought through a long exponent is refused from the height. |
+| 47 | mended behind a height | With number 6: a size not written as `0` is noted, so a size that Go reads as nought from more than 800 digits is refused from the height. |
+| 48 | mended | An answer that is lost or is `busy` is no answer, and the source is kept (`wire_chain_status`). |
+| 49 | mended | An announcer that gives way is no longer noted as having announced. |
+| 50 | kept: on purpose | To know whether the node holds a block by its identifier the chain file needs a table from identifier to height and the chain a new question: more than a mend. |
+| 51 | kept: waits until the Go program is frozen | Seventeen blocks are still handed over on one call. |
+| 52 | kept: waits until the Go program is frozen | `announce` is still looked for anywhere in what a node says it understands. |
+| 53 | mended | When a seed last answered is kept to the nanosecond. |
+| 54 | mended | On a connection a node opened, an empty message is passed over before the allowance. |
+| 55 | mended | On a connection a node opened, a block or transfer that cannot be read, and a message that is not signed, each cost a point. Only the point is added; the owner is not told. |
+| 56 | mended | A node named again is noted afresh when 200 are noted. |
+| 57 | mended | The port is read from a web address too, so another port of a seed's machine is not the seed. |
+| 58 | mended | Mended on 4 December 2026: a far end that was over early is left alone. |
+| 59 | mended | Mended on 4 December 2026: the two tables that only grew are pruned. |
+| 60 | mended | "Subscribed to live block pushes" is said only when the connection was taken. |
+| 61 | kept: waits until the Go program is frozen | A call that outlasts a second over a large block still ends as before. |
+| 62 | mended | A block's identifier is asked the older way only after the answer "not found" (`Asker::block_hash`). |
+| 63 | mended | A source that sent nothing, while a neighbour handed the node blocks, earns no good record (`settle_with`). |
+| 64 | mended | A source whose chain breaks a rule while standing on the block held below it is set aside in the pass that finds it out. |
+| 65 | mended | A block with no identifier is a block that fails, and not one already held. |
+| 66 | mended | Records of work that run backwards end the pass blameless, with one sentence, and no branch wins by them. |
+| 67 | mended | Whether a waiting transfer spends settled coins is asked again when the table is full, at most once per height. |
+| 68 | mended | Only coins the new transfer spends are asked about. No test fails without it: it cannot be seen from outside. |
+| 69 | mended in part | On a network without lanes, transfers that pay the same fee go in the block longest waiting first. A sweeping network's paid lane still orders them by identifier, as in Go. |
+| 70 | mended | A coin whose amount no node writes is passed over for the balances. |
+| 71 | mended | The balance of an address is found with spaces round it. |
+| 72 | kept: on purpose | The empty `Access-Control-Allow-Origin` is what stops a web page open in the miner's own browser reading the mining address off the node's small page. |
+| 73 | mended | The refusal for coin lists keeps its JSON label, and `nosniff` is gone. |
+| 74 | mended | The pages that only read answer 405 with `Allow: GET, HEAD` to anything else. |
+| 75 | mended | A coin with no address is neither listed nor "there". |
+| 76 | kept: harmless or never reached | A branch with more work in fewer blocks is still taken. |
+| 77 | kept: on purpose | Only the name of an answer; the one place that acts on it already treats an empty run of headers as nothing. |
+| 78 | mended | Mended on 4 December 2026: a node that follows explorers alone moves over when its newest blocks are replaced. |
+| 79 | mended | The clock is read once for all three tellings of a look. |
+| 80 | mended | A second greeting is not acknowledged again, a reply of headers is read only as Bitcoin lays one out, and a count is written as Bitcoin writes one. |
+| 81 | mended | A height too large for 64 bits is no answer in both places. |
+| 82 | mended | Giving back the place of an address that holds none changes no count. |
+| 83 | mended | A refusal that has not ended is kept when a count begins afresh. |
+| 84 | mended in part | `getjob` before a login is answered "log in first" and the connection is closed. A nonce in capital hex is still taken as written, and `null` is still answered "unknown method": harmless. |
+| 85 | kept: harmless or never reached | A rival that loses by the rule of rivals is still dropped unchecked. |
+| 86 | kept: harmless or never reached | A sound block from a refused address is still placed. |
+| 87 | mended | A block placed on the newest block is asked to be passed on once. |
+| 88 | mended | What is left for a block that fits nowhere is mended (`process_incoming_network_block`). |
+| 89 | mended | A block whose newest block changed meanwhile asks for a pass, unless the chain already holds it. |
+| 90 | mended | An announced block is unmarked when it could not be placed, except where it is left to a pass: while a pass changes the chain, or when a pass was asked for because the block does not stand on the newest block. A kept block that was asked for says how it ended. |
+| 91 | mended | "Checking and storing it took" is said only of a block this arrival placed. |
+| 92 | mended | A parent counts as held only if the chain holds it at the height below. |
+| 93 | mended | A transfer that is refused is judged once, and the answer is handed on. |
+| 94 | mended | An address that is refused is not counted against, and a seed's points are told once in ten minutes. |
+| 95 | mended | `--network` given twice with different networks ends the program. |
+| 96 | mended | `--seeds` on a network with seeds of its own is said not to be used. |
+| 97 | mended | A setting that is no text is written back as its owner wrote it when a mining address is saved. |
+| 98 | mended | A settings file with a mistake is copied, under a name not yet taken, before `--generate-wallet` writes over it. |
+| 99 | mended | Blank entries in the list of nodes are dropped. |
+| 100 | mended | A name written with other capitals is said not to be read. |
+| 101 | mended | A chain file another program holds is waited for, and the owner is told after five seconds and once a minute. |
+| 102 | mended | The Rust program switches colours on in a Windows console (`switch_colours_on`). |
+| 103 | kept: waits until the Go program is frozen | The sentence in brackets is still Go 1.27's. |
+| 104 | mended | Not a mend of 5 December: the first block shown is the last in the order the machines were asked, a fixed order in the Rust program from the start. |
+| 105 | kept: harmless or never reached | Nothing to mend: the Rust program already clears nothing there. |
+| 106 | mended | Whether a person is watching is asked of the terminal itself (`IsTerminal`), so output thrown away or sent to a pipe or file is nobody watching. |
+| 107 | mended | A pool's address that looks like an IPv4 number and is none is refused. |
+| 108 | mended | The processors mined with are the fewer of those allowed and those Rust counts. |
+
+Number 84 is mended in its first part only, and the capital hex and the
+`null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
+on purpose, for the reasons in the table. The Go program has none of these
+mends. The ones that change what nodes say to each other or accept from
+each other wait until it is frozen (the rows that say so), and the two rule
+mends wait for a height.
 
 Numbers 95 to 108 were found while porting the start of a node, by
 asking the Go program and by a reviewer's reading. Those that can be
 asked of the Go program without a node being started are in
 `start.json`; the others are done the same way in the Rust code. All are
-kept, but for the order in number 104.
+kept when they were found, but for the order in number 104. The table
+above says which are mended now.
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a
 reviewer's reading. 85, 86, 87, 90 and 94 are in `arrivals.json`; the
-others are done the same way in the Rust code. All ten are kept.
+others are done the same way in the Rust code. All ten were kept when they
+were found.
 
 Numbers 82 to 84 were found while porting the work server, by asking the
-Go program, and are in `work.json`. All three are kept.
+Go program, and are in `work.json`. All three were kept when they were
+found.
 
 Numbers 78 to 81 were found while porting where Bitcoin's headers come
-from, by asking the Go program, and are in `fetching.json`. All four are
-kept. Number 78 is the only one a person running a node could meet.
+from, by asking the Go program, and are in `fetching.json`. All four were
+kept when they were found. Number 78 is the only one a person running a
+node could meet.
 
 Numbers 76 and 77 were found while porting how Bitcoin's headers are
 followed, by asking the Go program, and are in `bitcoin_following.json`.
-Both are kept.
+Both were kept when they were found, and both are kept still.
 
 Numbers 70 to 75 were found while porting what a node answers over HTTP,
 by asking the Go program, and are in `pages.json` (of number 73, the
 refusal while four lists are being made is held by a test worked out by
-hand). All six are kept: the Rust pages answer the same.
+hand). All six were kept when they were found: the Rust pages then
+answered the same.
 
 Numbers 67 to 69 were found while porting the transfers a node keeps
-waiting, by reading and by asking the Go program. All three are kept.
+waiting, by reading and by asking the Go program. All three were kept when
+they were found.
 Number 69 is in `waiting.json` ("a network that does not sweep"); 67 and
 68 are done the same way in the Rust code and have no test of their own.
 
 Numbers 63 to 66 were found while porting the pass that changes the
 chain: 63 and 64 by asking the Go program, 65 and 66 by reading. All four
-are kept. Numbers 63 and 64 are in `pass.json` ("a pass gives up
+were kept when they were found. Numbers 63 and 64 are in `pass.json` ("a pass gives up
 comparing when blocks keep arriving", and "a block that breaks a rule
 after sound ones leaves the sound ones in place"). Number 66 is held by
 a test worked out by hand, which spoils one record of work in the node's
 file. Number 65 has no test of its own.
 
 Number 62 was found by the reviewer of whom a node catches up from, by
-reading, and is kept. It is in `sync.json` ("nobody listens").
+reading, and was kept when it was found. It is in `sync.json` ("nobody
+listens").
 
 Numbers 52 to 57 were found while porting private and public nodes and
 the connections a node keeps, by asking the Go program and by reading.
-All six are kept. Numbers 52, 55 and 57 are in `uplink.json` or
+All six were kept when they were found. Numbers 52, 55 and 57 are in `uplink.json` or
 `mesh.json`; 53, 54 and 56 are held by tests worked out by hand.
 
 Numbers 58 to 61 were found by the reviewer of that piece, by reading.
-The Rust program does as the Go program does in all four, and none has a
-test of its own. Number 58 lets a stranger hold a node's connections, and
+The Rust program then did as the Go program does in all four, and none had
+a test of its own. Number 58 lets a stranger hold a node's connections, and
 number 59 lets a node's memory grow without end: both are worth mending
 in whichever program is run, and both change only what a node does by
 itself, not what nodes say to each other.
 
 Numbers 48 to 51 were found by the reviewer of how a block and a transfer
-travel, by reading. The Rust program does as the Go program does in all
+travel, by reading. The Rust program then did as the Go program does in all
 four. Number 51 is held by a test worked out by hand. The other three
 have no test of their own: the code is the Go program's, line for line,
 and no test would fail if one of them were mended by mistake.
 
 Numbers 42 to 47 were found by reviewers (reviews R1, R2 and R3, and
-the review of the mends). The Rust program does as the Go program does
+the review of the mends). The Rust program then did as the Go program does
 in all six. For numbers 46 and 47 it did not until each was found: it
 read such numbers truly, and so took a transfer the Go program refuses
 and refused one it takes. Both rest on the Go library of the version the
@@ -2009,7 +2186,7 @@ addresses, by asking the Go program, and are in `standing.json`; number 37
 was found by reading and follows from the answers there.
 
 Numbers 27 to 30 were found while porting storage, by reading the Go code,
-and are kept. Each is held by a translated Go test or one added beside
+and were kept when they were found. Each was held by a translated Go test or one added beside
 them, not by an answer file. Numbers 31 to 34 were found while porting a
 message on the wire, by asking the Go program, and are in `wire.json`.
 

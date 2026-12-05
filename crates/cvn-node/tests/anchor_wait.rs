@@ -25,8 +25,9 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cvn_core::bitcoin_chain::BitcoinFigures;
 use cvn_core::hash::{decode_hex, double_sha256, hex_lower, reversed};
@@ -1240,4 +1241,166 @@ fn the_lines_to_the_bitcoin_network_are_closed_when_the_block_is_reached_and_aft
     assert_eq!((settled, warning), (false, None));
     assert_eq!(follower.connected(), 0);
     assert_eq!(follower.addresses_to_try().len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// By hand: where the Rust program does otherwise than the Go program, on
+// purpose
+// ---------------------------------------------------------------------------
+
+/// A clock that is 35 seconds further on each time it is asked for a moment
+/// to measure from, and counts how often it is asked.
+struct StepClock {
+    started: Instant,
+    readings: AtomicUsize,
+}
+
+impl Clock for StepClock {
+    fn unix(&self) -> i64 {
+        1_800_000_000
+    }
+
+    fn unix_nanos(&self) -> i64 {
+        self.unix() * 1_000_000_000
+    }
+
+    fn instant(&self) -> Instant {
+        let nth = self.readings.fetch_add(1, Ordering::SeqCst);
+        self.started + Duration::from_secs(35 * nth as u64)
+    }
+}
+
+// Number 79 in `PARITY.md`. Go: `waitForGenesisAnchor` asks
+// `time.Since(lastReport) > time.Minute` up to three times within one look:
+// for the anchor file, for a block that cannot be used, and for how the
+// wait stands. With a clock that moves 35 seconds at every reading, the Go
+// program's second look finds the minute not yet over for the file (35
+// seconds) and over for the other two (70 and 105 seconds), so the warning
+// about the file misses its turn. Here the clock is read once for a look:
+// at 0, 35, 70, 105 and 140 seconds, and everything is told at the first,
+// the third and the fifth, 70 seconds apart.
+#[test]
+fn everything_a_look_has_to_tell_goes_by_one_reading_of_the_clock() {
+    let answers = answers();
+    let setting = setting(&answers);
+    let mut network = network_of(
+        "launch-test",
+        Anchor {
+            bitcoin_height: 700,
+            ..Anchor::default()
+        },
+    );
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join(genesis_anchor_file_name(&network));
+    // A file that holds no usable header: there is a warning about it.
+    std::fs::write(&file, "x").expect("the anchor file");
+    let held = Arc::new(Mutex::new(Held::default()));
+    let clock = StepClock {
+        started: Instant::now(),
+        readings: AtomicUsize::new(0),
+    };
+    let world = rehearsal(&setting, &held, clock.unix());
+    let outside = Outside {
+        clock: &clock,
+        folder: folder.path(),
+        sources: &world,
+        follower: None,
+        setting: &setting,
+        freshness: ANCHOR_FRESHNESS,
+    };
+    let mut wait = AnchorWait::new(&args(&["cvn_node"]), NEAR, FAR);
+    let mut look = || {
+        let mut told = Vec::new();
+        let waits = wait.look(&mut network, &outside, &mut |said| {
+            told.push(match said {
+                AnchorSaid::FileNotUsable { .. } => "the file",
+                AnchorSaid::NotTheBlockWaitedFor { .. } => "not the block",
+                AnchorSaid::ReachedButNotAgreed { .. } => "reached",
+                AnchorSaid::BitcoinAt { .. } => "short",
+                _ => "something else",
+            });
+        });
+        assert!(waits.is_some(), "the wait was over");
+        told
+    };
+    // The node sees Bitcoin one block short.
+    held.lock().unwrap().sources = vec![source("699"), source("699")];
+    assert_eq!(
+        look(),
+        ["the file", "short"],
+        "the first look, at 0 seconds"
+    );
+    // From here two explorers hand it a block dated a year before its
+    // clock, which cannot be the block it has been waiting for.
+    let (hash, header) = header_dated(&answers, clock.unix() - 365 * 86_400);
+    held.lock().unwrap().sources = vec![
+        holding("700", &hash, &header),
+        holding("700", &hash, &header),
+    ];
+    let everything = ["the file", "not the block", "reached"];
+    assert_eq!(look(), [""; 0], "the second look, at 35 seconds");
+    assert_eq!(look(), everything, "the third look, at 70 seconds");
+    assert_eq!(look(), [""; 0], "the fourth look, at 105 seconds");
+    assert_eq!(look(), everything, "the fifth look, at 140 seconds");
+    assert_eq!(
+        clock.readings.load(Ordering::SeqCst),
+        5,
+        "how often the clock was read in five looks"
+    );
+}
+
+// Number 81 in `PARITY.md`. Go: `anchorFromSource` takes a height too large
+// for 64 bits as 9,223,372,036,854,775,807, also with other bytes after the
+// digits, and `waitForGenesisAnchor` then says Bitcoin has reached the
+// height and looks often from then on (`height-tip <= 3`). Here such a
+// height is no answer at all.
+#[test]
+fn a_height_too_large_for_64_bits_does_not_make_a_waiting_node_say_bitcoin_has_reached_the_height()
+{
+    let answers = answers();
+    let setting = setting(&answers);
+    let mut network = network_of(
+        "launch-test",
+        Anchor {
+            bitcoin_height: 700,
+            ..Anchor::default()
+        },
+    );
+    let folder = tempfile::tempdir().expect("a folder");
+    let held = Arc::new(Mutex::new(Held::default()));
+    let clock = SetClock::new();
+    let world = rehearsal(&setting, &held, clock.unix());
+    let outside = Outside {
+        clock: &clock,
+        folder: folder.path(),
+        sources: &world,
+        follower: None,
+        setting: &setting,
+        freshness: ANCHOR_FRESHNESS,
+    };
+    let mut wait = AnchorWait::new(&args(&["cvn_node"]), NEAR, FAR);
+    let mut look = |tips: &[&str]| {
+        held.lock().unwrap().sources = tips.iter().map(|tip| source(tip)).collect();
+        let mut said = Vec::new();
+        let waits = wait.look(&mut network, &outside, &mut |line| said.push(line));
+        (said, waits)
+    };
+    // Every explorer gives such a height: none of them has said how far
+    // Bitcoin is.
+    assert_eq!(
+        look(&["99999999999999999999", "99999999999999999999x"]),
+        (vec![AnchorSaid::ExplorersSilent { height: 700 }], Some(FAR))
+    );
+    // One of them gives a height that can be read: that one counts.
+    clock.move_on(Duration::from_secs(61));
+    assert_eq!(
+        look(&["99999999999999999999", "650"]),
+        (
+            vec![AnchorSaid::BitcoinAt {
+                height: 700,
+                tip: 650
+            }],
+            Some(FAR)
+        )
+    );
 }

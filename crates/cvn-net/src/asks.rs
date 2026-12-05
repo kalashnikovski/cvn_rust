@@ -550,7 +550,9 @@ impl Asks {
 
     /// How high a source's chain is and how much work it holds. A source
     /// that does not answer is asked no more until it sends another block,
-    /// unless it is in the middle of answering another question.
+    /// unless it is in the middle of answering another question. One that
+    /// says it is busy, or whose answer came and found no room here, is
+    /// noted as having given no answer and is kept.
     pub fn wire_chain_status(&self, source: &str) -> (i64, Option<BigUint>) {
         let answer = self
             .ask_down_connection(source, "tip", WIRE_ANSWER_WAIT)
@@ -561,6 +563,15 @@ impl Asks {
             }
             return (0, None);
         };
+        // Go: `wireChainStatus` reads `busy` and `lost` as a record, finds
+        // that neither is one, and forgets the source. Here they count as
+        // no answer, as they do for the other two questions, and nothing
+        // is forgotten: neither word says anything about the source's
+        // chain. This is mended here, number 48 in `PARITY.md`.
+        if answer == WIRE_BUSY.as_bytes() || answer == WIRE_LOST.as_bytes() {
+            self.note_wire_unanswered(source);
+            return (0, None);
+        }
         let Ok((height, work)) = read_number_and_text(&answer, "current_height", "total_work")
         else {
             self.forget_wire_source(source);

@@ -5,12 +5,12 @@
 //! registers are run through one of the programs, and the line is worked
 //! into them.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use crate::Settings;
 use crate::argon2;
 use crate::blake::{Generator, blake2b_512};
-use crate::superscalar::{Program, ProgramError};
+use crate::superscalar::{Maker, Program, ProgramError};
 
 /// The size of the memory, in blocks of 1,024 bytes: 256 MiB.
 pub const MEMORY_KIB: u32 = 262_144;
@@ -48,25 +48,58 @@ pub enum CacheError {
 /// The memory and the programs made from one key.
 pub struct Cache {
     settings: Settings,
-    /// 262,144 blocks of 128 words.
-    memory: Vec<u64>,
+    /// 262,144 blocks of 128 words. It is the same whoever makes the
+    /// programs, so two caches of one key share it.
+    memory: Arc<Vec<u64>>,
     programs: Vec<Program>,
+    maker: Maker,
+}
+
+/// The eight programs of a key, the way of one maker or the other. This
+/// takes a few thousandths of a second.
+pub fn programs_of(maker: Maker, key: &[u8]) -> Result<Vec<Program>, ProgramError> {
+    let mut generator = Generator::new(key, 0);
+    (0..CACHE_ACCESSES)
+        .map(|_| Program::generate_as(maker, &mut generator))
+        .collect()
 }
 
 impl Cache {
-    /// Makes the memory and the programs for a key. This takes a second or
-    /// so and 256 MiB.
+    /// Makes the memory and the programs for a key, the programs as the Go
+    /// program makes them. This takes a second or so and 256 MiB.
     pub fn new(key: &[u8], settings: &Settings) -> Result<Cache, CacheError> {
+        Cache::made_by(Maker::AsGo, key, settings)
+    }
+
+    /// The same, with the programs made the way of one maker or the other.
+    /// The programs are made first: a key whose programs cannot be made
+    /// costs no memory.
+    pub fn made_by(maker: Maker, key: &[u8], settings: &Settings) -> Result<Cache, CacheError> {
+        let programs = programs_of(maker, key)?;
         let memory = argon2::fill(key, &settings.argon_salt, PASSES, MEMORY_KIB);
-        let mut generator = Generator::new(key, 0);
-        let programs = (0..CACHE_ACCESSES)
-            .map(|_| Program::generate(&mut generator))
-            .collect::<Result<Vec<_>, _>>()?;
         Ok(Cache {
             settings: settings.clone(),
-            memory,
+            memory: Arc::new(memory),
             programs,
+            maker,
         })
+    }
+
+    /// This key's cache with the programs made the other maker's way. The
+    /// memory is shared, not made again, so this costs next to nothing.
+    /// `key` must be the key this cache was made from.
+    pub fn remade_by(&self, maker: Maker, key: &[u8]) -> Result<Cache, CacheError> {
+        Ok(Cache {
+            settings: self.settings.clone(),
+            memory: Arc::clone(&self.memory),
+            programs: programs_of(maker, key)?,
+            maker,
+        })
+    }
+
+    /// Whose way the programs were made.
+    pub fn maker(&self) -> Maker {
+        self.maker
     }
 
     /// The settings this cache was made with.

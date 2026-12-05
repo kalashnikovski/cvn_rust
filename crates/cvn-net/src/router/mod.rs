@@ -16,7 +16,9 @@
 //! The second and third are not in the Go program. They are for routers that
 //! have UPnP switched off or never had it, many of which speak one of the
 //! other two. They are tried only after UPnP has failed, so on a router where
-//! UPnP works nothing is different from the Go program.
+//! UPnP works nothing is different from the Go program, but for whom the
+//! node believes to be its router and what it takes for its outside address
+//! (`upnp.rs`; numbers 42 and 43 in `PARITY.md`).
 //!
 //! Plenty of routers speak none of the three, and no router setting helps
 //! behind an internet provider's own address translation (carrier-grade
@@ -55,8 +57,10 @@ pub struct Settings {
     pub ssdp_wait: Duration,
     /// How long one exchange with the router over HTTP may take.
     pub http_timeout: Duration,
-    /// The router's own address on the home network, for PCP and NAT-PMP.
-    /// With nothing here the system is asked for its default gateway.
+    /// The router's own address on the home network: where PCP and NAT-PMP
+    /// requests are sent, and the one address an answer to the UPnP search
+    /// is believed from. With nothing here the system is asked for its
+    /// default gateway.
     pub gateway: Option<Ipv4Addr>,
     /// The port PCP and NAT-PMP are spoken on.
     pub port_mapping_port: u16,

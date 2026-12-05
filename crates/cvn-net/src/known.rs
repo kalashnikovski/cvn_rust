@@ -23,7 +23,9 @@ use std::fmt;
 
 use cvn_core::json;
 
-use crate::hosts::{join_host_port, normalize_peer_address, split_host_port};
+use crate::hosts::{
+    host_of_address, ip_text, join_host_port, normalize_peer_address, parse_ip, split_host_port,
+};
 use crate::moment::{HOUR, Moment, SECOND, Span};
 use crate::standing::write_whole;
 
@@ -174,7 +176,13 @@ impl KnownNodes {
             if now.since(Moment::from_unix(last_seen)) > KNOWN_NODE_KEPT_FOR {
                 continue;
             }
-            self.last_seen.insert(address, last_seen);
+            // Go: `loadPeerCache` writes each entry over the last, so of
+            // one node named more than once, written different ways, the
+            // last entry in the file is kept, also when it is the older.
+            // That is mended here: the one with the newest moment is kept
+            // (number 39 in `PARITY.md`).
+            let kept = self.last_seen.entry(address).or_insert(last_seen);
+            *kept = (*kept).max(last_seen);
         }
         self.trim();
         Ok(())
@@ -258,12 +266,27 @@ impl KnownNodes {
     /// host already in `already_listed`. `may_call` says whether this node
     /// may call an address: a private node asks nothing of a node that is
     /// not a seed.
+    ///
+    /// Go: `cachedPeerHTTPGateways` leaves a host out by looking for
+    /// `//host:` in each listed address. An IPv6 host stands in square
+    /// brackets there, so it is never found and is asked again; and a node
+    /// remembered under two ports is asked twice. That is mended here: the
+    /// hosts themselves are compared, read out of each address, and each
+    /// host is asked once (number 38 in `PARITY.md`).
     pub fn http_gateways(
         &self,
         already_listed: &[String],
         sync_port: u16,
         may_call: impl Fn(&str) -> bool,
     ) -> Vec<String> {
+        // The hosts not to ask: those listed already, and then those this
+        // list has come to hold. A host that is a number is kept as the
+        // number, so that it is found however it was written.
+        let as_asked = |host: &str| parse_ip(host).map_or_else(|| host.to_string(), ip_text);
+        let mut asked: HashSet<String> = already_listed
+            .iter()
+            .map(|listed| as_asked(&host_of_address(listed)))
+            .collect();
         let mut gateways = Vec::new();
         for address in self.addresses() {
             let Some((host, _)) = split_host_port(&address) else {
@@ -272,8 +295,7 @@ impl KnownNodes {
             if !may_call(&address) {
                 continue;
             }
-            let marked = format!("//{host}:");
-            if already_listed.iter().any(|listed| listed.contains(&marked)) {
+            if !asked.insert(as_asked(host)) {
                 continue;
             }
             gateways.push(sync_url(host, sync_port));

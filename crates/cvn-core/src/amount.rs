@@ -142,6 +142,13 @@ pub fn parse_cvn(text: &str) -> Result<i64, AmountError> {
         Some((whole, fraction)) => (whole, fraction, true),
         None => (text, "", false),
     };
+    // Go: `ParseCVN` reads a point with no digit on either side of it as
+    // nought, since an empty whole part and an empty fraction each count as
+    // "0". That is mended here: a point alone is not a number. ".5" and "5."
+    // are read as before. (Number 9 in `PARITY.md`.)
+    if has_point && whole.is_empty() && fraction.is_empty() {
+        return Err(AmountError::NotANumber(text.to_string()));
+    }
     let whole = if whole.is_empty() { "0" } else { whole };
     let mut fraction = if has_point && fraction.is_empty() {
         "0"

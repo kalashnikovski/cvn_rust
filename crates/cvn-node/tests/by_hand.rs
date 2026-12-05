@@ -724,11 +724,24 @@ fn beside_a_wired_node(
     sends: bool,
     gave_no_answer: bool,
 ) -> (Arc<Keeper>, Arc<Wired>, Vec<Block>, tempfile::TempDir) {
+    beside_a_wired_node_that_sends(source, sends, gave_no_answer, |_| {})
+}
+
+/// The same, with the blocks the node asked sends spoilt as a test spoils
+/// them. The chain that is given back is the chain as it was mined.
+fn beside_a_wired_node_that_sends(
+    source: &str,
+    sends: bool,
+    gave_no_answer: bool,
+    spoil: impl FnOnce(&mut Vec<Block>),
+) -> (Arc<Keeper>, Arc<Wired>, Vec<Block>, tempfile::TempDir) {
     let mut mined = start_test_node("devnet");
     let full = mined.build_test_chain(8);
+    let mut sent = full.clone();
+    spoil(&mut sent);
     let wired = Arc::new(Wired {
         source: source.to_string(),
-        blocks: full.clone(),
+        blocks: sent,
         sends,
         gave_no_answer,
         meanwhile: Mutex::new(None),
@@ -829,12 +842,182 @@ fn a_chain_that_grew_from_a_neighbour_earns_the_node_asked_no_good_record() {
         wired.good_records.lock().unwrap().is_empty(),
         "nothing was fetched from the node that was asked"
     );
-    // (It is remembered for delivering all the same: number 63 of the odd
-    // things in `PARITY.md`.)
+    // Nor is it remembered for delivering. (The Go program remembers it
+    // whenever the chain grew, whoever the blocks came from: number 63 in
+    // `PARITY.md`, mended in the Rust program.)
+    assert!(
+        keeper.sources.remembered_for_delivering().is_empty(),
+        "it sent nothing, and is not remembered as having delivered"
+    );
+    // The chain grew, so it is not held to the chain it claimed either.
+    assert!(!keeper.sources.is_set_aside(source, keeper.clock.instant()));
+    assert!(keeper.sources.excused().is_empty());
+    // (A source whose blocks were fetched and stored is remembered: see
+    // `a_node_asked_down_its_connection_has_its_turn_and_earns_a_good_record`.)
+}
+
+/// "case TotalChainWork().Cmp(startWork) > 0": the Go program settles a
+/// pass by whether the chain holds more work than when it began. A source
+/// that sends one sound block and then one that is not valid has made the
+/// chain grow, so it "delivered"; it is chosen again at the next pass,
+/// sends the bad block first, and only then is set aside. That is number
+/// 64 in `PARITY.md`, and is mended in the Rust program: the pass that
+/// finds the bad block sets the source aside. The address of a node asked
+/// down its own connection keeps the good record of the block that was
+/// fetched from it and stored, as in the Go program.
+#[test]
+fn a_source_whose_chain_breaks_a_rule_part_way_is_set_aside_in_the_pass_that_finds_it_out() {
+    for (source, good) in [
+        ("wire://203.0.113.9", vec!["203.0.113.9"]),
+        ("http://203.0.113.9:28081", vec![]),
+    ] {
+        // Block 7 is altered after it was mined: the identifier it carries
+        // is no longer its own.
+        let (keeper, wired, full, _folder) =
+            beside_a_wired_node_that_sends(source, true, false, |blocks| {
+                blocks[7].timestamp += 1;
+            });
+        keeper
+            .sources
+            .note_delivered(source, keeper.clock.instant());
+        assert!(keeper.run_one_pass());
+        assert_eq!(
+            keeper.tip().hash,
+            full[6].hash,
+            "{source}: the sound block before the bad one is stored"
+        );
+        let said: Vec<String> = keeper.take_said().iter().map(Said::to_string).collect();
+        assert!(
+            said.iter().any(|sentence| sentence.ends_with(&format!(
+                "[SYNC] Block #7 from {source} is not valid. Ending this pass."
+            ))),
+            "{said:?}"
+        );
+        assert!(
+            keeper.sources.is_set_aside(source, keeper.clock.instant()),
+            "{source}: it is chosen again at the next pass: {said:?}"
+        );
+        assert!(
+            said.iter().any(|sentence| sentence.ends_with(&format!(
+                "[SYNC] {source} claimed a better chain and did not deliver one. Not asking it again for 10 minutes."
+            ))),
+            "{said:?}"
+        );
+        assert!(
+            keeper.sources.remembered_for_delivering().is_empty(),
+            "{source}: set aside, it is not remembered as having delivered"
+        );
+        assert_eq!(*wired.good_records.lock().unwrap(), good, "{source}");
+    }
+}
+
+/// Number 64 in `PARITY.md` again, where the mend stops. A source is held to
+/// a block of its own only if that block breaks a rule while it stands on
+/// the block this node holds below it. A block that is "not judged" because
+/// it names another block below it says nothing against the source: an
+/// honest node that replaced its newest blocks between two answers sends
+/// just that. The pass is then settled as the Go program settles it, by
+/// whether the chain grew ("case TotalChainWork().Cmp(startWork) > 0").
+///
+/// The node holds blocks 0 to 3. The seed holds 0 to 8 and answers with two
+/// blocks at a time. Blocks 4 and 5 are fetched and stored. Before it
+/// answers again the seed has replaced its blocks 5 to 8 by another branch,
+/// 5 to 10, so its block 6 names a block 5 this node does not hold. The
+/// pass ends there; the chain grew from the seed, which is remembered as
+/// having delivered and is not set aside. The next pass finds block 4 as
+/// the last block the two chains share and takes the seed's new branch.
+#[test]
+fn a_source_that_replaced_its_newest_blocks_between_two_answers_is_not_set_aside() {
+    let mut mined = start_test_node("devnet");
+    let first = mined.build_test_chain(8);
+    mined.roll_back_to(4);
+    mined.mined_after(first[4].timestamp, 6, "another-miner");
+    let second = mined.local_chain();
+    assert_eq!(second.len(), 11, "set-up: the other branch");
+    assert_eq!(second[4].hash, first[4].hash, "set-up: block 4 is shared");
+    assert_ne!(second[5].hash, first[5].hash, "set-up: block 5 is not");
+    mined.roll_back_to(3);
+
+    let peer = StandIn::honest("seed", &first);
+    *peer.batch_size.lock().unwrap() = 2;
+    let source = mined.as_only_seed(&peer);
+    {
+        let seed = Arc::downgrade(&peer);
+        let second = second.clone();
+        peer.on_request(move |path, nth| {
+            if path != "/blocks/batch" || nth != 2 {
+                return;
+            }
+            // The seed's newest blocks are replaced before it answers.
+            let seed = seed.upgrade().expect("the seed");
+            *seed.blocks.lock().unwrap() = second.iter().map(Block::to_json).collect();
+            *seed.hashes.lock().unwrap() = second.iter().map(|b| b.hash.clone()).collect();
+            seed.claim(second.len() as i64 - 1, &support::work_of(&second));
+        });
+    }
+    let keeper = &mined.node.keeper;
+    keeper.take_said();
+
+    assert!(keeper.run_one_pass());
+    assert_eq!(peer.asked("/blocks/batch"), 2);
+    assert_eq!(
+        keeper.tip().hash,
+        first[5].hash,
+        "blocks 4 and 5 of the first branch are stored"
+    );
+    let said: Vec<String> = keeper.take_said().iter().map(Said::to_string).collect();
+    assert!(
+        said.iter().any(|sentence| sentence.ends_with(&format!(
+            "[SYNC] Block #6 from {source} is not valid. Ending this pass."
+        ))),
+        "{said:?}"
+    );
+    assert!(
+        !mined.is_set_aside(&source),
+        "a source that replaced its newest blocks was set aside: {said:?}"
+    );
     assert_eq!(
         keeper.sources.remembered_for_delivering(),
-        vec![source.to_string()]
+        vec![source.clone()],
+        "the chain grew from it"
     );
+
+    // The next pass finds where the chains part now and takes the branch.
+    assert!(keeper.run_one_pass());
+    let said: Vec<String> = keeper.take_said().iter().map(Said::to_string).collect();
+    assert_eq!(
+        keeper.tip().hash,
+        second[10].hash,
+        "the new branch was not taken: {said:?}"
+    );
+    assert_eq!(keeper.hash_at(5), second[5].hash);
+    assert!(!mined.is_set_aside(&source));
+}
+
+/// "if GetBlockByHeightFromDB(block.Index).Hash == block.Hash { continue }":
+/// a block that fails the check is passed over if this node holds the very
+/// same block. At a height where the node holds no block the Go program
+/// reads an empty identifier, and a block that carries none equals it: the
+/// block is passed over as one already held, and nothing is said of it.
+/// That is number 65 in `PARITY.md`, and is mended in the Rust program: a
+/// block with no identifier is a block that fails.
+#[test]
+fn a_block_with_no_identifier_is_a_block_that_fails_and_not_one_already_held() {
+    let source = "wire://203.0.113.9";
+    let (keeper, wired, full, _folder) =
+        beside_a_wired_node_that_sends(source, true, false, |blocks| {
+            blocks[6].hash = String::new();
+        });
+    assert!(keeper.run_one_pass());
+    assert_eq!(keeper.tip().hash, full[5].hash, "nothing was stored");
+    let said: Vec<String> = keeper.take_said().iter().map(Said::to_string).collect();
+    assert!(
+        said.iter().any(|sentence| sentence
+            .ends_with("[SYNC] Block #6 from wire://203.0.113.9 is not valid. Ending this pass.")),
+        "the block was passed over as one already held: {said:?}"
+    );
+    assert!(keeper.sources.is_set_aside(source, keeper.clock.instant()));
+    assert!(wired.good_records.lock().unwrap().is_empty());
 }
 
 /// "default: forgetSyncDelivery(source); markSyncSourceBad(source, ...)": a
@@ -907,11 +1090,13 @@ fn the_rest_of_the_node_is_told_of_blocks_taken_off_and_stored() {
 /// block less what they say of the shared block. If the records ran
 /// backwards that is below nought, and the Go program then takes any
 /// branch for more: `total.Cmp(workToBeat) > 0` holds for a branch of any
-/// work at all. The Rust code counts in numbers that cannot go below
-/// nought, and must come out the same way. (Number 66 of the odd things in
-/// `PARITY.md`.)
+/// work at all. The node takes its own blocks off, and puts them back if
+/// it finds nothing better. That is number 66 in `PARITY.md`, and is mended
+/// in the Rust program: records that run backwards are this node's own
+/// damage. The other branch does not win by them, no block is taken off,
+/// the owner is told once, and the other node is not held to it.
 #[test]
-fn records_of_work_that_run_backwards_let_any_branch_count_for_more() {
+fn records_of_work_that_run_backwards_are_this_node_s_own_damage_and_no_branch_wins_by_them() {
     let mut mined = start_test_node("devnet");
     mined.build_test_chain(5);
     let shared = mined.local_chain();
@@ -961,15 +1146,44 @@ fn records_of_work_that_run_backwards_let_any_branch_count_for_more() {
     assert_eq!(keeper.total_work(), through_shared - 1);
     let peer = StandIn::honest("seed", &theirs);
     let source = mined.as_only_seed(&peer);
+    mined.node.world.removed.lock().unwrap().clear();
+    keeper.take_said();
     assert!(keeper.run_one_pass());
+    keeper.wait_for_background();
     let said: Vec<String> = keeper.take_said().iter().map(Said::to_string).collect();
     assert_eq!(
         mined.tip().hash,
-        theirs[6].hash,
-        "the branch of one block was taken for more work: {said:?}"
+        ours[8].hash,
+        "the branch of one block won by records that run backwards: {said:?}"
     );
-    assert!(!mined.is_set_aside(&source));
-    assert_eq!(keeper.total_work(), work(&theirs));
+    assert!(
+        mined.node.world.removed.lock().unwrap().is_empty(),
+        "blocks of this node's own were taken off: {said:?}"
+    );
+    assert_eq!(
+        keeper.total_work(),
+        through_shared - 1,
+        "the records are as they were"
+    );
+    assert!(
+        !mined.is_set_aside(&source),
+        "the other node is not at fault"
+    );
+    // The owner is told once, in the words a pass has for records of work
+    // it cannot go by. Nothing is said of changing to the other branch, or
+    // of putting blocks back.
+    let of_work: Vec<&str> = said
+        .iter()
+        .filter_map(|sentence| sentence.split_once("[CHAIN WORK] "))
+        .map(|(_, sentence)| sentence)
+        .collect();
+    assert_eq!(
+        of_work,
+        [format!(
+            "Keeping our chain and not comparing it with the branch from {source}: this node's records give less work through its newest block, #8, than through block #5 below it: this node's database is damaged. Stop this node and put back a backup."
+        )],
+        "{said:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

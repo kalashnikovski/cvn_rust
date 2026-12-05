@@ -98,6 +98,10 @@ impl Networking for RealNeighbours {
             .note_announced_block_arrived(hash, Instant::now())
     }
 
+    fn forget_announced_block_arrived(&self, hash: &str) {
+        self.relay.forget_announced_block_arrived(hash);
+    }
+
     fn keep_until_parent(
         &self,
         parent: &str,

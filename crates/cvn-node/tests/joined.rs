@@ -742,6 +742,60 @@ fn a_node_the_owner_names_while_the_node_runs_is_never_refused_from_then_on() {
     assert!(mesh.is_refused("203.0.113.77"));
 }
 
+// Go: `isNeverRefused` holds a node the owner named as the owner wrote it.
+// Refusals go by the number of an address, and no number matches a name, so
+// a node named by name is refused like a stranger (number 37 in
+// `PARITY.md`). That is mended in the Rust program: the name is looked up
+// when the owner's lists are handed over, and the numbers it stands for are
+// never refused either.
+//
+// By hand. The stand-in gives node.example two numbers, 203.0.113.88 and
+// 2001:db8:7:8::1; no test asks the network. Neither number is refused,
+// nor an address that shares the first 64 bits of the second. A neighbour's
+// number is. Once the owner no longer names the node, its number is refused
+// like any other.
+#[test]
+fn a_node_the_owner_named_by_name_is_never_refused_at_the_numbers_its_name_stands_for() {
+    let (_miner, blocks, _) = a_chain_of_blocks(1);
+    let node = start("127.77.12.2", &["127.77.12.9"], &blocks);
+    let mesh = &node.node.mesh;
+    let near = &node.node.joined.near;
+    near.look_names_up_with(Arc::new(|name: &str| match name {
+        "node.example" => vec![
+            "203.0.113.88".parse().expect("a number"),
+            "2001:db8:7:8::1".parse().expect("a number"),
+        ],
+        _ => Vec::new(),
+    }));
+    near.set_owner_lists(vec![format!("node.example:{GOSSIP_PORT}")], &[], &[]);
+    assert!(
+        until(
+            || near.privacy.is_number_of_a_named_node("203.0.113.88"),
+            Duration::from_secs(10)
+        ),
+        "the name the owner wrote was not looked up"
+    );
+
+    for number in ["203.0.113.88", "2001:db8:7:8::1", "2001:db8:7:8:9:9:9:9"] {
+        mesh.ban(number, "a test");
+        assert!(
+            !mesh.is_refused(number),
+            "{number}, which the name the owner wrote stands for, was refused"
+        );
+    }
+    for number in ["203.0.113.89", "2001:db8:7:9::1"] {
+        mesh.ban(number, "a test");
+        assert!(mesh.is_refused(number), "{number}, a stranger's, was kept");
+    }
+
+    near.set_owner_lists(Vec::new(), &[], &[]);
+    mesh.ban("203.0.113.88", "a test");
+    assert!(
+        mesh.is_refused("203.0.113.88"),
+        "a node the owner no longer names is still never refused"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // g. What a pass is told of the nodes around
 // ---------------------------------------------------------------------------

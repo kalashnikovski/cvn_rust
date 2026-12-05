@@ -26,6 +26,10 @@ impl RandomX for Engine {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
     }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_published(key, input)
+    }
 }
 
 /// Clears the terminal, as the Go program does: by the system's own
@@ -71,6 +75,8 @@ fn end_the_program_on_a_fault() {
 
 fn main() {
     end_the_program_on_a_fault();
+    // The program carries on unchanged if the console cannot be told.
+    let _ = machine::switch_colours_on(&std::io::stdout());
     let args: Vec<String> = std::env::args_os()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
@@ -100,7 +106,7 @@ fn main() {
         engine: Arc::new(Engine(verifier)),
         make_ready: Arc::new(move |key| warmer.make_ready(key)),
         cores: machine::cores(),
-        on_screen: machine::is_character_device(&std::io::stdout()),
+        on_screen: machine::a_person_is_watching(&std::io::stdout()),
         // Not known: Rust's own library does not say how many lines the
         // terminal shows either. The window then shows twelve lines.
         terminal_rows: Arc::new(|| 0),
@@ -113,6 +119,7 @@ fn main() {
             Some(bytes)
         }),
         join_retry_every: JOIN_RETRY_EVERY,
+        look_up: Arc::new(cvn_net::private::numbers_of_a_name),
     };
     std::process::exit(run(Arc::new(program)));
 }
@@ -129,5 +136,19 @@ mod tests {
         assert!(fault_ends_the_program(None));
         assert!(!fault_ends_the_program(Some("web connection")));
         assert_eq!(ENDED_BY_A_FAULT, 2);
+    }
+
+    // A network may name a height from which a RandomX key's programs are
+    // made as published RandomX makes them (`published_randomx_from`). The
+    // engine handed to the node must hand that on to the real engine: for
+    // the key number 25 in `PARITY.md` names, the two ways give two hashes.
+    #[test]
+    fn the_engine_hands_on_both_ways_of_making_a_keys_programs() {
+        let engine = Engine(Arc::new(Verifier::new(Settings::cvn())));
+        let key = b"CVN search for a key, number 2380390";
+        let as_go = engine.hash(key, b"a block").expect("a hash");
+        let published = engine.hash_published(key, b"a block").expect("a hash");
+        assert_ne!(as_go, published);
+        assert_eq!(engine.hash(key, b"a block"), Some(as_go));
     }
 }

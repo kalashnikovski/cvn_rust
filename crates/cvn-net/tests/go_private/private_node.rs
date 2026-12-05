@@ -133,7 +133,7 @@ fn a_private_node_says_so_in_its_hello_and_its_list() {
         list_asks_not_to_be_listed(&list) && list[1..] == seeds[..],
         "a private node answers a hello with {list:?}; want the mark and the seeds only"
     );
-    let (_, taken) = listed_peer_address(&list[0], net.gossip_port, is_seed_host);
+    let (_, taken) = listed_peer_address(&list[0], net.gossip_port, false, is_seed_host);
     assert!(
         !taken,
         "the mark {:?} reads as an address; an older node would try to call it",

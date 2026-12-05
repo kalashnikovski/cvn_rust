@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use cvn_core::block::pow_commitment;
-use cvn_core::chain::{Chain, Verdict, peer_chain_is_better};
+use cvn_core::chain::{Chain, StoreError, Verdict, peer_chain_is_better};
 use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::network::{Anchor, Economics, Network, PowAlgorithm, PowEra};
 use cvn_core::pow::{RandomX, pow_blob};
@@ -82,6 +82,10 @@ impl OwnRandomX {
 impl RandomX for OwnRandomX {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_published(key, input)
     }
 }
 
@@ -744,7 +748,38 @@ struct EventsDone {
     put_backs: usize,
     measures: usize,
     comparisons: usize,
+    /// Branches measured from a block the chain does not hold, where the
+    /// Rust program no longer answers as the Go program did (number 24).
+    measured_from_a_block_not_held: usize,
+    /// Blocks the Go program's store took for claiming more difficulty than
+    /// the rule gives, which the Rust program's store refuses (number 20).
+    refused_for_their_difficulty: usize,
+    /// Blocks offered that stand on such a block, which the Go program's
+    /// chain holds and the Rust program's does not (number 20 again).
+    offered_on_a_block_the_store_refused: usize,
+    /// Events played after such a block was refused, whose answers are
+    /// compared and whose totals cannot be.
+    played_after_the_store_refused: usize,
 }
+
+/// How the note begins of the one event where a branch is measured from a
+/// block the chain does not hold. The Go program trusts whoever asks to
+/// have found the shared block, and counts the branch's work (number 24 in
+/// `PARITY.md`); the Rust program is mended, on Nikola's word, and measures
+/// such a branch as proving nothing.
+const MEASURED_FROM_A_BLOCK_NOT_HELD: &str =
+    "the last two blocks, measured from the second block of the other branch";
+
+/// How the note begins of the one event where the store is handed a block
+/// that claims twice the difficulty the rule gives. The Go program's store
+/// takes it (number 20 in `PARITY.md`); the Rust program's store is mended,
+/// on Nikola's word, and refuses it. The events after it are played all the
+/// same. A block offered on the block the Go program took is held to what
+/// the Rust program answers; any other answer is compared as it was
+/// written; and the totals after each, which in the Go program's file count
+/// the block the Rust store refused, are left out.
+const CLAIMS_TWICE_THE_DIFFICULTY: &str =
+    "a block for the place of block 26 that claims twice the difficulty the rule gives";
 
 /// Goes through a script the Go program wrote down: blocks offered for the
 /// place after the newest block or for its own place, blocks taken off and
@@ -760,6 +795,10 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
     let mut differences = Differences::default();
     let mut done = EventsDone::default();
     let mut chain = Chain::new(network.clone());
+    // The identifier of a block the Go program's store took and the Rust
+    // program's store refuses (number 20 in `PARITY.md`), once the script
+    // has come to it.
+    let mut refused_by_the_rust_store: Option<String> = None;
     let block_from = |value: &Value| {
         decode_block_from_peer(value.to_string().as_bytes(), &network)
             .expect("the block is well-formed")
@@ -798,11 +837,16 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
     );
 
     for (number, event) in list(answers, "events").iter().enumerate() {
-        let at = format!("event {} ({})", number + 1, text(event, "note"));
+        let note = text(event, "note");
+        let at = format!("event {} ({note})", number + 1);
         let before: BTreeMap<String, Coin> = chain
             .coins()
             .map(|(key, coin)| (key.clone(), coin.clone()))
             .collect();
+        let (tip_before, work_before) = (chain.tip().clone(), chain.total_work());
+        // Whether this event comes after the one at which the Rust store
+        // refused a block the Go program's store took.
+        let after_the_refusal = refused_by_the_rust_store.is_some();
         let kinds = ["offer", "roll_back", "put_back", "measure"];
         let (kind, details) = kinds
             .iter()
@@ -815,11 +859,37 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                 let block = block_from(&details["block"]);
                 // The node's clock is never behind the block's date.
                 let now = block.timestamp.max(chain.tip().timestamp);
+                // A block that stands on the block the Rust store refused.
+                // The Go program's chain holds that block, so its answers
+                // are: sound, the transaction rules asked, stored. Those
+                // answers follow from number 20 in `PARITY.md`. The Rust
+                // program's chain does not hold the block's parent, so the
+                // block is not judged, the transaction rules cannot be
+                // asked, and the store refuses it as a block that does not
+                // attach.
+                let on_the_refused_block = refused_by_the_rust_store
+                    .as_ref()
+                    .is_some_and(|refused| *refused == block.prev_hash);
+                if on_the_refused_block {
+                    assert!(
+                        text(details, "verdict") == "sound"
+                            && flag(details, "rules_asked")
+                            && flag(details, "store_tried")
+                            && flag(details, "stored"),
+                        "{at}: the Go program's answer is no longer the one that follows from the mend"
+                    );
+                    done.offered_on_a_block_the_store_refused += 1;
+                }
+                let (go_verdict, go_rules_asked) = if on_the_refused_block {
+                    ("not_judged", false)
+                } else {
+                    (text(details, "verdict"), flag(details, "rules_asked"))
+                };
                 differences.check(
                     &at,
                     "verdict",
                     verdict_name(chain.judge(&block, now, engine)),
-                    text(details, "verdict"),
+                    go_verdict,
                 );
                 let tip = chain.tip();
                 let rules = if block.height == tip.height + 1 && block.prev_hash == tip.hash {
@@ -836,7 +906,7 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                     &at,
                     "whether the transaction rules could be asked",
                     rules.is_some(),
-                    flag(details, "rules_asked"),
+                    go_rules_asked,
                 );
                 differences.check(
                     &at,
@@ -853,7 +923,60 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                     chain.candidate_block_proof_valid(&block, engine),
                     flag(details, "proof_alone"),
                 );
-                if flag(details, "store_tried") {
+                if flag(details, "store_tried") && note.starts_with(CLAIMS_TWICE_THE_DIFFICULTY) {
+                    // The Go program's store took this block. That answer
+                    // is number 20 in `PARITY.md`. The Rust program's store
+                    // refuses the block for its difficulty, and the chain
+                    // stays as it was.
+                    assert!(
+                        flag(details, "stored"),
+                        "{at}: the Go program's answer is no longer the one that was mended"
+                    );
+                    let claimed = block.difficulty;
+                    refused_by_the_rust_store = Some(block.hash.clone());
+                    differences.check(
+                        &at,
+                        "what the store says, as mended",
+                        chain
+                            .store(block, engine)
+                            .map_err(|error| error.to_string()),
+                        Err(StoreError::WrongDifficulty {
+                            height: tip_before.height,
+                            claimed,
+                            expected: tip_before.difficulty,
+                        }
+                        .to_string()),
+                    );
+                    differences.check(&at, "newest block, as mended", chain.tip(), &tip_before);
+                    differences.check(
+                        &at,
+                        "total work, as mended",
+                        chain.total_work(),
+                        work_before,
+                    );
+                    differences.check(
+                        &at,
+                        "coins, as mended",
+                        chain
+                            .coins()
+                            .map(|(key, coin)| (key.clone(), coin.clone()))
+                            .collect(),
+                        before.clone(),
+                    );
+                    done.refused_by_the_store += 1;
+                    done.refused_for_their_difficulty += 1;
+                } else if on_the_refused_block {
+                    let height = block.height;
+                    differences.check(
+                        &at,
+                        "what the store says, as follows from the mend",
+                        chain
+                            .store(block, engine)
+                            .map_err(|error| error.to_string()),
+                        Err(StoreError::DoesNotAttach(height).to_string()),
+                    );
+                    done.refused_by_the_store += 1;
+                } else if flag(details, "store_tried") {
                     let stored = chain.store(block, engine).is_ok();
                     differences.check(&at, "stored", stored, flag(details, "stored"));
                     if stored {
@@ -863,6 +986,9 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                     }
                 }
             }
+            _ if after_the_refusal => panic!(
+                "{at}: after the block the Rust store refused the script only offers blocks; this replay does not know what to hold a {kind} to there"
+            ),
             "roll_back" => {
                 done.roll_backs += 1;
                 let removed: Vec<String> = chain
@@ -906,9 +1032,58 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                     work(details, "work_to_beat"),
                     engine,
                 );
-                differences.check(&at, "work found", found, work(details, "work"));
-                differences.check(&at, "whether it beats ours", beats, flag(details, "beats"));
+                if note.starts_with(MEASURED_FROM_A_BLOCK_NOT_HELD) {
+                    // The chain holds another block at the height the
+                    // branch is measured from. The Go program counted the
+                    // branch's work all the same; that answer is number 24
+                    // in `PARITY.md`. The Rust program counts nothing.
+                    let held = chain.block_at(whole(details, "ancestor_height"));
+                    assert!(
+                        held.is_some_and(|held| held.hash != text(details, "ancestor_hash"))
+                            && work(details, "work") > 0,
+                        "{at}: the Go program's answer is no longer the one that was mended"
+                    );
+                    done.measured_from_a_block_not_held += 1;
+                    differences.check(&at, "work found, as mended", found, 0);
+                    differences.check(&at, "whether it beats ours, as mended", beats, false);
+                } else {
+                    differences.check(&at, "work found", found, work(details, "work"));
+                    differences.check(&at, "whether it beats ours", beats, flag(details, "beats"));
+                }
             }
+        }
+        if refused_by_the_rust_store.is_some() {
+            // From the event at which the Rust store refused a block, the
+            // Go program's chain has that block and the Rust program's has
+            // not. The totals the Go program wrote down after each event
+            // count it (the newest block, the work, the coins, the
+            // difficulty asked next), so they cannot hold here and are not
+            // compared. What the store does with such a block, and that the
+            // chain goes on from the block it kept, is held by `mended.rs`.
+            //
+            // Nothing that is offered after it is taken, in either
+            // program's script or by the Rust chain: the chain stays as it
+            // was before the event.
+            if after_the_refusal {
+                done.played_after_the_store_refused += 1;
+                differences.check(&at, "newest block, unchanged", chain.tip(), &tip_before);
+                differences.check(
+                    &at,
+                    "total work, unchanged",
+                    chain.total_work(),
+                    work_before,
+                );
+                differences.check(
+                    &at,
+                    "coins, unchanged",
+                    chain
+                        .coins()
+                        .map(|(key, coin)| (key.clone(), coin.clone()))
+                        .collect(),
+                    before,
+                );
+            }
+            continue;
         }
         check_totals(&mut differences, &at, &chain, &event["after"]);
         check_coin_changes(&mut differences, &at, &before, &chain, &event["after"]);
@@ -945,7 +1120,28 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
 #[test]
 fn blocks_are_replaced_taken_off_and_put_back_as_the_go_program_did() {
     let (chain, done) = go_through_written_events("replaced_chain.json", "the replaced chain");
-    assert_eq!(chain.height(), 27, "the chain should end 27 blocks high");
+    // The Go program's chain ends 27 blocks high. Its last block stands on
+    // the block that claims twice the difficulty the rule gives, which the
+    // Rust program's store refuses (number 20 in `PARITY.md`).
+    assert_eq!(chain.height(), 26, "the chain should end 26 blocks high");
+    assert_eq!(
+        (
+            done.measured_from_a_block_not_held,
+            done.refused_for_their_difficulty
+        ),
+        (1, 1),
+        "the script no longer holds each of the two events that were mended"
+    );
+    // The two events after the refused block are played: a block that
+    // stands on it, and a block for a place below the newest.
+    assert_eq!(
+        (
+            done.played_after_the_store_refused,
+            done.offered_on_a_block_the_store_refused
+        ),
+        (2, 1),
+        "the script no longer ends with the two events after the block the store refuses"
+    );
     assert!(
         done.offers > 40
             && done.stored > 30
@@ -968,6 +1164,15 @@ fn a_branch_that_parts_below_a_key_block_is_measured_as_the_go_program_did() {
     let (chain, done) =
         go_through_written_events("branch_keys.json", "the branch with its own key blocks");
     assert_eq!(chain.height(), 12, "the chain should end 12 blocks high");
+    assert_eq!(
+        (
+            done.measured_from_a_block_not_held,
+            done.refused_for_their_difficulty,
+            done.played_after_the_store_refused
+        ),
+        (0, 0, 0),
+        "nothing in this script is answered otherwise than the Go program answered"
+    );
     assert_eq!(
         chain.network().pow_algorithm_at(7),
         PowAlgorithm::RandomX,
