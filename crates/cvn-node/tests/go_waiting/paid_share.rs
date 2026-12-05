@@ -45,7 +45,7 @@ const TEST_PAYING_BYTES_LIMIT: usize = 240_000;
 /// Builds a transfer of one whole coin back to the wallet as `pieces` equal
 /// coins, paying exactly `fee_units`. What does not divide goes into the last
 /// piece (Go: the `spend` of `shareWallet`).
-fn spend(
+pub(crate) fn spend(
     mined: &Mined,
     wallet: &TestKey,
     coin: &SpendableCoin,

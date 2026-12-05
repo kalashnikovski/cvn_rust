@@ -1,0 +1,474 @@
+//! What a wallet does with a key: send, give, combine and renew.
+//!
+//! Each action asks a node for the sender's coins, builds and signs what is
+//! to be sent, and hands it to that same node. Which coins are chosen and
+//! how a transfer is put together are in `cvn-core`; nothing here decides
+//! what is valid.
+
+use cvn_core::address::{
+    AddressError, address_form_description, address_of_public_key, looks_like_address,
+};
+use cvn_core::amount::{format_units, quoted};
+use cvn_core::choosing::{
+    COMBINE_MAX_TRANSFERS, RENEW_HORIZON_BLOCKS, RENEW_URGENT_BLOCKS, describe_blocks_away,
+    earliest_sweep_block, plan_combine, plan_renewal,
+};
+use cvn_core::giving::build_signed_transfer_with_gift;
+use cvn_core::network::Network;
+use cvn_core::wallet::{
+    WalletError, build_signed_combine, build_signed_renewal, build_signed_transfer,
+};
+use cvn_core::wire::Transaction;
+
+use crate::nodes::{Nodes, NodesError};
+use crate::record::RenewalRecord;
+
+/// Why an action sent nothing, or stopped part-way.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ActionError {
+    /// The rules let coins be sent to any text at all, and coins sent to
+    /// something that is not a wallet address are gone for good. A wallet
+    /// does not let its user do that by accident.
+    #[error(
+        "{} is not a CVN wallet address on this network. An address is {}. Check it against the one you were given, character by character. Nothing was sent",
+        quoted(.0),
+        address_form_description()
+    )]
+    NotAnAddress(String),
+    #[error(transparent)]
+    Address(#[from] AddressError),
+    #[error(transparent)]
+    Nodes(#[from] NodesError),
+    #[error(transparent)]
+    Wallet(#[from] WalletError),
+    #[error("this wallet holds {0} coin(s) ready to spend, so there is nothing to combine")]
+    NothingToCombine(usize),
+    #[error("this wallet holds no coin with a sweep date, so there is nothing to renew")]
+    NoCoinWithADate,
+    #[error(
+        "no node could say what the newest block is, so the wallet cannot tell which coins are near their date"
+    )]
+    HeightNotKnown,
+    #[error(
+        "no coin of this wallet is within a year of its date: the earliest is the end of block #{earliest}, {} away. Nothing needs renewing yet",
+        describe_blocks_away(earliest.wrapping_sub(*tip))
+    )]
+    NothingDueYet { earliest: i64, tip: i64 },
+    #[error("no renewal of this wallet is waiting to be sent again")]
+    NoRenewalWaiting,
+}
+
+/// What a combine action did.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CombineResult {
+    pub address: String,
+    pub coins_before: usize,
+    pub coins_combined: usize,
+    pub transfers: Vec<Transaction>,
+}
+
+impl CombineResult {
+    /// How many coins the wallet holds once the transfers confirm.
+    pub fn coins_after(&self) -> usize {
+        self.coins_before - self.coins_combined + self.transfers.len()
+    }
+
+    /// One sentence for the person using the wallet.
+    pub fn summary(&self) -> String {
+        let transfers = self.transfers.len();
+        let mut text = format!(
+            "Combined {} coins into {transfers} with {transfers} transfer(s) to {}. The wallet will hold {} coin(s) once they confirm in the next blocks. Wait for that before sending: until then these coins are not ready to spend.",
+            self.coins_combined,
+            self.address,
+            self.coins_after()
+        );
+        if self.coins_after() > transfers && transfers == COMBINE_MAX_TRANSFERS {
+            text.push_str(" Run it again after that to combine the rest.");
+        } else if transfers > 1 {
+            text.push_str(" Run it once more after that to merge those into one.");
+        }
+        text
+    }
+}
+
+/// What a renew action did.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RenewResult {
+    pub address: String,
+    /// Spendable coins in the wallet before.
+    pub coins_held: usize,
+    /// Coins sent back to their own address.
+    pub coins_renewed: usize,
+    /// The earliest sweep block among the wallet's coins before (nought if
+    /// none).
+    pub earliest_due: i64,
+    pub transfers: Vec<Transaction>,
+    /// Set when the transfers were sent but the wallet could not write its
+    /// note of them. The renewal itself is not affected.
+    pub note_problem: Option<String>,
+    /// True when this was the second try of a renewal that had not gone
+    /// through, and not an ordinary renewal.
+    pub sent_again: bool,
+    /// How much of what the renewed coins gave had been set aside on them
+    /// by a sweep. Once the renewal confirms, it is part of the new coins.
+    pub taken_back_units: i64,
+    /// True when a coin was sent for renewal with no fee less than two days
+    /// before its date.
+    pub close_to_date: bool,
+}
+
+impl RenewResult {
+    /// One sentence for the person using the wallet. `record_path` is where
+    /// the wallet keeps its notes of renewals.
+    pub fn summary(&self, record_path: &str) -> String {
+        let mut text = format!(
+            "Renewed {} coin(s) with {} transfer(s) to {}. Once they confirm in the next blocks each is a new coin with a new seven-year count. Wait for that before sending: until then these coins are not ready to spend.",
+            self.coins_renewed,
+            self.transfers.len(),
+            self.address
+        );
+        if self.taken_back_units > 0 {
+            text.push_str(&format!(
+                " The new coins then hold the {} CVN that had been set aside on the old ones at a seven-year date.",
+                format_units(self.taken_back_units)
+            ));
+        }
+        if self.close_to_date {
+            text.push_str(" One of these coins is less than two days from its date, and a transfer with no fee waits its turn when blocks are full. Look again in a few hours: if it has not confirmed, renew again with a small fee.");
+        }
+        if self.transfers.len() == COMBINE_MAX_TRANSFERS {
+            text.push_str(" There may be more to renew: run it again after that.");
+        }
+        if self.sent_again {
+            text.push_str(" Only the renewal that had not gone through was sent again. If other coins are near their date, renew once more for those.");
+        }
+        if let Some(problem) = &self.note_problem {
+            text.push_str(&format!(
+                " (The wallet could not write its note of this renewal in {record_path}: {problem}. The renewal is not affected; the wallet will only be unable to remind you if it does not go through.)"
+            ));
+        }
+        text
+    }
+}
+
+/// A wallet at work: its network, the nodes it asks, its record of
+/// renewals and its clock.
+pub struct Wallet<'a> {
+    pub network: &'a Network,
+    pub nodes: Nodes<'a>,
+    pub record: RenewalRecord,
+    /// The moment, in seconds since 1970.
+    pub now: &'a dyn Fn() -> i64,
+}
+
+impl Wallet<'_> {
+    /// Builds, signs and hands in a transfer in one step (Go:
+    /// `SendTransferFromWallet`).
+    pub fn send_transfer(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        recipient: &str,
+        amount_units: i64,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        self.send(
+            private_key_hex,
+            public_key_hex,
+            recipient,
+            amount_units,
+            None,
+            fee_units,
+        )
+    }
+
+    /// Fetches the sender's coins from a node, builds a transfer with a
+    /// gift, signs it and hands it to that node (Go:
+    /// `SendTransferWithGiftFromWallet`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_transfer_with_gift(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        recipient: &str,
+        amount_units: i64,
+        gift_to: &str,
+        gift_units: i64,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        self.send(
+            private_key_hex,
+            public_key_hex,
+            recipient,
+            amount_units,
+            Some((gift_to, gift_units)),
+            fee_units,
+        )
+    }
+
+    fn send(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        recipient: &str,
+        amount_units: i64,
+        gift: Option<(&str, i64)>,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let recipient = recipient.trim();
+        if !looks_like_address(recipient) {
+            return Err(ActionError::NotAnAddress(recipient.to_string()));
+        }
+        let sender = address_of_public_key(public_key_hex)?;
+        let (coins, gateway) = self.nodes.spendable_coins(&sender)?;
+        let now = (self.now)();
+        let transfer = match gift {
+            None => build_signed_transfer(
+                self.network,
+                private_key_hex,
+                public_key_hex,
+                recipient,
+                amount_units,
+                fee_units,
+                &coins,
+                now,
+            )?,
+            Some((gift_to, gift_units)) => build_signed_transfer_with_gift(
+                self.network,
+                private_key_hex,
+                public_key_hex,
+                recipient,
+                amount_units,
+                gift_to,
+                gift_units,
+                fee_units,
+                &coins,
+                now,
+            )?,
+        };
+        self.nodes.submit(&gateway, &transfer)?;
+        Ok(transfer)
+    }
+
+    /// Fetches a wallet's coins from a node, combines them in groups and
+    /// hands each group's transfer in. `fee_units` is paid for each
+    /// transfer. If a transfer is refused part-way, the result lists the
+    /// ones already sent (Go: `CombineCoinsFromWallet`).
+    pub fn combine_coins(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+    ) -> (CombineResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner,
+            Err(why) => return (CombineResult::default(), Err(why.into())),
+        };
+        let (coins, gateway) = match self.nodes.spendable_coins(&owner) {
+            Ok(answered) => answered,
+            Err(why) => return (CombineResult::default(), Err(why.into())),
+        };
+        let mut result = CombineResult {
+            address: owner,
+            coins_before: coins.len(),
+            ..CombineResult::default()
+        };
+        let groups = plan_combine(&coins);
+        if groups.is_empty() {
+            return (result, Err(ActionError::NothingToCombine(coins.len())));
+        }
+        for group in groups {
+            let sent = build_signed_combine(
+                self.network,
+                private_key_hex,
+                public_key_hex,
+                fee_units,
+                &group,
+                (self.now)(),
+            )
+            .map_err(ActionError::from)
+            .and_then(|transfer| {
+                self.nodes.submit(&gateway, &transfer)?;
+                Ok(transfer)
+            });
+            match sent {
+                Ok(transfer) => {
+                    result.transfers.push(transfer);
+                    result.coins_combined += group.len();
+                }
+                Err(why) => return (result, Err(why)),
+            }
+        }
+        (result, Ok(()))
+    }
+
+    /// Fetches a wallet's coins from a node and sends those whose sweep
+    /// date is within a year back to their own address (every coin, if
+    /// `everything` is true). `fee_units` is paid for each transfer. If a
+    /// transfer is refused part-way, the result lists the ones already sent
+    /// (Go: `RenewCoinsFromWallet`).
+    pub fn renew_coins(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+        everything: bool,
+    ) -> (RenewResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner,
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
+        let (coins, gateway) = match self.nodes.spendable_coins(&owner) {
+            Ok(answered) => answered,
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
+        let mut result = RenewResult {
+            address: owner.clone(),
+            coins_held: coins.len(),
+            earliest_due: earliest_sweep_block(&coins),
+            ..RenewResult::default()
+        };
+        if result.earliest_due == 0 {
+            return (result, Err(ActionError::NoCoinWithADate));
+        }
+        let height = self.nodes.chain_height();
+        let tip = height.unwrap_or(0);
+        let horizon = if everything {
+            0
+        } else if height.is_none() {
+            return (result, Err(ActionError::HeightNotKnown));
+        } else {
+            RENEW_HORIZON_BLOCKS
+        };
+        let groups = plan_renewal(&coins, tip, horizon);
+        if groups.is_empty() {
+            let nothing_due = ActionError::NothingDueYet {
+                earliest: result.earliest_due,
+                tip,
+            };
+            return (result, Err(nothing_due));
+        }
+        let mut stopped = Ok(());
+        for group in groups {
+            let sent = build_signed_renewal(
+                self.network,
+                private_key_hex,
+                public_key_hex,
+                fee_units,
+                &group,
+                (self.now)(),
+            )
+            .map_err(ActionError::from)
+            .and_then(|transfer| {
+                self.nodes.submit(&gateway, &transfer)?;
+                Ok(transfer)
+            });
+            match sent {
+                Ok(transfer) => result.transfers.push(transfer),
+                Err(why) => {
+                    stopped = Err(why);
+                    break;
+                }
+            }
+            result.coins_renewed += group.len();
+            for coin in &group {
+                result.taken_back_units = result.taken_back_units.wrapping_add(coin.held_units);
+                if fee_units == 0
+                    && height.is_some()
+                    && coin.sweep_at.wrapping_sub(tip) <= RENEW_URGENT_BLOCKS
+                {
+                    result.close_to_date = true;
+                }
+            }
+        }
+        // A renewal sent with no fee is written down, so that the wallet
+        // can say so if it has not gone through some days later, and offer
+        // to send it again with a small fee.
+        if fee_units == 0 && !result.transfers.is_empty() {
+            result.note_problem = self
+                .record
+                .note_sent(&owner, &result.transfers, 0, (self.now)())
+                .err();
+        }
+        (result, stopped)
+    }
+
+    /// Sends again, with a fee, the renewals of this wallet that have not
+    /// gone through after three days. `fee_units` is paid for each
+    /// transfer; nought or less means the fee the wallet proposes. It
+    /// fails, sending nothing, if no such renewal is waiting. Coins near
+    /// their date that were in no such renewal are not touched: that is
+    /// what renewing is for (Go: `RenewAgainFromWallet`).
+    pub fn renew_again(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+        now: i64,
+    ) -> (RenewResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner.trim().to_string(),
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
+        let (coins, gateway) = match self.nodes.spendable_coins(&owner) {
+            Ok(answered) => answered,
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
+        let mut result = RenewResult {
+            address: owner.clone(),
+            coins_held: coins.len(),
+            earliest_due: earliest_sweep_block(&coins),
+            sent_again: true,
+            ..RenewResult::default()
+        };
+        let waiting = self.record.not_gone_through(&owner, &coins, now);
+        if !waiting.any() {
+            return (result, Err(ActionError::NoRenewalWaiting));
+        }
+        let fee_units = if fee_units <= 0 {
+            waiting.proposed_fee_units()
+        } else {
+            fee_units
+        };
+        // Every such coin, soonest date first, in groups of the most one
+        // transfer can spend.
+        let mut stopped = Ok(());
+        for group in plan_renewal(&waiting.coins, 0, 0) {
+            let sent = build_signed_renewal(
+                self.network,
+                private_key_hex,
+                public_key_hex,
+                fee_units,
+                &group,
+                (self.now)(),
+            )
+            .map_err(ActionError::from)
+            .and_then(|transfer| {
+                self.nodes.submit(&gateway, &transfer)?;
+                Ok(transfer)
+            });
+            match sent {
+                Ok(transfer) => result.transfers.push(transfer),
+                Err(why) => {
+                    stopped = Err(why);
+                    break;
+                }
+            }
+            result.coins_renewed += group.len();
+        }
+        // What was sent is noted afresh, with its fee, so that the wallet
+        // asks again only if this sending too has not gone through in
+        // three days.
+        if !result.transfers.is_empty() {
+            result.note_problem = self
+                .record
+                .note_sent(&owner, &result.transfers, fee_units, now)
+                .err();
+        }
+        (result, stopped)
+    }
+}

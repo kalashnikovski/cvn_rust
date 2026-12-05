@@ -1,0 +1,616 @@
+{
+ "about": "What the wallet's web client sends to a web proxy when it asks a seed, whose address is a plain one, for a page or hands it a transfer, byte for byte, and what it makes of the proxy's answer. The proxy is a stand-in on this machine, written with PORT for its port; the seed is never looked up or reached. 'failed' is true where the wallet got no answer at all.",
+ "network": "devnet",
+ "made_from_commit": "9d146349f5082da6b6766261ff6cf62e33322371",
+ "answers": [
+  {
+   "name": "a page of a seed",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/utxos?address=CVN_abc",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 43\r\n\r\n[{\"tx_id\":\"A\",\"output_index\":0,\"amount\":5}]"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/utxos?address=CVN_abc HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "[{\"tx_id\":\"A\",\"output_index\":0,\"amount\":5}]"
+  },
+  {
+   "name": "a page of a seed, the proxy asks for no name",
+   "proxy": "http://127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page of a host with no port",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test/block HTTP/1.1\r\nHost: seed.cvn.test\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page of a host with no port and no path",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test/ HTTP/1.1\r\nHost: seed.cvn.test\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page of a host with no path and a question",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081?x=1",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/?x=1 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page of an address that is numbers",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://203.0.113.9:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://203.0.113.9:28081/block HTTP/1.1\r\nHost: 203.0.113.9:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page of an address with a name before the host",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://someone:secret@seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAuthorization: Basic c29tZW9uZTpzZWNyZXQ=\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "a page whose address has a space and letters outside ASCII",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/utxos?address=CVN_a bé",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n[]"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/utxos?address=CVN_a bé HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "[]"
+  },
+  {
+   "name": "a page whose address has a hash",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/utxos?address=CVN_ab#cd",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n[]"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/utxos?address=CVN_ab HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "[]"
+  },
+  {
+   "name": "a transfer handed in and taken",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "POST",
+   "url": "http://seed.cvn.test:28081/transaction",
+   "body": "{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}",
+   "replies": [
+    "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 21\r\n\r\n{\"status\":\"accepted\"}"
+   ],
+   "requests": [
+    "POST http://seed.cvn.test:28081/transaction HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nContent-Length: 47\r\nContent-Type: application/json\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}"
+   ],
+   "failed": false,
+   "status": 201,
+   "answer": "{\"status\":\"accepted\"}"
+  },
+  {
+   "name": "a transfer handed in and refused",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "POST",
+   "url": "http://seed.cvn.test:28081/transaction",
+   "body": "{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}",
+   "replies": [
+    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 43\r\n\r\n{\"error\":\"spends a coin that is not there\"}"
+   ],
+   "requests": [
+    "POST http://seed.cvn.test:28081/transaction HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nContent-Length: 47\r\nContent-Type: application/json\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}"
+   ],
+   "failed": false,
+   "status": 400,
+   "answer": "{\"error\":\"spends a coin that is not there\"}"
+  },
+  {
+   "name": "a transfer handed in, the proxy asks for no name",
+   "proxy": "http://127.0.0.1:PORT",
+   "method": "POST",
+   "url": "http://seed.cvn.test:28081/transaction",
+   "body": "{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}",
+   "replies": [
+    "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 21\r\n\r\n{\"status\":\"accepted\"}"
+   ],
+   "requests": [
+    "POST http://seed.cvn.test:28081/transaction HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nContent-Length: 47\r\nContent-Type: application/json\r\nAccept-Encoding: gzip\r\n\r\n{\"id\":\"TX_a_stand_in\",\"inputs\":[],\"outputs\":[]}"
+   ],
+   "failed": false,
+   "status": 201,
+   "answer": "{\"status\":\"accepted\"}"
+  },
+  {
+   "name": "the answer comes in pieces",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\n{\"hei\r\n4;note=1\r\nght\"\r\n3\r\n:7}\r\n0\r\nLast: word\r\n\r\n"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "the answer says no length and ends with the line",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "the answer is shorter than the length it says",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 40\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7} [and then: unexpected EOF]"
+  },
+  {
+   "name": "the answer is longer than the length it says",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}and more"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "the answer has no body by its status",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 204,
+   "answer": ""
+  },
+  {
+   "name": "the answer has no body by its status, and bytes come all the same",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 204 No Content\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbody"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 204,
+   "answer": ""
+  },
+  {
+   "name": "nothing has changed by its status, and bytes come all the same",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 304 Not Modified\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbody"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 304,
+   "answer": ""
+  },
+  {
+   "name": "the answer comes in pieces and breaks off after the last",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nc\r\n{\"height\":7}\r\n0\r\n"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7} [and then: http: unexpected EOF reading trailer]"
+  },
+  {
+   "name": "the answer comes in pieces and breaks off in what follows the last",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nc\r\n{\"height\":7}\r\n0\r\nLast: wo"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7} [and then: http: suspiciously long trailer after chunked body]"
+  },
+  {
+   "name": "word that the page is coming, then the page",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":7}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":7}"
+  },
+  {
+   "name": "the proxy cannot reach the seed",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 502 Bad Gateway\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\nno way there"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 502,
+   "answer": "no way there"
+  },
+  {
+   "name": "the proxy wants a name it is not given",
+   "proxy": "http://127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 407 Proxy Authentication Required\r\nContent-Type: application/json\r\nConnection: close\r\nProxy-Authenticate: Basic realm=\"x\"\r\nContent-Length: 8\r\n\r\nwho asks"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 407,
+   "answer": "who asks"
+  },
+  {
+   "name": "the proxy answers with what is no answer",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "hello there\r\n\r\n"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": true,
+   "status": 0,
+   "answer": ""
+  },
+  {
+   "name": "the proxy hangs up",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    ""
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": true,
+   "status": 0,
+   "answer": ""
+  },
+  {
+   "name": "the page is elsewhere, at a whole address",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nLocation: http://other.cvn.test:28081/there?x=1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://other.cvn.test:28081/there?x=1 HTTP/1.1\r\nHost: other.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/block\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere, at a path",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block?y=2",
+   "replies": [
+    "HTTP/1.1 301 Moved Permanently\r\nLocation: /there?x=1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block?y=2 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/there?x=1 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/block?y=2\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere, at a name beside it",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/a/b/block?y=2",
+   "replies": [
+    "HTTP/1.1 307 Temporary Redirect\r\nLocation: there?x=1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/a/b/block?y=2 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/a/b/there?x=1 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/a/b/block?y=2\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere, at a path with steps back",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/a/b/block",
+   "replies": [
+    "HTTP/1.1 308 Permanent Redirect\r\nLocation: ../c/./there\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/a/b/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/a/c/there HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/a/b/block\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere, at a host alone",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 303 See Other\r\nLocation: //other.cvn.test:9/there\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://other.cvn.test:9/there HTTP/1.1\r\nHost: other.cvn.test:9\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/block\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere, at a question alone",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block?y=2",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nLocation: ?z=3\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block?y=2 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/block?z=3 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/block?y=2\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":8}"
+  },
+  {
+   "name": "the page is elsewhere and it is not said where",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 5\r\n\r\nwhere"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 302,
+   "answer": "where"
+  },
+  {
+   "name": "the page is elsewhere and where is left empty",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nLocation: \r\nConnection: close\r\nContent-Length: 5\r\n\r\nwhere",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 302,
+   "answer": "where"
+  },
+  {
+   "name": "a status of the kind that points elsewhere and does not",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/block",
+   "replies": [
+    "HTTP/1.1 304 Not Modified\r\nLocation: /there\r\nConnection: close\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":8}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/block HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 304,
+   "answer": ""
+  },
+  {
+   "name": "the page is elsewhere nine times",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/0",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":9}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/0 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/0\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": false,
+   "status": 200,
+   "answer": "{\"height\":9}"
+  },
+  {
+   "name": "the page is elsewhere ten times",
+   "proxy": "http://wallet%20user:p%40ss%3Aword@127.0.0.1:PORT",
+   "method": "GET",
+   "url": "http://seed.cvn.test:28081/0",
+   "replies": [
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 302 Found\r\nLocation: /on\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 12\r\n\r\n{\"height\":9}"
+   ],
+   "requests": [
+    "GET http://seed.cvn.test:28081/0 HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/0\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n",
+    "GET http://seed.cvn.test:28081/on HTTP/1.1\r\nHost: seed.cvn.test:28081\r\nUser-Agent: Go-http-client/1.1\r\nReferer: http://seed.cvn.test:28081/on\r\nAccept-Encoding: gzip\r\nProxy-Authorization: Basic d2FsbGV0IHVzZXI6cEBzczp3b3Jk\r\n\r\n"
+   ],
+   "failed": true,
+   "status": 0,
+   "answer": ""
+  }
+ ]
+}

@@ -21,6 +21,7 @@
 //!
 //! The answer files hold cases for each of these.
 
+use std::collections::BTreeMap;
 use std::ops::Deref;
 
 /// How deep objects and lists may be nested in a message.
@@ -1230,11 +1231,70 @@ pub fn compacted(raw: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Reads an object whose every value is a text into a map, as the Go
+/// program's `json.Unmarshal` into a `map[string]string` does. A name is
+/// taken exactly as it is written, a later entry of a name replaces an
+/// earlier one, and `null` in place of a text gives an empty one. A value
+/// of any other kind refuses the whole, wherever it stands, and so does
+/// anything but an object in place of the map; `null` there gives an empty
+/// map.
+pub fn read_text_map(data: &[u8]) -> Result<BTreeMap<String, String>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut map = BTreeMap::new();
+    let mut wrong_kind = false;
+    match reader.kind() {
+        Kind::Null => {}
+        Kind::Object => reader.fields(|reader, name| {
+            match reader.kind() {
+                Kind::Text => {
+                    let text = reader.text();
+                    map.insert(name.to_string(), text);
+                }
+                Kind::Null => {
+                    reader.skip();
+                    map.insert(name.to_string(), String::new());
+                }
+                _ => {
+                    reader.skip();
+                    wrong_kind = true;
+                }
+            }
+            Ok(())
+        })?,
+        _ => return Err(JsonError::WrongKind("map")),
+    }
+    if wrong_kind {
+        return Err(JsonError::WrongKind("map"));
+    }
+    Ok(map)
+}
+
 /// A number that may have a fraction, as the Go program writes one.
 pub fn number(value: f64) -> String {
     let mut out = String::new();
     write_f64(&mut out, value);
     out
+}
+
+/// A number as Go's `strconv.FormatFloat(value, 'g', -1, 64)` writes it:
+/// the fewest digits that give the same number back, and with an exponent
+/// once the number reaches a million or falls below a ten-thousandth. The
+/// text wallet writes a balance this way (Go: `formatFloatExact`).
+pub fn number_as_g(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".to_string();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "+Inf" } else { "-Inf" }.to_string();
+    }
+    let text = format!("{value:e}");
+    let (digits, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if value == 0.0 || (-4..6).contains(&exponent) {
+        return value.to_string();
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{digits}e{sign}{:02}", exponent.abs())
 }
 
 /// A text in quotes, with the escapes the Go program writes.

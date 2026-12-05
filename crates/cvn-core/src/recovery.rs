@@ -206,11 +206,15 @@ pub struct SavedKey {
 /// salt into a key of 32 bytes, in so many rounds, and AES-256 in GCM locks
 /// the private key with it under the nonce, with the address bound in, so
 /// that a file edited to show another address does not open.
+///
+/// A password is the bytes that were typed. A terminal that is not set to
+/// UTF-8 gives bytes that are no text for a letter with an accent, and the
+/// Go program locks with them as they came.
 pub trait KeyLock {
     /// The private key locked. Nothing if the lock cannot be made.
     fn seal(
         &self,
-        password: &str,
+        password: &[u8],
         salt: &[u8],
         rounds: i64,
         nonce: &[u8],
@@ -222,7 +226,7 @@ pub trait KeyLock {
     /// address are the ones it was locked with.
     fn open(
         &self,
-        password: &str,
+        password: &[u8],
         salt: &[u8],
         rounds: i64,
         nonce: &[u8],
@@ -289,12 +293,13 @@ impl SavedKey {
     /// nonce (12 bytes) are dice the caller rolls.
     pub fn lock(
         private_key_hex: &str,
-        password: &str,
+        password: impl AsRef<[u8]>,
         salt: &[u8],
         nonce: &[u8],
         rounds: i64,
         lock: &dyn KeyLock,
     ) -> Result<SavedKey, RecoveryError> {
+        let password = password.as_ref();
         if password.len() < SAVED_KEY_MIN_PASSWORD {
             return Err(RecoveryError::PasswordTooShort);
         }
@@ -324,7 +329,12 @@ impl SavedKey {
     /// The rounds are read from the file, which anyone who can write to the
     /// folder can edit. A file asking for an absurd number is refused, so
     /// that it cannot hang the wallet.
-    pub fn open(&self, password: &str, lock: &dyn KeyLock) -> Result<String, RecoveryError> {
+    pub fn open(
+        &self,
+        password: impl AsRef<[u8]>,
+        lock: &dyn KeyLock,
+    ) -> Result<String, RecoveryError> {
+        let password = password.as_ref();
         if self.method != SAVED_KEY_METHOD || self.rounds < 1 || self.rounds > 50_000_000 {
             return Err(RecoveryError::NotOpenable);
         }
@@ -345,6 +355,25 @@ impl SavedKey {
     }
 }
 
+/// A key's 24 recovery words, numbered, six to a line (Go:
+/// `printRecoveryWords`). Nothing for a key that has none.
+pub fn recovery_words_lines(private_key_hex: &str) -> Vec<String> {
+    let Ok(words) = recovery_words_from_key(private_key_hex) else {
+        return Vec::new();
+    };
+    let list: Vec<&str> = words.split_whitespace().collect();
+    let mut lines =
+        vec![" RECOVERY WORDS (keep secret; the same key, written as 24 words):".to_string()];
+    for (row, six) in list.chunks(6).enumerate() {
+        let mut line = String::from("   ");
+        for (place, word) in six.iter().enumerate() {
+            line.push_str(&format!("{:2}. {word:<10}", row * 6 + place + 1));
+        }
+        lines.push(line.trim_end_matches(' ').to_string());
+    }
+    lines
+}
+
 /// Works out the private key from what a person typed where a wallet asks
 /// for it (Go: `signingKeyFrom`). That may be the 24 recovery words, the
 /// private key itself in hex, or the password of the key saved on this
@@ -355,7 +384,40 @@ pub fn signing_key_from(
     saved: Option<&SavedKey>,
     lock: &dyn KeyLock,
 ) -> Result<(String, String), RecoveryError> {
-    let typed = typed.trim();
+    signing_key_from_bytes(typed.as_bytes(), saved, lock)
+}
+
+/// What was typed without the blank space at its ends, as Go's
+/// `strings.TrimSpace` leaves it: a byte that is no UTF-8 is no blank
+/// space, and stays.
+pub fn trimmed_as_go(typed: &[u8]) -> &[u8] {
+    let mut rest = typed;
+    if let Some(first) = rest.utf8_chunks().next() {
+        let text = first.valid();
+        rest = &rest[text.len() - text.trim_start().len()..];
+    }
+    if let Some(last) = rest.utf8_chunks().last()
+        && last.invalid().is_empty()
+    {
+        let text = last.valid();
+        rest = &rest[..rest.len() - (text.len() - text.trim_end().len())];
+    }
+    rest
+}
+
+/// [`signing_key_from`], for what was typed as the bytes it came in. A
+/// terminal that is not set to UTF-8 gives bytes that are no text. As a
+/// password they are tried as they came, as the Go program tries them, so
+/// that a key saved by either program opens in the other. Read as a key or
+/// as words, such bytes are neither.
+pub fn signing_key_from_bytes(
+    typed: &[u8],
+    saved: Option<&SavedKey>,
+    lock: &dyn KeyLock,
+) -> Result<(String, String), RecoveryError> {
+    let as_typed = trimmed_as_go(typed);
+    let typed = String::from_utf8_lossy(as_typed);
+    let typed = typed.as_ref();
     let words = typed.split_whitespace().count();
     let private_key_hex = if typed.is_empty() {
         return Err(RecoveryError::NothingGiven);
@@ -367,7 +429,7 @@ pub fn signing_key_from(
         // characters 0-9 and a-f, and must not be taken for a key. If it
         // does not open the saved key, a text long enough to be a whole key
         // is taken as one. Anything shorter is refused as a wrong password.
-        match saved.open(typed, lock) {
+        match saved.open(as_typed, lock) {
             Ok(key) => key,
             Err(_) if looks_like_whole_key(typed) => typed.to_string(),
             Err(refused) => return Err(refused),
@@ -400,17 +462,17 @@ pub struct PasswordLock;
 /// The cipher a password, a salt and a number of rounds make. Fewer rounds
 /// than one are one round, as in Go's library. Nothing for more rounds than
 /// the library counts (a file may ask for at most fifty million).
-fn saved_key_cipher(password: &str, salt: &[u8], rounds: i64) -> Option<Aes256Gcm> {
+fn saved_key_cipher(password: &[u8], salt: &[u8], rounds: i64) -> Option<Aes256Gcm> {
     let rounds = u32::try_from(rounds.max(1)).ok()?;
     let mut lock = [0u8; 32];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, rounds, &mut lock);
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password, salt, rounds, &mut lock);
     Aes256Gcm::new_from_slice(&lock).ok()
 }
 
 impl KeyLock for PasswordLock {
     fn seal(
         &self,
-        password: &str,
+        password: &[u8],
         salt: &[u8],
         rounds: i64,
         nonce: &[u8],
@@ -433,7 +495,7 @@ impl KeyLock for PasswordLock {
 
     fn open(
         &self,
-        password: &str,
+        password: &[u8],
         salt: &[u8],
         rounds: i64,
         nonce: &[u8],

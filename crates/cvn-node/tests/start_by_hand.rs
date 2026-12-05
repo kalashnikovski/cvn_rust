@@ -149,6 +149,7 @@ fn stage_changed(args: &[&str], on_screen: bool, change: impl FnOnce(&mut Progra
         join_retry_every: Duration::from_millis(100),
         // No test looks a name up on the network: no name stands for a number.
         look_up: Arc::new(|_| Vec::new()),
+        wallet_world: cvn_node::start::wallet::WalletWorld::nobody_there(),
     };
     change(&mut program);
     Stage {
@@ -1558,11 +1559,7 @@ fn a_fast_miner_is_found_where_the_go_program_looks_for_it() {
 #[test]
 fn what_is_not_ported_is_refused_in_one_sentence() {
     let address = test_address("a pool");
-    let cases: [(&[&str], &str); 6] = [
-        (
-            &["--network", "devnet", "--wallet"],
-            "The wallet (--wallet)",
-        ),
+    let cases: [(&[&str], &str); 5] = [
         (
             &["--network", "devnet", "--randomx-bench"],
             "The speed test (--randomx-bench)",
@@ -1618,6 +1615,92 @@ fn what_is_not_ported_is_refused_in_one_sentence() {
             .screen
             .text()
             .contains("🚨 this machine has no mining address.")
+    );
+}
+
+// Go: `--wallet` opens the text wallet in the terminal and never starts a
+// node (`main.go`, `RunTextWallet`). The menu itself is tried in the crate
+// `cvn-wallet`. This tries what the program adds: that the menu is opened
+// before any file or port, that it is handed the nodes in the Go program's
+// order (this machine's status page for its address, then this machine at
+// its usual port and at the one it falls back to, then each seed at the
+// network's port), and that the program ends with 0 when the person leaves.
+// The ports are devnet's, as written in `chain_params.go`: 28081, 29091 and
+// 28082.
+#[test]
+fn the_text_wallet_is_opened_and_asks_this_machine_first_and_then_the_seeds() {
+    use cvn_node::start::wallet::WalletWorld;
+    use cvn_wallet::nodes::{Answer, Web};
+
+    /// A way to a node that notes what it is asked and answers nothing.
+    struct Asked(Mutex<Vec<String>>);
+    impl Web for Asked {
+        fn get(&self, url: &str, _: Duration, _: u64) -> Option<Answer> {
+            self.0.lock().unwrap().push(format!("GET {url}"));
+            None
+        }
+        fn post_json(&self, url: &str, _: &[u8], _: Duration, _: u64) -> Result<Answer, String> {
+            self.0.lock().unwrap().push(format!("POST {url}"));
+            Err("there is no node".to_string())
+        }
+    }
+
+    let asked = Arc::new(Asked(Mutex::new(Vec::new())));
+    let web = Arc::clone(&asked);
+    let stage = stage_changed(
+        &[
+            "--network",
+            "devnet",
+            "--seeds",
+            "203.0.113.5,203.0.113.6",
+            "--wallet",
+        ],
+        false,
+        move |program| {
+            program.wallet_world = WalletWorld {
+                web,
+                typed: Mutex::new(Box::new(std::io::Cursor::new(b"7\n".to_vec()))),
+                hide_typing: Arc::new(|| (Box::new(|| {}), false)),
+            };
+        },
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    assert_eq!(answer, 0, "{}", stage.screen.text());
+    let shown = stage.screen.text();
+    assert!(
+        shown.contains("💎 COVENANT STANDARD (CVN) TEXT WALLET"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(" This machine has no address yet (no miner_config.json here)."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(" ⚠️  No node could be reached. Start your miner or check your connection."),
+        "{shown}"
+    );
+    assert_eq!(
+        shown.lines().last(),
+        Some("Choose 1-7: Wallet closed."),
+        "{shown}"
+    );
+    assert_eq!(
+        *asked.0.lock().unwrap(),
+        [
+            "GET http://localhost:28082/status",
+            "GET http://localhost:28081/block",
+            "GET http://localhost:29091/block",
+            "GET http://203.0.113.5:28081/block",
+            "GET http://203.0.113.6:28081/block",
+        ]
+    );
+    // The wallet opens no chain file and writes nothing in the folder.
+    assert_eq!(
+        std::fs::read_dir(stage.folder.path()).unwrap().count(),
+        0,
+        "the wallet left a file in the folder"
     );
 }
 

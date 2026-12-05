@@ -10,11 +10,17 @@ use std::time::{Duration, Instant};
 use cvn_core::amount::{Amount, format_units};
 use cvn_core::json::GoList;
 use cvn_core::network::{Economics, Network};
+use cvn_core::recovery::PasswordLock;
 use cvn_core::transfer::{Coin, SpentCoin, TransferError, check_transfer_against_coins};
 use cvn_core::wallet::{SpendableCoin, build_signed_transfer};
 use cvn_core::wire::{Block, Input, Output, Transaction};
 use cvn_node::Clock;
 use cvn_node::waiting::Candidate;
+use cvn_wallet::actions::Wallet;
+use cvn_wallet::keys::KeyFile;
+use cvn_wallet::nodes::Nodes;
+use cvn_wallet::record::RenewalRecord;
+use cvn_wallet::text::TextWallet;
 
 use crate::common::{TestKey, cvn, generate_key_pair, test_address};
 use crate::node::{Mined, start_test_node_with};
@@ -644,4 +650,348 @@ pub fn checked_and_stored(mined: &Mined, block: &Block) -> bool {
         && keeper
             .with_file(|chain| chain.store(block.clone(), &crate::common::NoRandomX))
             .is_ok()
+}
+
+// ---------------------------------------------------------------------------
+// A wallet that asks a node (the tests of `wallet_gifts.rs`, `wallet_renewals.rs`
+// and `combine.rs`)
+// ---------------------------------------------------------------------------
+
+/// The coins an address can spend as the node lists them: those that no
+/// waiting transfer spends (Go: `ListSpendableCoins`, which leaves out the
+/// coins the waiting transfers have spoken for).
+pub fn spendable_not_waiting(mined: &mut Mined, address: &str) -> Vec<SpendableCoin> {
+    mined.follow();
+    let pending = mined.node.keeper.waiting.pending_spends();
+    mined.shadow.chain.spendable_coins(address, &pending)
+}
+
+/// Every transfer a node holds for the next blocks (Go: `transfersWaiting`,
+/// `waitingTransfers`).
+pub fn transfers_waiting(mined: &Mined) -> Vec<Transaction> {
+    mined.node.keeper.waiting.transactions()
+}
+
+/// What every node does to a transfer that has waited two hours: it drops
+/// it, and the coins are as they were (Go: `forgetWaitingTransfers`).
+pub fn forget_waiting_transfers(mined: &Mined) {
+    mined.node.keeper.waiting.clear();
+}
+
+/// Fails the test unless every coin and the vault together are exactly what
+/// has been issued, and no coin holds nothing or less (Go: `everyUnitIsThere`,
+/// with `coinCount`).
+pub fn every_unit_is_there(mined: &Mined, when: &str) {
+    use cvn_core::genesis::GENESIS_TRANSACTION_ID;
+    use cvn_core::transfer::coin_key;
+    let height = mined.tip().height;
+    let mut coins = 0i64;
+    for (key, coin) in every_stored_coin(mined) {
+        let worth = coin.spend_units();
+        assert!(
+            coin.amount.units() >= 0 && (worth != 0 || key == coin_key(GENESIS_TRANSACTION_ID, 0)),
+            "coin {key} holds {} units with {} set aside",
+            coin.amount.units(),
+            coin.held_units
+        );
+        assert!(
+            coin.held_units >= 0,
+            "coin {key} has {} units set aside",
+            coin.held_units
+        );
+        coins += worth;
+    }
+    let vault = mined.node.keeper.with_chain(|chain| chain.vault_units());
+    let issued: i64 = (1..=height)
+        .map(|h| mined.network().block_reward_units(h))
+        .sum();
+    assert!(
+        coins + vault == issued,
+        "{when}: coins {} and vault {} make {}, but {} has been issued",
+        format_units(coins),
+        format_units(vault),
+        format_units(coins + vault),
+        format_units(issued)
+    );
+}
+
+/// A transfer that spends the coins named, as far as the wallet's notes are
+/// concerned: only its inputs matter to them (Go: `renewalOf`).
+pub fn renewal_of(coins: &[SpendableCoin]) -> Transaction {
+    let inputs: Vec<Input> = coins
+        .iter()
+        .map(|coin| Input {
+            source_tx_id: coin.tx_id.clone(),
+            index: coin.index,
+            amount_units: coin.amount.units(),
+            ..Input::default()
+        })
+        .collect();
+    Transaction {
+        inputs: GoList::from(inputs),
+        ..Transaction::default()
+    }
+}
+
+/// The way from a wallet to the one node of a test, over a real connection
+/// to this machine, and to nowhere else. A wallet that gets no answer from the
+/// first node tries the second port on this machine and then the network's
+/// seeds; in a test there must be nowhere else to go, not the miner that may
+/// be running on this machine and not a real server (Go:
+/// `Params.SyncFallbackPort = Params.SyncPort`, `Params.SeedHosts = nil`).
+pub struct ThisNodeOnly {
+    gateway: String,
+}
+
+impl cvn_wallet::nodes::Web for ThisNodeOnly {
+    fn get(
+        &self,
+        url: &str,
+        within: std::time::Duration,
+        at_most: u64,
+    ) -> Option<cvn_wallet::nodes::Answer> {
+        if !url.starts_with(&self.gateway) {
+            return None;
+        }
+        cvn_node::start::wallet::OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: std::time::Duration,
+        at_most: u64,
+    ) -> Result<cvn_wallet::nodes::Answer, String> {
+        if !url.starts_with(&self.gateway) {
+            return Err("there is no other node in this test".to_string());
+        }
+        cvn_node::start::wallet::OverHttp.post_json(url, body, within, at_most)
+    }
+}
+
+/// One question the text wallet asked and the line that was typed in answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// What was shown after the last line break since the answer before was
+    /// read: the question.
+    pub question: String,
+    pub answer: String,
+}
+
+/// What the text wallet showed and asked while a script was played.
+pub struct Played {
+    pub screen: String,
+    /// Every question, in order, the menu's own included.
+    pub asked: Vec<Asked>,
+}
+
+impl Played {
+    /// The questions the menu itself asks ("Choose 1-7: ") are not among
+    /// them, and nor is the one for the key, which a Go test gives its
+    /// functions as a reader of its own and does not count among the
+    /// questions put to `ask`.
+    pub fn questions(&self) -> Vec<&Asked> {
+        self.asked
+            .iter()
+            .filter(|asked| {
+                !asked.question.starts_with("Choose 1-7")
+                    && !asked.question.starts_with(KEY_QUESTION)
+            })
+            .collect()
+    }
+
+    /// Where in the questions of the whole menu the one for the key stands,
+    /// and the first that has this text in it, as numbers of place. Nothing
+    /// for a text that was never asked.
+    pub fn place_of(&self, text: &str) -> Option<usize> {
+        self.asked
+            .iter()
+            .position(|asked| asked.question.contains(text))
+    }
+}
+
+/// How the wallet's question for the key begins.
+pub const KEY_QUESTION: &str = "Private key, 24 recovery words";
+
+#[derive(Default)]
+struct Log {
+    screen: Vec<u8>,
+    asked: Vec<Asked>,
+    /// How much of the screen had been shown when the last answer was read:
+    /// what is typed is not echoed, so a question is what was shown since.
+    read_up_to: usize,
+}
+
+/// The screen: it writes into the log.
+struct Screen(std::rc::Rc<std::cell::RefCell<Log>>);
+
+impl std::io::Write for Screen {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().screen.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The person at the wallet: each line is given when the wallet asks for
+/// one, and what was on the screen at that moment is the question.
+struct Person {
+    log: std::rc::Rc<std::cell::RefCell<Log>>,
+    lines: std::collections::VecDeque<String>,
+    line: Vec<u8>,
+    at: usize,
+}
+
+impl std::io::Read for Person {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::BufRead;
+        let available = self.fill_buf()?;
+        let count = available.len().min(into.len());
+        into[..count].copy_from_slice(&available[..count]);
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl std::io::BufRead for Person {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.at >= self.line.len() {
+            self.at = 0;
+            match self.lines.pop_front() {
+                None => self.line.clear(),
+                Some(answer) => {
+                    let mut log = self.log.borrow_mut();
+                    let since = log.screen[log.read_up_to..].to_vec();
+                    log.read_up_to = log.screen.len();
+                    let tail = since
+                        .rsplit(|byte| *byte == b'\n')
+                        .next()
+                        .unwrap_or_default();
+                    log.asked.push(Asked {
+                        question: String::from_utf8_lossy(tail).into_owned(),
+                        answer: answer.clone(),
+                    });
+                    self.line = format!("{answer}\n").into_bytes();
+                }
+            }
+        }
+        Ok(&self.line[self.at..])
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.at += count;
+    }
+}
+
+/// A node served to a wallet over a connection to this machine, and the wallet
+/// that asks it (Go: `serveWalletFromThisChain`, `serveWalletRequests`,
+/// `serveTheWallet`, which serve `syncAPI()` with `httptest.NewServer` and
+/// point the wallet at it).
+pub struct WalletRig {
+    /// The node's pages.
+    pub pages: std::sync::Arc<cvn_node::pages::Pages>,
+    pub network: Network,
+    /// The folder the wallet is started in: its notes of renewals are kept
+    /// there, and no key of this machine is saved there (Go: `t.Chdir(t.TempDir())`
+    /// and `keepRenewalNotesIn`).
+    pub folder: tempfile::TempDir,
+    /// The wallet's clock: the moment the node's own clock shows (Go:
+    /// `time.Now()`).
+    pub now: i64,
+    gateway: String,
+    web: ThisNodeOnly,
+    _serving: cvn_node::web::Serving,
+}
+
+impl WalletRig {
+    pub fn new(mined: &Mined) -> Self {
+        use cvn_node::pages::{Pages, SyncPages};
+        use cvn_node::races::Races;
+        use cvn_node::web::{Limits, serve};
+        let pages = std::sync::Arc::new(Pages::new(
+            mined.node.keeper.clone(),
+            std::sync::Arc::new(Races::new()),
+            Vec::new(),
+            Box::new(|| None),
+        ));
+        let serving = serve(
+            "127.0.0.1:0",
+            std::sync::Arc::new(SyncPages(std::sync::Arc::clone(&pages))),
+            Limits::default(),
+        )
+        .expect("a web server on this machine");
+        let gateway = format!("http://127.0.0.1:{}", serving.address().port());
+        WalletRig {
+            pages,
+            network: mined.network().clone(),
+            folder: tempfile::tempdir().expect("a folder for the wallet"),
+            now: mined.node.clock.unix(),
+            web: ThisNodeOnly {
+                gateway: gateway.clone(),
+            },
+            gateway,
+            _serving: serving,
+        }
+    }
+
+    /// The record of renewals in the wallet's own folder.
+    pub fn record(&self) -> RenewalRecord {
+        RenewalRecord::in_folder(self.folder.path())
+    }
+
+    /// The wallet's actions, with a record and a clock.
+    pub fn wallet<'a>(&'a self, record: RenewalRecord, now: &'a dyn Fn() -> i64) -> Wallet<'a> {
+        Wallet {
+            network: &self.network,
+            nodes: Nodes {
+                web: &self.web,
+                gateways: vec![self.gateway.clone()],
+            },
+            record,
+            now,
+        }
+    }
+
+    /// Plays a script through the whole menu of the text wallet: each line is
+    /// typed when the wallet asks for one. The script must end with the choice
+    /// of 7, which leaves.
+    pub fn play(&self, typed: &[&str]) -> Played {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Log::default()));
+        let now = || self.now;
+        let save_miner_address =
+            |_: &str| -> Result<(), String> { Err("no settings file in this test".to_string()) };
+        let random_bytes = || None;
+        let hide_typing = || -> (Box<dyn FnOnce()>, bool) { (Box::new(|| {}), false) };
+        let args: Vec<String> = Vec::new();
+        let wallet = TextWallet {
+            wallet: self.wallet(self.record(), &now),
+            keys: KeyFile::in_folder(self.folder.path(), &PasswordLock),
+            args: &args,
+            // Nobody on this machine is mining: this is asked of no node.
+            status_url: "http://127.0.0.1:1/status".to_string(),
+            settings_file: self.folder.path().join("miner_config.json"),
+            save_miner_address: &save_miner_address,
+            random_bytes: &random_bytes,
+            east_of_utc: 0,
+            hide_typing: &hide_typing,
+        };
+        let mut person = Person {
+            log: std::rc::Rc::clone(&log),
+            lines: typed.iter().map(|line| line.to_string()).collect(),
+            line: Vec::new(),
+            at: 0,
+        };
+        let mut screen = Screen(std::rc::Rc::clone(&log));
+        wallet.run(&mut person, &mut screen);
+        drop(wallet);
+        let log = log.borrow();
+        Played {
+            screen: String::from_utf8_lossy(&log.screen).into_owned(),
+            asked: log.asked.clone(),
+        }
+    }
 }

@@ -925,6 +925,15 @@ Not the same, and why:
 - **Where the program's own folder is** cannot be hidden from the Rust
   program in a test, so "the explorer page is nowhere and the folder is
   not known" is not tried.
+- **Two coins of one amount from one transfer, in a list of more than
+  twelve coins.** Both programs list an address's coins largest first
+  and, of two of one amount, by the name of their transfer. Two outputs
+  of one transfer that pay one address the same amount are left to the
+  sort itself. The Rust sort always keeps them in the order they were
+  read in; Go's keeps it for up to twelve coins and promises nothing
+  beyond. A wallet that spends both then names them in another order,
+  which gives its transfer another name and changes nothing else
+  (follow-up 10 in `PORTING.md`).
 - **Not there yet**: the pages of a node that runs a pool, and the
   miner's address on the small page of a node that mines (the page is
   there; nothing sets the address yet).
@@ -1231,6 +1240,15 @@ The same as the Go program, answer for answer:
   byte, and what is refused before the lock is tried (another method,
   rounds below 1 or above fifty million, hex that is no hex, a nonce
   that is not twelve bytes).
+- **A password or a key typed in bytes that are no text** (a terminal
+  that does not write UTF-8, or a pipe). The Go wallet takes the bytes
+  as they were typed and takes blank space off both ends by its own
+  rule, which leaves a byte that is no text where it stands. The Rust
+  wallet does the same, byte for byte, so a key saved by one under such
+  a password is opened by the other, and two such passwords that differ
+  in one byte are two passwords in both. Found by a reviewer on 5
+  December 2026, when the Rust wallet still read what was typed as text
+  and made every such byte the same character.
 
 Not the same, and why:
 
@@ -1240,9 +1258,6 @@ Not the same, and why:
   answers only yes or no. In the Go program this happens only where Go's
   library is set to refuse the lock outright (`GODEBUG=fips140=only`),
   which the Rust lock has no like of. Found by a reviewer.
-- **A password that is no text.** The Rust lock takes a password as
-  text; the Go program takes whatever bytes were typed. A person types
-  text.
 
 The lock itself (PBKDF2 with SHA-256, then AES-256 in GCM) is the same to
 the byte: 31 locks and 51 openings of the Go program's own lock are in
@@ -1250,6 +1265,117 @@ the byte: 31 locks and 51 openings of the Go program's own lock are in
 opens a key the Go wallet saved, and the other way round.
 - **A code that stands for no character**, inside a word that is
   refused, is shown as it is where Go writes an escape.
+
+## What the text wallet says and does must match
+
+The text wallet (`--wallet`) is a menu in a terminal. A person who has used
+the Go program's must find the same questions in the same order, and the
+same sentences, in the Rust program's; and the two must ask a node for the
+same things and hand it the same transfers.
+
+The same as the Go program, answer for answer:
+
+- **The menu, question for question**: every line printed, every question
+  put to a node in its order, the transfer handed in (its coins, its
+  outputs, its fee and its identifier for the moment it was signed), and
+  the files left in the folder, through 351 scripts of what a person types
+  (`wallet_menu.json`). They go through every choice of the menu: a
+  balance, sending, a gift by amount and by share, combining, renewing, a
+  renewal sent again, a new wallet, the recovery words, and a key saved
+  and removed; with a node that answers, one that refuses, one that
+  answers nonsense, and none at all. Eight of them type bytes that are
+  no text, as a key, as a password and as an address.
+- **What may be typed as a gift** and what it comes to, the sentence shown
+  before a gift is sent, and the transfer with a gift that is built from
+  given coins (`wallet.json`).
+- **Which coins are combined and which renewed**, in what groups and in
+  what order; the soonest date among coins; how a number of blocks is told
+  to a person; and what a wallet says of its coins' seven-year dates.
+- **The wallet's notes of renewals** (`wallet_renewals.json`): what is
+  written and what is read back, when a renewal is said not to have gone
+  through (three days), when a note is dropped (thirty days), and the fee
+  proposed for a second try. A note the Go wallet wrote is read by the
+  Rust wallet, and the other way round.
+- **Which nodes are asked**: the node on this machine first, at its usual
+  port and at the one it falls back to, then the seeds. The first that
+  answers is believed, and a transfer goes to the node that listed the
+  coins.
+- **How much of an answer is read**: 4 MiB of a page, 32 MiB or 250,000
+  items of a list of coins, 2,048 bytes of a refusal.
+- **Typing that is not shown**: a key or a password is asked for with the
+  terminal's echo switched off, on Windows through the console's mode and
+  elsewhere through `stty`, and put back afterwards. Where what is typed
+  does not come from a terminal, nothing is switched.
+- **A proxy named in the environment** is used for the seeds and never
+  for the node on this machine, by the rule of Go's web client
+  (`proxy.json`).
+- **What a web proxy is asked.** A seed's address is a plain one
+  (`http://host:port`), and of a web proxy Go's client asks such a page
+  outright, with the whole address in the first line, and not for a
+  tunnel. The Rust wallet does the same: the first line, `Host`, the
+  name and password for the proxy and for the node, a transfer handed in
+  with its type and its length, an answer in pieces, one that is too
+  short or too long, word that the answer is coming, and a page that is
+  elsewhere, followed nine times and no further, each new address worked
+  out as Go works it out (`wallet_proxy.json`: 37 cases, 61 requests).
+  Until 5 December 2026 the Rust wallet asked for a tunnel, which the
+  web library does for every address; a reviewer found it. Many proxies
+  give a tunnel to port 443 alone, and behind one of those the Rust
+  wallet would have reached no seed where the Go wallet reaches them
+  all. A SOCKS proxy, and a proxy that is itself reached over TLS, are
+  left to the web library in the Rust wallet.
+- **An address typed for a balance that holds a `#`** is asked for as far
+  as the `#`, and one with a control character before any `#` is not
+  asked for at all, as Go's library decides.
+
+Not the same, and why:
+
+- **How the wallet names itself to a web proxy, and three more things in
+  that request.** Go's client names itself `Go-http-client/1.1`, asks for
+  a compressed answer, says which page sent it on, and keeps a
+  connection for the next question. The Rust wallet names itself as its
+  web library does in every other request, asks for no compressed
+  answer, does not say which page sent it on, and uses a connection
+  once. A node answers both the same.
+- **A height no whole number of 64 bits can hold**, from a node that
+  lies about its height. The Rust wallet makes of it what the Go wallet
+  makes on the processors of Intel's kind (the lowest number); a Go
+  wallet built for ARM makes the highest. It shows in one line of the
+  menu.
+
+- **The end of what is typed** (number 110 under "Odd things"): the Rust
+  wallet closes.
+- **A point alone as an amount** (number 9): the Rust wallet says it is no
+  number.
+- **An address typed with a letter outside ASCII, a `"`, a `<` or a `>`**,
+  when the wallet asks for the coins of that address. The Go program sends
+  those bytes as they are. The Rust program's web library sends no such
+  web address, so they are sent as escapes (`%C3%A9`), which a node reads
+  as the same bytes. No address of the network has such a character, and
+  a node answers both the same. An address with a space is not asked for
+  by the Rust wallet at all; the Go wallet asks, and every node refuses
+  a first line with a space too many.
+- **A node that answers a transfer handed in by pointing elsewhere** (a
+  redirect). Go's web client goes there, and for most kinds of redirect it
+  asks for a page there without handing the transfer in again; a page
+  that comes back with status 200 is then taken for acceptance. The Rust
+  wallet does not go: the redirect is the answer, and it is no acceptance.
+  No node sends one.
+- **Words of the system or of the web library inside a sentence**, for
+  example after "could not reach the node: ". Each program says what its
+  own library says.
+- **A signature** is the fixed kind in the Rust wallet (RFC 6979) and
+  differs every time in the Go wallet. Every node takes both.
+- **The day a renewal was sent**, in the sentence that says it has not
+  gone through. The Go wallet tells it by the machine's own time, the
+  Rust wallet in UTC, as it tells every time of day (follow-up 18 in
+  `PORTING.md`). The count of days is the same in both.
+- **After a new address is saved over a settings file that holds a setting
+  that is not a text** (number 97, mended, and number 111, kept). The Go
+  program has dropped that setting, and its menu shows the new address.
+  The Rust program has kept it, and its menu, which reads the file as the
+  Go menu does, goes on saying the machine has no address until the miner
+  runs.
 
 ## How a node is started must match
 
@@ -1986,6 +2112,18 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     the interval is below nought, every look finds a backup due, and one
     is made every ten minutes; with 5,124,096 the interval is about
     twenty-five minutes.
+110. When what is typed into the text wallet comes to an end (the terminal
+    is closed, or the typing came from a file that has run out), the menu
+    is shown again and again without end, and the nodes are asked for the
+    newest block each time round, the seeds among them.
+111. The text wallet finds this machine's address by reading
+    `miner_config.json` as a list of texts. One setting in it that is not
+    a text (a number, `true`, the list of nodes under
+    `static_mesh_seeds`) and none of the file is read: the menu says the
+    machine has no address, and offers none when a balance is asked for,
+    though the node started in the same folder mines to the address in
+    that very file. While the miner runs the wallet asks it first and is
+    told the address, so this shows only when the miner is stopped.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2104,6 +2242,8 @@ number and holds the new answer beside the old.
 | 107 | mended | A pool's address that looks like an IPv4 number and is none is refused. |
 | 108 | mended | The processors mined with are the fewer of those allowed and those Rust counts. |
 | 109 | mended | The interval is as many hours as was asked, however many. Found on 5 December 2026, after Nikola's word, by the reviewer of the backups, and done in the same way as the others; it is his to say if the Go program's count is wanted instead. |
+| 110 | mended | The Rust wallet closes when what is typed comes to an end. Found on 5 December 2026 when the text wallet was ported, and done without his word, since a menu without end cannot be tried by a test; it is Nikola's to say if the Go program's way is wanted instead. |
+| 111 | kept: for Nikola to decide | The Rust menu reads the file as the Go menu does. Because number 97 is mended, a Rust wallet that has just saved a new address over such a file shows no address, where the Go wallet (having dropped the setting) shows the new one. The mend would be to read the address as the node reads it. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
@@ -2121,6 +2261,10 @@ above says which are mended now.
 
 Number 109 was found when the backups were ported, by a reviewer's
 reading of the two programs. The Rust program never did it.
+
+Numbers 110 and 111 were found when the text wallet was ported, on 5
+December 2026: 110 in the writing, 111 by the scripts the Go menu was run
+through (`wallet_menu.json`, which holds what the Go program does in both).
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a
@@ -2253,6 +2397,9 @@ where it came from, and `answers` holds the cases.
 | `sync.json` | Whom a node catches up from, and how it asks: the nodes an owner names, the blocks a node sends in one answer, how much of its own chain a node may replace, sources set aside and remembered, the nodes a pass may ask in their order, which is chosen, where two chains part, the seeds that hold a block, and what a node makes of 66 answers another node gives over HTTP | 1,446 answers |
 | `long_numbers.json` | Numbers with a fraction or an exponent written at great length, each as the size of a transfer in a message that holds nothing else: whether the message is read, and the number bit for bit. Exponents round every figure at which a reader stops counting, and numbers at, just above and just below twelve half-way marks, written with 700 to 5,000 digits | 860 numbers |
 | `edges.json` | Edges of the reader of messages and of the signature check that no test tried until a reviewer put faults into the Rust rules and found them unnoticed: a list given again after an empty one, bytes that are not letters inside a text, a character written in two halves that do not go together, one list item more than a message of its length or a block of the largest size may hold, and a signature whose key has a number written below nought | 45 messages, 13 signatures |
+| `wallet.json` | Giving, and choosing which coins a wallet moves, on seven sets of settings: 2,009 texts typed as a gift with what each comes to, 200 pairs of gift fields with what the two come to, 40 sentences shown before a gift is sent, 609 transfers with a gift (236 built, with their coins, outputs, fee and identifier, and 373 refused), 27 plans of combining and 42 of renewing, 14 soonest dates, 62 numbers of blocks told to a person, and 94 lists of coins with what a wallet says of their dates | about 3,100 answers |
+| `wallet_menu.json` | The text wallet's menu: 351 scripts of what a person types (eight of them in bytes that are no text), each with the files in the folder beforehand and what two stand-in nodes answer, against every byte the Go menu printed, the 2,208 questions it put to the nodes in their order, the 127 transfers it handed in (without their signatures), and the files it left | 351 scripts, 4,665 answers |
+| `wallet_proxy.json` | What Go's web client sends a web proxy when a wallet asks a seed for a page or hands it a transfer, byte for byte, and what it makes of the proxy's answer: an answer in pieces, too short, too long or none, a proxy that wants a name, and a page that is elsewhere, up to ten times | 37 cases, 61 requests |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
@@ -2542,6 +2689,22 @@ before a node is started; none opens a port or a chain file:
 
 That tool is `node\answer_key_start_test.go`.
 
+The answers about the wallet (about four seconds for both). The second
+runs the Go program's own menu, with what is typed read from a pipe and two
+web servers on this machine standing in for nodes; no real node, key or
+folder is touched:
+
+    CVN_ANSWER_KEY_DIR=E:/cvn_rust/vectors
+    go test -tags answerkey -run 'TestWriteWalletAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteWalletMenuAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteWalletProxyAnswers$' -count=1 ./node/
+
+Those tools are `node\answer_key_wallet_test.go`,
+`node\answer_key_wallet_menu_test.go` and
+`node\answer_key_wallet_proxy_test.go`. The last puts up a stand-in for a
+web proxy on this machine and names it in `HTTP_PROXY` for the length of
+the test; no real proxy and no real seed is asked.
+
 A fresh copy of the chain, into an empty folder:
 
     python E:/cvn_rust/tools/export_chain.py --out FOLDER --network devnet
@@ -2586,7 +2749,23 @@ Each needs cases before the part of the Rust program that does it is trusted.
   (`crates\cvn-store\tests\go_storage`), and by tests added beside them.
 - Following Bitcoin's headers from one block to the next.
 - A reward transaction whose fee field is not a number.
-- The wallet: recovery words, the saved key, backups.
+- The text wallet at a real terminal: that a key typed is not shown. The
+  Go tool types from a pipe, where there is nothing to hide. That the
+  Rust wallet asks for the typing to be hidden at every question for a
+  key, the words or a password, and at no other, and has it put back
+  each time, is held by a test of its own
+  (`crates\cvn-wallet\tests\by_hand.rs`) and in every script of the
+  replay; that the terminal then hides
+  it is read from the code of both programs and has no test.
+- That the files of a saved key and of the notes of renewals are written
+  so that only their owner may read them (mode 0600). The tests run on
+  Windows, which has no such mode; it is read from the code.
+- The wallet through a SOCKS proxy, or through a proxy reached over TLS.
+  Both are left to the web library, and no test asks through one.
+- A transfer handed to a real node by the Rust wallet. The stand-in nodes
+  of `wallet_menu.json` take whatever is handed in; that a node takes a
+  Rust wallet's transfer rests on the rules' own check of it
+  (`check_transfer_standalone`), which the replay runs on every one.
 - Of a block that arrives from another node: the wait for a parent that
   never comes (eight seconds), what is done when a pass begins between
   two lines, and a rival found sound that the disk then refuses. The
@@ -2680,6 +2859,18 @@ against them is in `PORTING.md`.
   review of the mends.
 - `edges.json` was written twice from the same code, at the Go commit
   `9d14634`, and came out the same, byte for byte.
+- `wallet_menu.json` was written four times from the same code, at the Go
+  commit `9d14634`, and came out the same, byte for byte (the first
+  three without the commit's name in them). Its transfers are dated as
+  if the moment were a fixed one. It was written again on 6 December
+  2026 with 17 scripts more, after the review of the wallet.
+  `wallet_proxy.json` was written twice at that commit and came out the
+  same, byte for byte, and then once more with five cases added, for
+  faults put into the Rust wallet that no case had caught. `wallet.json` was written
+  twice at that commit: the two are the same but for the dates and
+  identifiers of its 236 built transfers, which bear the second each was
+  signed in, so that file is not the same from one writing to the next.
+  The replay signs each transfer again at the date written beside it.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken
   off and put back, the script checks that the coins are what they were

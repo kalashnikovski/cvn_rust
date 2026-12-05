@@ -7,6 +7,7 @@ edition = "2024"
 cvn-core = { path = "../cvn-core" }
 cvn-net = { path = "../cvn-net" }
 cvn-store = { path = "../cvn-store" }
+cvn-wallet = { path = "../cvn-wallet" }
 num-bigint = "0.5.1"
 
 [dev-dependencies]

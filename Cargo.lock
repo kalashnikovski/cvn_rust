@@ -260,6 +260,7 @@ dependencies = [
  "cvn-net",
  "cvn-randomx",
  "cvn-store",
+ "cvn-wallet",
  "num-bigint",
  "serde_json",
  "tempfile",
@@ -282,6 +283,18 @@ dependencies = [
  "cvn-core",
  "cvn-randomx",
  "redb",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "cvn-wallet"
+version = "0.1.0"
+dependencies = [
+ "cvn-core",
+ "cvn-net",
+ "cvn-node",
  "serde_json",
  "tempfile",
  "thiserror",

@@ -44,6 +44,15 @@ pub fn address_of_public_key(public_key_hex: &str) -> Result<String, AddressErro
     Ok(address_with_body(&hex_lower(&hash[..20])))
 }
 
+/// What an address looks like on this network, in words for a person (Go:
+/// `addressFormDescription`).
+pub fn address_form_description() -> String {
+    format!(
+        "{ADDRESS_PREFIX} followed by {} characters, each a digit or a letter from a to f; the last {ADDRESS_SUM_DIGITS} are a check on the rest",
+        ADDRESS_BODY_DIGITS + ADDRESS_SUM_DIGITS
+    )
+}
+
 /// Whether `text` is an address: the prefix, lower-case hex of the right
 /// length, and a checksum that matches.
 pub fn looks_like_address(text: &str) -> bool {

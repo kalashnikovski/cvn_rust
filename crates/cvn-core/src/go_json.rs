@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use cvn_core::amount::quoted;
+use crate::amount::quoted;
 
 /// How deep lists and objects may be nested (Go: `maxNestingDepth`).
 pub const MAX_NESTING_DEPTH: usize = 10_000;
@@ -790,7 +790,7 @@ pub fn write_indented(members: &BTreeMap<String, String>) -> String {
     let last = members.len() - 1;
     for (place, (name, value)) in members.iter().enumerate() {
         out.push_str("  ");
-        out.push_str(&cvn_core::json::quoted(name));
+        out.push_str(&crate::json::quoted(name));
         out.push_str(": ");
         out.push_str(value);
         if place != last {

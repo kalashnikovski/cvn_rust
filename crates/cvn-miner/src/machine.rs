@@ -46,6 +46,58 @@ pub fn switch_colours_on<T>(_printed_to: &T) -> bool {
     false
 }
 
+/// Stops the console showing what is typed, for a private key or a
+/// password (Go: `hideTyping`). It gives what puts the console back as it
+/// was, and whether it could hide anything: input that is not a console (a
+/// pipe, a file) has nothing to switch off.
+#[cfg(windows)]
+pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, GetConsoleMode, SetConsoleMode};
+    let console = std::io::stdin().as_raw_handle();
+    let mut mode = 0;
+    // SAFETY: the number written to is this function's own. The system
+    // refuses both calls for a handle that is no console, or is not open,
+    // and then nothing is changed.
+    let hidden = unsafe {
+        GetConsoleMode(console, &mut mode) != 0
+            && SetConsoleMode(console, mode & !ENABLE_ECHO_INPUT) != 0
+    };
+    if !hidden {
+        return (Box::new(|| {}), false);
+    }
+    let put_back = move || {
+        // SAFETY: the handle is the one the system gave this program for
+        // what is typed, and the mode is the one the console had.
+        unsafe { SetConsoleMode(console, mode) };
+    };
+    (Box::new(put_back), true)
+}
+
+/// Stops the terminal showing what is typed, for a private key or a
+/// password (Go: `hideTyping`). It gives what puts the terminal back as it
+/// was, and whether it could hide anything.
+#[cfg(not(windows))]
+pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
+    use std::process::{Command, Stdio};
+    let stty = |how: &str| {
+        Command::new("stty")
+            .arg(how)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|ended| ended.success())
+    };
+    if !stty("-echo") {
+        return (Box::new(|| {}), false);
+    }
+    let put_back = move || {
+        stty("echo");
+    };
+    (Box::new(put_back), true)
+}
+
 /// What Rust's own library counts. It also looks at the share of processor
 /// time a container is limited to.
 fn cores_as_rust_counts() -> usize {

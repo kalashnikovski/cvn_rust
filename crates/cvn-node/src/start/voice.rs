@@ -116,6 +116,14 @@ impl Voice {
         let _ = screen.flush();
     }
 
+    /// Bytes on the screen as they stand, with no line ended for them: a
+    /// question that is answered on its own line (Go: `fmt.Print`).
+    pub fn write_on_screen(&self, bytes: &[u8]) {
+        let mut screen = locked(&self.screen);
+        let _ = screen.write_all(bytes);
+        let _ = screen.flush();
+    }
+
     /// Several lines on the screen, together.
     pub fn print_lines(&self, lines: &[String]) {
         let mut screen = locked(&self.screen);

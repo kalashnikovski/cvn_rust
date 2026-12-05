@@ -1,6 +1,7 @@
-//! From `combine_test.go`: `TestCombineOnAChain`, in part. The other tests of
-//! the file are of planning a combine.
+//! From `combine_test.go`: `TestCombineOnAChain`, in full. The other tests of
+//! the file are of planning a combine and are in `cvn-core\tests\go_wallet`.
 
+use cvn_core::choosing::plan_combine;
 use cvn_core::wallet::{build_signed_combine, build_signed_transfer};
 
 use crate::common::{cvn, generate_key_pair, test_address};
@@ -9,12 +10,10 @@ use crate::node::start_test_node;
 
 /// Twelve mining rewards become one coin.
 ///
-/// In part. `planCombine` is not in the Rust program, so the one group the Go
-/// test gets from it (`len(groups) != 1` is its check) is the twelve coins as
-/// they are, and the second look for coins to combine that finds nothing
-/// (`len(planCombine(left)) != 0`) is left out: what is kept is that no coin
-/// is offered again while the combine waits. Blocks are placed the way a
-/// block is, so that the combine stops waiting once a block holds it.
+/// In full. The coins the node lists are those no waiting transfer spends
+/// (Go: `ListSpendableCoins`), which is the chain's list with the node's
+/// `pending_spends` left out. The blocks are placed the way a block is, so that
+/// the combine stops waiting once a block holds it.
 ///
 /// Go: `TestCombineOnAChain`.
 #[test]
@@ -32,13 +31,18 @@ fn combine_on_a_chain() {
         coins.len(),
         balance
     );
-    // Go: `groups := planCombine(coins)`, which makes one group of them.
+    let groups = plan_combine(&coins);
+    assert!(
+        groups.len() == 1,
+        "12 coins were split into {} groups",
+        groups.len()
+    );
     let combine = build_signed_combine(
         mined.network(),
         &key.private_key,
         &key.public_key,
         cvn("0.5"),
-        &coins,
+        &groups[0],
         DATED,
     )
     .unwrap_or_else(|error| panic!("build: {error}"));
@@ -62,11 +66,10 @@ fn combine_on_a_chain() {
         .chain
         .spendable_coins(&owner, &keeper.waiting.pending_spends());
     assert!(
-        left.is_empty(),
+        left.is_empty() && plan_combine(&left).is_empty(),
         "{} coins are offered again while the combine is waiting",
         left.len()
     );
-    // Left out: `len(planCombine(left)) != 0`.
 
     timestamp += 45;
     let block = mined.mine_test_block(

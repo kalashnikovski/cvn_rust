@@ -31,4 +31,6 @@ pub mod standing;
 pub mod sync;
 pub mod talk;
 pub mod uplink;
+pub mod wallet_web;
+mod web_proxy;
 pub mod wire;

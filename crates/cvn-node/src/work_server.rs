@@ -28,9 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use cvn_core::address::{
-    ADDRESS_BODY_DIGITS, ADDRESS_PREFIX, ADDRESS_SUM_DIGITS, looks_like_address,
-};
+use cvn_core::address::looks_like_address;
 use cvn_core::block::{
     EMPTY_UNCLE_HASH, EMPTY_UNCLE_MINER, block_hash_with_digest, transactions_digest,
 };
@@ -249,14 +247,9 @@ impl WorkSaid {
     }
 }
 
-/// What an address looks like on this network, in words for a person (Go:
-/// `addressFormDescription`).
-pub fn address_form_description() -> String {
-    format!(
-        "{ADDRESS_PREFIX} followed by {} characters, each a digit or a letter from a to f; the last {ADDRESS_SUM_DIGITS} are a check on the rest",
-        ADDRESS_BODY_DIGITS + ADDRESS_SUM_DIGITS
-    )
-}
+/// What an address looks like on this network, in words for a person. It
+/// is kept with the address itself, where a wallet can reach it too.
+pub use cvn_core::address::address_form_description;
 
 // ---------------------------------------------------------------------------
 // Work

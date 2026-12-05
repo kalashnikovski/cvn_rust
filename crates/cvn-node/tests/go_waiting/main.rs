@@ -24,8 +24,8 @@
 //! - `block_format_test.go`: `block_format.rs`. `TestBlockSizeLimit`, in
 //!   full, with a node for each size limit.
 //! - `address_test.go`: `address.rs`. `TestCoinsCanOnlyBeMadeOutToAnAddress`.
-//! - `combine_test.go`: `combine.rs`. `TestCombineOnAChain`, in part:
-//!   `planCombine` is not in the Rust program.
+//! - `combine_test.go`: `combine.rs`. `TestCombineOnAChain`, in full
+//!   (`plan_combine` of `cvn_core::choosing` plans the one group).
 //! - `held_fifth_test.go`: `held_fifth.rs`. `TestATransferSignedBeforeADate`
 //!   and `TestARenewalThatWaitedPastTheSecondDateIsDropped` in full, and the
 //!   part about waiting of `TestRemovingABlockThatSpentTheCoinPutsItsFifthBack`.
@@ -33,6 +33,24 @@
 //!   `TestAWaitingTransferForASmallCoinTheSweepTakesIsDropped` in full and
 //!   `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` in full,
 //!   the backup at its end included.
+//! - `giving_test.go`: `wallet_gifts.rs`. `TestAGiftIsOneMoreOutputOfAnOrdinaryTransfer`,
+//!   `TestAGiftSpendsTheSameCoinsAsTheSameSumWithoutOne` and
+//!   `TestTheTextWalletAsksAboutAGiftOnlyAfterTheKey`, all in full. The last is
+//!   played through the whole menu of the text wallet (see its comment).
+//! - `renew_record_test.go`: `wallet_renewals.rs`.
+//!   `TestARenewalThatDidNotGoThroughIsSentAgainWithAFee`,
+//!   `TestARenewalIsSentEvenIfItsNoteCannotBeWritten`,
+//!   `TestARenewalOfManyCoinsIsNotedAndSentAgainWhole` and
+//!   `TestTheTextWalletSendsARenewalAgainOnlyOnAPlainYes`, all in full; the
+//!   last is played through the whole menu too.
+//! - `held_fifth_test.go`: `wallet_renewals.rs` also holds
+//!   `TestTheWalletRenewsFreeAndSaysWhatItTakesBack`, in full.
+//!
+//! In these tests a wallet asks the node over a connection to this machine: the
+//! node's own pages are served on a port of its own and the wallet's `Web` is
+//! `cvn_node::start::wallet::OverHttp`, kept to that one node. That is what the
+//! Go tests do with `httptest.NewServer(syncAPI())`. `WalletRig` in `helpers.rs`
+//! does it, and plays a script through `TextWallet::run`.
 //!
 //! Left out, and what each needs that the Rust program does not have:
 //!
@@ -44,25 +62,22 @@
 //!   (`buildBlockContents`, `buildBlockContentsDivided`), which is the miner
 //!   and is not in the Rust program. The transfers it carries are the ones
 //!   `transfers_for_block` chooses, which `paid_share.rs` and others ask.
-//! - `TestAGiftIsOneMoreOutputOfAnOrdinaryTransfer` (`giving_test.go`):
-//!   `BuildSignedTransferWithGift`, the wallet's gift, is not in
-//!   `cvn_core::wallet`. `TestTheTextWalletAsksAboutAGiftOnlyAfterTheKey`,
-//!   `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled` and
-//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` need the wallets and
-//!   sending a transfer to a node.
-//! - `TestTheWalletRenewsFreeAndSaysWhatItTakesBack` and
+//! - `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled`,
+//!   `TestTheWindowWalletShowsTheGiftInFiguresBeforeSending` and
+//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` (`giving_test.go`), and
 //!   `TestTheWindowWalletRenewsAndCombinesFreeUnlessAFeeIsNamed`
-//!   (`held_fifth_test.go`), `TestARenewalOfManyCoinsIsNotedAndSentAgainWhole`,
-//!   `TestARenewalThatDidNotGoThroughIsSentAgainWithAFee`,
-//!   `TestARenewalIsSentEvenIfItsNoteCannotBeWritten`,
-//!   `TestTheRecordOfRenewalsKeepsOnlyTheNewestNotes`,
-//!   `TestTheTextWalletSendsARenewalAgainOnlyOnAPlainYes` and
-//!   `TestTheWindowWalletAsksBeforeSendingARenewalAgain`
-//!   (`renew_record_test.go`): the wallet, its notes and its window, and
-//!   sending a transfer to a node over HTTP.
+//!   (`held_fifth_test.go`) and `TestTheWindowWalletAsksBeforeSendingARenewalAgain`
+//!   (`renew_record_test.go`): the window wallet (`App`, `SendWithGiftSubmit`,
+//!   `GiftPreview`, `RenewCoinsSubmit`), which the Rust program does not have.
+//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` asks the window wallet
+//!   first and the text wallet after, and is left out whole.
+//! - `TestTheRecordOfRenewalsKeepsOnlyTheNewestNotes` (`renew_record_test.go`)
+//!   needs no node and is in `cvn-wallet\tests\go_wallet\renew_record.rs`.
 //! - `TestAnOwnerSeesAndRenewsACoinSetAsideWholeThroughTheNode`
-//!   (`small_coin_outside_review_test.go`): the node's web pages (`syncAPI()`)
-//!   and the wallet.
+//!   (`small_coin_outside_review_test.go`): in `cvn-node\tests\go_pages`, in
+//!   part (it builds the renewal by hand, as the wallet's code was not there to
+//!   ask when it was written). `Wallet::renew_coins` can now be asked there; the
+//!   test is left in that folder as it was.
 //! - `TestATransferSentByHandFromThePoolsAddress` (`pool_backup_test.go`) and
 //!   `TestPoolPaysWhatIsOwed`, `TestPoolPaymentNeverSignedIsUndone`,
 //!   `TestPoolPayCommandSignsAndSends` (`pool_pay_test.go`): the pool.
@@ -86,3 +101,5 @@ mod held_fifth;
 mod helpers;
 mod paid_share;
 mod small_coin_review;
+mod wallet_gifts;
+mod wallet_renewals;

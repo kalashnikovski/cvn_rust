@@ -18,10 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use cvn_core::address::address_of_public_key;
 use cvn_core::pow::RandomX;
-use cvn_core::recovery::recovery_words_from_key;
-use cvn_core::signature::public_key_of;
+pub use cvn_core::recovery::recovery_words_lines;
 use cvn_net::bitcoin_peers::{BitcoinFollower, BitcoinSetting, BitcoinSources};
 use cvn_net::known::KnownNodes;
 use cvn_net::listen::{listen_fault, listen_on};
@@ -30,6 +28,7 @@ use cvn_net::private::{PRIVACY_WATCH_EVERY, PrivacyWatch, privacy_requested};
 use cvn_net::router;
 use cvn_net::standing::{good_records_file, refusals_file, write_whole};
 use cvn_store::{OpenError, StoredChain};
+use cvn_wallet::keys::new_key_pair;
 
 use super::backups::{BackupSchedule, run_backup_command};
 use super::chosen::{
@@ -42,6 +41,7 @@ use super::chosen::{
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
 use super::voice::{Voice, file_stamp_at};
+use super::wallet::{WalletWorld, run_text_wallet};
 use super::window::{self, DASHBOARD_INTERVAL, Readings, Shown, Speeds};
 use crate::anchor_wait::{
     ANCHOR_FRESHNESS, AnchorTrouble, AnchorWait, Outside, anchor_lookup_allowed, argument_value,
@@ -137,6 +137,8 @@ pub struct Program {
     /// Looks up the numbers a name stands for, for the nodes the owner
     /// named by name: those numbers are never refused either.
     pub look_up: cvn_net::private::LookUp,
+    /// What the text wallet needs of the machine.
+    pub wallet_world: WalletWorld,
 }
 
 /// What a node is started with.
@@ -302,7 +304,9 @@ pub fn decide(program: &Program) -> Decided {
         return not_ported("The speed test (--randomx-bench)");
     }
     if has_argument(args, "--wallet") {
-        return not_ported("The wallet (--wallet)");
+        // The text wallet opens in this terminal and never starts a node,
+        // so it can run beside the miner.
+        return Decided::Ends(run_text_wallet(program, &chosen));
     }
     if anchor_refused && let Some(trouble) = &anchor_trouble {
         return refuse(trouble.to_string());
@@ -386,25 +390,6 @@ pub fn decide(program: &Program) -> Decided {
     }))
 }
 
-/// A key's 24 recovery words, numbered, six to a line (Go:
-/// `printRecoveryWords`). Nothing for a key that has none.
-pub fn recovery_words_lines(private_key_hex: &str) -> Vec<String> {
-    let Ok(words) = recovery_words_from_key(private_key_hex) else {
-        return Vec::new();
-    };
-    let list: Vec<&str> = words.split_whitespace().collect();
-    let mut lines =
-        vec![" RECOVERY WORDS (keep secret; the same key, written as 24 words):".to_string()];
-    for (row, six) in list.chunks(6).enumerate() {
-        let mut line = String::from("   ");
-        for (place, word) in six.iter().enumerate() {
-            line.push_str(&format!("{:2}. {word:<10}", row * 6 + place + 1));
-        }
-        lines.push(line.trim_end_matches(' ').to_string());
-    }
-    lines
-}
-
 /// What is shown of a new wallet (Go: `generateWalletAndExit`).
 pub fn new_wallet_lines(private_key: &str, public_key: &str, address: &str) -> Vec<String> {
     const RULE: &str = "====================================================================";
@@ -469,28 +454,15 @@ fn generate_wallet(program: &Program) -> i32 {
             "💾 miner_config.json has a mistake in it and is written afresh, with the new address alone. What it held is kept in {kept_as}"
         ));
     }
-    // One draw in four thousand million is not a key of the curve; the
-    // next is then taken.
-    let made = (0..64).find_map(|_| {
-        let private_key = hex_of(&(program.random_bytes)()?);
-        let public_key = public_key_of(&private_key).ok()?;
-        let address = address_of_public_key(&public_key).ok()?;
-        Some((private_key, public_key, address))
-    });
-    let Some((private_key, public_key, address)) = made else {
+    let Some((private_key, public_key, address)) = new_key_pair(&*program.random_bytes) else {
         voice.print("🚨 A wallet could not be created: this machine gave no random numbers");
         return 1;
     };
-    let address = address.trim().to_string();
     voice.print_lines(&new_wallet_lines(&private_key, &public_key, &address));
     if let Err(why) = chosen::save_miner_address(&program.folder, &address) {
         voice.print(&format!("🚨 miner_config.json could not be written: {why}"));
     }
     0
-}
-
-fn hex_of(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 // ---------------------------------------------------------------------------

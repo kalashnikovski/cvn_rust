@@ -59,7 +59,7 @@ fn the_lock_gives_the_bytes_the_go_lock_gives() {
     for seal in seals {
         let note = seal["note"].as_str().unwrap_or_default();
         let got = PasswordLock.seal(
-            &text(seal, "password_hex"),
+            &bytes(seal, "password_hex"),
             &bytes(seal, "salt_hex"),
             rounds(seal),
             &bytes(seal, "nonce_hex"),
@@ -91,7 +91,7 @@ fn the_lock_opens_to_what_the_go_lock_opens_to_and_refuses_what_it_refuses() {
     for open in opens {
         let note = open["note"].as_str().unwrap_or_default();
         let got = PasswordLock.open(
-            &text(open, "password_hex"),
+            &bytes(open, "password_hex"),
             &bytes(open, "salt_hex"),
             rounds(open),
             &bytes(open, "nonce_hex"),

@@ -18,9 +18,12 @@
 
 pub mod backups;
 pub mod chosen;
-pub mod go_json;
 pub mod join_check;
+/// Go's JSON library reading into a map. It is in `cvn-core`, where the
+/// wallet reads a node's answers with it too.
+pub use cvn_core::go_json;
 pub mod places;
 pub mod run;
 pub mod voice;
+pub mod wallet;
 pub mod window;

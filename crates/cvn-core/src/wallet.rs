@@ -10,11 +10,11 @@ use crate::address::{AddressError, address_of_public_key, looks_like_address};
 use crate::amount::{Amount, AmountError, MAX_AMOUNT_UNITS, add_units, format_units};
 use crate::chain::Chain;
 use crate::economics::TX_MAX_INPUTS;
-use crate::json::GoList;
+use crate::json::{self, GoList, JsonError, Reader};
 use crate::network::Network;
 use crate::signature::{SigningError, sign};
 use crate::transfer::{Coin, TransferError, check_transfer_standalone, coin_key, transaction_id};
-use crate::wire::{Input, Output, Transaction};
+use crate::wire::{Input, Output, Transaction, read_amount};
 
 /// One unspent coin owned by an address.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -64,6 +64,36 @@ pub fn spendable_coins_to_json(coins: &[SpendableCoin]) -> String {
     format!("[{}]", written.join(","))
 }
 
+/// Reads a node's list of an address's coins, as the Go wallet's JSON
+/// library reads it (`json.Unmarshal` into `[]SpendableCoin`). That
+/// reader's habits hold: a name is matched whatever its capitals, a field
+/// given twice is read twice, a field not known is passed over, `null` in
+/// place of the list gives no coins, and an amount that is not a number in
+/// plain digits gives a coin that cannot be spent.
+pub fn read_spendable_coins(data: &[u8]) -> Result<Vec<SpendableCoin>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    let mut list: GoList<SpendableCoin> = GoList::default();
+    json::read_list(&mut reader, &mut list, "coins", |reader, into| {
+        json::read_object(reader, "coins", |reader, name| {
+            if json::names_field(name, "tx_id") {
+                json::read_text(reader, &mut into.tx_id, "tx_id")
+            } else if json::names_field(name, "output_index") {
+                json::read_i64(reader, &mut into.index, "output_index")
+            } else if json::names_field(name, "amount") {
+                read_amount(reader, &mut into.amount);
+                Ok(())
+            } else if json::names_field(name, "held_units") {
+                json::read_i64(reader, &mut into.held_units, "held_units")
+            } else if json::names_field(name, "sweep_at") {
+                json::read_i64(reader, &mut into.sweep_at, "sweep_at")
+            } else {
+                Ok(())
+            }
+        })
+    })?;
+    Ok(list.to_vec())
+}
+
 /// Why a wallet could not build a transfer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WalletError {
@@ -104,6 +134,9 @@ pub enum WalletError {
         format_units(*.total), format_units(*.fee)
     )]
     NotEnoughToLeaveACoin { total: i64, fee: i64 },
+    /// Why a gift could not go with a transfer (`giving.rs`).
+    #[error(transparent)]
+    Gift(#[from] crate::giving::GiftError),
 }
 
 /// Whether a coin is recorded with figures that can be used: an amount that

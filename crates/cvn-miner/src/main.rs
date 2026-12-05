@@ -8,7 +8,7 @@
 mod machine;
 
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cvn_core::pow::RandomX;
 use cvn_net::bitcoin_peers::{BitcoinSetting, BitcoinSources, TheInternet};
@@ -16,6 +16,7 @@ use cvn_node::keeper::{Clock, MachineClock};
 use cvn_node::start::join_check::JOIN_RETRY_EVERY;
 use cvn_node::start::run::{Program, run};
 use cvn_node::start::voice::Voice;
+use cvn_node::start::wallet::{OverHttp, WalletWorld};
 use cvn_randomx::{Settings, Verifier};
 
 /// The engine blocks are checked with, and mined with until the fast form
@@ -123,6 +124,11 @@ fn main() {
         }),
         join_retry_every: JOIN_RETRY_EVERY,
         look_up: Arc::new(cvn_net::private::numbers_of_a_name),
+        wallet_world: WalletWorld {
+            web: Arc::new(OverHttp),
+            typed: Mutex::new(Box::new(std::io::BufReader::new(std::io::stdin()))),
+            hide_typing: Arc::new(machine::hide_typing),
+        },
     };
     std::process::exit(run(Arc::new(program)));
 }

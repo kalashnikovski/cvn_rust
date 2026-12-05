@@ -1,0 +1,22 @@
+[package]
+name = "cvn-wallet"
+version = "0.1.0"
+edition = "2024"
+
+# The wallet: what it asks of nodes, the actions it takes with a key, and the
+# text menu. It opens no connection itself: whoever starts it hands it the
+# way to ask a node (see `nodes::Web`), so the same code serves the text
+# wallet in the node's program and a window in a program of its own.
+[dependencies]
+cvn-core = { path = "../cvn-core" }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3"
+# The node writes the mining address to the settings file; the replay of the
+# menu uses that one, as the program does.
+cvn-node = { path = "../cvn-node" }
+# The real way to a node, tried against a stand-in on this machine.
+cvn-net = { path = "../cvn-net" }
+# Figures in the answer files are read exactly.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

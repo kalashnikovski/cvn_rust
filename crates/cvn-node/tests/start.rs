@@ -34,6 +34,7 @@ use cvn_node::start::join_check::{
 use cvn_node::start::places::select_network;
 use cvn_node::start::run::{Decided, Program, decide, recovery_words_lines};
 use cvn_node::start::voice::{Kept, Voice, file_stamp_at};
+use cvn_node::start::wallet::WalletWorld;
 use cvn_node::start::window::{
     Readings, Shown, Speeds, activity_line, append_keeping, colour_log_tags, dashboard_log_lines,
     drawn, format_hashrate,
@@ -652,6 +653,7 @@ fn program_in(
         join_retry_every: Duration::from_millis(1),
         // No test looks a name up on the network: no name stands for a number.
         look_up: Arc::new(|_| Vec::new()),
+        wallet_world: WalletWorld::nobody_there(),
     };
     (program, screen, log)
 }

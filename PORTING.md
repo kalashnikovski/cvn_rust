@@ -13,7 +13,7 @@ says which.
 
 ## What exists
 
-Six crates.
+Seven crates.
 
 `crates\cvn-core`: the rules that decide what a valid block and a valid
 transfer are. It opens no file and no connection.
@@ -68,11 +68,21 @@ first block, catches up, and mines, and its window is drawn.
 built under (`cvn_miner`). It holds nothing but what hands the start of a
 node the machine it runs on.
 
-Of the wallet there are the recovery words and the file of a saved key
-with its lock, and a new wallet can be made (`--generate-wallet`). The
-text wallet, the desktop wallet, the pool, mining at a pool, the fast
-miner and the speed test are not ported: the program refuses each in
-one sentence (see "The start of a node").
+`crates\cvn-wallet`: the wallet. What it asks of nodes, what it does
+with a key (send, give, combine, renew, renew again), its notes of
+renewals, the file of a saved key, and the menu of the text wallet
+(`--wallet`). It opens no connection itself: whoever starts it hands it
+the way to ask a node. Which coins are chosen, how a gift is read and how
+a transfer is built and signed are in `cvn-core`, where they are written
+once. The crate uses `cvn-core` and nothing from outside that the node
+did not already use, so the lock file gained no outside crate with it.
+
+The text wallet is ported (see "The text wallet"). The desktop wallet,
+the pool, mining at a pool, the fast miner and the speed test are not:
+the program refuses each in one sentence (see "The start of a node").
+The desktop wallet is to be a program of its own, in a workspace of its
+own, built on `cvn-wallet` (Nikola's word of 5 December 2026), so that
+none of a window's crates come into the node's lock file.
 
 ## Where each part of the Go program went
 
@@ -82,7 +92,13 @@ one sentence (see "The start of a node").
 | `block_format.go` | `block.rs`, `address.rs`, `transfer.rs` | All of it |
 | `crypto_auth.go` | `signature.rs`, `address.rs` | All but making a new random key |
 | `tx_rules.go` | `transfer.rs`, `wallet.rs`, `chain.rs` | The rules for a transfer and for a block's transactions; listing an address's coins, and building and signing a transfer; the coins as they stood before the newest block, and undoing a block's coins. The waiting transfers, and which of them a miner puts in a block, are `waiting.rs` of `cvn-node`. Not the block a miner builds round them, and not sending a transfer to a node |
-| `combine.go`, `renew.go` | `wallet.rs` | Building one transfer that pays a wallet's coins back to itself as one coin. Not choosing which coins, not fetching them from a node or sending the transfer |
+| `combine.go`, `renew.go` | `wallet.rs`, `choosing.rs`; `actions.rs` of `cvn-wallet` | All of it. Building one transfer that pays a wallet's coins back to itself as one coin is in `wallet.rs`; which coins, in what groups, and what is told of their dates is in `choosing.rs`; fetching them from a node and handing the transfers in is in `actions.rs` |
+| `giving.go` | `giving.rs`; `actions.rs` of `cvn-wallet` | All of it: what may be typed as a gift, what the two fields come to, the transfer with a gift, and sending it |
+| `renew_record.go` | `renewals.rs`, `calendar.rs`; `record.rs`, `actions.rs` of `cvn-wallet` | All of it: the notes and what is made of them in `cvn-core`, the file in `record.rs`, sending a renewal again in `actions.rs` |
+| `wallet.go` | `text.rs` of `cvn-wallet`; `start\wallet.rs` of `cvn-node` | All of it: the menu, question for question. What the menu is handed of the program (the nodes, the folder, the screen, what is typed) is in `start\wallet.rs` |
+| `tx_rules.go` (`walletNodeGateways`, `FetchSpendableCoinsOverHTTP`, `SubmitTransferOverHTTP`, `decodeAnswerWithin` as the wallet uses it), `app.go` (`walletAddressFromConfig`, `walletGetJSON`) | `nodes.rs`, `text.rs` of `cvn-wallet`; `wallet_web.rs`, `web_proxy.rs` of `cvn-net`; `start\wallet.rs` of `cvn-node` | All of it. The rest of `app.go` is the desktop wallet, not ported |
+| `secret_input_windows.go`, `secret_input_other.go` | `machine.rs` of `cvn-miner` | All of it: the console's echo switched off and put back |
+| `recovery_words.go` (reading and writing `wallet_key.json`), `GenerateKeyPair` of `crypto_auth.go` | `keys.rs` of `cvn-wallet` | The file of a saved key, and a new key |
 | `blockchain_core.go` | `wire.rs`, `block.rs`, `chain.rs` | The block and transfer types, the identifier, and judging a block, for the place after the newest block or for the newest block's own place. Not taking in blocks from the network |
 | `heartbeat_difficulty.go` | `difficulty.rs` | All of the rule. The Go program remembers answers it has worked out; the Rust code works them out afresh each time |
 | `chain_work.go` | `block.rs`, `chain.rs` | A block's work and the total; which of two blocks for one place wins; whether another node's chain is to be preferred; measuring another node's branch; taking blocks off and putting them back. Asking other nodes for their blocks, and the transfers of removed blocks going back to waiting, are in `cvn-node` (below) |
@@ -139,7 +155,7 @@ one sentence (see "The start of a node").
 | `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of a pool and of the fast miner are not shown: neither is ported |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
-| Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `start\go_json.rs` of `cvn-node` | Written by hand from the library of Go 1.27, which the Go program is built with |
+| Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `go_json.rs` | Written by hand from the library of Go 1.27, which the Go program is built with. It was `start\go_json.rs` of `cvn-node` until the wallet needed it too |
 | `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
 
 ## The message reader was written by hand
@@ -276,8 +292,8 @@ At the start of a node (`start\` in `cvn-node`, and the program
 `cvn_miner`). None of these is a rule of the chain, and none changes what
 one node says to another.
 
-- **What is not ported is refused in one sentence.** The wallet
-  (`--wallet` and the desktop window), the speed test
+- **What is not ported is refused in one sentence.** The desktop
+  wallet, the speed test
   (`--randomx-bench`), a pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
   and putting back a pool's record, and the tools of test builds each end
@@ -579,7 +595,6 @@ Number 104 was a fixed order in the Rust program from the start.
 Each of these is in a Go file that is otherwise ported, and is still to do.
 
 - The limit on how many large blocks are read at once.
-- Choosing which of a wallet's coins to combine or renew.
 
 ## The tests
 
@@ -2752,7 +2767,7 @@ Not done:
   see "Built on Nikola's word on 4 December 2026" below.
 - **Making a new key**, which needs dice of a kind that is safe for keys.
 - **The rest of the wallet** (`wallet.go`): its commands, and talking to
-  a node.
+  a node. Done on 5 December 2026: see "The text wallet".
 
 ### Recovery words and the saved key: how it was checked
 
@@ -3770,6 +3785,144 @@ check works no proof out ahead (`prepareProofs` is called from
   more than a few times the size of the file itself. The check is of a
   file its owner chose.
 
+### The text wallet: what was ported
+
+The whole of the text wallet (`--wallet`), on Nikola's word of 5 December
+2026: "Port the text wallet first. That is where coin choosing, sending,
+combining, renewing and giving are written, once." It is `wallet.go`,
+`giving.go`, `combine.go`, `renew.go`, `renew_record.go`, the two
+`secret_input` files, and what the wallet uses of `tx_rules.go` and
+`app.go`.
+
+Where it went:
+
+- **What needs no file and no connection is in `cvn-core`**: what may be
+  typed as a gift and what it comes to (`giving.rs`), which coins are
+  combined and which renewed (`choosing.rs`), what is made of the notes of
+  renewals (`renewals.rs`), and a date told to a person (`calendar.rs`).
+  A window wallet will use the same, so it is written once.
+- **The wallet itself is the crate `cvn-wallet`**: what it asks of nodes
+  (`nodes.rs`), what it does with a key (`actions.rs`), the file of its
+  notes (`record.rs`), the file of a saved key (`keys.rs`), and the menu
+  (`text.rs`). It opens no connection: it is handed the way to ask a
+  node, so every test hands it a table instead.
+- **The way to a node is in `cvn-net`** (`wallet_web.rs`, and
+  `web_proxy.rs` for a plain web proxy), and `start\wallet.rs` of
+  `cvn-node` puts the two together.
+- **Typing that is not shown** is `hide_typing` in `machine.rs` of
+  `cvn-miner`, beside the other things that touch the machine.
+
+The lock file gained the crate `cvn-wallet` and no crate from outside.
+
+Not done: the window wallet (the rest of `app.go`). It is to be a program
+of its own in a workspace of its own, built on `cvn-wallet`.
+
+### The text wallet: how it was checked
+
+- **The Go menu, played 351 times.** A Go tool
+  (`node\answer_key_wallet_menu_test.go`, built only when asked for) runs
+  the Go program's own menu on what a person types, with two stand-in
+  nodes, and writes down every byte printed, every question put to a
+  node in its order, every transfer handed in and every file left. One
+  test plays the same in the Rust wallet and compares 4,665 answers
+  (`crates\cvn-wallet\tests\menu_answers.rs`). It also holds that typing
+  is hidden at every question for a key, the words or a password, and at
+  no other. The numbers of scripts and of answers are fixed in the test,
+  so that a script passed over shows.
+- **About 3,100 answers on giving and on choosing coins** (`wallet.json`,
+  ten tests in `crates\cvn-core\tests\wallet_answers.rs`).
+- **What a web proxy is sent**, byte for byte, in 37 cases of 61 requests
+  (`wallet_proxy.json`, written by
+  `node\answer_key_wallet_proxy_test.go`), and eleven tests beside it of
+  what Go's client cannot be asked: a proxy that never answers, an answer
+  that trickles in past the time, a head without end, pieces that are not
+  well made (`crates\cvn-net\tests\wallet_proxy_answers.rs`). They ask a
+  stand-in on this machine over a real connection.
+- **What is typed in bytes that are no text**: four tests, with 28 texts
+  whose blank space Go takes off in ways worked out by running Go
+  (`crates\cvn-core\tests\typed_bytes.rs`), and eight scripts of the menu.
+- **29 of the Go program's tests of the wallet, translated**: 12 in
+  `cvn-core\tests\go_wallet`, 8 in `cvn-wallet\tests\go_wallet`, and 9 in
+  `cvn-node\tests\go_waiting`, where a wallet asks a node's own pages
+  over a real connection on this machine and its transfers go into that
+  node's waiting transfers. Seven are left out: five are the window
+  wallet's, and two call a private step that the menu's scripts go
+  through instead. A helper translated the nine on a chain; each was
+  shown to fail when one figure in it is changed, and one was read
+  against the Go test line for line.
+- **26 tests worked out by hand** (`crates\cvn-wallet\tests\by_hand.rs`)
+  for what the Go tool cannot show: the limits at their exact byte, the
+  three days and the thirty at their exact second, a terminal that hides,
+  and the real way to a node reading no more than it is asked for.
+- **The two programs side by side on the development network**, on 5
+  December 2026, reading only: with no node to ask, a balance of a real
+  address, and sending, combining and renewing as far as a key made for
+  the run that holds nothing. The screens were the same to the byte
+  (1,592, 1,878 and 4,639 bytes). No transfer was handed to a real node.
+- **124 faults put in on purpose, one at a time**, in the wallet's own
+  files, in what `cvn-core` gained for it, in the way to a node and in
+  the request to a proxy. 120 were caught at the first run. The other
+  four were in the way to a node through a proxy, and each is caught
+  now: Go's client was asked five cases more (a page said to be
+  elsewhere with the place left empty, a body sent after a status that
+  has none, twice, and an answer in pieces that breaks off after its
+  last piece, twice), and one test was worked out by hand, for a wallet
+  sent on a tenth time by the node on this machine after a proxy sent it
+  on nine times. The Rust code was right in all four; no test had held
+  it.
+- **The whole of it together**, on 6 December 2026: `cargo fmt` clean,
+  no word from the lints, 1,321 tests passed, none failed, 4 left for
+  when they are asked for, and the network's first block shown the same
+  by both programs, byte for byte.
+
+Found by the checking, and written under "Odd things" in `PARITY.md`:
+number 110 (the Go menu goes on without end when what is typed ends) and
+number 111 (the menu shows no address after a settings file with a
+setting that is no text was written over). Follow-up 10, on the order of
+coins of one amount, was settled with this part.
+
+### The text wallet: read by a reviewer
+
+One reviewer read the finished wallet against the Go files, and the web
+library's own code. It found nothing that loses coins or a key, or sends
+what was not agreed to. What it found, and what was done:
+
+- **Behind a web proxy the Rust wallet asked for a tunnel to each seed**,
+  where Go's client asks the proxy for the page. Behind a proxy that
+  gives tunnels to port 443 alone, the Rust wallet would have reached no
+  seed. Mended: the request is written by hand (`web_proxy.rs`) and held
+  to what Go's client sends.
+- **Typed bytes that are no text were all made one character**, so a key
+  saved by the Go wallet under such a password would not open in the Rust
+  wallet, and two such passwords were one. Mended: what is typed is kept
+  as bytes from the terminal to the lock.
+- **An address typed for a balance with a control character after a `#`**
+  was not asked for, where Go asks as far as the `#`. Mended.
+- **The day a renewal was sent is told in UTC**, in local time by Go.
+  Kept, and written in `PARITY.md` (follow-up 18).
+- **A height too large for a whole number** follows Go on Intel's
+  processors only. Written in `PARITY.md`.
+
+Of the tests it called weak:
+
+- **No test saw whether typing was hidden.** Mended, in a test of its own
+  and in every script.
+- **One comparison could never fail**, and the scripts were counted with
+  "at least". Mended: both numbers are exact.
+- **The real way to a node was tried only for how much it reads.** The
+  tests through a proxy now try the time limits, the nine times a wallet
+  is sent on, a transfer that is not handed in again elsewhere, and the
+  type and length a transfer is sent with.
+- **Two things it had meant to try and did not** are scripts now, and
+  both programs do the same: a list of coins that holds `null`, and a
+  file of notes that is empty.
+- **Left as they are, and written under "What the checks do not show"**:
+  the Go menu tool writes down no headers and no file modes; the replay
+  writes some of its starting notes with the Rust wallet's own writer
+  and reads what was left with the Rust wallet's own readers; and that
+  the two files are written for their owner alone is checked nowhere,
+  since the tests run on Windows.
+
 ### Built on Nikola's word on 4 December 2026
 
 Six things, each asked for by name: three the port lacked, and three
@@ -4151,6 +4304,20 @@ What was mended after this pass has itself been read by nobody else. On the fini
   matches. No key is known that reaches any of the three, so no hash tests
   them. Only numbers 25 and the divisor of nought stand on published
   hashes.
+- **Of the text wallet.** No transfer of the Rust wallet's was handed to
+  a real node: that a node takes one rests on the rules' own check of
+  each transfer the scripts build. No test types at a real terminal, so
+  that the terminal hides what is typed is read from the code; the tests
+  hold that the wallet asks for it. The Go menu tool writes down no
+  headers of a request and no mode of a file. The replay writes some of
+  its starting notes of renewals with the Rust wallet's own writer, and
+  reads the files left with the Rust wallet's own readers, comparing a
+  saved key by its fields and a settings file by its meaning. That the
+  file of a saved key and the file of notes are written for their owner
+  alone is checked nowhere, since the tests run on Windows. A SOCKS proxy
+  and a proxy reached over TLS are left to the web library, and no test
+  asks through one. And the wallet was read by one reviewer, before the
+  mends its reading led to; those mends were not read again by another.
 
 ## Odd things kept
 
@@ -4212,9 +4379,25 @@ In the order they are meant to be done.
    thread set to take the tiniest numbers for nought; and a divisor of
    nought, about one key in 17 million, stops the Go program dead.
 
-10. From review R1: when the wallet is ported, settle the order in which
-    a wallet lists coins of equal amount, which the two programs may
-    sort differently.
+10. Settled on 6 December 2026, with the text wallet, and kept as it is.
+    It was, from review R1: when the wallet is ported, settle the order
+    in which a wallet lists coins of equal amount, which the two programs
+    may sort differently. What was found: the order is the node's, not
+    the wallet's (`ListSpendableCoins` in `tx_rules.go`, `sort_spendable`
+    in `wallet.rs`), and a wallet takes a node's list as it comes. Both
+    programs put the larger coin first and, of two of one amount, the one
+    whose transfer's name comes first. Only two coins of one amount from
+    one transfer are left to the sort itself. Go's sort there
+    (`sort.Slice`) keeps the order they were read in for a list of up to
+    twelve coins and promises nothing for a longer one; the Rust sort
+    keeps it always. So in a list of more than twelve coins, two outputs
+    of one transfer that pay one address the same amount may stand the
+    other way round in the two programs. A wallet then names the two
+    coins in another order in a transfer that spends them, which gives
+    the transfer another name and changes nothing else: the same coins
+    are spent for the same sum. It is no rule of the chain. To make the
+    two the same, the Go program would have to name the output's number
+    as the last thing compared, which is a change to the Go program.
 
 12. Done on 4 December 2026, on his word "please build, go ahead":
     `rustls`, with the system's own list of authorities. It was: for

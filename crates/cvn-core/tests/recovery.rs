@@ -137,8 +137,8 @@ fn entry_name(entry: &Value, text: &str) -> String {
 /// password and the address it was sealed with.
 struct StandIn;
 
-fn mark(password: &str, address: &str) -> Vec<u8> {
-    let mut data = password.as_bytes().to_vec();
+fn mark(password: &[u8], address: &str) -> Vec<u8> {
+    let mut data = password.to_vec();
     data.push(0);
     data.extend_from_slice(address.as_bytes());
     sha256(&data)[..16].to_vec()
@@ -147,7 +147,7 @@ fn mark(password: &str, address: &str) -> Vec<u8> {
 impl KeyLock for StandIn {
     fn seal(
         &self,
-        password: &str,
+        password: &[u8],
         _salt: &[u8],
         _rounds: i64,
         _nonce: &[u8],
@@ -161,7 +161,7 @@ impl KeyLock for StandIn {
 
     fn open(
         &self,
-        password: &str,
+        password: &[u8],
         _salt: &[u8],
         _rounds: i64,
         _nonce: &[u8],
@@ -184,7 +184,7 @@ struct Recording {
 impl KeyLock for Recording {
     fn seal(
         &self,
-        _password: &str,
+        _password: &[u8],
         _salt: &[u8],
         _rounds: i64,
         _nonce: &[u8],
@@ -196,7 +196,7 @@ impl KeyLock for Recording {
 
     fn open(
         &self,
-        _password: &str,
+        _password: &[u8],
         _salt: &[u8],
         _rounds: i64,
         _nonce: &[u8],
@@ -790,21 +790,27 @@ mod by_hand {
     impl KeyLock for Minding {
         fn seal(
             &self,
-            password: &str,
+            password: &[u8],
             salt: &[u8],
             rounds: i64,
             nonce: &[u8],
             key: &[u8],
             address: &str,
         ) -> Option<Vec<u8>> {
-            let mut locked = mark(password, salt, rounds, nonce, address);
+            let mut locked = mark(
+                &String::from_utf8_lossy(password),
+                salt,
+                rounds,
+                nonce,
+                address,
+            );
             locked.extend_from_slice(key);
             Some(locked)
         }
 
         fn open(
             &self,
-            password: &str,
+            password: &[u8],
             salt: &[u8],
             rounds: i64,
             nonce: &[u8],
@@ -812,7 +818,16 @@ mod by_hand {
             address: &str,
         ) -> Option<Vec<u8>> {
             locked
-                .strip_prefix(mark(password, salt, rounds, nonce, address).as_slice())
+                .strip_prefix(
+                    mark(
+                        &String::from_utf8_lossy(password),
+                        salt,
+                        rounds,
+                        nonce,
+                        address,
+                    )
+                    .as_slice(),
+                )
                 .map(<[u8]>::to_vec)
         }
     }
@@ -867,11 +882,11 @@ mod by_hand {
     struct OpensTo(usize);
 
     impl KeyLock for OpensTo {
-        fn seal(&self, _: &str, _: &[u8], _: i64, _: &[u8], _: &[u8], _: &str) -> Option<Vec<u8>> {
+        fn seal(&self, _: &[u8], _: &[u8], _: i64, _: &[u8], _: &[u8], _: &str) -> Option<Vec<u8>> {
             None
         }
 
-        fn open(&self, _: &str, _: &[u8], _: i64, _: &[u8], _: &[u8], _: &str) -> Option<Vec<u8>> {
+        fn open(&self, _: &[u8], _: &[u8], _: i64, _: &[u8], _: &[u8], _: &str) -> Option<Vec<u8>> {
             Some(vec![7u8; self.0])
         }
     }
