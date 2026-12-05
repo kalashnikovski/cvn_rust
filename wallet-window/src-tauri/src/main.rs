@@ -13,6 +13,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod machine;
+mod not_opened;
 #[cfg(test)]
 mod wiring;
 
@@ -147,10 +148,14 @@ fn main() {
     };
     let folder = std::env::current_dir().unwrap_or_default();
     let (said, chosen) = machine::start(&args, &getenv, &folder);
-    for line in said {
+    for line in &said {
         println!("{line}");
     }
     let Some(chosen) = chosen else {
+        // A build for release has no terminal, and the lines above are read
+        // by nobody: the reason is told in a small window (number 113 in
+        // `PARITY.md`).
+        not_opened::tell(&said);
         std::process::exit(1);
     };
     let machine = Arc::new(Machine {
@@ -162,7 +167,9 @@ fn main() {
     });
     let opened = wired(tauri::Builder::default(), machine).run(tauri::generate_context!());
     if let Err(why) = opened {
-        eprintln!("The wallet window could not be opened: {why}");
+        let line = format!("The wallet window could not be opened: {why}");
+        eprintln!("{line}");
+        not_opened::tell(&[line]);
         std::process::exit(1);
     }
 }

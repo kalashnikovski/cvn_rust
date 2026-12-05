@@ -208,6 +208,36 @@ pub fn write_before(folder: &Path, script: &Value) {
 
 pub const COULD_NOT_REACH: &str = "could not reach the node: ";
 
+/// Number 111 in `PARITY.md`, mended. Where the settings file a script
+/// starts with holds a setting that is no text beside an address, the Go
+/// window reads none of the file and tells no address; the Rust window
+/// reads the address as the node reads it. This gives Go's answer about
+/// the newest block as the Rust window is expected to give it, and whether
+/// it was changed. (The menu's replay has its own lines to change, and no
+/// use for this.)
+#[allow(dead_code)]
+pub fn with_the_files_address(script: &Value, go_answer: &str) -> (String, bool) {
+    const NO_ADDRESS: &str = r#""miner_address":""}"#;
+    let address = text_of(&script["miner_config_before"])
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|settings| {
+            settings.as_object().is_some_and(|all| {
+                all.values()
+                    .any(|value| !value.is_string() && !value.is_null())
+            })
+        })
+        .and_then(|settings| {
+            settings["miner_address"]
+                .as_str()
+                .map(|address| address.trim().to_string())
+        })
+        .filter(|address| !address.is_empty());
+    match (address, go_answer.strip_suffix(NO_ADDRESS)) {
+        (Some(address), Some(start)) => (format!(r#"{start}"miner_address":"{address}"}}"#), true),
+        _ => (go_answer.to_string(), false),
+    }
+}
+
 /// What a window's wallet says after the reason a transfer was not sent.
 pub const SENDING_FROM_ADDRESS: &str = " (sending from ";
 

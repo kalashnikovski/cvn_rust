@@ -39,7 +39,10 @@ use crate::wired;
 #[allow(dead_code)]
 #[path = "../../../crates/cvn-wallet/tests/stand_ins/mod.rs"]
 mod stand_ins;
-use stand_ins::{NOW, StandIns, first_difference, text_of, without_library_words, write_before};
+use stand_ins::{
+    NOW, StandIns, first_difference, text_of, with_the_files_address, without_library_words,
+    write_before,
+};
 
 /// The seven calls: the Go program's name for each, the command in
 /// `main.rs`, and the names of its arguments in the Go program's order, as
@@ -509,12 +512,14 @@ fn strings_of(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What one script found: the differences, the number of calls made and
-/// the number of answers passed over for the time zone.
-fn play(script: &'static Value) -> (Vec<String>, usize, usize) {
+/// What one script found: the differences, the number of calls made, the
+/// number of answers compared without their day, and the number that tell
+/// an address where Go's tells none (number 111).
+fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
     let mut passed_over = 0;
+    let mut read_as_the_node = 0;
     let mut differ =
         |what: String, why: String| differences.push(format!("[{name}] {what}: {why}"));
 
@@ -611,7 +616,12 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize) {
             (response.deserialize::<String>().expect("a text"), None)
         };
 
-        let go_answer = call["answer"].as_str().unwrap();
+        let (go_answer, as_the_node_reads) =
+            with_the_files_address(script, call["answer"].as_str().unwrap());
+        let go_answer = go_answer.as_str();
+        if as_the_node_reads {
+            read_as_the_node += 1;
+        }
         let folder_text = folder.path().display().to_string();
         let mut want = as_compared(go_answer, None);
         let mut found = as_compared(&answer, Some(&folder_text));
@@ -685,7 +695,7 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize) {
             format!("Go {:?}, Rust {renewals:?}", script["renewals_after"]),
         );
     }
-    (differences, calls.len(), passed_over)
+    (differences, calls.len(), passed_over, read_as_the_node)
 }
 
 /// In how many answers of scripts with another time zone than UTC the day
@@ -714,12 +724,13 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
     assert_eq!(scripts.len(), 232, "how many scripts the file holds");
 
     let mut differences = Vec::new();
-    let (mut calls, mut passed_over) = (0, 0);
+    let (mut calls, mut passed_over, mut read_as_the_node) = (0, 0, 0);
     for script in scripts {
-        let (found, made, over) = play(script);
+        let (found, made, over, as_the_node) = play(script);
         differences.extend(found);
         calls += made;
         passed_over += over;
+        read_as_the_node += as_the_node;
     }
     println!(
         "window wiring: {} scripts, {calls} calls made through the commands, {passed_over} compared without their day, {} differ",
@@ -733,6 +744,9 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
         differences.join("\n")
     );
     assert_eq!(calls, 426, "how many calls the file holds");
+    // One answer tells the address of a settings file that holds a setting
+    // that is no text, where Go's tells none (number 111, mended).
+    assert_eq!(read_as_the_node, 1, "number 111");
     assert_eq!(
         passed_over, PASSED_OVER,
         "in how many answers the day was passed over"

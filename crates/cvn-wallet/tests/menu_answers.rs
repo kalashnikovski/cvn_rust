@@ -25,9 +25,13 @@
 //!   (The wallet closing at the end of typing is in `by_hand.rs`.)
 //! - Rewriting `miner_config.json`: Rust keeps the settings that are not
 //!   texts, Go drops them (number 97 in `PARITY.md`). The answer file lists
-//!   them in `non_text_settings` of each script. The menu reads the file
-//!   as a list of texts, so after Rust has kept such a setting the menu
-//!   shows no address, where Go (which dropped it) shows the new one.
+//!   them in `non_text_settings` of each script.
+//! - A settings file that holds a setting that is no text: Go's menu reads
+//!   none of it and shows no address, Rust's reads the address as the node
+//!   reads it (number 111, mended). Three scripts start with such a file,
+//!   and the menu each shows before the file is written again is expected
+//!   with the file's address; one of them makes a new wallet and is asked
+//!   whether to replace that address. The number of such lines is fixed.
 //! - A typed address with a letter outside ASCII, a quote or an angle
 //!   bracket in it, asked after as the coins of that address: Go sends the
 //!   bytes as they are, Rust sends them as escapes (`address_as_asked` in
@@ -44,6 +48,7 @@ use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cvn_core::giving::GiftError;
 use cvn_core::hash::decode_hex;
@@ -257,6 +262,17 @@ struct Expected {
     output: String,
 }
 
+/// What the menu says of a machine whose settings file gives no address.
+const NO_ADDRESS: &str = " This machine has no address yet (no miner_config.json here).\n";
+
+/// What the menu asks after a new wallet is made on a machine with no address.
+const USE_THIS: &str = "Use this address for mining on this machine? (y/n): ";
+
+/// How many times a script's menu is expected to show an address where the
+/// Go menu shows none, or to ask about replacing one (number 111). It is
+/// counted so that it cannot grow unseen.
+static READ_AS_THE_NODE_READS: AtomicUsize = AtomicUsize::new(0);
+
 fn expected_for(script: &Value) -> Expected {
     let typed: Vec<String> = script["typed"]
         .as_array()
@@ -265,21 +281,36 @@ fn expected_for(script: &Value) -> Expected {
         .map(|line| line.as_str().unwrap().to_string())
         .collect();
     let mut output = script["output"].as_str().unwrap().to_string();
-    let wrote_settings = script["miner_config_before"] != script["miner_config_after"];
-    if wrote_settings && !script["non_text_settings"].as_object().unwrap().is_empty() {
-        // Rust kept settings that are not texts, so the menu cannot read the
-        // address the file now holds (number 97).
-        let saved = output.find(SAVED).expect("the settings were written") + SAVED.len();
-        let (before, after) = output.split_at(saved);
+    if !script["non_text_settings"].as_object().unwrap().is_empty() {
+        // The file the script starts with holds a setting that is no text.
+        // Go's menu then reads none of the file and says the machine has no
+        // address; Rust reads the address as the node reads it (number 111
+        // in `PARITY.md`, mended). That holds until the file is written
+        // again: Go writes it from the texts alone, and from then on both
+        // menus show the address just saved.
+        let before: Value = serde_json::from_str(text_of(&script["miner_config_before"]).unwrap())
+            .expect("the settings file of such a script is JSON");
+        let address = before["miner_address"].as_str().expect("an address").trim();
+        let until = output.find(SAVED).unwrap_or(output.len());
+        let (while_it_stands, after) = output.split_at(until);
         let mut changed = String::new();
-        for line in after.split_inclusive('\n') {
-            if line.starts_with(" This machine's address: ") {
-                changed.push_str(" This machine has no address yet (no miner_config.json here).\n");
+        for line in while_it_stands.split_inclusive('\n') {
+            if line == NO_ADDRESS {
+                changed.push_str(&format!(" This machine's address: {address}\n"));
+                READ_AS_THE_NODE_READS.fetch_add(1, Ordering::Relaxed);
             } else {
                 changed.push_str(line);
             }
         }
-        output = format!("{before}{changed}");
+        // And where a new wallet is made, the Go menu asks whether to use
+        // its address, as on a machine that has none; the Rust menu asks
+        // whether to replace the one the file holds.
+        READ_AS_THE_NODE_READS.fetch_add(changed.matches(USE_THIS).count(), Ordering::Relaxed);
+        let changed = changed.replace(
+            USE_THIS,
+            &format!("Replace this machine's mining address ({address}) with the new one? (y/n): "),
+        );
+        output = format!("{changed}{after}");
     }
     let Some(point) = script.get("point_alone").filter(|point| !point.is_null()) else {
         return Expected { typed, output };
@@ -580,4 +611,12 @@ fn every_script_of_the_menu_goes_as_it_went_in_go() {
         differences.join("\n")
     );
     assert_eq!(compared, 4665, "how many answers were compared");
+    // Three scripts start with a settings file that holds a setting that is
+    // no text, and each shows its menu once before the file is written. One
+    // of them makes a new wallet, and is asked about replacing the address.
+    assert_eq!(
+        READ_AS_THE_NODE_READS.load(Ordering::Relaxed),
+        4,
+        "how many lines know of an address where Go's know of none (number 111)"
+    );
 }

@@ -1344,7 +1344,7 @@ Not the same, and why:
   menu.
 
 - **The end of what is typed** (number 110 under "Odd things"): the Rust
-  wallet closes.
+  wallet closes, and stays so on Nikola's word of 6 December 2026.
 - **A point alone as an amount** (number 9): the Rust wallet says it is no
   number.
 - **An address typed with a letter outside ASCII, a `"`, a `<` or a `>`**,
@@ -1370,12 +1370,15 @@ Not the same, and why:
   gone through. The Go wallet tells it by the machine's own time, the
   Rust wallet in UTC, as it tells every time of day (follow-up 18 in
   `PORTING.md`). The count of days is the same in both.
-- **After a new address is saved over a settings file that holds a setting
-  that is not a text** (number 97, mended, and number 111, kept). The Go
-  program has dropped that setting, and its menu shows the new address.
-  The Rust program has kept it, and its menu, which reads the file as the
-  Go menu does, goes on saying the machine has no address until the miner
-  runs.
+- **A settings file that holds a setting that is not a text** (numbers 97
+  and 111, both mended). The Go wallet reads none of such a file: its
+  menu says the machine has no address, and the address of a new wallet
+  is offered as on a machine that has none. The Rust wallet reads the
+  address as the node reads it, shows it, and asks whether to replace
+  it. Once a new address is saved both show the new one; the Go program
+  has dropped the setting that is no text by then, and the Rust program
+  has kept it. Three scripts of the menu start with such a file, and
+  four of their lines are expected the Rust way.
 
 ## What the wallet in a window says and does must match
 
@@ -1450,9 +1453,16 @@ Not the same, and why:
 - **A point alone as a fee** (number 9, mended): the Rust window answers
   that the fee must be a number. The Go window sends with no fee. No
   script types one.
-- **When the window cannot be opened**, the Go program's sentence begins
-  with the date and the time, and the Rust program's does not. In a
-  build for release neither is seen (number 113).
+- **The address told with the newest block, where the settings file
+  holds a setting that is not a text** (number 111, mended). The Go
+  window tells no address, the Rust window the one in the file, as the
+  node reads it. One call of one script meets it.
+- **When the wallet does not open** (number 113, mended): the Rust
+  program shows the lines it said in a small window of the system's own,
+  on Windows, and ends when that is closed. The Go program shows
+  nothing. Where it is the window itself that cannot be opened, the Go
+  program's sentence begins with the date and the time, and the Rust
+  program's does not.
 - **A fault inside the program while a call is answered.** The Rust
   window goes on, and the screen is told that the call failed, with the
   library's words for it. What the Go window does was not compared. No
@@ -2359,10 +2369,10 @@ number and holds the new answer beside the old.
 | 107 | mended | A pool's address that looks like an IPv4 number and is none is refused. |
 | 108 | mended | The processors mined with are the fewer of those allowed and those Rust counts. |
 | 109 | mended | The interval is as many hours as was asked, however many. Found on 5 December 2026, after Nikola's word, by the reviewer of the backups, and done in the same way as the others; it is his to say if the Go program's count is wanted instead. |
-| 110 | mended | The Rust wallet closes when what is typed comes to an end. Found on 5 December 2026 when the text wallet was ported, and done without his word, since a menu without end cannot be tried by a test; it is Nikola's to say if the Go program's way is wanted instead. |
-| 111 | kept: for Nikola to decide | The Rust menu reads the file as the Go menu does. Because number 97 is mended, a Rust wallet that has just saved a new address over such a file shows no address, where the Go wallet (having dropped the setting) shows the new one. The mend would be to read the address as the node reads it. |
+| 110 | mended | The Rust wallet closes when what is typed comes to an end. Found on 5 December 2026 when the text wallet was ported, and done then without his word, since a menu without end cannot be tried by a test. On 6 December 2026 Nikola said to mend it, and it stays. |
+| 111 | mended | The Rust wallet, in its menu and in its window, reads this machine's address as the node reads it: a setting that is no text is passed over, and the address beside it stands. Mended on Nikola's word of 6 December 2026. |
 | 112 | kept: harmless or never reached | The Rust window goes by the words too, and says the same in both cases (one script of `wallet_window.json`). No node refuses in those words. |
-| 113 | kept: for Nikola to decide | The Rust window says its lines where the Go window says them, and a release build shows them to nobody. The mend would be a small window that tells the reason when the wallet cannot open. |
+| 113 | mended | When the wallet cannot open, the Rust program shows the lines it said in a small window of the system's own, on Windows, the one system the wallet in a window is published for. That window needs no web view, so it is shown too when the wallet's own window could not be opened. The line that names the network of a wallet that did open is still read by nobody in a build for release. Mended on Nikola's word of 6 December 2026. |
 | 114 | kept: harmless or never reached | The screen is the Go program's file. Seventeen digits is a hundred million CVN written to the last of its eight decimal places. |
 
 Number 84 is mended in its first part only, and the capital hex and the
@@ -2391,6 +2401,10 @@ built: a fault put into the Rust window on purpose went unseen, and the
 script written to catch it showed what the Go window does. Numbers 113
 and 114 were found the same day by a reviewer's reading of the two
 programs.
+
+Numbers 110, 111 and 113 were put to Nikola on 6 December 2026, and he
+said to mend them. Number 110 stays as it was done, and 111 and 113 were
+mended that day.
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a

@@ -19,7 +19,8 @@ use cvn_core::choosing::{
 };
 use cvn_core::economics::TX_MAX_INPUTS;
 use cvn_core::giving::{GiftError, gift_from_what_was_typed};
-use cvn_core::json::{number_as_g, read_text_map};
+use cvn_core::go_json;
+use cvn_core::json::number_as_g;
 use cvn_core::recovery::{
     SAVED_KEY_FILE, SAVED_KEY_MIN_PASSWORD, key_from_recovery_words, private_key_bytes,
     public_key_as_go, recovery_words_lines, trimmed_as_go,
@@ -164,10 +165,20 @@ pub fn machine_address_from(
     let Ok(raw) = std::fs::read(settings_file) else {
         return String::new();
     };
-    let Ok(settings) = read_text_map(&raw) else {
+    // Go: the file is read as a list of texts, so one setting in it that
+    // is no text (a number, `true`, the list of nodes) and none of it is
+    // read: the wallet says the machine has no address, though the node
+    // started in the same folder mines to the address in that very file.
+    // Here the address is read as the node reads it: a setting that is no
+    // text is passed over, and the others stand (number 111 in
+    // `PARITY.md`, mended on Nikola's word of 6 December 2026).
+    let Ok(settings) = go_json::read_map(&raw) else {
         return String::new();
     };
-    let address = settings.get("miner_address").map_or("", |text| text.trim());
+    let address = match settings.get("miner_address") {
+        Some(go_json::Value::Text(text)) => text.trim(),
+        _ => "",
+    };
     if address.contains("UNCONFIGURED") {
         return String::new();
     }

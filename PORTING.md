@@ -3886,7 +3886,8 @@ a window" below.
 Found by the checking, and written under "Odd things" in `PARITY.md`:
 number 110 (the Go menu goes on without end when what is typed ends) and
 number 111 (the menu shows no address after a settings file with a
-setting that is no text was written over). Follow-up 10, on the order of
+setting that is no text was written over; mended on 6 December 2026,
+see "The wallet: odd things settled on 6 December 2026"). Follow-up 10, on the order of
 coins of one amount, was settled with this part.
 
 ### The text wallet: read by a reviewer
@@ -3986,7 +3987,9 @@ window's scripts showed it.
 
 Not done: an installer (`bundle` is switched off in `tauri.conf.json`),
 a build for Linux or macOS, and the change-over from the Go program's
-window, which is Nikola's to time (follow-up 28). It does not make the
+window. Nikola's word of 6 December 2026 is that the installer is made
+at the end, when everything is ported and the Rust program is ready to
+take over (follow-up 28). It does not make the
 wallet a light client: the window asks a node for everything it shows,
 as the Go window does.
 
@@ -4111,6 +4114,61 @@ checks and every sentence. What it found, and what was done:
 - **Left as they are, and written under "What the checks do not show"**:
   the program's own start (`main`) is run by no test, and a build for
   trying has the web view's tools.
+
+### The wallet: odd things settled on 6 December 2026
+
+Nikola was asked about numbers 110, 111 and 113 of `PARITY.md`, and said
+to mend them.
+
+- **Number 110** was mended when the text wallet was ported: the wallet
+  closes when what is typed comes to an end. It stays.
+- **Number 111.** The wallet reads this machine's address as the node
+  reads it (`machine_address_from` in `text.rs`, which the menu and the
+  window both call): a setting that is no text is passed over, and the
+  address beside it stands. The Go program's answers are not changed.
+  The replays say where the Rust wallet is expected to differ, and count
+  it so that it cannot grow unseen: four lines in three scripts of the
+  menu, and one answer of the window, in the replay of `window.rs` and
+  again through the real commands.
+- **Number 113.** When the wallet cannot open it shows the lines it said
+  in a small window of the system's own (`not_opened.rs` in the window
+  program, by the call `MessageBoxW` of Windows), and ends with 1 when
+  that is closed. It is shown where the start is refused (a network
+  that is none, two networks named, seeds that cannot be read, a
+  settings file with a mistake in it) and where the wallet's own window
+  cannot be opened. The crate that makes the call, `windows-sys` 0.61.2,
+  was in the window's lock file already, under Tauri: the file holds
+  its 480 crates still, and one line more that names it. The node's
+  lock file is untouched. On another system than Windows nothing is
+  shown, as before.
+
+How number 113 was checked: the build for release was started twice
+where it must refuse, with a network that is none and with a settings
+file cut off in its first line. Both times a small window with the
+wallet's name came up, its text was read back from the system and held
+every line the program says, and the program ended with 1 when the
+window was closed. Five faults were put into the new code one at a time
+(the lines left out, a nought kept inside the text, no nought at its
+end, and each of the two places in `main` ending without telling why),
+and each was caught. `main` is still run by no test; one test reads it,
+and holds that wherever it ends the program the line before tells why.
+
+Not tried: a machine on which the wallet's own window cannot be opened
+(one without the web view). The small window asks nothing of the web
+view, so it should show there; nobody has seen it.
+
+The worktree `E:\cvn_rust_rules` and its branch `rule-mends` were
+removed the same day, on Nikola's word. The branch was wholly inside
+`first-parts`, and the folder held earlier drafts of what `first-parts`
+holds in full.
+
+The whole of it together after these mends, on 6 December 2026:
+`cargo fmt` clean, no word from the lints, 1,327 tests passed, none
+failed, 4 left for when they are asked for, and the network's first
+block shown the same by both programs, byte for byte. In the window
+program, which is built and tried apart: `cargo fmt` clean, no word from
+the lints, 21 tests passed, none failed, and a build for release made
+with its lock file held.
 
 ### Built on Nikola's word on 4 December 2026
 
@@ -4748,9 +4806,13 @@ In the order they are meant to be done.
     be looked for the next time it fails: whether the stand-in was slow to
     take the call, or the two seconds ran out while 49 tests ran at once.
 
-28. For Nikola to decide, of the wallet in a window: when `cvn_wallet`
-    takes the place of the Go program's window in a release, and whether
-    it is given an installer (Tauri makes one; it is switched off). And,
+28. Of the wallet in a window. Nikola's word of 6 December 2026: the
+    installer (Tauri makes one; it is switched off) is made at the end,
+    when everything is ported and the Rust program is ready to take the
+    Go program's place, perhaps after one more reading from outside, and
+    before the seeds, Melbourne and the testers are changed over. Until
+    then `cvn_wallet` does not take the place of the Go program's window
+    in a release. Still for him to decide,
     with follow-up 18: the window's own crates already hold two that say
     how far the machine's time is from UTC (`chrono` and `time`), so the
     window could tell the day a renewal was sent by the machine's time,

@@ -35,6 +35,12 @@
 //!   renewal is not affected". One call meets it, in "renew: the note
 //!   cannot be written, the record is a folder".
 //!
+//! - The address of a settings file that holds a setting that is no text:
+//!   Go reads none of such a file and tells no address, Rust reads the
+//!   address as the node reads it (number 111 in `PARITY.md`, mended). One
+//!   call meets it, in "telemetry: the file holds a setting that is not a
+//!   text", and there the file's address is the one expected.
+//!
 //! The folder of a script has another name every time. Where an answer
 //! names it, the Go tool wrote FOLDER, and so does this replay.
 //!
@@ -58,7 +64,7 @@ use serde_json::Value;
 mod stand_ins;
 use stand_ins::{
     NOW, StandIns, file_texts, first_difference, renewals_as_ages, request_value, text_of,
-    without_library_words, write_before,
+    with_the_files_address, without_library_words, write_before,
 };
 
 fn answers() -> Value {
@@ -151,12 +157,13 @@ fn strings_of(value: &Value) -> Vec<String> {
 /// The last two counts are of the answers in which the words of a signing
 /// library were passed over, and those in which the words of the system
 /// about a file that would not move were.
-fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 2]) {
+fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
     let mut compared = 0;
     let mut could_not_sign = 0;
     let mut no_note = 0;
+    let mut read_as_the_node = 0;
     let mut differ = |what: &str, why: String| differences.push(format!("[{name}] {what}: {why}"));
 
     let folder = tempfile::tempdir().unwrap();
@@ -224,11 +231,13 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 2]) {
 
         compared += 1;
         let answer = answer.replace(&folder.path().display().to_string(), "FOLDER");
-        let (want, go_could_not_sign) = without_words_between(
-            call["answer"].as_str().unwrap(),
-            COULD_NOT_SIGN,
-            SENDING_FROM,
-        );
+        let (go_answer, as_the_node_reads) =
+            with_the_files_address(script, call["answer"].as_str().unwrap());
+        if as_the_node_reads {
+            read_as_the_node += 1;
+        }
+        let (want, go_could_not_sign) =
+            without_words_between(&go_answer, COULD_NOT_SIGN, SENDING_FROM);
         let (found, rust_could_not_sign) =
             without_words_between(&answer, COULD_NOT_SIGN, SENDING_FROM);
         if go_could_not_sign && rust_could_not_sign {
@@ -370,7 +379,7 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 2]) {
         differences,
         compared,
         calls.len(),
-        [could_not_sign, no_note],
+        [could_not_sign, no_note, read_as_the_node],
     )
 }
 
@@ -381,7 +390,7 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
     let scripts = answers["scripts"].as_array().unwrap();
     assert_eq!(scripts.len(), 232, "how many scripts the file holds");
     let mut differences = Vec::new();
-    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0]);
+    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0, 0]);
     for script in scripts {
         let (found, count, made, words) = compare(script);
         differences.extend(found);
@@ -389,6 +398,7 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
         calls += made;
         passed_over[0] += words[0];
         passed_over[1] += words[1];
+        passed_over[2] += words[2];
     }
     println!(
         "window answers: {} scripts played, {calls} calls made, {compared} answers compared, {} differ",
@@ -405,5 +415,7 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
     assert_eq!(compared, 2529, "how many answers were compared");
     // The words of the signing library are passed over once, and no more.
     // And the words of the system about a file that would not move, once.
-    assert_eq!(passed_over, [1, 1]);
+    // And one answer tells the address of a settings file that holds a
+    // setting that is no text, where Go's tells none (number 111, mended).
+    assert_eq!(passed_over, [1, 1, 1]);
 }
