@@ -659,6 +659,12 @@ impl Ready {
     }
 }
 
+/// How long a test waits for something a worker is sure to do. The wait
+/// ends as soon as it is done, so the length costs nothing where it is;
+/// four seconds were too few on a GitHub runner of four threads with the
+/// other tests running beside it.
+const LONG_ENOUGH: Duration = Duration::from_secs(60);
+
 /// Runs workers with these numbers on the node until `done` says so or the
 /// time is out, ends them, and gives what they said.
 fn work_until(
@@ -706,14 +712,9 @@ fn a_worker_mines_blocks_that_the_node_stores_and_says_so_in_order() {
     let ready = ready();
     let keeper = ready.keeper();
     let switches = MinerSwitches::default();
-    let said = work_until(
-        keeper,
-        &switches,
-        &ready.address,
-        &[0],
-        Duration::from_secs(4),
-        || keeper.height() >= ready.start.height + 3,
-    );
+    let said = work_until(keeper, &switches, &ready.address, &[0], LONG_ENOUGH, || {
+        keeper.height() >= ready.start.height + 3
+    });
     let blocks = blocks_above(keeper, ready.start.height);
     assert!(blocks.len() >= 3, "the chain grew by {}", blocks.len());
     let network = keeper.network();
@@ -785,14 +786,9 @@ fn the_hash_counter_grows_while_a_worker_mines() {
     let keeper = ready.keeper();
     let switches = MinerSwitches::default();
     assert_eq!(switches.hashes.load(Ordering::SeqCst), 0);
-    let first = work_until(
-        keeper,
-        &switches,
-        &ready.address,
-        &[0],
-        Duration::from_secs(4),
-        || keeper.height() > ready.start.height,
-    );
+    let first = work_until(keeper, &switches, &ready.address, &[0], LONG_ENOUGH, || {
+        keeper.height() > ready.start.height
+    });
     let after_one = switches.hashes.load(Ordering::SeqCst);
     let blocks = blocks_above(keeper, ready.start.height);
     assert!(!blocks.is_empty() && !first.is_empty());
@@ -804,14 +800,9 @@ fn the_hash_counter_grows_while_a_worker_mines() {
     );
     // Run on: more blocks, more hashes.
     let height = keeper.height();
-    work_until(
-        keeper,
-        &switches,
-        &ready.address,
-        &[0],
-        Duration::from_secs(4),
-        || keeper.height() > height,
-    );
+    work_until(keeper, &switches, &ready.address, &[0], LONG_ENOUGH, || {
+        keeper.height() > height
+    });
     let after_more = switches.hashes.load(Ordering::SeqCst);
     assert!(after_more > after_one, "{after_more} after {after_one}");
 }
@@ -839,14 +830,9 @@ fn stands_by_while(name: &str, set: fn(&MinerSwitches, bool)) {
     assert_eq!(switches.hashes.load(Ordering::SeqCst), 0, "{name}");
     // Cleared: it mines again.
     set(&switches, false);
-    let said = work_until(
-        keeper,
-        &switches,
-        &ready.address,
-        &[0],
-        Duration::from_secs(4),
-        || keeper.height() > ready.start.height,
-    );
+    let said = work_until(keeper, &switches, &ready.address, &[0], LONG_ENOUGH, || {
+        keeper.height() > ready.start.height
+    });
     assert!(keeper.height() > ready.start.height, "{name}: {said:?}");
     assert!(switches.hashes.load(Ordering::SeqCst) > 0, "{name}");
 }
@@ -952,7 +938,7 @@ fn a_worker_stands_by_while_a_pass_is_changing_the_chain() {
         assert_eq!(after.0, 0, "no hash was counted while the chain changed");
         assert_eq!(before.1, after.1, "the chain was not mined on");
         // The pass is over; the hold is cleared, so the worker mines.
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let deadline = Instant::now() + LONG_ENOUGH;
         while switches.hashes.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -979,7 +965,7 @@ fn two_workers_on_one_node_make_a_single_line_of_blocks() {
         &switches,
         &ready.address,
         &[0, 1],
-        Duration::from_secs(3),
+        LONG_ENOUGH,
         || keeper.height() >= ready.start.height + 3,
     );
     let height = keeper.height();
@@ -1032,7 +1018,7 @@ fn the_name_of_a_reward_comes_from_the_nonce_the_worker_began_at() {
             &switches,
             &ready.address,
             &[worker_id],
-            Duration::from_secs(4),
+            LONG_ENOUGH,
             || keeper.height() > height,
         );
         assert!(keeper.height() > height, "worker {worker_id}: {said:?}");
@@ -1156,14 +1142,9 @@ fn a_worker_waits_for_a_clock_that_is_behind_the_newest_block() {
     // past the limit, so the worker goes on.
     ready.mined.node.clock.set_unix(ready.start.timestamp - 109);
     let height = keeper.height();
-    work_until(
-        keeper,
-        &switches,
-        &ready.address,
-        &[0],
-        Duration::from_secs(4),
-        || keeper.height() > height,
-    );
+    work_until(keeper, &switches, &ready.address, &[0], LONG_ENOUGH, || {
+        keeper.height() > height
+    });
     assert!(
         keeper.height() > height,
         "the worker went on at 110 seconds"
