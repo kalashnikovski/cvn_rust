@@ -27,6 +27,7 @@ pub mod recovery;
 pub mod recovery_wordlist;
 pub mod renewals;
 pub mod signature;
+pub mod transactions_root;
 pub mod transfer;
 pub mod wallet;
 pub mod wire;

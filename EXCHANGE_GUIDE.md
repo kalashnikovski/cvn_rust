@@ -1,0 +1,132 @@
+# Adding Covenant Standard (CVN) to an exchange: the Rust node
+
+This guide is for the engineers of an exchange, or of any service that takes CVN in and pays it out for other people, and who want to know what the Rust node answers.
+
+> **This program is not released, and no exchange should rely on it yet.** The program people run is the Go one. Its guide is [EXCHANGE_GUIDE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/EXCHANGE_GUIDE.md), and it is the one to follow. This guide says which of the Go guide's calls the Rust node answers, how it answers them, and what is different. It describes the code as it stands. Coins on a test network have no value: do not list or sell them.
+
+The Rust node is built to give the same answers as the Go node. The rules of the chain (addresses, amounts, the identifier and signature of a transfer, fees, the seven-year rule) are the Go program's, and a test holds each of them to answers the Go program gave ([PARITY.md](PARITY.md) says what must match). So the **Go guide's sections 3 (addresses), 6.1 to 6.4 (the coins, the transfer, its identifier and signature), 7 (the seven-year rule) and 8 (amounts)** apply here word for word, and are not copied here. The Go repository also holds `exchange_example.py`, a working example of building and signing a transfer: https://github.com/kalashnikovski/cvn_node/blob/main/exchange_example.py. It is not copied into this repository.
+
+---
+
+## 1. Running the node
+
+How to build it is in [Installation_Guide.md](Installation_Guide.md). To run a node that does not mine and is not announced to other nodes (`PROGRAM` is the full path of `cvn_miner`):
+
+```
+PROGRAM --network cvn_testnet --no-mining --private
+```
+
+A private node takes its chain from the network's seeds and from any node you name with `--connect HOST`. Use `--network devnet` and the lines of "Joining the development network" in the Installation guide for the development network.
+
+| | CVN Testnet | Development network |
+|---|---|---|
+| Name, as the program and every signature use it | `cvn_testnet` | `devnet` |
+| Node to node | port 18080 | port 28080 |
+| HTTP: blocks, coins, handing in transfers | port 18081 | port 28081 |
+| HTTP: the status page | port 18082 | port 28082 |
+
+**Keep the HTTP ports to yourself.** They need no password, because everything they give out is public and a node signs nothing. But some answers are costly to make. The Rust node opens these ports on **every address of the machine**, and has no option to open them on one address only, so close them in the machine's firewall to everything but your own machines.
+
+Not in the Rust program: `deploy/install_seed.sh` and `deploy/update_seed.sh`, which set a node up as a service on a server in the Go repository. Nothing here sets up a service for you. `--show-genesis` is there: `PROGRAM --network NAME --show-genesis` prints the Bitcoin block the network started from and the identifier of its first block, to compare with `GET /blockhash?height=0`.
+
+**Is your node in step?** As in the Go guide's section 2: ask `GET /tip` on your node and on two nodes you do not run, compare the heights, then ask each `GET /blockhash?height=H` for a height a few blocks below the lowest, and stop crediting deposits if the identifiers differ. A node that has been left on a dead branch says so in a line that starts `[REORG LIMIT]` and keeps its chain: stop it, delete its chain file and start it again.
+
+---
+
+## 2. What the node answers
+
+All of these are `GET` unless said, on the HTTP port above. Answers are JSON, one object on a line. Names and amounts are as in the Go guide: an amount is a whole number of units, and 1 CVN is 100,000,000 units.
+
+| Page | What it answers |
+|---|---|
+| `/tip` | `{"block_hash", "current_height", "timestamp", "total_work"}`: the newest block, in short |
+| `/block` | The newest block in full: its identifier, height, date and transactions, with `total_work`, `vault_units`, `held_units`, and `races`, `races_blocks` and `races_since`, which count heights at which this node saw two blocks compete since it started |
+| `/blockhash?height=H` | `{"hash", "height"}` for the block at height H. 400 if H is not a whole number from nought up. 404 if the node has no block there |
+| `/blocks/batch?start=N` | A list of whole blocks from height N on: at most 512, fewer when they add up to about 4 MiB. `null` when there are none. 400 if N is not a whole number from nought up |
+| `/utxos?address=A` | The unspent coins of one address, largest first: `tx_id`, `output_index`, `amount`, `sweep_at`, and `held_units` where there is one. A coin that a waiting transfer already spends is left out |
+| `/audit?address=A` | `{"account_status", "address", "balance", "balance_units", "exists"}`. Use `balance_units`: `balance` is a floating-point figure for display. 400 if no address is given |
+| `POST /transaction` | Hands in a signed transfer (section 4) |
+| `/addresses` | Every address with a balance. It reads every coin, at most once every few seconds |
+| `/peers` | The network's seeds, and nothing else |
+| `/` | A block explorer page, if the file `explorer.html` is in the folder the node was started in or beside the program. It is not in this repository. Without it the page is one line that gives the height |
+| `/pool`, `/pool.json` | They say this node is not a pool |
+| `/status` on the status port | `{"height", "miner_address", "races", "races_blocks", "races_since", "status": "ONLINE", "tip_hash"}`. `miner_address` is filled in only for a request from the node's own machine |
+
+Any other path is answered `404 page not found`. Any page that only reads, asked with a method other than `GET` or `HEAD`, is answered 405 with an `Allow` header. (The Go node answers `POST /tip` like `GET /tip`; the Rust node does not. Every program the project knows of asks with `GET`.)
+
+**Limits you will meet.**
+
+- `/utxos` makes a list by reading every unspent coin on the chain, so a caller is allowed ten in quick succession and then one every two seconds. Past that the node answers 429, "too many requests for coins from this address; try again in a few seconds". It makes four such lists at once at most: past that, 503, "the node is busy listing coins for others; try again in a moment". Do not use it to watch thousands of deposit addresses.
+- Read deposits from blocks, as the Go guide's section 4 describes: `/blocks/batch` from the height after the last block you have read, checking that each block names the one before it as its `prev_hash`, and walking back with `/blockhash` when it does not.
+- A block's first transaction is its reward, with no inputs. A deposit can arrive in it.
+
+---
+
+## 3. When a deposit is final
+
+The Go guide's section 5 holds. The Rust node does what the Go node does:
+
+- It will not replace more than 100 of its own most recent blocks, however much work a competing chain shows ([PARITY.md](PARITY.md), "How much of its own chain a node may replace").
+- The blocks it downloads when it starts are not counted until the download is settled, and it says when: a line that ends "the same chain as this one, up to block #N".
+
+So the project's advice is the Go guide's: credit a deposit when 100 blocks stand on top of its block, and, after every start of your node, wait for that line first. The Rust node has not run beside a real exchange, and this program is not released, so treat this as advice for trying it and not as a promise.
+
+---
+
+## 4. Sending a transfer
+
+Build and sign it yourself as the Go guide's section 6 says, and hand it in:
+
+```
+curl -X POST -H "Content-Type: application/json" --data @transfer.json http://127.0.0.1:18081/transaction
+```
+
+(28081 on the development network.) The Rust node never signs for you. There is no program here that signs unattended: the text wallet (`PROGRAM --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8). The Go guide's `exchange_example.py` is the example to read.
+
+| The node answers | Meaning |
+|---|---|
+| 201 and `{"status": "accepted", "tx_id": "TX_..."}` | The node has checked the transfer against the chain, holds it for a block, and passes it on to the nodes it is connected to |
+| 400 and `{"error": "..."}` | Refused, with the reason in words. Nothing was taken |
+| 403 | The node takes nothing from your machine's address for a few minutes. A program on the node's own machine is never refused this way |
+| 405 | The request was not a `POST` |
+
+The body may be at most 256 KB. The reasons in a 400 are the Go node's words. The ones you will meet:
+
+- `coin ... does not exist or is already spent`
+- `coin ... holds X CVN, not the Y CVN the sender signed for` (or, for a coin past its seven-year date, `coin ... holds X CVN and Y CVN set aside for its owner, Z CVN in all, not the ...`)
+- `transfer states a fee of X CVN but leaves Y CVN unaccounted for`
+- `signature is not in its lower form`
+- `already known`
+- `these coins are already being spent by a waiting transfer; to replace it, pay a higher fee than its X CVN`
+- `mempool is full; a transfer paying a higher fee than the lowest one waiting would be taken`: the node holds 5,000 waiting transfers
+- `transaction is not valid JSON`: the body could not be read, or is too large, or lists more coins than any transfer can
+
+**Accepted is not paid.** Record the identifier before you send, then watch for the transfer in a block, as you watch for deposits.
+
+**A waiting transfer.** The Rust node keeps waiting transfers in memory only, so a restart forgets them. It drops one that has waited two hours when it chooses transfers for a block it is building, and when its list is full and it must make room. A node that does not mine builds no block. So a node that does not mine, as yours is, keeps a waiting transfer until it is in a block, or is replaced, or the list fills, or the node is restarted, and all that time `/utxos` leaves its coins out. As in the Go guide, the sure way to end a transfer that has not been mined is to spend one of its coins in another transfer that pays a higher fee, and to wait until that one is final. (This is the same as the Go node's. [PORTING.md](PORTING.md) lists it among the things to decide after the change-over.)
+
+**Change cannot be spent until it is in a block.** Pay several withdrawals in one transfer, and keep your paying address's coins in a number of coins, as the Go guide's section 6.5 says.
+
+---
+
+## 5. In the Go guide, not here
+
+| In the Go guide | In the Rust node |
+|---|---|
+| `exchange_example.py` | Not copied; use the Go repository's |
+| `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
+| The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried, and `explorer.html` is not in this repository |
+| Checking a download against published sums, and rebuilding it to the same bytes | There are no downloads. You build from source. Nothing in this repository says that two builds give the same bytes |
+| The pool's page and its payments | The pool is not ported |
+| `/supply` and `/network` on the node | The Go node does not answer them either. [PORTING.md](PORTING.md) lists them as wanted |
+
+---
+
+## 6. What has not been tried
+
+- **No exchange has used the Rust node,** and nobody outside the project has followed this guide.
+- **Its pages were held to the Go node's.** 607 answers of the Go program were put to the Rust pages and none differed. In one real run on the development network, 42 of 43 pages asked of the Rust node and of a seed were the same to the byte. The one that differed was `/block`, which holds a count each node keeps for itself ([PORTING.md](PORTING.md), "What a node answers over HTTP" and "A real run on the development network").
+- **That run had no one mining and nothing sent.** So a block arriving live and being passed on, a change of branch, a transfer handed in, and another node calling the Rust node were not shown. **No transfer from the Rust wallet had been handed to a real node.** No block made by the Rust program had been offered to a Go node.
+- **It was run on Windows only.** Nothing here has been run on Linux by the project.
+
+To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, report it privately first, on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.

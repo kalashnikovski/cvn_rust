@@ -19,6 +19,7 @@ use crate::economics::{
 };
 use crate::hash::{hex_lower, is_lower_hex, sha256, sha256_hex};
 use crate::network::Network;
+use crate::transactions_root;
 use crate::transfer::{content_digest, signing_body};
 use crate::wire::{Block, Transaction};
 
@@ -63,7 +64,14 @@ pub fn header_encoding(block: &Block, transactions_digest: &str) -> String {
 /// The transaction part of a block's identifier. It covers the full contents
 /// of every transaction. (The first block's is built from its one
 /// transaction's name alone, as it always was.)
+///
+/// From the height a network names for it, the digest is made from the
+/// root of a tree of the transactions (`transactions_root.rs`). The first
+/// block keeps its own digest whatever height is named.
 pub fn transactions_digest(network: &Network, height: i64, transactions: &[Transaction]) -> String {
+    if is_tx_fork_height(height) && network.transactions_have_a_root_at(height) {
+        return transactions_root::digest(&content_digests(network, transactions));
+    }
     let mut text = String::new();
     if is_tx_fork_height(height) {
         text.push_str("CVN_BLOCK_TXS_V2|");
@@ -78,6 +86,29 @@ pub fn transactions_digest(network: &Network, height: i64, transactions: &[Trans
         }
     }
     sha256_hex(text.as_bytes())
+}
+
+fn content_digests(network: &Network, transactions: &[Transaction]) -> Vec<String> {
+    transactions
+        .iter()
+        .map(|tx| content_digest(network, tx))
+        .collect()
+}
+
+/// The hashes that show the transaction at `place` to be in a block: the
+/// path from its leaf to the root (`transactions_root::holds` checks one).
+/// Nothing is returned for a block below the height its network names for
+/// the root, where there is no tree, or for a place the block does not
+/// have.
+pub fn transaction_path(network: &Network, block: &Block, place: usize) -> Option<Vec<String>> {
+    if !is_tx_fork_height(block.height) || !network.transactions_have_a_root_at(block.height) {
+        return None;
+    }
+    let leaves: Vec<String> = content_digests(network, &block.transactions)
+        .iter()
+        .map(|digest| transactions_root::leaf(digest))
+        .collect();
+    transactions_root::path_to(&leaves, place)
 }
 
 /// A block's identifier, given the digest of its transactions. A miner works

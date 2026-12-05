@@ -140,6 +140,13 @@ pub struct Network {
     /// (numbers 25, 26, 44 and 45 in `PARITY.md`). No network names one
     /// until the Go program does, for the same reason.
     pub published_randomx_from: Option<i64>,
+    /// The height from which the digest of a block's transactions in its
+    /// header is made from the root of a tree of them, so that one
+    /// transaction can be shown to be in a block with a few hashes
+    /// (`transactions_root.rs`). It changes every block's identifier from
+    /// that height on. The Go program has no such rule, so no network
+    /// names a height until every node of that network has the rule.
+    pub transactions_root_from: Option<i64>,
 }
 
 impl Network {
@@ -167,6 +174,7 @@ impl Network {
             key_lag_blocks: 100,
             plain_sizes_from: None,
             published_randomx_from: None,
+            transactions_root_from: None,
         }
     }
 
@@ -208,6 +216,13 @@ impl Network {
     /// key's programs made as published RandomX makes them.
     pub fn randomx_is_published_at(&self, height: i64) -> bool {
         self.published_randomx_from
+            .is_some_and(|from| height >= from)
+    }
+
+    /// Whether the digest of a block's transactions at this height is made
+    /// from their root.
+    pub fn transactions_have_a_root_at(&self, height: i64) -> bool {
+        self.transactions_root_from
             .is_some_and(|from| height >= from)
     }
 

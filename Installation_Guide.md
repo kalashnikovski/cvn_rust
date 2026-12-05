@@ -1,0 +1,313 @@
+# Installation guide
+
+How to build and run the Rust writing of Covenant Standard (CVN) from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
+
+> **This program is not released.** There are no downloads, no installers and no install scripts. You build it yourself from the source. It is a second writing of the Go program, made to do what the Go program does, and it is not finished. **For anything that matters, run the Go program.** Its guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+
+Coins on a test network have no value and carry over to nothing.
+
+**What you can run today**
+
+| What | How you get it |
+|---|---|
+| A node that keeps the chain, checks every block and passes blocks on. It can also mine, but see "Mining" below before you count on it | `cvn_miner` |
+| The text wallet | `cvn_miner --wallet` |
+| The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
+
+**What is not in this program yet:** the pool, mining at a pool, the fast miner and the speed test. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does all of them: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). There are also no launcher files here (`LaunchMiner.bat` and the like): you type the commands below.
+
+---
+
+## 1. Before you start
+
+- A 64-bit computer running Windows 10 or 11, or Linux. The program has been built and started on Windows only. Nothing here has been run on Linux by the project ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
+- Rust 1.100 or later (the README names this version).
+- A few gigabytes of free disk space for the build, and about 1 GB for a chain. A running node held about 550 MB of memory in the project's one real run ([PORTING.md](PORTING.md), "A real run on the development network").
+- An internet connection, for the build (it fetches the libraries named in `Cargo.lock`) and for the node.
+- **Your private key is your wallet.** It is shown once, when the wallet is created, and saved nowhere. Anyone who has it can spend your coins, and without it nobody can, including you. It is shown as 64 characters and as **24 recovery words**, which are the same key written another way. Write the 24 words down on paper, in order.
+
+---
+
+## 2. Get Rust
+
+Go to https://rustup.rs and follow what it says for your system. That installs `rustup`, which installs Rust and `cargo`, the program that builds it. On Windows the page also tells you which build tools Windows needs; do what it says.
+
+Then open a new terminal and check:
+
+```
+rustc --version
+cargo --version
+```
+
+`rustc` must say 1.100 or later. If it says less, run `rustup update`.
+
+---
+
+## 3. Get the source and build the node
+
+Get the source in either way:
+
+```
+git clone https://github.com/kalashnikovski/cvn_rust
+```
+
+or on https://github.com/kalashnikovski/cvn_rust click **Code**, then **Download ZIP**, and unpack it. The folder you get is called the **source folder** below.
+
+Build the program, from inside the source folder:
+
+```
+cargo build --release -p cvn-miner
+```
+
+The first build takes a few minutes. It makes one program, named `cvn_miner`:
+
+- Windows: `target\release\cvn_miner.exe`
+- Linux: `target/release/cvn_miner`
+
+(The package is `cvn-miner`, with a hyphen, and the program it builds is `cvn_miner`, with an underscore.)
+
+To run the project's tests as well, `cargo test` in the source folder. They take a while, and you do not need them to run the program.
+
+**Run it from a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make an empty folder, for example `cvn_run`, go into it, and give the program's full path each time. In the examples below, `PROGRAM` stands for that full path: for example `C:\cvn_rust\target\release\cvn_miner.exe` on Windows, or `/home/you/cvn_rust/target/release/cvn_miner` on Linux. Where the Go guide says to double-click a launcher, here you type a command.
+
+PowerShell, on Windows:
+
+```powershell
+mkdir cvn_run
+cd cvn_run
+& "C:\cvn_rust\target\release\cvn_miner.exe" --generate-wallet
+```
+
+sh, on Linux:
+
+```sh
+mkdir cvn_run
+cd cvn_run
+/home/you/cvn_rust/target/release/cvn_miner --generate-wallet
+```
+
+(Use your own path to the program in both.)
+
+---
+
+## 4. Make a wallet
+
+```
+PROGRAM --generate-wallet
+```
+
+It prints your address, your public key, your private key and the 24 recovery words, and saves the address in `miner_config.json` in the folder you are in, as this machine's mining address. **Write the 24 words down on paper.** They are shown this once and saved nowhere. If `miner_config.json` already holds a mistake, the program keeps a copy of it beside the new one, with the date in its name, and tells you where.
+
+To use a wallet you already have, give its address when you start the node (section 5) instead.
+
+The text wallet (section 8) can also make a wallet.
+
+---
+
+## 5. Start a node
+
+```
+PROGRAM
+```
+
+With no options it starts a **private** node on the **CVN Testnet** and mines to the address saved in `miner_config.json`. If there is no address it stops and says so; give one with `--miner-address CVN_your_address`, or make a wallet first.
+
+**Mining.** The miner inside this program checks and mines with the slow form of RandomX, which is thousands of times too slow to earn anything ([PORTING.md](PORTING.md), "The miner: what was ported"). The fast form is not ported. So for now this program is useful as a node, not as a miner. To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
+
+```
+PROGRAM --no-mining
+```
+
+[MINING_GUIDE.md](MINING_GUIDE.md) says what mining there is.
+
+### Which network
+
+| Network | How to choose it | What it is |
+|---|---|---|
+| `cvn_testnet` | nothing; it is the default | The CVN Testnet, the public test of the launch rules. Its coins have no value |
+| `devnet` | `--network devnet`, or the environment variable `CVN_NETWORK=devnet` | The development network. It may be wiped at any time. It has no seeds in the program |
+
+The program refuses a network name it does not know, and it refuses a command that names two different networks. There is no network called `mainnet` or `testnet`. Each network keeps its own chain file and uses its own ports, and each has its own wallet file, so give `--network` every time, including when you make a wallet.
+
+**The CVN Testnet had not started when this was written** (the Go guide says its start will be announced as a Bitcoin block height). A node on it then does one of two things, and says which. If the start has been announced but the Bitcoin block has not been mined, it waits and starts by itself when that block is known. If no start has been announced, it stops with "the cvn_testnet network has not been scheduled yet".
+
+### Joining the development network
+
+The development network is run by invitation. Whoever runs it gives you two things:
+
+- **the Bitcoin block it started from**, a number of six digits. Below it is written `HEIGHT`;
+- **the addresses of its seeds**, the machines a new node asks for the chain. Below they are written `SEEDS`. Give them as numbers and dots with commas between them and nothing else: no spaces, no port numbers, no `http://`. For example `203.0.113.5,203.0.113.9`.
+
+PowerShell, on Windows:
+
+```powershell
+$env:CVN_DEVNET_ANCHOR_HEIGHT="HEIGHT"
+& "C:\cvn_rust\target\release\cvn_miner.exe" --network devnet --seeds SEEDS
+```
+
+Command Prompt, on Windows:
+
+```
+set CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
+C:\cvn_rust\target\release\cvn_miner.exe --network devnet --seeds SEEDS
+```
+
+sh, on Linux:
+
+```sh
+CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT /home/you/cvn_rust/target/release/cvn_miner --network devnet --seeds SEEDS
+```
+
+Use the same lines every time you start. The height is forgotten when the window is closed. `--seeds` can also be given as `CVN_SEEDS`. A network that has seeds of its own ignores `--seeds`, and says so.
+
+If the nodes you named are on another chain, the program says "The other machines are on a DIFFERENT CHAIN" and stops, and lists three things to check: the network name, the Bitcoin block height, and that you run the release they run. If none of them answers, it says "NOT MINING YET", waits, and asks again. To start a chain of your own on purpose, add `--start-alone`.
+
+The development network and the CVN Testnet use the same ports in the Rust program as in the Go program. **Run only one of the two programs at a time on a machine**, and each in a folder of its own, as the project did when it compared them.
+
+### Private or public
+
+A node is one of two things, chosen each time it starts.
+
+| | Private | Public |
+|---|---|---|
+| How you start it | `PROGRAM` (nothing added) | `PROGRAM --public` |
+| Who is told your internet address | The seed nodes you connect to | The seeds, and every node that asks one of them for other nodes |
+| Your router | Is not asked to open anything | Is asked to open the network's two node ports |
+| Other nodes connecting to you | No | Yes |
+
+A node started with `--no-mining` serves the network and so is **public** unless you add `--private`. Giving both `--public` and `--private` is refused. A public node asks your router to open the two node ports by UPnP, and, where the router does not answer that, by PCP and NAT-PMP. The Go program stops at UPnP: the other two are added here ([README.md](README.md), "What is here and not in the Go program"). To stop the asking, set the environment variable `CVN_DISABLE_UPNP` to anything.
+
+### The other options
+
+| Option | What it does |
+|---|---|
+| `--miner-address CVN_...` | Mine to this address. The environment variable `CVN_MINER_ADDRESS` does the same and wins over the option |
+| `--threads N` | Use at most N processor threads for mining and for checking proofs of work (default: all of them) |
+| `--no-mining` | Do not mine. The environment variable `CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same |
+| `--connect HOST` or `--connect HOST,HOST,...` | Also ask these nodes, beside the seeds |
+| `--start-alone` | Start without first checking that the other machines are on this chain |
+| `--show-genesis` | Print the network's first block and the Bitcoin block it started from, then stop |
+| `--genesis-anchor HEADER` | Give a launch network's Bitcoin header yourself (160 hex digits). Or put it in a file named `genesis_anchor_NETWORK.txt` in your folder |
+| `--no-anchor-lookup` | Ask nobody, on the internet, for that header |
+| `--backup-hours N`, `--backup-keep N`, `--no-backups` | See section 9 |
+
+A value can be written `--option value` or `--option=value`.
+
+### Stopping
+
+Press `Ctrl+C` or close the window. The program has no shutdown step of its own. In the project's real run it was ended without warning and, started again on the same folder, went on from where its file had got to.
+
+---
+
+## 6. Ports
+
+| | CVN Testnet | Development network |
+|---|---|---|
+| Node to node | 18080 | 28080 |
+| HTTP: blocks, coins, handing in transfers (also the second port it tries on Windows if the first is taken) | 18081 (19091) | 28081 (29091) |
+| HTTP: the small status page | 18082 | 28082 |
+| Work for mining software of other makes ([MINING_GUIDE.md](MINING_GUIDE.md)); this machine only unless you say otherwise | 18083 | 28083 |
+
+The two HTTP ports and the node port are opened on **every address of the machine**, not only on this machine. If the machine has an internet address of its own, close them in its firewall unless you mean the world to reach them. The status page names your mining address only to a program on the machine itself. A node asks nothing of your router if it is private.
+
+---
+
+## 7. Where the program keeps its files
+
+All of these are in the folder you started the program in, except the program itself.
+
+| File | What it is |
+|---|---|
+| `miner_config.json` | Your settings: the mining address, and optionally `miner`, `mining` and a list of nodes under `static_mesh_seeds`. If you edit it by hand and leave out a comma, the program refuses to start and says which line to look at |
+| `cvn_testnet.db`, `cvn_devnet.db` | The chain, one file for each network |
+| `peers_testnet.json`, `peers_devnet.json` | The nodes this node remembers. Beside each are two more files with `_refused` and `_good` before `.json`: the addresses it shuts out and the ones it trusts |
+| `backups` | A folder of checked copies of the chain (section 9) |
+| `genesis_anchor_NETWORK.txt` | A launch network's Bitcoin header, written by the program once it is known, or put there by you |
+| `wallet_key.json` | A key saved under a password, if you chose to save one (text wallet) |
+| `wallet_renewals.json` | The wallet's note of each renewal sent with no fee. An address and the names of coins, nothing secret |
+| `explorer.html` | If this file is in your folder, or beside the program, a browser asking `http://localhost:18081/` is shown it. It is not in this repository. Without it that page is one line that gives the height |
+
+Your wallet is not in the chain file. Deleting a chain file does not touch your keys.
+
+---
+
+## 8. The wallets
+
+### The text wallet
+
+```
+PROGRAM --wallet
+```
+
+Add `--network devnet` for the development network. It opens in the terminal and never starts a node, so it can run beside one. It asks the node on this machine first (at the usual HTTP port, then at the second one) and then the seeds. The transfer is signed on your own computer, and the key is used for that one transfer. It does what the Go program's text wallet does, question for question ([PORTING.md](PORTING.md), "The text wallet"): show a balance, send (with an optional gift to a second address), combine coins, renew coins, make a wallet, show recovery words, and save or remove a key locked with a password. The Go guide's section 4, "Using the wallet", explains each of them in plain words, and holds here: [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md).
+
+No transfer made by the Rust wallet had been handed to a real node when [PORTING.md](PORTING.md) was written. Try it with small amounts on a test network.
+
+### The wallet in a window
+
+It is a program of its own, `cvn_wallet`, built with Tauri, and has a folder, a workspace and a lock file of its own so that nothing a window needs enters the node's. It never opens the chain file and never mines: it asks a node over HTTP, the node on this machine first and then the seeds.
+
+Build it, from inside the source folder:
+
+```
+cd wallet-window/src-tauri
+cargo build --release
+```
+
+The program is then `wallet-window\src-tauri\target\release\cvn_wallet.exe` (Windows). Start it, from your own folder, as you start the node:
+
+```
+PATH_TO\cvn_wallet.exe --network devnet
+```
+
+It takes the same `--network` and `--seeds` as the node, and reads `miner_config.json`, `wallet_key.json` and `wallet_renewals.json` from the folder you start it in. If it cannot open (a network it does not know, a settings file with a mistake in it), a small window says why.
+
+- Its screen is kept built in `wallet-window/dist`, so `cargo` alone builds the program. You need Node.js only if you change the screen: in `wallet-window`, `npm install --legacy-peer-deps`, then `npm run build`.
+- The window uses the system's web view. On Windows that is Microsoft's WebView2, which Windows 11 already has; the Go guide says where to get it for Windows 10.
+- **It has been built and started on Windows 11 alone.** On Linux, Tauri draws with another web view, and the project built it on no Linux machine. Tauri's own page, https://v2.tauri.app/start/prerequisites/, lists what a Linux machine needs.
+- No transfer was sent from the window to a real node when [PORTING.md](PORTING.md) was written.
+
+---
+
+## 9. Backups of the chain
+
+The chain is one file. A node that loses it downloads the chain again from other nodes, so a backup mostly saves time. It matters when there are no others to ask.
+
+**The node makes its own.** Two minutes after it starts, and then whenever one is due (it looks every ten minutes), it saves a checked copy of the chain in the folder `backups`, and says so. It keeps the newest seven and removes older ones.
+
+| Option | What it does |
+|---|---|
+| `--backup-hours 6` | A backup every 6 hours (the default is 24) |
+| `--backup-keep 30` | Keep the newest 30 (the default is 7) |
+| `--no-backups` | Make none |
+
+Do not back up by copying the chain file while the node runs: copy the files in `backups` instead.
+
+These three commands read or change a chain file and then stop. Stop the node before `--restore-backup`. Give `--network` if the network is not the CVN Testnet, and on a development network set `CVN_DEVNET_ANCHOR_HEIGHT` as you do for the node.
+
+```
+PROGRAM --network devnet --check-backup backups/FILE.db
+PROGRAM --network devnet --check-backup-fully backups/FILE.db
+PROGRAM --network devnet --restore-backup backups/FILE.db
+```
+
+`--check-backup` reads the file and adds it up. `--check-backup-fully` works every block out again from the first, which takes as long as the chain is long. `--restore-backup` does the full check first and, only if it passes, puts the backup in place of the chain file; the file it replaces is kept beside it with `.replaced-` and the time in its name.
+
+---
+
+## 10. If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "this machine has no mining address" | Make a wallet (`--generate-wallet`), or start with `--miner-address CVN_...`, or start with `--no-mining` |
+| "These addresses given with --seeds ... could not be read" | Give the addresses alone, with commas between them: no spaces, no port numbers, no `http://` |
+| "NOT MINING YET: none of the other machines answered" | The program was given seeds and none replied, so it waits. Check the addresses, that the computer is online, and that its firewall allows the program to connect. It carries on by itself when one answers |
+| "The other machines are on a DIFFERENT CHAIN" | See "Joining the development network" above |
+| "This node cannot use port ..." | Another copy of the node, or another program, holds the port. Close it and start again |
+| "DATABASE DAMAGED" | The node read its chain file and found something it cannot trust, and will not start on it. Move the chain file out of your folder, then put back a backup (`--restore-backup`) or start again and let the node download the chain. Your wallet is not in that file |
+| "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
+| "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
+| "... is not in the Rust program yet. Use the Go program for it." | You asked for the pool, mining at a pool, the fast miner or the speed test. They are not ported |
+| The wallet window shows no balance | Check that a node is running and that both were started on the same network |
+
+To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, do not describe it in a public issue: report it privately on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.

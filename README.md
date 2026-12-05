@@ -29,6 +29,28 @@ taken on trust:
 has been ported, what has not, how each part was checked, and what the
 checks do not show. Read those two before relying on anything here.
 
+## Guides
+
+| Page | What it is for |
+|---|---|
+| [Installation_Guide.md](Installation_Guide.md) | Building the program from source and starting a node, the text wallet and the wallet window |
+| [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program |
+| [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) | What a node answers over HTTP, for exchanges and other programs |
+| [ROADMAP.md](ROADMAP.md) | What is ported, what is not, and what stands before this program takes the Go program's place |
+| [UPGRADES.md](UPGRADES.md) | How a change to the rules reaches this program |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | The work of others this program is built with |
+
+The pages about the chain itself are the same whichever program a node
+runs, and are kept once, in the Go repository: the
+[whitepaper](https://github.com/kalashnikovski/cvn_node/blob/main/WHITEPAPER.md),
+[the fair launch](https://github.com/kalashnikovski/cvn_node/blob/main/FAIR_LAUNCH.md),
+[the hard questions](https://github.com/kalashnikovski/cvn_node/blob/main/HARD_QUESTIONS.md),
+[the facts for writers](https://github.com/kalashnikovski/cvn_node/blob/main/FOR_WRITERS.md),
+[what mining software must do](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_SOFTWARE.md),
+[hosting a seed](https://github.com/kalashnikovski/cvn_node/blob/main/SEED_HOSTS.md)
+and [running a pool](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md),
+which this program cannot do yet.
+
 ## What is here
 
 | Folder | What it holds |
@@ -42,7 +64,7 @@ checks do not show. Read those two before relying on anything here.
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
 | `wallet-window` | The wallet in a window, built with Tauri. It has a workspace and a lock file of its own, so that nothing a window needs enters the node's |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
-| `tools/` | The script that copied those blocks from a node |
+| `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
 
 Still to come: the pool, mining at a pool, the fast miner and the speed test.
 
@@ -66,11 +88,18 @@ program. After a change to the screen (`wallet-window/src`), build it again
 in `wallet-window` with `npm install --legacy-peer-deps` and `npm run build`. Until
 it is built again, `cargo test` there fails.
 
-## One thing here is not in the Go program
+## What is here and not in the Go program
 
 A router that does not answer UPnP is also asked by PCP and by NAT-PMP. The
 Go program stops at UPnP. `PORTING.md` says why this one addition was made
 and how it is kept apart from the port.
+
+Three rules are written and switched off, each behind a block height that
+no network names: two mend odd things the Go program does, and the third
+gives a block the root of a tree of its transactions, the first piece of a
+wallet that keeps no chain. Until a network names a height, this program
+gives every block the verdict and the identifier the Go program gives it.
+`UPGRADES.md` says what must happen before one is switched on.
 
 ## How it was written
 

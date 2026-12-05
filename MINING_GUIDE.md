@@ -1,0 +1,129 @@
+# Mining guide
+
+Mining with the Rust writing of Covenant Standard (CVN): what the program mines with, the work server that miners of other makes connect to, and what is not ported.
+
+> **This program is not released, and its own miner is too slow to earn anything.** The miner inside it checks and mines with the slow form of RandomX, which [PORTING.md](PORTING.md) puts at thousands of times too slow. The fast form is not ported. **To mine for real, use the Go program**: its guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
+
+Coins on a test network have no value.
+
+## 1. What is here, and what is not
+
+| | In this program | Not in this program |
+|---|---|---|
+| Mining by yourself, with the miner built into the node | Yes (slow) | |
+| A work server, for mining software of another make to connect to | Yes | |
+| The fast miner (the CVN edition of XMRig, started by the program) | | Not ported |
+| Large pages, and processor tuning for the fast miner | | Not ported |
+| The speed test, `--randomx-bench` | | Not ported |
+| Mining at a pool, `--pool-mine` | | Not ported |
+| Running a pool, `--pool`, `--pool-pay` | | Not ported |
+
+Each of the "not ported" options is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." For those, read the Go repository's [MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and [POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md).
+
+---
+
+## 2. Mining by yourself with the built-in miner
+
+It starts with the node. There is nothing to install.
+
+```
+PROGRAM --miner-address CVN_your_address
+```
+
+(`PROGRAM` is the full path of `cvn_miner`: [Installation_Guide.md](Installation_Guide.md), section 3.) With no `--miner-address`, the address saved in `miner_config.json` is used. The program refuses an address that is not a CVN address, because coins mined to an address nobody holds a key for could never be spent. It also refuses an address written the older way, without the 8 check characters, unless the program wrote it itself. Make a wallet with `PROGRAM --generate-wallet` first if you have none.
+
+What to know:
+
+- **It is slow.** A hash takes about a third of a second, and the memory for one RandomX key is 256 MiB ([PORTING.md](PORTING.md), "What exists"). Do not expect it to find a block. It is there so that the program does what the Go program does, and for tests.
+- **It uses all your processor threads** unless you add `--threads N`. `N` must be at least 1 and less than the number your machine has, or all are used.
+- **It waits while the node catches up.** A node checks every five seconds whether it is level with the network, and holds back while it is not, or while other nodes say they are ahead. The window shows `WAITING` and the reason.
+- **A machine with little memory should not mine.** Run it as a node that does not mine:
+
+  ```
+  PROGRAM --no-mining
+  ```
+
+  That needs no wallet. (`CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same.) A node that does not mine does not start the work server in section 3.
+- **Large pages are not used.** The Rust RandomX engine is not given large memory pages, so there is no setting to make, and nothing in this program for it.
+- **Mining stops when you close the program.** Press `Ctrl+C` or close the window.
+
+### Choosing a miner
+
+The option `--miner`, the environment variable `CVN_MINER` and the setting `"miner"` in `miner_config.json` are read, in that order. The values are:
+
+| Value | Means |
+|---|---|
+| `builtin` (or `cvn`) | The miner inside this program |
+| `xmrig` (or `xmrig-cvn`, or `fast`) | The CVN edition of XMRig. **Not ported:** the program says "The fast miner is not in the Rust program yet. Mining with the built-in miner." and mines with the built-in miner |
+
+Any other value is refused. If a folder `xmrig-cvn` holding `xmrig` (`xmrig.exe` on Windows) sits beside the program and you chose nothing, the program takes that as a request for the fast miner and says the same sentence. Add `--miner builtin` to be rid of it. The options `--xmrig-path` and the setting `xmrig_path` of the Go program are not read.
+
+---
+
+## 3. The work server: mining software of another make
+
+On a network mined with RandomX, a node that mines also offers work over a small text protocol of the kind RandomX mining software, XMRig for one, speaks. A miner connects, is given a mining blob, a target and a key, and sends back any nonce that meets the target. The node puts the block together and checks it exactly as it checks every other block, so the miner is never trusted.
+
+This is the Go program's `stratum.go` as a node that mines for itself runs it. What a pool adds to it (a miner's own difficulty, shares, the reward divided in the block) is not here.
+
+**Where it listens.**
+
+| | CVN Testnet | Development network |
+|---|---|---|
+| Port | 18083 | 28083 |
+
+By default it listens on **this machine only** (`127.0.0.1`), for a miner running beside the node. The node says so when it starts: "External miners can connect to ADDRESS."
+
+To let miners on other machines connect, name the address to listen on:
+
+```
+PROGRAM --mining-listen 0.0.0.0
+```
+
+Given an empty address it opens on every address of the machine, as Go's library reads it. Only the form with a space is read, not `--mining-listen=ADDRESS`. Open that port to others only on a machine you can protect. The conversation is plain text on an ordinary connection. It is not encrypted.
+
+**What a miner must send and what it gets.**
+
+- It connects and sends a line of JSON with the method `login` within 30 seconds. The `login` field is **the CVN address to pay**. Anything after a dot or a plus sign in it is dropped, because mining software often adds a name for the rig after one. A login that is not an address is refused with "log in with a CVN wallet address".
+- **The block's reward goes to the address the miner logged in as**, not to the node's own address.
+- The answer holds the work: `"algo":"rx/0"`, the `blob`, the `height`, a `job_id`, the key as `seed_hash`, and a `target`. New work is pushed when the node's newest block changes, and at least every 15 seconds so that its date stays current.
+- The other methods are `submit` (with `job_id` and `nonce`), `keepalived` and `getjob`. A `submit` or a `getjob` before a login is refused with "log in first". Fresh work is built for one miner at most once a second. Anything else is answered "unknown method".
+- One connection works for one address. To mine for another address, connect again.
+- The nonce is four bytes in hex, in the order they sit in the blob.
+- If the node is catching up, or holds back, or its newest block is dated ahead of the clock, it gives no work: "the node is not ready to hand out work yet" (or "no work available"). That ends by itself.
+
+**While a miner is connected, the built-in miner stands by**, so that the two do not compete for the processor. The node says "External miner connected from ADDRESS, paying CVN_... The built-in miner is paused.", and, when the last one leaves, "No external miner is connected any more. The built-in miner takes over." A block a miner finds is shown as "External miner solved valid block".
+
+**Limits.** Miners on this machine are not limited. Miners on other machines are held to these:
+
+| Limit | Figure |
+|---|---|
+| Connections from one address | 32 |
+| Connections in all | 2,000 |
+| Time to log in, from the connection opening | 30 seconds |
+| Silence allowed after logging in | 10 minutes |
+| The longest line a miner may send | 16 KiB |
+| Answers without the work, from one address, in 10 minutes, before it is refused for 10 minutes | 100 |
+
+Any miner, near or far, is also disconnected after 30 answers on one connection that do not carry the work ("low difficulty share").
+
+**Which mining software.** The software has to compute RandomX as CVN does. The standard XMRig computes a different one; the one that matches is the **CVN edition of XMRig**, from https://github.com/kalashnikovski/cvn-xmrig/releases (the Go guide says to take it from there). The work server names the algorithm `rx/0`, which is Monero's name. CVN's hashes are not Monero's, so do not go by the name. [MINING_SOFTWARE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_SOFTWARE.md) gives the exact settings and the values to test against. It was written for the Go program, and the Rust work server is held to the Go one's answers: 760 answers of the Go program were put to it, and none differed ([PORTING.md](PORTING.md), "The work server: how it was checked").
+
+**What has not been tried.** [PORTING.md](PORTING.md) says it plainly: **no real mining software has been run against the Rust work server.** The tests used stand-ins, and no block made by the Rust program has been offered to a Go node. If you try XMRig against it, do it on a test network, and tell the project what happened.
+
+---
+
+## 4. Not ported
+
+Use the Go program for each of these.
+
+- **Mining at a pool** (`--pool-mine HOST`, or `"mine_at_pool"` in `miner_config.json`). The program reads the pool's address and checks its form, and then stops with "Mining at a pool ... is not in the Rust program yet." See section 5 of the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md).
+- **Running a pool** (`--pool CVN_ADDRESS`), **paying out from a pool** (`--pool-pay`) and a pool's record (`--check-pool-backup`, `--restore-pool-backup`). See the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). A node of this program answers `/pool` and `/pool.json` by saying it is not a pool.
+- **The fast miner**, and with it the large-pages setting, the processor tuning and the rig packages for HiveOS and mmpOS. The Go guide covers them.
+- **The speed test**, `--randomx-bench`.
+
+---
+
+## 5. Where a mined coin shows up
+
+The address you mine to is in `miner_config.json`, and the window shows its balance. A block pays its reward to that address. To look at your balance, or to send coins, use the wallet: `PROGRAM --wallet`, or the wallet in a window ([Installation_Guide.md](Installation_Guide.md), section 8). The pages a node answers over HTTP are in [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md).

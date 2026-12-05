@@ -418,6 +418,44 @@ names one the Rust program judges every block as the Go program does. See
   written from published RandomX's source, and no key is known that
   reaches them.
 
+A rule of the Rust program's own, added on 6 December 2026 on Nikola's
+word, behind a third height in the same place, `transactions_root_from`,
+`None` on every published network:
+
+- **The digest of a block's transactions in its header is made from the
+  root of a tree of them, from a height a network names.** The Go
+  program's digest is a hash of every transaction's digest set end to
+  end, so showing that one transaction is in a block takes the digest of
+  every other. With the root it takes nine hashes for a full block, which
+  is what a wallet that keeps no chain (a light client) needs.
+  `transactions_root.rs` in `cvn-core` makes the root and the path and
+  checks a path; `transactions_digest` in `block.rs` chooses by the
+  block's height, and `transaction_path` there makes the path for a
+  block. The tree is RFC 6962's and not Bitcoin's. The miner, the work
+  server, the store's check and the chain all reach the digest through
+  that one function, so nothing else changed. See "A rule of the Rust
+  program's own" in `PARITY.md` for the exact form, how it was checked,
+  and what a light client still needs.
+
+  Read by four reviewers the same day. What they found and what was
+  done: the miner and the work server had never run with the rule on
+  (three tests added in `rule_heights.rs` of `cvn-node`; each of the two
+  that hold a place failed when that place was broken); `holds` took a
+  content digest of any form (it now refuses one that is not 64
+  lower-case hex digits); a test of an endless path measured time and
+  could fail on a busy machine (it now counts hashes); two blocks were
+  held only to being "not sound" (now to the exact verdict); no block of
+  an odd count was on a chain (one of three is); the script that worked
+  out the answers was not in the repository (`tools\root_answers.py`);
+  and the notes spoke of a block of 501 transactions, where a block
+  holds 500 at most, its reward among them. 26 faults: 25 caught by the
+  tests, one did not build.
+
+  The whole of it together with the root, on 6 December 2026: `cargo
+  fmt` clean, no word from the lints, 1,339 tests passed, none failed, 4
+  left for when they are asked for, and the network's first block shown
+  the same by both programs, byte for byte.
+
 The chain and the store.
 
 - **The store refuses a block that is not dated after its parent, or that
@@ -4817,6 +4855,21 @@ In the order they are meant to be done.
     how far the machine's time is from UTC (`chrono` and `time`), so the
     window could tell the day a renewal was sent by the machine's time,
     as the Go window does, without a crate more in the node's lock file.
+
+29. For Nikola to decide: when a network names `transactions_root_from`
+    (the root of a block's transactions; see "A rule of the Rust program's
+    own" in `PARITY.md`). It changes every block's identifier from the
+    height, so every node of the network must have it. Two ways: give the
+    Go program the same rule from the same height, which changes Go rule
+    files and means the development network starts afresh or forks at a
+    height; or name the height only when Rust nodes alone run the
+    network, at the change-over or at the CVN Testnet's first block
+    (height 1, so every block of that network but the first has a root).
+    The second
+    needs no change to the Go program. Before either, an outside reading
+    of the rule. A light client itself is later work and no rule: headers
+    sent without blocks, a node that answers with a path, and a wallet
+    that checks both.
 
 ### After the change-over, and not before
 

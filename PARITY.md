@@ -1609,6 +1609,106 @@ height, the Go program must have the same rule from the same height.
 Until a network names a height, a Rust node and a Go node judge every block
 alike. Naming a height is Nikola's to decide (follow-up 21 in `PORTING.md`).
 
+## A rule of the Rust program's own: the root of a block's transactions
+
+Added on 6 December 2026, on Nikola's word: "add a merkle root to the
+block. so that we can have a future SPV". It is not a mend of anything the
+Go program does. It is a new rule, the first the Rust program has that the
+Go program was never meant to have had, and it is behind a height like the
+two above: `transactions_root_from` in a network's settings, `None` on
+every published network, with a test that holds that. Until a network
+names a height, every block has the identifier the Go program gives it.
+
+**What the Go program does.** A block's identifier is the hash of its
+header, and the header holds one digest of the block's transactions
+(`BlockTransactionsDigest` in `tx_rules.go`): the hash of
+`CVN_BLOCK_TXS_V2|` and then every transaction's content digest, each
+followed by `-`. So the identifier already covers every transaction in
+full. What it does not allow is a short proof. To check that one
+transaction is in a block, a program that does not hold the block must be
+given the content digest of every transaction in it: up to 500 of them (a
+block holds no more, its reward among them), 32,000 characters.
+
+**What the rule changes.** From the height, the digest in the header is
+made from the root of a tree (`crates\cvn-core\src\transactions_root.rs`):
+
+- A transaction's leaf is the hash of `CVN_TX_LEAF_V1|` and its content
+  digest (the same content digest as before: its name, what its sender
+  signed, and the signature).
+- Two neighbours are hashed into the one above them: the hash of
+  `CVN_TX_PAIR_V1|`, the left one, `|` and the right one.
+- A list of more than one is split at the largest power of two below its
+  length, and its root is the hash above the roots of the two parts. A
+  list of one is its own root. This is the tree of RFC 6962.
+- The header's digest is the hash of `CVN_BLOCK_TXS_V3|`, the number of
+  transactions, `|` and the root.
+
+Every hash is SHA-256 written as 64 lower-case hex digits, and the text
+hashed is those digits, as everywhere else in the format. Nothing else
+about a block changes: not what it holds, not how it is stored or sent,
+not what a transfer's sender signs, not a transaction's name. The first
+block keeps its own digest whatever height is named.
+
+With the root, one transaction is shown to be in a block by one hash for
+each level of the tree: nine for a full block. `path_to` makes such a
+path, `transaction_path` in `block.rs` makes it for a block, and `holds`
+checks one against the digest in a header.
+
+**Why this tree and not Bitcoin's.** Bitcoin doubles the last hash of a
+row with an odd number, so two different lists have one root
+(CVE-2012-2459), and it hashes a leaf and a pair alike, so a pair can be
+passed off as a leaf. Here nothing is doubled, a leaf and a pair begin
+with different marks, and the count of transactions is under the digest.
+
+**What it is not.** It is not a light client. A wallet that keeps no chain
+still needs a way to be sent headers without blocks, the proof of work of
+each header checked (RandomX, which takes 256 MB), and a node that answers
+with a path. None of that is built, and none of it is a rule. Nor can a
+root show that a coin has not been spent since; no tree of transactions
+can.
+
+**What must happen before a network names a height.** It changes every
+block's identifier from that height on. A node without the rule refuses
+every block from there, and a node with it refuses every block made
+without it. So every node of the network must have it from the same
+height: either the Go program is given the same rule, or the network
+names the height only once Rust nodes alone run it. Which, and when, is
+Nikola's to decide (follow-up 29 in `PORTING.md`). The explorer
+(`E:\cvn_explorer`) does not work out a block's identifier and needs no
+change.
+
+**How it was checked.** There are no answers of the Go program to hold
+this to. The answers in `crates\cvn-core\tests\transactions_root.rs` were
+worked out apart by a script that builds the tree another way, row by row
+from the bottom (`tools/root_answers.py`): the
+digest for 0 to 9, 500 and 501 transactions (a full block, and one more
+than a block may hold), and eight paths, two of them in a full block.
+The tests also show every place of every count from 1 to 70 by its path
+and by no other place, count, length or hash; refuse a path of a million
+hashes, a path one hash longer or shorter than the largest count has
+levels, what `holds` is asked given in another order, and a content
+digest that is not 64 lower-case hex digits; and run two chains that
+differ only in the height, which make the same blocks below it and
+refuse each other's blocks from it as breaking a rule. One of those
+blocks holds three transactions, so a hash that goes up unpaired is
+shown on a chain too.
+
+In the node (`crates\cvn-node\tests\rule_heights.rs`) the built-in
+miner mines across the height and the work server hands out and takes
+work below it, at it and above it. Every block either makes has the
+identifier its height asks for and is found sound by a chain that was
+not there when it was made, and at the height a block with the Go
+program's identifier is refused as breaking a rule. Each of the two
+tests failed when the place it holds was made to ask for the digest of
+height 0.
+
+26 faults were put into the three files of `cvn-core` one at a time: 25
+were caught by its tests and one did not build. Four reviewers read the
+rule on 6 December 2026 (the code, its safety, what fails without a
+word, and its Rust); what they found is mended and is in the lines
+above. Not done: a reading by an outside reviewer, which a new rule must
+have before any network names its height.
+
 ## What the public pages promise
 
 The Go project publishes pages that state, as fact, what the program does.
