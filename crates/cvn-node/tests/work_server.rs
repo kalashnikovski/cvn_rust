@@ -466,7 +466,16 @@ fn find_nonce(engine: &cvn_randomx::Verifier, job: &Job, kind: &str) -> String {
 /// before its first connection asks of the server, and whether it changes
 /// them after (which this test cannot play).
 fn settings_of(steps: &[Value]) -> Result<WorkSettings, String> {
-    let mut settings = WorkSettings::default();
+    // The Go answers were made on a quick machine, where no script lasts
+    // the fifteen seconds after which a miner is sent new work unasked.
+    // On a slow machine one does, and the work sent then takes the next
+    // job's name, so that every job after it is named one further on than
+    // in the Go answers (seen on GitHub's Windows runner). No script waits
+    // for that sending, so here it never comes.
+    let mut settings = WorkSettings {
+        job_refresh: Duration::from_secs(24 * 3600),
+        ..WorkSettings::default()
+    };
     let mut connected = false;
     for step in steps {
         match text(step, "do") {

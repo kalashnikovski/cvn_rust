@@ -81,6 +81,11 @@ pub struct WorkSettings {
     pub login_within: Duration,
     /// How often one miner may be built fresh work when it asks for it.
     pub job_at_most_every: Duration,
+    /// A miner is sent new work at least this often ([`JOB_REFRESH`]).
+    /// The Go program keeps this one as a constant; it is a setting here
+    /// so that a test that plays a script on a slow machine is not sent
+    /// work the script did not ask for.
+    pub job_refresh: Duration,
     /// An address that sends this many answers without the work...
     pub strikes_allowed: usize,
     /// ...within this long, across all its connections...
@@ -94,6 +99,7 @@ impl Default for WorkSettings {
         WorkSettings {
             login_within: Duration::from_secs(30),
             job_at_most_every: Duration::from_secs(1),
+            job_refresh: JOB_REFRESH,
             strikes_allowed: 100,
             strikes_over: Duration::from_secs(10 * 60),
             strikeout_for: Duration::from_secs(10 * 60),
@@ -740,7 +746,7 @@ impl WorkServer {
     }
 
     /// Sends a miner new work whenever the newest block changes, and at
-    /// least every `JOB_REFRESH`, so that the block's date stays current
+    /// least every `job_refresh` of the settings, so that the block's date stays current
     /// (Go: `pushJobs`).
     fn push_jobs(&self, client: &Client, mut last_tip: String) {
         let clock = &self.keeper.clock;
@@ -752,7 +758,7 @@ impl WorkServer {
             }
             let tip_hash = self.keeper.tip_while_still().hash;
             if tip_hash == last_tip
-                && clock.instant().saturating_duration_since(last_sent) < JOB_REFRESH
+                && clock.instant().saturating_duration_since(last_sent) < self.settings.job_refresh
             {
                 continue;
             }

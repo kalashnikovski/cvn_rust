@@ -230,7 +230,12 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
         let asked_so_far = nodes.log.lock().unwrap().len();
 
         compared += 1;
-        let answer = answer.replace(&folder.path().display().to_string(), "FOLDER");
+        // The Go answers were made on Windows, where a file in the folder
+        // is written with a backslash after FOLDER; on Linux it is
+        // written with a slash.
+        let answer = answer
+            .replace(&folder.path().display().to_string(), "FOLDER")
+            .replace("FOLDER/", "FOLDER\\");
         let (go_answer, as_the_node_reads) =
             with_the_files_address(script, call["answer"].as_str().unwrap());
         if as_the_node_reads {
