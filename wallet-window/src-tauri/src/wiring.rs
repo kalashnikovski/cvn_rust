@@ -1,0 +1,740 @@
+//! The wiring of the window, and nothing else: that what the screen hands
+//! over arrives, argument by argument, where the wallet takes it.
+//!
+//! The wallet's behaviour is held to the Go program in `window_answers.rs`
+//! of the `cvn-wallet` crate, which calls `WindowWallet` directly. What that
+//! test cannot see is the way between the screen and the wallet, and in a
+//! wallet a swapped amount and fee would cost money. So two things are
+//! held here:
+//!
+//! - The screen's names. `src/calls.js` is read as text, and each of its
+//!   seven functions is held to one table written below: the command it
+//!   calls and the names it hands over, in the Go program's order.
+//! - Every call of the Go program's answer file, made through the real
+//!   commands as the screen makes them: a window of Tauri's test runtime,
+//!   the same `wired` that `main` uses, and a JSON body built from that
+//!   same table. What comes back is held to Go's answer as
+//!   `window_answers.rs` holds it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cvn_core::hash::sha256_hex;
+use cvn_core::network::Network;
+use cvn_node::Clock;
+use cvn_wallet::nodes::{Answer, Web};
+use serde_json::{Map, Value};
+use tauri::WebviewWindowBuilder;
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+use tauri::webview::InvokeRequest;
+
+use crate::machine::{Machine, start};
+use crate::wired;
+
+// The stand-in nodes and the ways of comparing are those of the replay in
+// the `cvn-wallet` crate, used as they stand.
+#[allow(dead_code)]
+#[path = "../../../crates/cvn-wallet/tests/stand_ins/mod.rs"]
+mod stand_ins;
+use stand_ins::{NOW, StandIns, first_difference, text_of, without_library_words, write_before};
+
+/// The seven calls: the Go program's name for each, the command in
+/// `main.rs`, and the names of its arguments in the Go program's order, as
+/// the page writes them (Rust's `gift_to` is `giftTo` there).
+const CALLS: [(&str, &str, &[&str]); 7] = [
+    ("GetLocalNodeTelemetry", "get_local_node_telemetry", &[]),
+    (
+        "FetchWalletBalanceQuery",
+        "fetch_wallet_balance_query",
+        &["address"],
+    ),
+    (
+        "BroadcastLocalTransactionSubmit",
+        "broadcast_local_transaction_submit",
+        &["recipient", "amount", "fee", "key"],
+    ),
+    (
+        "SendWithGiftSubmit",
+        "send_with_gift_submit",
+        &["recipient", "amount", "fee", "giftTo", "gift", "key"],
+    ),
+    (
+        "GiftPreview",
+        "gift_preview",
+        &["recipient", "amount", "fee", "giftTo", "gift"],
+    ),
+    (
+        "RenewCoinsSubmit",
+        "renew_coins_submit",
+        &["fee", "key", "mode"],
+    ),
+    (
+        "CombineCoinsSubmit",
+        "combine_coins_submit",
+        &["fee", "key"],
+    ),
+];
+
+fn entry(method: &str) -> &'static (&'static str, &'static str, &'static [&'static str]) {
+    CALLS
+        .iter()
+        .find(|one| one.0 == method)
+        .unwrap_or_else(|| panic!("{method} is not one of the seven"))
+}
+
+fn read_beside(relative: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
+    std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
+}
+
+/// What a list of names between two marks holds, split at the commas.
+fn names_between(text: &str, open: char, close: char) -> Vec<String> {
+    let from = text.find(open).expect("an opening mark") + 1;
+    let to = from + text[from..].find(close).expect("a closing mark");
+    text[from..to]
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// One function of `calls.js` as written there.
+struct Written {
+    name: String,
+    parameters: Vec<String>,
+    command: String,
+    handed_over: Vec<String>,
+}
+
+/// Reads `export function Name(a, b) { return invoke('command', { a, b }); }`
+/// as many times as the file has it.
+fn functions_of(text: &str) -> Vec<Written> {
+    text.split("export function ")
+        .skip(1)
+        .map(|piece| {
+            let (name, rest) = piece.split_once('(').expect("a parameter list");
+            let (parameters, body) = rest.split_once(')').expect("the list ends");
+            let (_, after) = body.split_once("invoke('").expect("an invoke");
+            let (command, after) = after.split_once('\'').expect("a command name");
+            let handed_over = match after.trim_start().strip_prefix(',') {
+                Some(keys) => names_between(keys, '{', '}'),
+                None => Vec::new(),
+            };
+            Written {
+                name: name.trim().to_string(),
+                parameters: names_between(&format!("({parameters})"), '(', ')'),
+                command: command.to_string(),
+                handed_over,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_screens_names_are_those_of_the_table() {
+    let written = functions_of(&read_beside("../src/calls.js"));
+    assert_eq!(written.len(), 7, "how many functions calls.js has");
+    for (method, command, names) in CALLS {
+        let found: Vec<&Written> = written.iter().filter(|one| one.name == method).collect();
+        assert_eq!(found.len(), 1, "{method} in calls.js");
+        let one = found[0];
+        assert_eq!(one.parameters, names, "{method}: its parameters");
+        assert_eq!(one.handed_over, names, "{method}: the names it hands over");
+        assert_eq!(one.command, command, "{method}: its command");
+    }
+
+    // The screen takes in these seven and no others.
+    let screen = read_beside("../src/App.svelte");
+    let end = screen
+        .find("from './calls.js'")
+        .expect("an import from calls.js");
+    let before = &screen[..end];
+    let (_, named) = before.rsplit_once("import {").expect("an import");
+    let named = named
+        .trim_end()
+        .strip_suffix('}')
+        .expect("the import's end");
+    assert_eq!(
+        screen.matches("./calls.js").count(),
+        1,
+        "calls.js is imported once"
+    );
+    let mut named: Vec<String> = named
+        .split(',')
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect();
+    named.sort();
+    let mut table: Vec<String> = CALLS.iter().map(|one| one.0.to_string()).collect();
+    table.sort();
+    assert_eq!(named, table, "what App.svelte imports from calls.js");
+}
+
+/// Every file under a folder of the screen (`wallet-window`), as
+/// `folder/name` with `/` between, whatever the system writes.
+fn files_under(folder: &str) -> Vec<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(folder);
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
+    {
+        let entry = entry.expect("an entry of the folder");
+        let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type().expect("what the entry is").is_dir() {
+            found.extend(files_under(&name));
+        } else {
+            found.push(name);
+        }
+    }
+    found
+}
+
+/// `cargo build` packs whatever `dist` holds and builds no screen itself, and
+/// the tests above read the screen as it is written, not as it was built. So
+/// a screen changed and not built again would be carried by the program
+/// unseen. `npm run build` notes the sum of every file the screen is built
+/// from, and of every file it built, in `built_from.json` (`stamp.mjs`);
+/// here the same sums are worked out again. Line ends are made the same
+/// first, as there, since git may write them either way.
+#[test]
+fn the_built_screen_is_built_from_the_screen_as_it_stands() {
+    let noted: BTreeMap<String, String> =
+        serde_json::from_str(&read_beside("../built_from.json")).expect("built_from.json");
+    let mut files: Vec<String> = [
+        "index.html",
+        "package.json",
+        "package-lock.json",
+        "vite.config.js",
+    ]
+    .map(str::to_string)
+    .into();
+    files.extend(files_under("src"));
+    let built = files_under("dist");
+    assert!(
+        built.contains(&"dist/index.html".to_string())
+            && built.iter().any(|file| file.ends_with(".js")),
+        "the built screen is not whole: {built:?}"
+    );
+    files.extend(built);
+    let mut as_it_stands = BTreeMap::new();
+    for file in files {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join(&file);
+        let raw = std::fs::read(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+        let mut same_ends = Vec::with_capacity(raw.len());
+        for (at, byte) in raw.iter().enumerate() {
+            if *byte == b'\r' && raw.get(at + 1) == Some(&b'\n') {
+                continue;
+            }
+            same_ends.push(*byte);
+        }
+        as_it_stands.insert(file, sha256_hex(&same_ends));
+    }
+    assert_eq!(
+        noted, as_it_stands,
+        "the screen is not the one that was built: build it again in wallet-window with `npm run build`"
+    );
+}
+
+/// The built screen itself, the file the program carries: each of the seven
+/// commands is called in it once, with the table's names in the table's
+/// order, each given the argument that stands in its place.
+#[test]
+fn the_built_screen_hands_over_the_names_of_the_table() {
+    let scripts: Vec<String> = files_under("dist/assets")
+        .into_iter()
+        .filter(|file| file.ends_with(".js"))
+        .collect();
+    assert_eq!(scripts.len(), 1, "the built screen is one script");
+    let built = read_beside(&format!("../{}", scripts[0]));
+    for (method, command, names) in CALLS {
+        let mark = format!("`{command}`");
+        assert_eq!(
+            built.matches(&mark).count(),
+            1,
+            "{command} in the built screen"
+        );
+        let at = built.find(&mark).expect("the command");
+        let function = built[..at].rfind("function ").expect("a function");
+        let parameters = names_between(&built[function..at], '(', ')');
+        let handed_over: Vec<(String, String)> = match built[at + mark.len()..].strip_prefix(",{") {
+            Some(rest) => rest[..rest.find('}').expect("the names end")]
+                .split(',')
+                .map(|pair| {
+                    let (name, given) = pair.split_once(':').expect("a name and what it is given");
+                    (name.to_string(), given.to_string())
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let handed_names: Vec<&str> = handed_over.iter().map(|pair| pair.0.as_str()).collect();
+        let given: Vec<&str> = handed_over.iter().map(|pair| pair.1.as_str()).collect();
+        assert_eq!(handed_names, names, "{method}: the names it hands over");
+        assert_eq!(
+            given, parameters,
+            "{method}: each name is given the argument in its place"
+        );
+    }
+}
+
+/// What keeps a page that is not the wallet's own screen away from a key.
+/// The program shows the screen built into it and no other: there is no
+/// address to fetch a screen from, and with `custom-protocol` every build
+/// carries its screen. That screen may load nothing from outside and ask
+/// nothing but the program. No capability is given, so no page from
+/// elsewhere may call the seven commands and the screen may call none of
+/// Tauri's own. A change to any of these is a change to a wallet's safety,
+/// and is to be made here in the same breath.
+#[test]
+fn the_window_shows_its_own_screen_and_lets_nothing_else_reach_the_wallet() {
+    let settings: Value = serde_json::from_str(&read_beside("tauri.conf.json")).expect("JSON");
+    assert_eq!(settings["build"]["frontendDist"], "../dist");
+    assert!(settings["build"].get("devUrl").is_none(), "a devUrl");
+    assert_eq!(settings["app"]["withGlobalTauri"], false);
+    let windows = settings["app"]["windows"].as_array().expect("windows");
+    assert_eq!(windows.len(), 1, "one window");
+    assert!(
+        windows[0].get("url").is_none(),
+        "the window shows another page"
+    );
+    let security = &settings["app"]["security"];
+    assert_eq!(
+        security["csp"],
+        serde_json::json!({
+            "default-src": "'self'",
+            "script-src": "'self'",
+            "style-src": "'self' 'unsafe-inline'",
+            "img-src": "'self' data:",
+            "connect-src": "ipc: http://ipc.localhost"
+        })
+    );
+    assert_eq!(
+        security["dangerousDisableAssetCspModification"],
+        serde_json::json!(["style-src"])
+    );
+    assert!(security.get("capabilities").is_none(), "a capability");
+    assert!(
+        security.get("dangerousRemoteDomainIpcAccess").is_none()
+            && security.get("assetProtocol").is_none(),
+        "{security}"
+    );
+    assert!(settings.get("plugins").is_none(), "a plugin's settings");
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    assert!(
+        !manifest.join("capabilities").exists() && !manifest.join("permissions").exists(),
+        "a folder of capabilities or permissions"
+    );
+    let cargo = read_beside("Cargo.toml");
+    assert!(
+        cargo.contains("tauri = { version = \"2\", features = [\"custom-protocol\"] }"),
+        "the program must carry its own screen in every build"
+    );
+    assert!(
+        !cargo.contains("devtools"),
+        "a release build must not open the web view's tools"
+    );
+}
+
+/// How an answer of the Go program begins when a renewal could not go
+/// through. Where such an answer names the day a renewal was sent, it is
+/// told in the time of the machine in Go and in UTC here (a known, written
+/// difference), so in a script with another time zone the day is passed
+/// over, from "days ago, on" to "has not gone through", and nothing else.
+const NOT_THROUGH: &str = "NOT THROUGH: ";
+const SENT_ON: &str = " days ago, on ";
+const NOT_GONE_THROUGH: &str = ", has not gone through";
+
+/// The clock of the answer file: always its "now".
+struct FixedClock;
+
+impl Clock for FixedClock {
+    fn unix(&self) -> i64 {
+        NOW
+    }
+
+    fn unix_nanos(&self) -> i64 {
+        NOW * 1_000_000_000
+    }
+
+    fn instant(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+/// The stand-in nodes, behind the addresses the machine really asks at.
+/// The stand-ins answer at `http://local` and `http://fallback`; the
+/// machine asks at the devnet's own `http://localhost:PORT`. The ports are
+/// those of the `Chosen` the machine was started with, not written here.
+struct Mapped {
+    inner: StandIns<'static>,
+    local: String,
+    fallback: String,
+    status: String,
+}
+
+impl Mapped {
+    fn standing(&self, url: &str) -> String {
+        if url == self.status {
+            return "http://local/status".to_string();
+        }
+        if let Some(path) = url.strip_prefix(&self.local) {
+            return format!("http://local{path}");
+        }
+        if let Some(path) = url.strip_prefix(&self.fallback) {
+            return format!("http://fallback{path}");
+        }
+        panic!("the machine asked {url}, which is none of the three addresses it should ask at");
+    }
+}
+
+impl Web for Mapped {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        self.inner.get(&self.standing(url), within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        self.inner
+            .post_json(&self.standing(url), body, within, at_most)
+    }
+}
+
+/// Shares one stand-in with the machine, which holds its web as it likes.
+struct Shared(Arc<Mapped>);
+
+impl Web for Shared {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        self.0.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        self.0.post_json(url, body, within, at_most)
+    }
+}
+
+/// A number written as Go's `strconv.FormatFloat(value, 'g', -1, 64)` writes
+/// it (as in `window_answers.rs`): the shortest digits that give it back,
+/// with an exponent when it is below -4 or at least 6.
+fn go_shortest(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".to_string();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "+Inf" } else { "-Inf" }.to_string();
+    }
+    let scientific = format!("{:e}", value.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap();
+    let exponent: i32 = exponent.parse().unwrap();
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let sign = if value.is_sign_negative() { "-" } else { "" };
+    if !(-4..6).contains(&exponent) {
+        let (first, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        return format!(
+            "{sign}{first}{point}{rest}e{exponent_sign}{:02}",
+            exponent.abs()
+        );
+    }
+    let plain = if exponent < 0 {
+        format!(
+            "0.{}{digits}",
+            "0".repeat(usize::try_from(-exponent - 1).unwrap())
+        )
+    } else {
+        let whole = usize::try_from(exponent).unwrap() + 1;
+        if digits.len() <= whole {
+            format!("{digits}{}", "0".repeat(whole - digits.len()))
+        } else {
+            format!("{}.{}", &digits[..whole], &digits[whole..])
+        }
+    };
+    format!("{sign}{plain}")
+}
+
+const COULD_NOT_SIGN: &str = "failed to compute asymmetric ecdsa mathematical signatures: ";
+const SENDING_FROM: &str = " (sending from ";
+const NOT_SET_ASIDE: &str = "could not be set aside as wallet_renewals.json.unreadable: ";
+const NOT_AFFECTED: &str = ". The renewal is not affected";
+
+/// An answer without the words of a library or of the system: cut out from
+/// after `after` to where `until` begins, or to the end.
+fn without_words_between(text: &str, after: &str, until: &str) -> String {
+    let Some(at) = text.find(after) else {
+        return text.to_string();
+    };
+    let (kept, rest) = text.split_at(at + after.len());
+    let tail = rest.find(until).map_or("", |from| &rest[from..]);
+    format!("{kept}{tail}")
+}
+
+/// The answer as `window_answers.rs` holds it: the folder is FOLDER, and
+/// the words of a signing library, of the system and of a web library are
+/// cut out.
+fn as_compared(answer: &str, folder: Option<&str>) -> String {
+    let text = folder.map_or_else(
+        || answer.to_string(),
+        |folder| answer.replace(folder, "FOLDER"),
+    );
+    let text = without_words_between(&text, COULD_NOT_SIGN, SENDING_FROM);
+    let text = without_words_between(&text, NOT_SET_ASIDE, NOT_AFFECTED);
+    without_library_words(&text)
+}
+
+fn strings_of(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .map(|item| item.as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What one script found: the differences, the number of calls made and
+/// the number of answers passed over for the time zone.
+fn play(script: &'static Value) -> (Vec<String>, usize, usize) {
+    let name = script["name"].as_str().unwrap();
+    let mut differences = Vec::new();
+    let mut passed_over = 0;
+    let mut differ =
+        |what: String, why: String| differences.push(format!("[{name}] {what}: {why}"));
+
+    let folder = tempfile::tempdir().unwrap();
+    write_before(folder.path(), script);
+    let network: &'static Network = Box::leak(Box::new(Network::named("devnet").unwrap()));
+    let mut args = vec!["cvn".to_string()];
+    args.extend(strings_of(&script["args"]));
+
+    // The machine as the program makes it on the devnet; its addresses are
+    // mapped onto the script's two stand-in nodes.
+    let nowhere = tempfile::tempdir().unwrap();
+    let (_, chosen) = start(
+        &[
+            "cvn".to_string(),
+            "--network".to_string(),
+            "devnet".to_string(),
+        ],
+        &|_: &str| String::new(),
+        nowhere.path(),
+    );
+    let chosen = chosen.expect("the devnet");
+    let nodes = Arc::new(Mapped {
+        inner: StandIns {
+            local: &script["local"],
+            fallback: &script["fallback"],
+            log: Mutex::new(Vec::new()),
+            hits: Mutex::new(HashMap::new()),
+            network,
+        },
+        local: format!("http://localhost:{}", chosen.net.sync_port),
+        fallback: format!("http://localhost:{}", chosen.places.sync_fallback_port),
+        status: format!("http://localhost:{}/status", chosen.places.status_port),
+    });
+    let machine = Arc::new(Machine {
+        args,
+        chosen,
+        folder: folder.path().to_path_buf(),
+        web: Arc::new(Shared(Arc::clone(&nodes))),
+        clock: Arc::new(FixedClock),
+    });
+    let app = wired(mock_builder(), machine)
+        .build(mock_context(noop_assets()))
+        .expect("the app");
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("the window");
+
+    let east_of_utc = script["east_of_utc"].as_i64().unwrap_or(0);
+    let calls = script["calls"].as_array().unwrap();
+    for (number, call) in calls.iter().enumerate() {
+        let method = call["method"].as_str().unwrap();
+        let (_, command, names) = entry(method);
+        let given = strings_of(&call["args"]);
+        assert_eq!(
+            given.len(),
+            names.len(),
+            "[{name}] call {number}: {method} has the wrong number of arguments"
+        );
+        let body: Map<String, Value> = names
+            .iter()
+            .zip(&given)
+            .map(|(key, text)| (key.to_string(), Value::String(text.clone())))
+            .collect();
+        let response = get_ipc_response(
+            &window,
+            InvokeRequest {
+                cmd: command.to_string(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: InvokeBody::Json(Value::Object(body)),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        );
+        let response = match response {
+            Ok(response) => response,
+            Err(fault) => {
+                differ(
+                    format!("call {number} ({method})"),
+                    format!("the command failed: {fault}"),
+                );
+                continue;
+            }
+        };
+        let (answer, bits) = if method == "FetchWalletBalanceQuery" {
+            let value: f64 = response.deserialize().expect("a number");
+            (
+                go_shortest(value),
+                Some(format!("{:016x}", value.to_bits())),
+            )
+        } else {
+            (response.deserialize::<String>().expect("a text"), None)
+        };
+
+        let go_answer = call["answer"].as_str().unwrap();
+        let folder_text = folder.path().display().to_string();
+        let mut want = as_compared(go_answer, None);
+        let mut found = as_compared(&answer, Some(&folder_text));
+        if east_of_utc != 0 && go_answer.starts_with(NOT_THROUGH) {
+            // The Rust program tells dates in UTC: a known, written
+            // difference. Only the day in this one sentence of such a
+            // script is let be; the rest of the sentence is compared.
+            passed_over += 1;
+            want = without_words_between(&want, SENT_ON, NOT_GONE_THROUGH);
+            found = without_words_between(&found, SENT_ON, NOT_GONE_THROUGH);
+            assert!(
+                want.contains(&format!("{SENT_ON}{NOT_GONE_THROUGH}")),
+                "[{name}] call {number}: no day to pass over in {go_answer:?}"
+            );
+        }
+        if want != found {
+            differ(
+                format!("call {number} ({method}) answer"),
+                first_difference(&want, &found),
+            );
+        }
+        if method == "FetchWalletBalanceQuery" {
+            let want = call["balance_bits"].as_str().unwrap_or_default();
+            if bits.as_deref() != Some(want) {
+                differ(
+                    format!("call {number} ({method}) balance bits"),
+                    format!("Go {want}, Rust {bits:?}"),
+                );
+            }
+        }
+        let asked_so_far = nodes.inner.log.lock().unwrap().len();
+        let want = call["requests_after"].as_u64().unwrap();
+        if want != asked_so_far as u64 {
+            differ(
+                format!("call {number} ({method}) requests so far"),
+                format!("Go {want}, Rust {asked_so_far}"),
+            );
+        }
+    }
+
+    // What was left in the folder: the files, and the two the wallet writes.
+    let mut files = stand_ins::file_texts(folder.path());
+    let names_here: Vec<&String> = files.keys().collect();
+    let names_go: Vec<&str> = script["files_after"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file.as_str().unwrap())
+        .collect();
+    if names_here != names_go {
+        differ(
+            "files left".to_string(),
+            format!("Go {names_go:?}, Rust {names_here:?}"),
+        );
+    }
+    let config = files
+        .remove("miner_config.json")
+        .map(|raw| String::from_utf8_lossy(&raw).into_owned());
+    if text_of(&script["miner_config_after"]).map(str::to_string) != config {
+        differ(
+            "miner_config.json".to_string(),
+            format!("Go {:?}, Rust {config:?}", script["miner_config_after"]),
+        );
+    }
+    let renewals = files
+        .remove("wallet_renewals.json")
+        .map(|raw| stand_ins::renewals_as_ages(&String::from_utf8_lossy(&raw)));
+    if text_of(&script["renewals_after"]).map(str::to_string) != renewals {
+        differ(
+            "wallet_renewals.json".to_string(),
+            format!("Go {:?}, Rust {renewals:?}", script["renewals_after"]),
+        );
+    }
+    (differences, calls.len(), passed_over)
+}
+
+/// In how many answers of scripts with another time zone than UTC the day
+/// is passed over: the ones that begin "NOT THROUGH: ". It is fixed so that
+/// it cannot grow unseen.
+const PASSED_OVER: usize = 2;
+
+#[test]
+fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/wallet_window.json");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    // The script's text is kept for the whole run: the stand-in nodes
+    // borrow it, and the machine they are handed to is held for as long.
+    let whole: &'static Value = Box::leak(Box::new(
+        serde_json::from_str::<Value>(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    ));
+    assert_eq!(
+        whole["network"], "devnet",
+        "the file is for another network"
+    );
+    let answers = &whole["answers"];
+    assert_eq!(answers["now"].as_i64(), Some(NOW));
+    let scripts = answers["scripts"].as_array().unwrap();
+    assert_eq!(scripts.len(), 232, "how many scripts the file holds");
+
+    let mut differences = Vec::new();
+    let (mut calls, mut passed_over) = (0, 0);
+    for script in scripts {
+        let (found, made, over) = play(script);
+        differences.extend(found);
+        calls += made;
+        passed_over += over;
+    }
+    println!(
+        "window wiring: {} scripts, {calls} calls made through the commands, {passed_over} compared without their day, {} differ",
+        scripts.len(),
+        differences.len()
+    );
+    assert!(
+        differences.is_empty(),
+        "{} differences:\n{}",
+        differences.len(),
+        differences.join("\n")
+    );
+    assert_eq!(calls, 426, "how many calls the file holds");
+    assert_eq!(
+        passed_over, PASSED_OVER,
+        "in how many answers the day was passed over"
+    );
+}

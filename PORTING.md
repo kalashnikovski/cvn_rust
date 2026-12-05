@@ -13,7 +13,7 @@ says which.
 
 ## What exists
 
-Seven crates.
+Seven crates, and one program in a folder of its own beside them.
 
 `crates\cvn-core`: the rules that decide what a valid block and a valid
 transfer are. It opens no file and no connection.
@@ -70,19 +70,25 @@ node the machine it runs on.
 
 `crates\cvn-wallet`: the wallet. What it asks of nodes, what it does
 with a key (send, give, combine, renew, renew again), its notes of
-renewals, the file of a saved key, and the menu of the text wallet
-(`--wallet`). It opens no connection itself: whoever starts it hands it
+renewals, the file of a saved key, the menu of the text wallet
+(`--wallet`), and what a window asks of a wallet (`window.rs`: the seven
+calls of the Go program's `App`). It opens no connection itself: whoever starts it hands it
 the way to ask a node. Which coins are chosen, how a gift is read and how
 a transfer is built and signed are in `cvn-core`, where they are written
 once. The crate uses `cvn-core` and nothing from outside that the node
 did not already use, so the lock file gained no outside crate with it.
 
-The text wallet is ported (see "The text wallet"). The desktop wallet,
-the pool, mining at a pool, the fast miner and the speed test are not:
-the program refuses each in one sentence (see "The start of a node").
-The desktop wallet is to be a program of its own, in a workspace of its
-own, built on `cvn-wallet` (Nikola's word of 5 December 2026), so that
-none of a window's crates come into the node's lock file.
+`wallet-window`: the wallet in a window, the program `cvn_wallet`. It is
+built with Tauri and is not in the workspace of the seven crates: it has
+a workspace and a lock file of its own (Nikola's word of 5 December
+2026), so that none of the 309 crates a window brings come into the lock
+file of the node and the miner. It holds the screen, which is the Go
+program's with one line changed, and what hands each of the screen's
+seven calls to `cvn-wallet` (see "The wallet in a window").
+
+The text wallet and the wallet in a window are ported. The pool, mining
+at a pool, the fast miner and the speed test are not: the program
+refuses each in one sentence (see "The start of a node").
 
 ## Where each part of the Go program went
 
@@ -96,7 +102,8 @@ none of a window's crates come into the node's lock file.
 | `giving.go` | `giving.rs`; `actions.rs` of `cvn-wallet` | All of it: what may be typed as a gift, what the two fields come to, the transfer with a gift, and sending it |
 | `renew_record.go` | `renewals.rs`, `calendar.rs`; `record.rs`, `actions.rs` of `cvn-wallet` | All of it: the notes and what is made of them in `cvn-core`, the file in `record.rs`, sending a renewal again in `actions.rs` |
 | `wallet.go` | `text.rs` of `cvn-wallet`; `start\wallet.rs` of `cvn-node` | All of it: the menu, question for question. What the menu is handed of the program (the nodes, the folder, the screen, what is typed) is in `start\wallet.rs` |
-| `tx_rules.go` (`walletNodeGateways`, `FetchSpendableCoinsOverHTTP`, `SubmitTransferOverHTTP`, `decodeAnswerWithin` as the wallet uses it), `app.go` (`walletAddressFromConfig`, `walletGetJSON`) | `nodes.rs`, `text.rs` of `cvn-wallet`; `wallet_web.rs`, `web_proxy.rs` of `cvn-net`; `start\wallet.rs` of `cvn-node` | All of it. The rest of `app.go` is the desktop wallet, not ported |
+| `tx_rules.go` (`walletNodeGateways`, `FetchSpendableCoinsOverHTTP`, `SubmitTransferOverHTTP`, `decodeAnswerWithin` as the wallet uses it), `app.go` (`walletAddressFromConfig`, `walletGetJSON`) | `nodes.rs`, `text.rs` of `cvn-wallet`; `wallet_web.rs`, `web_proxy.rs` of `cvn-net`; `start\wallet.rs` of `cvn-node` | All of it |
+| The rest of `app.go` (the `App` and its seven calls), `wails_desktop.go`, `frontend\src` | `window.rs` of `cvn-wallet`; the program `wallet-window` (`src-tauri\src\main.rs` and `machine.rs`, `src\App.svelte` and `calls.js`) | All of it. The screen is the Go program's with one line changed |
 | `secret_input_windows.go`, `secret_input_other.go` | `machine.rs` of `cvn-miner` | All of it: the console's echo switched off and put back |
 | `recovery_words.go` (reading and writing `wallet_key.json`), `GenerateKeyPair` of `crypto_auth.go` | `keys.rs` of `cvn-wallet` | The file of a saved key, and a new key |
 | `blockchain_core.go` | `wire.rs`, `block.rs`, `chain.rs` | The block and transfer types, the identifier, and judging a block, for the place after the newest block or for the newest block's own place. Not taking in blocks from the network |
@@ -292,8 +299,7 @@ At the start of a node (`start\` in `cvn-node`, and the program
 `cvn_miner`). None of these is a rule of the chain, and none changes what
 one node says to another.
 
-- **What is not ported is refused in one sentence.** The desktop
-  wallet, the speed test
+- **What is not ported is refused in one sentence.** The speed test
   (`--randomx-bench`), a pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
   and putting back a pool's record, and the tools of test builds each end
@@ -3814,8 +3820,9 @@ Where it went:
 
 The lock file gained the crate `cvn-wallet` and no crate from outside.
 
-Not done: the window wallet (the rest of `app.go`). It is to be a program
-of its own in a workspace of its own, built on `cvn-wallet`.
+The window wallet (the rest of `app.go`) came next, as a program of its
+own in a workspace of its own, built on `cvn-wallet`: see "The wallet in
+a window" below.
 
 ### The text wallet: how it was checked
 
@@ -3845,9 +3852,10 @@ of its own in a workspace of its own, built on `cvn-wallet`.
   `cvn-core\tests\go_wallet`, 8 in `cvn-wallet\tests\go_wallet`, and 9 in
   `cvn-node\tests\go_waiting`, where a wallet asks a node's own pages
   over a real connection on this machine and its transfers go into that
-  node's waiting transfers. Seven are left out: five are the window
-  wallet's, and two call a private step that the menu's scripts go
-  through instead. A helper translated the nine on a chain; each was
+  node's waiting transfers. Seven were left out: five are the window
+  wallet's, translated since (see "The wallet in a window"), and two
+  call a private step that the menu's scripts go through instead. A
+  helper translated the nine on a chain; each was
   shown to fail when one figure in it is changed, and one was read
   against the Go test line for line.
 - **26 tests worked out by hand** (`crates\cvn-wallet\tests\by_hand.rs`)
@@ -3922,6 +3930,187 @@ Of the tests it called weak:
   and reads what was left with the Rust wallet's own readers; and that
   the two files are written for their owner alone is checked nowhere,
   since the tests run on Windows.
+
+### The wallet in a window: what was built
+
+The Go program's wallet in a window, on Nikola's word of 5 December 2026:
+"Then build the window with Tauri, as a program of its own in a workspace
+of its own. The node and miner stay as lean as they are, and none of the
+wallet's crates enter their `Cargo.lock`", and of 6 December: "Yes, build
+it". It is the rest of `app.go`, `wails_desktop.go`, and the screen in
+`frontend\src`.
+
+Where it went:
+
+- **What the screen asks is in `cvn-wallet`** (`window.rs`): the seven
+  calls of the Go program's `App`, call for call and sentence for
+  sentence. It draws nothing and opens no connection, so it is held to
+  the Go program without a window. Sending, giving, combining and
+  renewing are the text wallet's own (`actions.rs`), so they are still
+  written once. How the text wallet finds this machine's address was
+  given a form both wallets call (`machine_address_from` in `text.rs`).
+- **The program is `wallet-window`**, built with Tauri 2 under the name
+  `cvn_wallet`. `src-tauri\src\main.rs` hands each of the seven calls on
+  and opens the window, as `wails_desktop.go` does. `machine.rs` reads
+  what the owner chose before the window opens (the network, the seeds,
+  the settings file) by calling the node's own code for it, and makes a
+  wallet for each question, which holds nothing afterwards: a key typed
+  for a transfer is let go of when the answer is given. It is not wiped
+  from memory, in this program or in the Go one.
+- **The screen is the Go program's** (`src\App.svelte`), with one line
+  changed: where the seven calls come from. That is `src\calls.js`,
+  which hands each call to the command of the same name. The Go screen's
+  `style.css` and `assets` were not copied: nothing in that screen uses
+  them.
+- **The screen is built into the program.** `dist` holds the screen as
+  Vite built it and is kept in the repository, so `cargo build` alone
+  makes the program, and no build fetches its screen from a port of the
+  machine. The screen may load nothing from outside the program and ask
+  nothing but the program (the content policy in `tauri.conf.json`).
+  `npm run build` also notes the sum of every file the screen was built
+  from and of every file it built (`stamp.mjs`, `built_from.json`), and
+  a test works the sums out again, so a screen changed and not built
+  again fails `cargo test`.
+
+What it cost in crates: the window's lock file names 451 crates, 309 of
+them not in the node's. The node's lock file did not change, and names
+145 as before. A test in the window program holds every crate the two
+share to the version the node's lock file gives it
+(`the_window_is_built_from_the_crates_the_node_was_tried_with`), since
+what the wallet sends a node was tried at those versions.
+
+One sentence of `cvn-core` changed: a key that is no key for the curve is
+now refused beginning with the Go program's words, "failed to compute
+asymmetric ecdsa mathematical signatures: " (`signature.rs`). The
+window's scripts showed it.
+
+Not done: an installer (`bundle` is switched off in `tauri.conf.json`),
+a build for Linux or macOS, and the change-over from the Go program's
+window, which is Nikola's to time (follow-up 28). It does not make the
+wallet a light client: the window asks a node for everything it shows,
+as the Go window does.
+
+### The wallet in a window: how it was checked
+
+- **The Go window's seven calls, played 232 times.** A Go tool
+  (`node\answer_key_wallet_window_test.go`, built only when asked for)
+  calls the seven functions of the Go program's `App` as its screen
+  calls them, with two stand-in nodes, and writes down what each call
+  gave back, every question put to a node in its order, every transfer
+  handed in and every file left. One test makes the same 426 calls of
+  the Rust wallet and compares 2,529 answers
+  (`crates\cvn-wallet\tests\window_answers.rs`). The numbers of scripts,
+  of calls and of answers are fixed in the test, so that a script passed
+  over shows. Two answers are compared without a library's words, and
+  that it is two is fixed too: one of a key that cannot sign, one of a
+  file the system would not move.
+- **The same 426 calls through the program's own commands.** A second
+  replay, in the window program (`src-tauri\src\wiring.rs`), builds the
+  program as `main` builds it, on Tauri's stand-in for a window, and
+  makes each call as the screen makes it: the command's name and a JSON
+  body of named arguments. So an amount and a fee swapped on the way
+  from the screen to the wallet would show. Two answers are passed
+  over, and that it is two is fixed: the day a renewal was sent, in
+  scripts whose machine is not at UTC (see `PARITY.md`).
+- **The screen's names.** A test reads `src\calls.js` as text and holds
+  each of its seven functions to one table: the command it calls and the
+  names it hands over, in the Go program's order. The second replay
+  builds its calls from that same table. It also holds that the screen
+  takes in those seven functions and no other.
+- **What is read before the window opens**: ten tests in `machine.rs`.
+  The network asked for and its seeds, from the command line and from
+  the environment; no window on a network that is none, on one named
+  twice, on seeds that cannot be read, or on a settings file with a
+  mistake in it; the node on this machine asked first; an address on the
+  command line told without the status page being asked; and the
+  wallet's files looked for in the folder the program was started in.
+- **Five of the Go program's own tests of the window, translated**
+  (`crates\cvn-node\tests\go_waiting\wallet_window.rs`), where the wallet
+  asks a node's own pages over a real connection on this machine and its
+  transfers go into that node's waiting transfers: a gift only when both
+  fields are filled, the figures before a gift, what is typed as a
+  gift's address never shown back, renewing and combining free unless a
+  fee is named, and the question before a renewal is sent again. A
+  helper translated them; each was shown to fail when one figure or word
+  in it is changed, and two were read against the Go tests line for
+  line. With them 34 of the Go program's tests of the wallet are
+  translated, and two are left out.
+- **74 faults put into `window.rs` on purpose, one at a time.** 68 were
+  caught at the first run. The other six are caught now: six scripts
+  were added to the Go tool for them (a fee of spaces, an address that
+  needs Go's escapes, a hash with spaces round it, a skip that must not
+  renew everything, notes that cannot be written, and a second try that
+  a node refuses in the words of nothing due).
+  The Rust code was right in all six; no script had held it. Two more
+  faults were written and struck from the list, since they change no
+  answer: the spaces round a recipient are taken off a second time
+  further in.
+- **20 faults put into the wiring**, in `main.rs`, `machine.rs` and
+  `calls.js`: arguments swapped, one call handed to another, a call
+  left out, a name changed in the screen's file, the command line not
+  handed on, the folder, the seeds and the order of the nodes. All 20
+  were caught.
+- **The program itself, started once**, on 6 December 2026, with a
+  stand-in for a node on this machine and the web view driven from
+  outside. The screen showed the newest block and the machine's address,
+  asked for the balance, each of the seven calls came back with an
+  answer, and the screen was refused an address outside the program. No
+  real node was asked and no transfer was sent.
+- **The two screens compared**: `src\App.svelte` differs from the Go
+  program's in the one line, and `index.html` and `main.js` in nothing.
+  The screen was built a second time into another folder and came out
+  the same as the one kept, byte for byte.
+- **The whole of it together**, on 6 December 2026, after the review's
+  mends: `cargo fmt` clean, no word from the lints, 1,327 tests passed,
+  none failed, 4 left for when they are asked for, and the network's
+  first block shown the same by both programs, byte for byte. In the
+  window program, which is built and tried apart: `cargo fmt` clean, no
+  word from the lints, 16 tests passed, none failed, and a build for
+  release made.
+
+### The wallet in a window: read by a reviewer
+
+One reviewer read the finished window against `app.go`, `main.go`,
+`wails_desktop.go` and the Go screen, and read Tauri's own code for what
+its settings do. It found nothing that loses coins or a key, sends what
+was not agreed to, or lets a page that is not the wallet's own screen
+call the wallet; no typed text that makes the program fail; and the
+seven calls the same as the Go program's in every trim, every order of
+checks and every sentence. What it found, and what was done:
+
+- **The screen the program carries was not the screen the tests read.**
+  `cargo build` packs whatever `dist` holds, and every test read
+  `src`. A screen changed and not built again, with an amount and a fee
+  the wrong way round, would have passed every test. Mended with two
+  tests: the sums of `built_from.json` worked out again, and the built
+  file itself read for its seven calls, each name given the argument in
+  its place. Each was shown to fail, on a changed `calls.js` and on two
+  names swapped in the built file.
+- **No test held the settings a wallet's safety rests on.** Mended: one
+  test holds that the program shows the screen built into it and no
+  other, that there is no address to fetch a screen from, the content
+  policy to the letter, that no capability is given (so no page from
+  elsewhere may call the seven commands, and the screen may call none
+  of Tauri's own), and that a release build does not open the web
+  view's tools.
+- **Two answers of the second replay were passed over whole**, where
+  only the day in them differs. Mended: the day alone is cut out, and
+  the rest of the sentence is compared.
+- **An answer that a node could not be reached was cut to its end**, so
+  the address a transfer was to be sent from, which follows, was not
+  compared there. Mended in the stand-ins all three replays share.
+- **The lines said before the window opens were held loosely.** Mended:
+  two tests hold them to the Go program's to the letter.
+- **A comment said a typed key is gone** when the answer is given. It is
+  let go of, not wiped, as in the Go program. The comment says so now.
+- **Differences not yet written down**: a line more for seeds that are
+  passed over, a point alone as a fee, the sentence when no window can
+  be opened, the commands the Go build runs in place of its window, and
+  a fault while a call is answered. All are in `PARITY.md` now, with
+  two odd things both programs do (numbers 113 and 114).
+- **Left as they are, and written under "What the checks do not show"**:
+  the program's own start (`main`) is run by no test, and a build for
+  trying has the web view's tools.
 
 ### Built on Nikola's word on 4 December 2026
 
@@ -4318,6 +4507,24 @@ What was mended after this pass has itself been read by nobody else. On the fini
   and a proxy reached over TLS are left to the web library, and no test
   asks through one. And the wallet was read by one reviewer, before the
   mends its reading led to; those mends were not read again by another.
+- **Of the wallet in a window.** What the screen does with an answer
+  (which box it shows, that it asks before a gift is sent, that a key is
+  cleared from its field) is tried by no test, in either program: the
+  tests begin where the screen's calls arrive. The screen is the Go
+  program's file but for one line, and that is what it rests on. That
+  the built screen in `dist` is the one built from `src` rests on the
+  sums `npm run build` notes; that Vite built it faithfully is checked
+  by nothing but building it twice. The program's own start (`main`) is
+  run by no test: that it ends with 1 and opens no window when the
+  network is refused, and what the screen is told when a call fails
+  inside the program, are read from the code. A build for trying
+  (`cargo build` without `--release`) is a working wallet with the web
+  view's tools open to whoever sits at the machine; a release build
+  has none. The program was built and started on Windows 11 alone. On Linux and macOS Tauri draws with
+  another web view, and neither was built. No transfer was sent from the
+  window to a real node. And the 309 crates the window brings were not
+  read by anybody here: they are Tauri's and the web view's, and they
+  run in the program that is handed a private key.
 
 ## Odd things kept
 
@@ -4540,6 +4747,14 @@ In the order they are meant to be done.
     test nor what it tests. Nobody has found why the answer was lost. To
     be looked for the next time it fails: whether the stand-in was slow to
     take the call, or the two seconds ran out while 49 tests ran at once.
+
+28. For Nikola to decide, of the wallet in a window: when `cvn_wallet`
+    takes the place of the Go program's window in a release, and whether
+    it is given an installer (Tauri makes one; it is switched off). And,
+    with follow-up 18: the window's own crates already hold two that say
+    how far the machine's time is from UTC (`chrono` and `time`), so the
+    window could tell the day a renewal was sent by the machine's time,
+    as the Go window does, without a crate more in the node's lock file.
 
 ### After the change-over, and not before
 

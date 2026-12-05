@@ -1,0 +1,49 @@
+# The wallet in a window: a program of its own, in a workspace of its own.
+#
+# The empty `[workspace]` below is what keeps it apart. This folder has its
+# own `Cargo.lock`, and nothing a window needs (Tauri, the web view, and the
+# hundreds of crates under them) enters the lock file of the node and the
+# miner two folders up. The wallet's rules are not here either: they are in
+# `crates/cvn-wallet`, written once for the text wallet and the window.
+[workspace]
+
+[package]
+name = "cvn-wallet-window"
+version = "0.1.0"
+edition = "2024"
+description = "The Covenant Standard (CVN) wallet in a window"
+
+[[bin]]
+name = "cvn_wallet"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# `custom-protocol` has every build carry its own screen, the one in
+# `../dist`. Without it a build made for trying would fetch its screen from
+# a port on this machine, and whatever answered there would be shown the
+# keys a person types. A wallet never does that.
+tauri = { version = "2", features = ["custom-protocol"] }
+cvn-core = { path = "../../crates/cvn-core" }
+cvn-wallet = { path = "../../crates/cvn-wallet" }
+# The node's library is here for three things it already knows, so that
+# they are written once: which network was asked for and what its seeds and
+# ports are, the way to a node over HTTP, and the clock. No node is started.
+cvn-node = { path = "../../crates/cvn-node" }
+
+[dev-dependencies]
+tempfile = "3"
+# The window's own test harness, to make the seven calls as the screen does.
+tauri = { version = "2", features = ["test"] }
+# Figures in the answer file are read exactly.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+
+# As the node's workspace builds: the libraries fully optimised, so that
+# signing and the lock on a saved key take no longer in a build for trying.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+strip = true

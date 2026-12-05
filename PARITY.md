@@ -1377,6 +1377,106 @@ Not the same, and why:
   Go menu does, goes on saying the machine has no address until the miner
   runs.
 
+## What the wallet in a window says and does must match
+
+The Go program's wallet in a window is the Go program built another way
+(the build tag `desktop`, with Wails): a screen written in Svelte, and
+seven calls the screen makes of the program (`app.go`). The Rust one is a
+program of its own, `cvn_wallet`, in the folder `wallet-window`, built
+with Tauri. The screen is the Go program's screen with one line changed,
+the line that says where the seven calls go. What answers them is
+`window.rs` of the crate `cvn-wallet`, which uses what the text wallet
+uses to choose coins, build a transfer, sign it and hand it in.
+
+A person who has used the Go window must find the same screen and the
+same sentences, and the two must ask a node for the same things and hand
+it the same transfers.
+
+The same as the Go program, answer for answer:
+
+- **The seven calls, answer for answer**: what each call gives back, how
+  many questions the nodes had been put when it ended, every question in
+  its order, the transfer handed in (its coins, its outputs, its fee and
+  its identifier for the moment it was signed), and the files left in
+  the folder, through 232 scripts of 426 calls (`wallet_window.json`).
+  They go through the newest block, a balance, sending, a gift by amount
+  and by share, the figures shown before a gift, combining, renewing, a
+  renewal sent again, and every mode a renewal is asked with; with a node
+  that answers, one that refuses, one that answers nonsense, and none at
+  all.
+- **The word an answer begins with**, which the screen reads: `SUCCESS: `,
+  `REJECTED: `, `GIFT: `, `NOT THROUGH: ` and `NOTHING DUE: `.
+- **The order of refusals**: the amount, then the fee, then the
+  recipient, then the gift, then the key. Whatever is wrong first is
+  what is said, and a call that takes a key asks no node before the key
+  is read.
+- **The newest block and this machine's address**, as one JSON text with
+  its names in the order of the alphabet, as Go writes a map. The
+  difficulty in it is always 0, and the node counts as caught up when
+  the height it tells is above nought.
+- **Which address is this machine's**: one given with `--miner-address`,
+  then what the node on this machine says on its status page, then the
+  settings file.
+- **A balance** to the last bit of the number, and nought when no node
+  could say.
+- **A transfer's name** is shown as its first 19 characters.
+- **How a renewal is asked**: plainly (a renewal that has not gone
+  through is told first, and nothing is sent), `all`, `again`, and
+  anything else, which the screen sends as `skip`.
+- **What is read before the window opens**: the network, the seeds and
+  the settings file, in that order, with the Go program's lines and its
+  refusals, but for the two mends named below (numbers 95 and 96). The
+  window has the Go window's title, size and colour.
+
+Not the same, and why:
+
+- **It is a program of its own.** The Go wallet's window is opened by the
+  whole Go program built with a tag, so that build also makes a new
+  wallet, shows the first block, checks or puts back a backup of the
+  chain or of a pool's record, pays out from a pool, measures the
+  machine's speed and opens the text wallet when it is started with
+  those words, and opens its window otherwise. `cvn_wallet` opens a
+  window and does nothing else. Those commands are `cvn_miner`'s.
+- **Two things the Go build does before its window opens are not done.**
+  It works out the Bitcoin block a network starts from, which a wallet
+  does not use, and it refuses a miner's name that is mistyped
+  (`--miner`). `cvn_wallet` reads neither.
+- **A network named twice, by two different names,** is refused, as
+  `cvn_miner` refuses it (number 95, mended). The Go build takes the
+  first.
+- **Seeds given on a network that has seeds of its own** are said to be
+  passed over, in one line more before the window opens, as `cvn_miner`
+  says it (number 96, mended). The Go build says nothing.
+- **A point alone as a fee** (number 9, mended): the Rust window answers
+  that the fee must be a number. The Go window sends with no fee. No
+  script types one.
+- **When the window cannot be opened**, the Go program's sentence begins
+  with the date and the time, and the Rust program's does not. In a
+  build for release neither is seen (number 113).
+- **A fault inside the program while a call is answered.** The Rust
+  window goes on, and the screen is told that the call failed, with the
+  library's words for it. What the Go window does was not compared. No
+  text that can be typed was found to cause one.
+- **The day a renewal was sent**, in the sentence that says it has not
+  gone through, is told in UTC, as the text wallet tells it. The Go
+  window tells it by the machine's own time. The wallet's code takes how
+  far the machine is from UTC as a figure, and the scripts try it with
+  several; the program hands it nought (follow-up 18 in `PORTING.md`).
+- **A key that is no key for the curve** (a number as large as the count
+  of the curve's points). Both programs begin "failed to
+  compute asymmetric ecdsa mathematical signatures: ". What follows is
+  the words of each program's own library.
+- **Words of the system or of the web library inside a sentence**, a
+  signature that is the fixed kind, and a height no whole number of 64
+  bits can hold: as written for the text wallet above.
+- **The screen is drawn by another library.** On Windows both use the
+  system's web view (WebView2). The Rust window lets its screen load
+  nothing but the files built into the program, and ask nothing but the
+  program itself; the Go window's settings for that were not compared.
+- **A call is answered away from the thread the window is drawn on**, so
+  the window does not stand still while several nodes are asked in turn.
+  How Wails does it was not compared. The answers are the same.
+
 ## How a node is started must match
 
 Before a node runs, the program reads what its owner chose: the command
@@ -2124,6 +2224,23 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     though the node started in the same folder mines to the address in
     that very file. While the miner runs the wallet asks it first and is
     told the address, so this shows only when the miner is stopped.
+112. Asked to renew, the wallet in a window says nothing is due whenever
+    the refusal holds the words "Nothing needs renewing yet", whoever
+    said them. A node that refuses a renewal's transfer in those words
+    is told to the person as `NOTHING DUE: `, where any other refusal of
+    a node is told as `REJECTED: `. Asked with `again` it is `REJECTED: `
+    whatever the words. No node of the network refuses in those words.
+113. What the program says before its window opens is said where nobody
+    reads it. A wallet built for release has no terminal of its own, so
+    its lines go nowhere: the network it opened on, and the reason it
+    did not open at all. Somebody who starts the wallet from its icon
+    in a folder whose `miner_config.json` has a mistake in it, or on a
+    network that is none, sees no window and no word.
+114. The amount in the window is typed into a box for numbers, and the
+    screen hands the program the number as the web view writes it. An
+    amount of more than about seventeen digits in all is rounded on the
+    way. The question the screen asks before it sends shows the rounded
+    amount, so what is agreed to is what is sent.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2244,6 +2361,9 @@ number and holds the new answer beside the old.
 | 109 | mended | The interval is as many hours as was asked, however many. Found on 5 December 2026, after Nikola's word, by the reviewer of the backups, and done in the same way as the others; it is his to say if the Go program's count is wanted instead. |
 | 110 | mended | The Rust wallet closes when what is typed comes to an end. Found on 5 December 2026 when the text wallet was ported, and done without his word, since a menu without end cannot be tried by a test; it is Nikola's to say if the Go program's way is wanted instead. |
 | 111 | kept: for Nikola to decide | The Rust menu reads the file as the Go menu does. Because number 97 is mended, a Rust wallet that has just saved a new address over such a file shows no address, where the Go wallet (having dropped the setting) shows the new one. The mend would be to read the address as the node reads it. |
+| 112 | kept: harmless or never reached | The Rust window goes by the words too, and says the same in both cases (one script of `wallet_window.json`). No node refuses in those words. |
+| 113 | kept: for Nikola to decide | The Rust window says its lines where the Go window says them, and a release build shows them to nobody. The mend would be a small window that tells the reason when the wallet cannot open. |
+| 114 | kept: harmless or never reached | The screen is the Go program's file. Seventeen digits is a hundred million CVN written to the last of its eight decimal places. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
@@ -2265,6 +2385,12 @@ reading of the two programs. The Rust program never did it.
 Numbers 110 and 111 were found when the text wallet was ported, on 5
 December 2026: 110 in the writing, 111 by the scripts the Go menu was run
 through (`wallet_menu.json`, which holds what the Go program does in both).
+
+Number 112 was found on 6 December 2026, when the wallet in a window was
+built: a fault put into the Rust window on purpose went unseen, and the
+script written to catch it showed what the Go window does. Numbers 113
+and 114 were found the same day by a reviewer's reading of the two
+programs.
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a
@@ -2400,6 +2526,7 @@ where it came from, and `answers` holds the cases.
 | `wallet.json` | Giving, and choosing which coins a wallet moves, on seven sets of settings: 2,009 texts typed as a gift with what each comes to, 200 pairs of gift fields with what the two come to, 40 sentences shown before a gift is sent, 609 transfers with a gift (236 built, with their coins, outputs, fee and identifier, and 373 refused), 27 plans of combining and 42 of renewing, 14 soonest dates, 62 numbers of blocks told to a person, and 94 lists of coins with what a wallet says of their dates | about 3,100 answers |
 | `wallet_menu.json` | The text wallet's menu: 351 scripts of what a person types (eight of them in bytes that are no text), each with the files in the folder beforehand and what two stand-in nodes answer, against every byte the Go menu printed, the 2,208 questions it put to the nodes in their order, the 127 transfers it handed in (without their signatures), and the files it left | 351 scripts, 4,665 answers |
 | `wallet_proxy.json` | What Go's web client sends a web proxy when a wallet asks a seed for a page or hands it a transfer, byte for byte, and what it makes of the proxy's answer: an answer in pieces, too short, too long or none, a proxy that wants a name, and a page that is elsewhere, up to ten times | 37 cases, 61 requests |
+| `wallet_window.json` | The wallet in a window: 232 scripts of the seven calls its screen makes (the newest block, a balance, sending, a gift, the figures before a gift, renewing, combining), each with the files in the folder beforehand, the command line, how far the machine's time is from UTC, and what two stand-in nodes answer, against what each call gave back, the 473 questions put to the nodes in their order, the 112 transfers handed in (without their signatures), and the files left | 232 scripts, 426 calls, 2,529 answers |
 | `pages\` | Copies of two public pages of the Go project, which tests hold the program to | 2 pages |
 | `devnet_chain\` | The development network's own blocks, as its node sends them | see below |
 
@@ -2698,12 +2825,17 @@ folder is touched:
     go test -tags answerkey -run 'TestWriteWalletAnswers$' -count=1 ./node/
     go test -tags answerkey -run 'TestWriteWalletMenuAnswers$' -count=1 ./node/
     go test -tags answerkey -run 'TestWriteWalletProxyAnswers$' -count=1 ./node/
+    go test -tags answerkey -run 'TestWriteWalletWindowAnswers$' -count=1 ./node/
 
 Those tools are `node\answer_key_wallet_test.go`,
-`node\answer_key_wallet_menu_test.go` and
-`node\answer_key_wallet_proxy_test.go`. The last puts up a stand-in for a
+`node\answer_key_wallet_menu_test.go`,
+`node\answer_key_wallet_proxy_test.go` and
+`node\answer_key_wallet_window_test.go`. The third puts up a stand-in for a
 web proxy on this machine and names it in `HTTP_PROXY` for the length of
-the test; no real proxy and no real seed is asked.
+the test; no real proxy and no real seed is asked. The fourth calls the
+seven functions of the Go program's `App` as its screen calls them; it
+opens no window, and sets the machine's time zone for the length of each
+script.
 
 A fresh copy of the chain, into an empty folder:
 
@@ -2870,6 +3002,11 @@ against them is in `PORTING.md`.
   twice at that commit: the two are the same but for the dates and
   identifiers of its 236 built transfers, which bear the second each was
   signed in, so that file is not the same from one writing to the next.
+- `wallet_window.json` was written twice from the same code, at the Go
+  commit `9d14634`, and came out the same, byte for byte. Scripts were
+  then added for faults put into the Rust window that no script had
+  caught, and the file was written twice more and came out the same;
+  every earlier script is in the new file unchanged.
   The replay signs each transfer again at the date written beside it.
 - In the replaced chain, the balances and the vault after the last event add
   up to exactly what 27 blocks issued: 1,350 CVN. After blocks were taken

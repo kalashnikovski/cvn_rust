@@ -9,7 +9,7 @@
 //! line.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cvn_core::address::{address_of_public_key, looks_like_address};
 use cvn_core::amount::{format_units, parse_cvn};
@@ -28,6 +28,7 @@ use cvn_core::wallet::SpendableCoin;
 
 use crate::actions::Wallet;
 use crate::keys::{KeyFile, RandomBytes, new_key_pair};
+use crate::nodes::Nodes;
 
 const RULE: &str = "====================================================================";
 const LINE: &str = "--------------------------------------------------------------------";
@@ -132,8 +133,24 @@ impl Terminal<'_> {
 /// and last the settings file. The file alone is not reliable: a miner
 /// started with `--miner-address` ignores it.
 pub fn machine_address(wallet: &TextWallet) -> String {
-    let given = wallet
-        .args
+    machine_address_from(
+        wallet.args,
+        &wallet.wallet.nodes,
+        &wallet.status_url,
+        &wallet.settings_file,
+    )
+}
+
+/// [`machine_address`], for any wallet: the command line, the nodes it
+/// asks, the page a node on this machine tells its state on, and the
+/// settings file.
+pub fn machine_address_from(
+    args: &[String],
+    nodes: &Nodes,
+    status_url: &str,
+    settings_file: &Path,
+) -> String {
+    let given = args
         .windows(2)
         .filter(|pair| pair[0] == "--miner-address")
         .map(|pair| pair[1].trim())
@@ -141,14 +158,10 @@ pub fn machine_address(wallet: &TextWallet) -> String {
     if let Some(address) = given {
         return address.to_string();
     }
-    if let Some(address) = wallet
-        .wallet
-        .nodes
-        .miner_address_of_running_node(&wallet.status_url)
-    {
+    if let Some(address) = nodes.miner_address_of_running_node(status_url) {
         return address;
     }
-    let Ok(raw) = std::fs::read(&wallet.settings_file) else {
+    let Ok(raw) = std::fs::read(settings_file) else {
         return String::new();
     };
     let Ok(settings) = read_text_map(&raw) else {

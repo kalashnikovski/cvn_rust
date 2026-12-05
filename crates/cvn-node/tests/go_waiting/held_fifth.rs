@@ -5,10 +5,11 @@
 //! These tests run on a chain where a coin's date is five blocks after it was
 //! made or last swept, and read coins as the node holds them.
 //!
-//! Left out: `TestTheWalletRenewsFreeAndSaysWhatItTakesBack` and
-//! `TestTheWindowWalletRenewsAndCombinesFreeUnlessAFeeIsNamed`, which use the
-//! wallet (its words, and its window), and `TestThePoolAndACoinWithAFifthSetAside`,
-//! which uses the pool.
+//! Not here: `TestTheWalletRenewsFreeAndSaysWhatItTakesBack` is in
+//! `wallet_renewals.rs` and `TestTheWindowWalletRenewsAndCombinesFreeUnlessAFeeIsNamed`
+//! is in `wallet_window.rs`, as they use the wallet (its words, and its
+//! window). Left out: `TestThePoolAndACoinWithAFifthSetAside`, which uses the
+//! pool.
 
 use cvn_core::wallet::{build_signed_renewal, build_signed_transfer};
 

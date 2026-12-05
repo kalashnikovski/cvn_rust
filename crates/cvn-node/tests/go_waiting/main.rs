@@ -45,6 +45,15 @@
 //!   last is played through the whole menu too.
 //! - `held_fifth_test.go`: `wallet_renewals.rs` also holds
 //!   `TestTheWalletRenewsFreeAndSaysWhatItTakesBack`, in full.
+//! - `wallet_window.rs`: the five tests of the wallet in a window
+//!   (`cvn_wallet::window::WindowWallet`, the Go `App`), all in full:
+//!   `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled`,
+//!   `TestTheWindowWalletShowsTheGiftInFiguresBeforeSending` and
+//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` (`giving_test.go`),
+//!   `TestTheWindowWalletRenewsAndCombinesFreeUnlessAFeeIsNamed`
+//!   (`held_fifth_test.go`) and
+//!   `TestTheWindowWalletAsksBeforeSendingARenewalAgain`
+//!   (`renew_record_test.go`).
 //!
 //! In these tests a wallet asks the node over a connection to this machine: the
 //! node's own pages are served on a port of its own and the wallet's `Web` is
@@ -62,15 +71,6 @@
 //!   (`buildBlockContents`, `buildBlockContentsDivided`), which is the miner
 //!   and is not in the Rust program. The transfers it carries are the ones
 //!   `transfers_for_block` chooses, which `paid_share.rs` and others ask.
-//! - `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled`,
-//!   `TestTheWindowWalletShowsTheGiftInFiguresBeforeSending` and
-//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` (`giving_test.go`), and
-//!   `TestTheWindowWalletRenewsAndCombinesFreeUnlessAFeeIsNamed`
-//!   (`held_fifth_test.go`) and `TestTheWindowWalletAsksBeforeSendingARenewalAgain`
-//!   (`renew_record_test.go`): the window wallet (`App`, `SendWithGiftSubmit`,
-//!   `GiftPreview`, `RenewCoinsSubmit`), which the Rust program does not have.
-//!   `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` asks the window wallet
-//!   first and the text wallet after, and is left out whole.
 //! - `TestTheRecordOfRenewalsKeepsOnlyTheNewestNotes` (`renew_record_test.go`)
 //!   needs no node and is in `cvn-wallet\tests\go_wallet\renew_record.rs`.
 //! - `TestAnOwnerSeesAndRenewsACoinSetAsideWholeThroughTheNode`
@@ -103,3 +103,4 @@ mod paid_share;
 mod small_coin_review;
 mod wallet_gifts;
 mod wallet_renewals;
+mod wallet_window;

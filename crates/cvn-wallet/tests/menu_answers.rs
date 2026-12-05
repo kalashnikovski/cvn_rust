@@ -41,27 +41,26 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::time::Duration;
 
 use cvn_core::giving::GiftError;
 use cvn_core::hash::decode_hex;
 use cvn_core::network::Network;
 use cvn_core::recovery::PasswordLock;
-use cvn_core::renewals::RenewalNote;
-use cvn_core::transfer::check_transfer_standalone;
-use cvn_core::wire::decode_transfer_from_peer;
 use cvn_wallet::actions::Wallet;
 use cvn_wallet::keys::KeyFile;
-use cvn_wallet::nodes::{Answer, Nodes, Web};
+use cvn_wallet::nodes::Nodes;
 use cvn_wallet::record::RenewalRecord;
 use cvn_wallet::text::TextWallet;
 use serde_json::{Map, Value, json};
 
-/// The "now" of the file.
-const NOW: i64 = 1_800_000_000;
+mod stand_ins;
+use stand_ins::{
+    Logged, NOW, StandIns, file_texts, first_difference, renewals_as_ages, request_value, text_of,
+    without_library_words, write_before,
+};
 
 // ---------------------------------------------------------------------------
 // The answer file
@@ -78,140 +77,6 @@ fn answers() -> Value {
         "the file is for another network"
     );
     whole["answers"].take()
-}
-
-// ---------------------------------------------------------------------------
-// Two stand-in nodes
-// ---------------------------------------------------------------------------
-
-/// What one request was.
-struct Logged {
-    node: &'static str,
-    method: &'static str,
-    path: String,
-    transfer: Option<Value>,
-}
-
-/// The two nodes of a script, "local" at `http://local` and "fallback" at
-/// `http://fallback`, and a note of every request.
-struct StandIns<'a> {
-    local: &'a Value,
-    fallback: &'a Value,
-    log: Mutex<Vec<Logged>>,
-    hits: Mutex<HashMap<String, usize>>,
-    network: &'a Network,
-}
-
-impl StandIns<'_> {
-    fn answer(
-        &self,
-        method: &'static str,
-        url: &str,
-        body: Option<&[u8]>,
-        at_most: u64,
-    ) -> Option<Option<Answer>> {
-        // Outer None: nobody listens. Inner None: hung up.
-        let (name, table, path) = if let Some(path) = url.strip_prefix("http://local") {
-            ("local", self.local, path)
-        } else if let Some(path) = url.strip_prefix("http://fallback") {
-            ("fallback", self.fallback, path)
-        } else {
-            panic!("the wallet asked {url}, which is no stand-in node");
-        };
-        assert!(path.starts_with('/'), "{url}");
-        if table["down"].as_bool() == Some(true) {
-            return None;
-        }
-        let path_only = path.split('?').next().unwrap_or(path);
-        let mut transfer = None;
-        if method == "POST"
-            && path_only == "/transaction"
-            && let Ok(tx) = decode_transfer_from_peer(body.unwrap_or_default())
-        {
-            transfer = Some(json!({
-                "id": tx.id,
-                "timestamp": tx.timestamp,
-                "public_key": tx.public_key,
-                "witness": tx.witness,
-                "inputs": tx.inputs.iter().map(|input| json!({
-                    "source_tx_id": input.source_tx_id,
-                    "index": input.index,
-                    "amount_units": input.amount_units,
-                })).collect::<Vec<_>>(),
-                "outputs": tx.outputs.iter().map(|output| json!({
-                    "recipient": output.recipient,
-                    "units": output.amount.units(),
-                })).collect::<Vec<_>>(),
-                "fee_units": tx.fee.units(),
-                "signature_ok": check_transfer_standalone(self.network, &tx).is_ok(),
-            }));
-        }
-
-        self.log.lock().unwrap().push(Logged {
-            node: name,
-            method,
-            path: path.to_string(),
-            transfer,
-        });
-        let replies = &table["replies"];
-        let mut key = format!("{method} {path}");
-        if replies.get(&key).is_none_or(Value::is_null) {
-            key = format!("{method} {path_only}");
-        }
-        let list = replies
-            .get(&key)
-            .and_then(Value::as_array)
-            .filter(|list| !list.is_empty());
-        let Some(list) = list else {
-            return Some(Some(Answer {
-                status: 404,
-                body: Vec::new(),
-                whole: true,
-            }));
-        };
-        let hit = {
-            let mut hits = self.hits.lock().unwrap();
-            let count = hits.entry(format!("{name}|{key}")).or_insert(0);
-            let hit = *count;
-            *count += 1;
-            hit.min(list.len() - 1)
-        };
-        let reply = &list[hit];
-        if reply["hang_up"].as_bool() == Some(true) {
-            return Some(None);
-        }
-        let mut text = reply["body"]
-            .as_str()
-            .unwrap_or_default()
-            .as_bytes()
-            .to_vec();
-        text.truncate(usize::try_from(at_most).unwrap_or(usize::MAX));
-        Some(Some(Answer {
-            status: u16::try_from(reply["status"].as_i64().unwrap()).unwrap(),
-            body: text,
-            whole: true,
-        }))
-    }
-}
-
-impl Web for StandIns<'_> {
-    fn get(&self, url: &str, _: Duration, at_most: u64) -> Option<Answer> {
-        self.answer("GET", url, None, at_most).flatten()
-    }
-
-    fn post_json(
-        &self,
-        url: &str,
-        body: &[u8],
-        _: Duration,
-        at_most: u64,
-    ) -> Result<Answer, String> {
-        match self.answer("POST", url, Some(body), at_most) {
-            None => Err("dial tcp: connection refused".to_string()),
-            Some(None) => Err("EOF".to_string()),
-            Some(Some(answer)) => Ok(answer),
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -242,48 +107,6 @@ impl Write for Screen {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
-    }
-}
-
-fn text_of(value: &Value) -> Option<&str> {
-    value.as_str()
-}
-
-fn write_before(folder: &Path, script: &Value) {
-    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
-    if let Some(text) = text_of(&script["miner_config_before"]) {
-        write("miner_config.json", text);
-    }
-    if let Some(text) = text_of(&script["wallet_key_before"]) {
-        write("wallet_key.json", text);
-    }
-    if let Some(text) = text_of(&script["renewals_raw_before"]) {
-        write("wallet_renewals.json", text);
-    }
-    if let Some(notes) = script["renewals_before"].as_array() {
-        let notes = notes
-            .iter()
-            .map(|note| RenewalNote {
-                address: note["address"].as_str().unwrap().to_string(),
-                sent: NOW - note["age_seconds"].as_i64().unwrap(),
-                fee_units: note["fee_units"].as_i64().unwrap(),
-                coins: note["coins"]
-                    .as_array()
-                    .map(|coins| {
-                        coins
-                            .iter()
-                            .map(|coin| coin.as_str().unwrap().to_string())
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            })
-            .collect();
-        RenewalRecord::in_folder(folder).save(notes).unwrap();
-    }
-    if let Some(others) = script["other_before"].as_object() {
-        for (name, text) in others {
-            write(name, text.as_str().unwrap());
-        }
     }
 }
 
@@ -404,19 +227,6 @@ fn play(script: &Value, typed: &[String], expected_output: &str) -> Played {
 // What is expected, and the differences that are on purpose
 // ---------------------------------------------------------------------------
 
-const COULD_NOT_REACH: &str = "could not reach the node: ";
-
-/// A text up to the words of a web library: each line that says the node
-/// could not be reached is cut after those words.
-fn without_library_words(text: &str) -> String {
-    text.split_inclusive('\n')
-        .map(|line| match line.find(COULD_NOT_REACH) {
-            Some(at) => format!("{}\n", &line[..at + COULD_NOT_REACH.len()]),
-            None => line.to_string(),
-        })
-        .collect()
-}
-
 const FEE_PROMPT: &str = "Voluntary fee (press Enter for 0): ";
 const CLOSED: &str = "Wallet closed.\n";
 const SAVED: &str = "✅ Saved. Restart the miner for it to pay rewards to the new address.";
@@ -519,72 +329,6 @@ fn expected_for(script: &Value) -> Expected {
 // ---------------------------------------------------------------------------
 // Comparing
 // ---------------------------------------------------------------------------
-
-/// Where two texts first differ, with what is round it.
-fn first_difference(expected: &str, found: &str) -> String {
-    let at = expected
-        .char_indices()
-        .zip(found.chars())
-        .find(|((_, a), b)| a != b)
-        .map_or_else(|| expected.len().min(found.len()), |((at, _), _)| at);
-    let show = |text: &str| -> String {
-        let mut from = at.saturating_sub(80);
-        while !text.is_char_boundary(from) {
-            from -= 1;
-        }
-        let mut to = (at + 120).min(text.len());
-        while !text.is_char_boundary(to) {
-            to += 1;
-        }
-        format!("{:?}", &text[from..to])
-    };
-    format!(
-        "at byte {at}\n    Go:   {}\n    Rust: {}",
-        show(expected),
-        show(found)
-    )
-}
-
-fn request_value(request: &Logged) -> Value {
-    let mut value = json!({
-        "node": request.node,
-        "method": request.method,
-        "path": request.path,
-    });
-    if let Some(transfer) = &request.transfer {
-        value["transfer"] = transfer.clone();
-    }
-    value
-}
-
-fn file_texts(folder: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut found = BTreeMap::new();
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let entry = entry.unwrap();
-        found.insert(
-            entry.file_name().to_string_lossy().into_owned(),
-            std::fs::read(entry.path()).unwrap(),
-        );
-    }
-    found
-}
-
-/// The record of renewals with each time as an age, as the answer file has it.
-fn renewals_as_ages(text: &str) -> String {
-    const MARK: &str = "\"sent\": ";
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(MARK) {
-        out.push_str(&rest[..at + MARK.len()]);
-        rest = &rest[at + MARK.len()..];
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let sent: i64 = rest[..digits].parse().unwrap();
-        out.push_str(&format!("\"age {}\"", NOW - sent));
-        rest = &rest[digits..];
-    }
-    out.push_str(rest);
-    out
-}
 
 /// Everything that differs between what a script did in Go and what it did
 /// here, and how many answers were compared.

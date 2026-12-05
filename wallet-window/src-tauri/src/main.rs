@@ -1,0 +1,168 @@
+//! The Covenant Standard (CVN) wallet in a window.
+//!
+//! A program of its own. It never opens the chain file and never mines:
+//! everything it shows comes from a node over HTTP, the node on this
+//! machine first and then the public seeds, so it can run beside the miner.
+//!
+//! The screen is the Go program's (`frontend/src/App.svelte` there), and it
+//! makes the same seven calls. What answers them is `cvn_wallet::window`,
+//! the Go program's `app.go` call for call. This file only hands each call
+//! on and opens the window, as `wails_desktop.go` does in the Go program.
+
+// A program with a window opens no terminal beside it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod machine;
+#[cfg(test)]
+mod wiring;
+
+use std::sync::Arc;
+
+use cvn_node::MachineClock;
+use cvn_node::start::wallet::OverHttp;
+use cvn_wallet::window::WindowWallet;
+use tauri::State;
+
+use machine::Machine;
+
+/// Has the wallet answer away from the thread the window is drawn on: an
+/// answer may wait on several nodes in turn, and the screen asks for the
+/// newest block again every second and a half. What comes back as a fault
+/// is shown by the screen where it shows that a call failed.
+async fn answered<T: Send + 'static>(
+    machine: &Arc<Machine>,
+    question: impl FnOnce(&WindowWallet) -> T + Send + 'static,
+) -> Result<T, String> {
+    let machine = Arc::clone(machine);
+    tauri::async_runtime::spawn_blocking(move || machine.ask(question))
+        .await
+        .map_err(|fault| fault.to_string())
+}
+
+#[tauri::command]
+async fn get_local_node_telemetry(machine: State<'_, Arc<Machine>>) -> Result<String, String> {
+    answered(&machine, |wallet| wallet.telemetry()).await
+}
+
+#[tauri::command]
+async fn fetch_wallet_balance_query(
+    machine: State<'_, Arc<Machine>>,
+    address: String,
+) -> Result<f64, String> {
+    answered(&machine, move |wallet| wallet.balance(&address)).await
+}
+
+#[tauri::command]
+async fn broadcast_local_transaction_submit(
+    machine: State<'_, Arc<Machine>>,
+    recipient: String,
+    amount: String,
+    fee: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.send(&recipient, &amount, &fee, &key)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn send_with_gift_submit(
+    machine: State<'_, Arc<Machine>>,
+    recipient: String,
+    amount: String,
+    fee: String,
+    gift_to: String,
+    gift: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.send_with_gift(&recipient, &amount, &fee, &gift_to, &gift, &key)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn gift_preview(
+    machine: State<'_, Arc<Machine>>,
+    recipient: String,
+    amount: String,
+    fee: String,
+    gift_to: String,
+    gift: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.gift_preview(&recipient, &amount, &fee, &gift_to, &gift)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn renew_coins_submit(
+    machine: State<'_, Arc<Machine>>,
+    fee: String,
+    key: String,
+    mode: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| wallet.renew(&fee, &key, &mode)).await
+}
+
+#[tauri::command]
+async fn combine_coins_submit(
+    machine: State<'_, Arc<Machine>>,
+    fee: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| wallet.combine(&fee, &key)).await
+}
+
+/// Puts the machine and the seven calls into a window's program. The program
+/// and its tests both build it here, so that what the tests call is what the
+/// screen calls.
+fn wired<R: tauri::Runtime>(
+    builder: tauri::Builder<R>,
+    machine: Arc<Machine>,
+) -> tauri::Builder<R> {
+    builder
+        .manage(machine)
+        .invoke_handler(tauri::generate_handler![
+            get_local_node_telemetry,
+            fetch_wallet_balance_query,
+            broadcast_local_transaction_submit,
+            send_with_gift_submit,
+            gift_preview,
+            renew_coins_submit,
+            combine_coins_submit,
+        ])
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let getenv = |name: &str| {
+        std::env::var_os(name)
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let folder = std::env::current_dir().unwrap_or_default();
+    let (said, chosen) = machine::start(&args, &getenv, &folder);
+    for line in said {
+        println!("{line}");
+    }
+    let Some(chosen) = chosen else {
+        std::process::exit(1);
+    };
+    let machine = Arc::new(Machine {
+        args,
+        chosen,
+        folder,
+        web: Arc::new(OverHttp),
+        clock: Arc::new(MachineClock),
+    });
+    let opened = wired(tauri::Builder::default(), machine).run(tauri::generate_context!());
+    if let Err(why) = opened {
+        eprintln!("The wallet window could not be opened: {why}");
+        std::process::exit(1);
+    }
+}

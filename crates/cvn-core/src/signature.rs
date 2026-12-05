@@ -32,7 +32,12 @@ pub fn half_order() -> BigUint {
 pub enum SigningError {
     #[error("failed to decode private key hexadecimal string")]
     PrivateKeyNotHex,
-    #[error("the private key is not a usable key for this curve")]
+    // Go: the sentence begins in the program's own words and ends in those
+    // of its library ("input overflows the modulus", for a key above the
+    // number of points on the curve). The first part is kept to the letter.
+    #[error(
+        "failed to compute asymmetric ecdsa mathematical signatures: the private key is not a usable key for this curve"
+    )]
     PrivateKeyUnusable,
 }
 

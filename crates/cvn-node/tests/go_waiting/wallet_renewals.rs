@@ -9,8 +9,9 @@
 //! (the Go tests' `time.Now()`), and the "days ago" of a test is that moment
 //! with so many seconds taken off or put on.
 //!
-//! The window wallet (`App`, `RenewCoinsSubmit`) is not in the Rust program, so
-//! `TestTheWindowWalletAsksBeforeSendingARenewalAgain` is left out.
+//! The window wallet's test of a renewal sent again,
+//! `TestTheWindowWalletAsksBeforeSendingARenewalAgain`, is in `wallet_window.rs`
+//! (`WindowWallet::renew`, built over the same rig).
 //! `TestTheRecordOfRenewalsKeepsOnlyTheNewestNotes` needs no node and is in
 //! `cvn-wallet\tests\go_wallet\renew_record.rs`.
 
@@ -47,7 +48,7 @@ fn record_as_written(record: &RenewalRecord) -> String {
 /// serves a wallet's requests from it, and gives a new wallet one coin (Go:
 /// `walletWithOneCoinNearItsDate`). The wallet's notes of renewals are kept
 /// in the folder of the rig (Go: `keepRenewalNotesIn`).
-fn wallet_with_one_coin_near_its_date() -> (Mined, i64, TestKey, WalletRig) {
+pub fn wallet_with_one_coin_near_its_date() -> (Mined, i64, TestKey, WalletRig) {
     let (mut mined, mut timestamp) = start_sweep_node();
     let rig = WalletRig::new(&mined);
     let key = generate_key_pair();

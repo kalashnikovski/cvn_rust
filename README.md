@@ -5,10 +5,13 @@ a proof-of-work chain, in Rust. The program people run today is the Go one in
 that repository. This one is being made to do exactly what that one does,
 part by part, and is not finished.
 
-**It is not a node yet.** There is no program here to run, mine with or hold
-coins with. What is here is the rules of the chain, the proof-of-work check,
-the chain kept in a file, and the first three parts of networking, each with the
-tests that hold it to the Go program.
+**It is not released.** The program people run is still the Go one. What is
+here builds and has run on the development network: a node that mines
+(`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
+window, which is a program of its own (`wallet-window`). Each part has the
+tests that hold it to the Go program. The pool, mining at a pool, the fast
+miner and the speed test are not ported, and the program refuses each in one
+sentence.
 
 ## Why it can be trusted to match
 
@@ -33,12 +36,15 @@ checks do not show. Read those two before relying on anything here.
 | `crates/cvn-core` | The rules: what a valid block and a valid transfer are, difficulty, rewards, the vault, the sweep, replacing blocks |
 | `crates/cvn-randomx` | RandomX in the form a node checks blocks with. It is right and slow |
 | `crates/cvn-store` | A node's chain kept in one file, and what a node does when that file is damaged |
-| `crates/cvn-net` | How a node reaches the network. So far: asking the home router to open ports, a message on the wire (writing, signing and reading one, and the limits on what a stranger may send), and what a node remembers of the addresses it deals with (whom it refuses, who has a good record, which nodes it knows of). Nothing opens a connection yet |
+| `crates/cvn-net` | How a node reaches the network: asking the home router to open ports, a message on the wire and the limits on what a stranger may send, what a node remembers of the addresses it deals with, what nodes say to each other, private and public nodes, whom a node catches up from, and where Bitcoin's headers come from |
+| `crates/cvn-node` | The chain a node keeps and how it catches up, the transfers kept waiting, what a node answers over HTTP, the miner and the work server, backups, and the start of a node |
+| `crates/cvn-miner` | The program itself, `cvn_miner`: node, miner and text wallet |
+| `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
+| `wallet-window` | The wallet in a window, built with Tauri. It has a workspace and a lock file of its own, so that nothing a window needs enters the node's |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node |
 
-Still to come: the rest of networking, the miner and the HTTP answers, the
-pool, and the wallet.
+Still to come: the pool, mining at a pool, the fast miner and the speed test.
 
 ## Running the tests
 
@@ -48,6 +54,17 @@ With Rust 1.100 or later:
 
 Two tests work out thousands of RandomX hashes and one reads the machine's
 own network settings; they run only when asked for, with `-- --ignored`.
+
+The wallet window is built and tested from its own folder:
+
+    cd wallet-window/src-tauri
+    cargo test
+    cargo build --release
+
+Its screen is kept built in `wallet-window/dist`, so cargo alone builds the
+program. After a change to the screen (`wallet-window/src`), build it again
+in `wallet-window` with `npm install --legacy-peer-deps` and `npm run build`. Until
+it is built again, `cargo test` there fails.
 
 ## One thing here is not in the Go program
 

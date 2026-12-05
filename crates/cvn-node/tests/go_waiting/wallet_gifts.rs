@@ -13,11 +13,12 @@
 //! How the text wallet reaches the node here is in `helpers.rs` (`WalletRig`):
 //! the node's own pages are served on a port of this machine, as the Go tests
 //! serve `syncAPI()` with `httptest.NewServer`, and the wallet asks them over a
-//! real connection. The window wallet (`App`) is not in the Rust program, so
-//! `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled` and
-//! `TestTheWindowWalletShowsTheGiftInFiguresBeforeSending` are left out, and
-//! `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack` too, which asks the window
-//! wallet (`SendWithGiftSubmit`, `GiftPreview`) first.
+//! real connection. The three tests of a gift that ask the window wallet
+//! (`App`: `SendWithGiftSubmit`, `GiftPreview`),
+//! `TestTheWindowWalletGivesOnlyWhenBothFieldsAreFilled`,
+//! `TestTheWindowWalletShowsTheGiftInFiguresBeforeSending` and
+//! `TestWhatIsTypedAsAGiftsAddressIsNeverShownBack`, are in `wallet_window.rs`
+//! (`WindowWallet`, built over the same rig).
 
 use cvn_core::amount::format_units;
 use cvn_core::giving::build_signed_transfer_with_gift;
@@ -36,7 +37,7 @@ use crate::node::{Mined, start_test_node};
 /// each of the first `coins` blocks. Gives the node, the key and the date of
 /// the last block (Go: `givingChain`, without its `mine`, which is `mine`
 /// here).
-fn giving_chain(coins: usize) -> (Mined, TestKey, i64) {
+pub fn giving_chain(coins: usize) -> (Mined, TestKey, i64) {
     let mut mined = start_test_node("devnet");
     let key = generate_key_pair();
     let mut timestamp = mined.network().genesis_timestamp + 100;
@@ -51,7 +52,7 @@ fn giving_chain(coins: usize) -> (Mined, TestKey, i64) {
 /// a block is so that the transfers it holds stop waiting (Go: the `mine` that
 /// `givingChain` returns, whose block is stored through
 /// `SaveBlockToStorageInternal`).
-fn mine(mined: &mut Mined, timestamp: &mut i64, transfers: &[Transaction]) {
+pub fn mine(mined: &mut Mined, timestamp: &mut i64, transfers: &[Transaction]) {
     place_next(mined, timestamp, &test_address("miner"), transfers);
 }
 

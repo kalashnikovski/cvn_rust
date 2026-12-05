@@ -21,6 +21,7 @@ use cvn_wallet::keys::KeyFile;
 use cvn_wallet::nodes::Nodes;
 use cvn_wallet::record::RenewalRecord;
 use cvn_wallet::text::TextWallet;
+use cvn_wallet::window::WindowWallet;
 
 use crate::common::{TestKey, cvn, generate_key_pair, test_address};
 use crate::node::{Mined, start_test_node_with};
@@ -953,6 +954,20 @@ impl WalletRig {
             },
             record,
             now,
+        }
+    }
+
+    /// The wallet behind a window, over the same node, folder and record as
+    /// the text wallet of `play`: no saved key of this machine is looked at,
+    /// and nobody on this machine is mining (Go: `&App{}`, `NewApp()`).
+    pub fn window<'a>(&'a self, now: &'a dyn Fn() -> i64, args: &'a [String]) -> WindowWallet<'a> {
+        WindowWallet {
+            wallet: self.wallet(self.record(), now),
+            keys: KeyFile::in_folder(self.folder.path(), &PasswordLock),
+            args,
+            status_url: "http://127.0.0.1:1/status".to_string(),
+            settings_file: self.folder.path().join("miner_config.json"),
+            east_of_utc: 0,
         }
     }
 
