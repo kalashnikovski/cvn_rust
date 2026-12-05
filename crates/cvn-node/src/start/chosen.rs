@@ -611,8 +611,7 @@ pub fn pool_pay_requested(args: &[String]) -> bool {
 
 /// The backup options on the command line: how many hours lie between two
 /// backups and how many are kept, or nothing with `--no-backups` (Go:
-/// `backupSettings`). Making the backups is not ported; this is read so
-/// that an owner who expects them can be told.
+/// `backupSettings`). `backups.rs` makes them.
 pub fn backup_settings(args: &[String]) -> Option<(i64, i64)> {
     if has_argument(args, "--no-backups") {
         return None;

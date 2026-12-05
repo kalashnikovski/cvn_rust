@@ -12,6 +12,24 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex_lower(&sha256(data))
 }
 
+/// The SHA-256 hash of everything a reader gives, as 64 lower-case hex
+/// digits (Go: `io.Copy` into `sha256.New()`, which the backups use to
+/// fingerprint a chain file without holding it in memory).
+pub fn sha256_hex_of_reader(mut reader: impl std::io::Read) -> std::io::Result<String> {
+    let mut sum = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => sum.update(&buffer[..count]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let bytes: [u8; 32] = sum.finalize().into();
+    Ok(hex_lower(&bytes))
+}
+
 /// SHA-256 applied twice, as Bitcoin hashes a block header.
 pub fn double_sha256(data: &[u8]) -> [u8; 32] {
     sha256(&sha256(data))

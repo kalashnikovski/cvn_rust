@@ -20,7 +20,7 @@
 //! a long chain, and this is a check that a copy is whole, not that a
 //! stranger's chain is honest.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cvn_core::amount::{add_units, format_units};
 use cvn_core::block::block_hash;
@@ -49,12 +49,29 @@ pub struct FileReport {
 }
 
 /// Why a file is not a whole chain of this network.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{path}: {reason}")]
+///
+/// It is written as the Go program writes it. What is said of the file
+/// itself comes straight after its name ("FILE is empty", "FILE cannot be
+/// read: ...", "FILE is in use by a running node. ...", "FILE is not a chain
+/// file, or is damaged: ..."); what is said of what the file holds comes
+/// after a colon ("FILE: block #3 cannot be read").
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckError {
     pub path: String,
     pub reason: String,
+    /// Whether the reason is about the file itself and not about what it
+    /// holds.
+    pub of_the_file_itself: bool,
 }
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let joined = if self.of_the_file_itself { " " } else { ": " };
+        write!(out, "{}{joined}{}", self.path, self.reason)
+    }
+}
+
+impl std::error::Error for CheckError {}
 
 /// Works out what the vault holds after `block`, given what it held before,
 /// by the same sum that stores a block: less its payout, plus what the
@@ -227,6 +244,147 @@ fn check_tables(
     })
 }
 
+/// What is said of a chain file its node never closed, when the copy it is
+/// read from cannot be made. The reason follows a colon.
+pub const NOT_CLOSED_AND_NO_COPY: &str = "was not closed by the node that wrote it, so it is read from a copy, and the copy could not be made";
+
+/// What comes after a chain file's name in the name of the copy it is read
+/// from, before the number of the program that made the copy.
+pub const MENDED_COPY: &str = ".checking-";
+
+/// A chain file opened to be read, which is not changed by it.
+///
+/// A file its node closed is read as it is. A file its node never closed is
+/// read from a copy. A node is not stopped, it is ended (Ctrl+C, its window
+/// closed, the power), and a redb file that was not closed cannot be read
+/// until it has been walked from end to end and mended, which changes it. A
+/// node does that when it starts. A check must change nothing, so it copies
+/// the file beside it, mends the copy as a node would, reads the copy, and
+/// removes it. What it finds is what a node started on the file would find.
+/// The Go program's kind of file has no such state.
+pub struct OpenedToRead {
+    database: Opened,
+    // After `database`: the copy is let go before it is removed.
+    _copy: Option<MendedCopy>,
+}
+
+enum Opened {
+    AsItIs(ReadOnlyDatabase),
+    Mended(redb::Database),
+}
+
+/// The copy a file that was never closed is read from. It goes when this
+/// does.
+struct MendedCopy(PathBuf);
+
+impl Drop for MendedCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl OpenedToRead {
+    pub(crate) fn begin_read(&self) -> Result<redb::ReadTransaction, redb::TransactionError> {
+        match &self.database {
+            Opened::AsItIs(database) => database.begin_read(),
+            Opened::Mended(database) => database.begin_read(),
+        }
+    }
+
+    /// Checks that the file is a whole chain of this network (see the top
+    /// of this file).
+    pub(crate) fn check(
+        &self,
+        path: &Path,
+        network: &Network,
+        want_first_block: Option<&str>,
+    ) -> Result<FileReport, CheckError> {
+        let path_text = path.display().to_string();
+        let refused = |reason: String| CheckError {
+            path: path_text.clone(),
+            reason,
+            of_the_file_itself: false,
+        };
+        let txn = self.begin_read().map_err(|error| CheckError {
+            path: path_text.clone(),
+            reason: format!("is not a chain file, or is damaged: {error}"),
+            of_the_file_itself: true,
+        })?;
+        // All seven tables must be there. The Go program asks for three (the
+        // blocks, the node's notes and the coins) and reads a missing one of
+        // the others as an empty one, because a chain file from before a
+        // table was added has to pass. There are no such files of this
+        // kind: a node makes all seven when it opens a file, and a backup
+        // holds all seven even where they are empty. So a file that lacks
+        // one was altered by hand, and is refused here where the Go program
+        // would go on.
+        let Ok(tables) = Tables::for_reading(&txn) else {
+            return Err(refused(
+                "parts of the chain are missing from the file (blocks, records or coins). It is not a usable copy".to_string(),
+            ));
+        };
+        check_tables(network, &tables, want_first_block).map_err(refused)
+    }
+}
+
+/// Opens a chain file to be read (see [`OpenedToRead`]). What is wrong with
+/// a file that cannot be opened is said of the file itself.
+pub fn open_chain_file(path: impl AsRef<Path>) -> Result<OpenedToRead, CheckError> {
+    let path = path.as_ref();
+    let unusable = |reason: String| CheckError {
+        path: path.display().to_string(),
+        reason,
+        of_the_file_itself: true,
+    };
+    match std::fs::metadata(path) {
+        Err(error) => return Err(unusable(format!("cannot be read: {error}"))),
+        Ok(found) if found.len() == 0 => return Err(unusable("is empty".to_string())),
+        Ok(_) => {}
+    }
+    let damaged = |error: redb::DatabaseError| {
+        unusable(format!("is not a chain file, or is damaged: {error}"))
+    };
+    match ReadOnlyDatabase::open(path) {
+        Ok(database) => Ok(OpenedToRead {
+            database: Opened::AsItIs(database),
+            _copy: None,
+        }),
+        Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(unusable(
+            "is in use by a running node. Stop the node first".to_string(),
+        )),
+        // Nobody holds the file, and its node never closed it.
+        Err(redb::DatabaseError::RepairAborted) => {
+            // Copies left by a check that was cut off are cleared away.
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let folder = match path.parent() {
+                Some(folder) if !folder.as_os_str().is_empty() => folder,
+                _ => Path::new("."),
+            };
+            let stale_start = format!("{name}{MENDED_COPY}");
+            for old in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if old.file_name().to_string_lossy().starts_with(&stale_start) {
+                    let _ = std::fs::remove_file(old.path());
+                }
+            }
+            let copy = MendedCopy(crate::backup::beside(
+                path,
+                &format!("{MENDED_COPY}{}", std::process::id()),
+            ));
+            crate::backup::copy_file(path, &copy.0)
+                .map_err(|error| unusable(format!("{NOT_CLOSED_AND_NO_COPY}: {error}")))?;
+            let database = redb::Database::open(&copy.0).map_err(damaged)?;
+            Ok(OpenedToRead {
+                database: Opened::Mended(database),
+                _copy: Some(copy),
+            })
+        }
+        Err(other) => Err(damaged(other)),
+    }
+}
+
 /// Checks that a chain file is a whole chain of this network (see the top of
 /// this file). `want_first_block`, when given, is the identifier its first
 /// block must bear. The file is not changed.
@@ -235,29 +393,5 @@ pub fn check_chain_file(
     network: &Network,
     want_first_block: Option<&str>,
 ) -> Result<FileReport, CheckError> {
-    let path_text = path.as_ref().display().to_string();
-    let refused = |reason: String| CheckError {
-        path: path_text.clone(),
-        reason,
-    };
-    match std::fs::metadata(path.as_ref()) {
-        Err(error) => return Err(refused(format!("cannot be read: {error}"))),
-        Ok(found) if found.len() == 0 => return Err(refused("is empty".to_string())),
-        Ok(_) => {}
-    }
-    let database = ReadOnlyDatabase::open(path.as_ref()).map_err(|error| match error {
-        redb::DatabaseError::DatabaseAlreadyOpen => {
-            refused("is in use by a running node. Stop the node first".to_string())
-        }
-        other => refused(format!("is not a chain file, or is damaged: {other}")),
-    })?;
-    let txn = database
-        .begin_read()
-        .map_err(|error| refused(format!("is not a chain file, or is damaged: {error}")))?;
-    let Ok(tables) = Tables::for_reading(&txn) else {
-        return Err(refused(
-            "parts of the chain are missing from the file (blocks, records or coins). It is not a usable copy".to_string(),
-        ));
-    };
-    check_tables(network, &tables, want_first_block).map_err(refused)
+    open_chain_file(path.as_ref())?.check(path.as_ref(), network, want_first_block)
 }

@@ -4,6 +4,10 @@
 //!
 //! Up to REWARD_MAX_OUTPUTS of them, each once, and together no more than the
 //! block may pay. A pool uses this to pay its miners in the block itself.
+//!
+//! Not here: `TestCoinsFromARewardInPartsAreOrdinaryCoins`. It ends by making
+//! a backup of the chain and checking it, which this crate cannot do. It is in
+//! `cvn-store\tests\go_storage\sweeps_in_a_backup.rs`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

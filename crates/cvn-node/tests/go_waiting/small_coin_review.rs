@@ -1,4 +1,4 @@
-//! From `small_coin_review_test.go`: two tests, one of them in part. The
+//! From `small_coin_review_test.go`: two tests, both in full. The
 //! others of the file are of the sweep, of backups and of the wallet, and are
 //! with those (`cvn-core\tests\go_sweep\small_coin_review.rs`).
 //!
@@ -8,8 +8,9 @@ use cvn_core::wallet::build_signed_renewal;
 
 use crate::common::test_address;
 use crate::helpers::{
-    DATED, a_small_coin, coin_set_fingerprint, every_stored_coin, held_on_coins, is_waiting,
-    mine_next, mine_to, nothing_created_or_lost, spendable, verdict_on_transfer, want_coin,
+    DATED, a_backup_passes_both_checks, a_small_coin, coin_set_fingerprint, every_stored_coin,
+    held_on_coins, is_waiting, mine_next, mine_to, nothing_created_or_lost, spendable,
+    verdict_on_transfer, want_coin,
 };
 use cvn_core::amount::format_units;
 
@@ -19,10 +20,11 @@ use cvn_core::amount::format_units;
 /// removing that block and the block of the sweep in one go, and for a copy
 /// of the chain that holds the block.
 ///
-/// In part. Left out: the last part, a copy of the chain (a backup) that must
-/// pass the quick check and the full check (`writeBackup`, `checkChainFile`,
-/// `replayChainFile`). Blocks are put back by placing them one by one, each
-/// as a block is placed, which is what `restoreChainLocked` does for them.
+/// In full. The last part, a copy of the chain (a backup) that must pass the
+/// quick check and the full check (`writeBackup`, `checkChainFile`,
+/// `replayChainFile`), is `a_backup_passes_both_checks`. Blocks are put back
+/// by placing them one by one, each as a block is placed, which is what
+/// `restoreChainLocked` does for them.
 ///
 /// Go: `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack`.
 #[test]
@@ -139,6 +141,13 @@ fn removing_a_block_that_spent_a_small_coin_set_aside_whole_puts_it_back() {
     assert!(
         mined.tip().hash == tip.hash && coin_set_fingerprint(&mined) == at_eight,
         "putting blocks 7 and 8 back did not give back the same chain and coins"
+    );
+
+    // A copy of a chain with a block that spent such a coin passes both
+    // checks.
+    a_backup_passes_both_checks(
+        &mined,
+        "a backup with a block that spent a small coin set aside whole",
     );
 }
 

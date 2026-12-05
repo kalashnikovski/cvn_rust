@@ -62,8 +62,8 @@
 //! - `held_fifth_test.go`: `held_fifth.rs`. `TestTheFigureOfAllFifthsSetAside`
 //!   and `TestRemovingABlockThatSpentTheCoinPutsItsFifthBack` in full.
 //! - `small_coin_review_test.go`: `small_coin_review.rs`.
-//!   `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` in part
-//!   (the backup at its end is left out).
+//!   `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` in full,
+//!   the backup at its end included.
 //! - `small_coin_outside_review_test.go`: `small_coin_outside_review.rs`.
 //!   `TestAnOwnerSeesAndRenewsACoinSetAsideWholeThroughTheNode` in part (the
 //!   wallet's own code is left out; the renewal is built and sent by hand).

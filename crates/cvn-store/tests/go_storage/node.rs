@@ -75,7 +75,7 @@ pub fn start_test_node(network_name: &str) -> TestNode {
 pub fn start_test_node_with(network_name: &str, prepare: impl FnOnce(&mut Network)) -> TestNode {
     let shadow = start_test_chain_with(network_name, prepare);
     let folder = tempfile::tempdir().expect("a folder for the test");
-    let path = folder.path().join("chain.redb");
+    let path = folder.path().join("chain.db");
     let node = StoredChain::open(&path, shadow.network().clone()).expect("a new chain file");
     TestNode {
         node: Some(node),

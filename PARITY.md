@@ -1980,6 +1980,12 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     container is limited to is not looked at: a node in a container given
     two processors' time on a machine with sixteen mines with sixteen
     threads.
+109. The hours between two backups (`--backup-hours N`) are turned into
+    nanoseconds in a number of 64 bits, which holds 2,562,047 hours and
+    no more. A larger N comes round to another number: with 2,562,048
+    the interval is below nought, every look finds a backup due, and one
+    is made every ten minutes; with 5,124,096 the interval is about
+    twenty-five minutes.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2097,6 +2103,7 @@ number and holds the new answer beside the old.
 | 106 | mended | Whether a person is watching is asked of the terminal itself (`IsTerminal`), so output thrown away or sent to a pipe or file is nobody watching. |
 | 107 | mended | A pool's address that looks like an IPv4 number and is none is refused. |
 | 108 | mended | The processors mined with are the fewer of those allowed and those Rust counts. |
+| 109 | mended | The interval is as many hours as was asked, however many. Found on 5 December 2026, after Nikola's word, by the reviewer of the backups, and done in the same way as the others; it is his to say if the Go program's count is wanted instead. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
@@ -2111,6 +2118,9 @@ asked of the Go program without a node being started are in
 `start.json`; the others are done the same way in the Rust code. All are
 kept when they were found, but for the order in number 104. The table
 above says which are mended now.
+
+Number 109 was found when the backups were ported, by a reviewer's
+reading of the two programs. The Rust program never did it.
 
 Numbers 85 to 94 were found while porting what a node makes of a block or
 a transfer from another node, by asking the Go program and by a

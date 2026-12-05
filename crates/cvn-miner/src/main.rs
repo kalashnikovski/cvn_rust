@@ -56,9 +56,12 @@ const ENDED_BY_A_FAULT: i32 = 2;
 /// its window still drawn and one of its loops gone. In Rust such a fault
 /// ends only its own thread, so the program is ended here. The one
 /// exception is Go's too: its library catches a fault while a page is
-/// served, closes that one connection and serves on.
+/// served, closes that one connection and serves on. The other is the full
+/// check of a chain file, which reports a fault in itself as its answer (Go:
+/// `recover` in `replayChainFile`).
 fn fault_ends_the_program(thread: Option<&str>) -> bool {
     thread != Some(cvn_node::web::CONNECTION_THREAD)
+        && thread != Some(cvn_node::start::backups::CHECK_THREAD)
 }
 
 /// Has every fault said as Rust says it, and then the program ended where
@@ -135,6 +138,7 @@ mod tests {
         assert!(fault_ends_the_program(Some("web server")));
         assert!(fault_ends_the_program(None));
         assert!(!fault_ends_the_program(Some("web connection")));
+        assert!(!fault_ends_the_program(Some("backup check")));
         assert_eq!(ENDED_BY_A_FAULT, 2);
     }
 

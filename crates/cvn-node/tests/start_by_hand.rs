@@ -32,7 +32,8 @@ use cvn_net::known::KnownNodes;
 use cvn_net::moment::Moment;
 use cvn_net::standing::Standing;
 use cvn_node::Clock;
-use cvn_node::start::chosen::{Miner, fast_miner_file_name, fast_miner_unpacked};
+use cvn_node::start::backups::{BackupSchedule, run_backup_command};
+use cvn_node::start::chosen::{Miner, backup_settings, fast_miner_file_name, fast_miner_unpacked};
 use cvn_node::start::join_check::{
     Asking, Outcome, join_before_mining, nodes_to_ask_before_joining, other_chain_message,
 };
@@ -45,6 +46,7 @@ use cvn_node::start::run::{
 use cvn_node::start::voice::{Kept, Voice, file_stamp_at, log_stamp_at, time_of_day_at};
 use cvn_node::start::window::Readings;
 use cvn_store::StoredChain;
+use cvn_store::backup::write_backup;
 
 use common::{start_test_chain, test_address};
 use support::{NOW, NoRandomX, SetClock, test_network};
@@ -357,7 +359,7 @@ fn a_seed_opens_its_ports_and_says_what_the_go_program_says() {
         stage.log.text()
     );
     // What stays in the window's list: which of the two the node is, that
-    // it does not mine, and that no backups are made.
+    // it does not mine.
     let at = time_of_day_at(NOW);
     let list = listed(&stage);
     assert_eq!(
@@ -370,10 +372,10 @@ fn a_seed_opens_its_ports_and_says_what_the_go_program_says() {
         &stage,
         "[SEED] Mining is switched off on this node (--no-mining)."
     ));
-    assert!(list_holds(
-        &stage,
-        "[BACKUP] The Rust program makes no backups of the chain yet (the Go program would make one every 24 hours and keep 7)."
-    ));
+    // Backups are made by the schedule, after two minutes (see the tests
+    // of the schedule at the end of this file), so nothing about them is
+    // said at the start.
+    assert!(!list_holds(&stage, "[BACKUP]"));
     // What is announced is in the log as well.
     assert!(
         stage
@@ -1556,7 +1558,7 @@ fn a_fast_miner_is_found_where_the_go_program_looks_for_it() {
 #[test]
 fn what_is_not_ported_is_refused_in_one_sentence() {
     let address = test_address("a pool");
-    let cases: [(&[&str], &str); 8] = [
+    let cases: [(&[&str], &str); 6] = [
         (
             &["--network", "devnet", "--wallet"],
             "The wallet (--wallet)",
@@ -1568,14 +1570,6 @@ fn what_is_not_ported_is_refused_in_one_sentence() {
         (
             &["--network", "devnet", "--pool-pay"],
             "Paying out from a pool (--pool-pay)",
-        ),
-        (
-            &["--network", "devnet", "--check-backup", "copy.db"],
-            "Checking and putting back a backup (--check-backup)",
-        ),
-        (
-            &["--network", "devnet", "--restore-backup=copy.db"],
-            "Checking and putting back a backup (--restore-backup)",
         ),
         (
             &["--network", "devnet", "--check-pool-backup", "pool.db"],
@@ -2389,4 +2383,706 @@ fn a_name_that_could_not_be_looked_up_at_the_start_is_looked_up_again_every_ten_
         "the number the name stood for before is kept"
     );
     assert_eq!(times_asked(), 4);
+}
+
+// ---------------------------------------------------------------------------
+// Backups of the chain: the three commands and the schedule
+// ---------------------------------------------------------------------------
+
+/// A chain of `count` blocks held by a node of its own, and a backup of it
+/// made in `stage`'s folder, with the report of the backup.
+fn a_backup_in(stage: &Stage, count: usize) -> (std::path::PathBuf, cvn_store::check::FileReport) {
+    let node = support::start_node(test_network("devnet", |_| {}), "cvn_devnet.db");
+    for block in blocks(count) {
+        node.hold(&block);
+    }
+    let file = stage.folder.path().join("cvn_devnet.db");
+    let directory = stage.folder.path().join("a place for backups");
+    node.keeper
+        .with_chain(|chain| write_backup(chain, &file, &directory, 7, NOW))
+        .unwrap_or_else(|error| panic!("set-up: no backup was made: {error}"))
+}
+
+/// What a command printed, one line each.
+fn said(stage: &Stage) -> Vec<String> {
+    stage.screen.text().lines().map(str::to_string).collect()
+}
+
+fn command_stage(option: &str, file: &Path) -> Stage {
+    stage(
+        &[
+            "--network",
+            "devnet",
+            option,
+            file.to_str().expect("a name"),
+        ],
+        false,
+    )
+}
+
+/// The same, started in a folder already made.
+fn command_stage_in(option: &str, file: &Path, folder: &Path) -> Stage {
+    let folder = folder.to_path_buf();
+    stage_changed(
+        &[
+            "--network",
+            "devnet",
+            option,
+            file.to_str().expect("a name"),
+        ],
+        false,
+        move |program| program.folder = folder,
+    )
+}
+
+// Go: `runBackupCommand`. With none of the three options it does nothing.
+#[test]
+fn without_a_backup_option_the_backup_commands_leave_the_start_alone() {
+    let stage = stage(&["--network", "devnet"], false);
+    let network = test_network("devnet", |_| {});
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        None
+    );
+    assert!(said(&stage).is_empty());
+}
+
+#[test]
+fn check_backup_says_a_file_is_a_whole_chain_and_ends_the_program() {
+    let stage = stage(&["--network", "devnet"], false);
+    let (path, report) = a_backup_in(&stage, 3);
+    let stage = command_stage("--check-backup", &path);
+    let network = test_network("devnet", |_| {});
+
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(0)
+    );
+    assert_eq!(
+        said(&stage),
+        vec![format!(
+            "✅ This file is a whole chain of the devnet network: {}.",
+            report.sentence(0)
+        )]
+    );
+
+    // A network whose first block is not known here yet cannot compare it.
+    let stage = command_stage("--check-backup", &path);
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", false),
+        Some(0)
+    );
+    assert_eq!(
+        said(&stage),
+        vec![
+            format!(
+                "✅ This file is a whole chain of the devnet network: {}.",
+                report.sentence(0)
+            ),
+            "   Its first block was not compared with the network's, which is not known on this machine yet.".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn check_backup_says_what_is_wrong_with_a_file_and_ends_with_one() {
+    let stage = stage(&["--network", "devnet"], false);
+    let not_a_chain = stage.folder.path().join("not a chain");
+    std::fs::write(&not_a_chain, b"this is not a chain file").unwrap();
+    let empty = stage.folder.path().join("empty");
+    std::fs::write(&empty, b"").unwrap();
+    let network = test_network("devnet", |_| {});
+    // What is said of the file itself follows its name with no colon, as
+    // the Go program writes it ("FILE is empty").
+    for (option, file, wrong) in [
+        (
+            "--check-backup",
+            not_a_chain.clone(),
+            " is not a chain file, or is damaged: ",
+        ),
+        (
+            "--check-backup-fully",
+            not_a_chain,
+            " is not a chain file, or is damaged: ",
+        ),
+        (
+            "--check-backup",
+            stage.folder.path().join("nothing here"),
+            " cannot be read: ",
+        ),
+        ("--check-backup", empty.clone(), " is empty"),
+        ("--check-backup-fully", empty, " is empty"),
+    ] {
+        let stage = command_stage(option, &file);
+        assert_eq!(
+            run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+            Some(1),
+            "{option}"
+        );
+        let lines = said(&stage);
+        let start = format!("🚨 NOT USABLE. {}{wrong}", file.display());
+        assert!(
+            lines.last().is_some_and(|line| line.starts_with(&start)),
+            "{option}: {lines:?}"
+        );
+        if wrong == " is empty" {
+            assert_eq!(lines.last(), Some(&start), "{option}");
+        }
+    }
+}
+
+#[test]
+fn a_backup_of_another_network_is_not_usable() {
+    let stage = stage(&["--network", "devnet"], false);
+    let (path, _) = a_backup_in(&stage, 2);
+    let other = test_network("devnet", |network| network.genesis_timestamp += 1);
+    for option in ["--check-backup", "--check-backup-fully"] {
+        let stage = command_stage(option, &path);
+        assert_eq!(
+            run_backup_command(&stage.program, &other, "cvn_devnet.db", true),
+            Some(1),
+            "{option}"
+        );
+        let lines = said(&stage);
+        assert!(
+            lines
+                .last()
+                .is_some_and(|line| line.starts_with("🚨 NOT USABLE. ")),
+            "{option}: {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn check_backup_fully_works_the_chain_out_again_before_it_says_so() {
+    let stage = stage(&["--network", "devnet"], false);
+    let (path, report) = a_backup_in(&stage, 3);
+    let stage = command_stage("--check-backup-fully", &path);
+    let network = test_network("devnet", |_| {});
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(0),
+        "{}",
+        stage.screen.text()
+    );
+    let lines = said(&stage);
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some(
+            "Working the chain out again from the file's blocks. Every block's proof of work is repeated, so this takes a while on a long chain."
+        )
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some(
+            format!(
+                "✅ This file is a whole chain of the devnet network, and its coins and records are what its blocks make them: {}.",
+                report.sentence(0)
+            )
+            .as_str()
+        )
+    );
+}
+
+#[test]
+fn restore_backup_puts_the_file_back_and_keeps_the_one_it_replaced() {
+    let stage = stage(&["--network", "devnet"], false);
+    let (path, report) = a_backup_in(&stage, 3);
+    let network = test_network("devnet", |_| {});
+    let home = tempfile::tempdir().expect("a folder");
+    let chain_file = home.path().join("cvn_devnet.db");
+
+    // Nothing to replace: nothing is kept.
+    let stage = command_stage_in("--restore-backup", &path, home.path());
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(0),
+        "{}",
+        stage.screen.text()
+    );
+    let lines = said(&stage);
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some(
+            "Checking the backup in full before anything is changed: the chain is worked out again from its blocks. This takes a while on a long chain."
+        )
+    );
+    assert_eq!(
+        &lines[lines.len() - 2..],
+        [
+            format!(
+                "✅ Restored cvn_devnet.db from the backup: {}.",
+                report.sentence(0)
+            ),
+            "   Start the node as usual. It will fetch any later blocks from the network."
+                .to_string(),
+        ]
+    );
+    assert!(!lines.iter().any(|line| line.contains("was kept as")));
+
+    // The restored file is the backup's chain.
+    let restored = cvn_store::check::check_chain_file(&chain_file, &network, None)
+        .unwrap_or_else(|error| panic!("the restored file is not usable: {error}"));
+    assert_eq!(restored.height, report.height);
+    assert_eq!(restored.tip_hash, report.tip_hash);
+
+    // A file in the way is set aside, and the owner told where.
+    let stage = command_stage_in("--restore-backup", &path, home.path());
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(0),
+        "{}",
+        stage.screen.text()
+    );
+    let lines = said(&stage);
+    // Named as the program names the file: by its name alone.
+    let kept = "cvn_devnet.db.replaced-20650124-052000";
+    assert!(chain_file.with_file_name(kept).exists(), "{lines:?}");
+    assert_eq!(
+        &lines[lines.len() - 3..],
+        [
+            format!(
+                "✅ Restored cvn_devnet.db from the backup: {}.",
+                report.sentence(0)
+            ),
+            format!("   The file it replaced was kept as {kept}. Delete it once you are sure."),
+            "   Start the node as usual. It will fetch any later blocks from the network."
+                .to_string(),
+        ]
+    );
+}
+
+#[test]
+fn restore_backup_that_cannot_be_done_says_so_and_ends_with_one() {
+    let stage = stage(&["--network", "devnet"], false);
+    let network = test_network("devnet", |_| {});
+    let nothing = stage.folder.path().join("nothing here");
+    let home = tempfile::tempdir().expect("a folder");
+    let stage = command_stage_in("--restore-backup", &nothing, home.path());
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(1)
+    );
+    let lines = said(&stage);
+    assert!(
+        lines.last().is_some_and(|line| line.starts_with("🚨 ")),
+        "{lines:?}"
+    );
+    assert!(
+        !home.path().join("cvn_devnet.db").exists(),
+        "a file was made where there was none"
+    );
+}
+
+/// A screen that falls over when it is written to.
+struct FallsOver;
+
+impl Write for FallsOver {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        panic!("the screen fell over")
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// A command that falls over where nothing catches the fault ends as a Go
+// program that panics ends: with 2, and not as if all had gone well. No file
+// is known that makes a command fall over, so the screen is made to.
+#[test]
+fn a_backup_command_that_falls_over_ends_with_two() {
+    let stage = stage_changed(
+        &["--network", "devnet", "--check-backup", "nothing here"],
+        false,
+        |program| {
+            program.voice = Arc::new(Voice::new(
+                Arc::clone(&program.clock),
+                0,
+                Box::new(FallsOver),
+                Box::new(Kept::new()),
+            ));
+        },
+    );
+    let network = test_network("devnet", |_| {});
+    assert_eq!(
+        run_backup_command(&stage.program, &network, "cvn_devnet.db", true),
+        Some(2)
+    );
+}
+
+// Go: `backupSettings`.
+#[test]
+fn the_backup_options_give_the_hours_and_the_number_kept() {
+    let args = |rest: &[&str]| -> Vec<String> {
+        std::iter::once("cvn")
+            .chain(rest.iter().copied())
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(backup_settings(&args(&[])), Some((24, 7)));
+    assert_eq!(
+        backup_settings(&args(&["--backup-hours", "6", "--backup-keep", "30"])),
+        Some((6, 30))
+    );
+    assert_eq!(backup_settings(&args(&["--no-backups"])), None);
+    assert_eq!(
+        backup_settings(&args(&["--backup-hours", "0", "--backup-keep", "-2"])),
+        Some((24, 7))
+    );
+}
+
+// Go: `runBackupSchedule`. One look at a time, at a moment the test gives.
+#[test]
+fn the_schedule_makes_a_backup_when_one_is_due_and_says_so() {
+    let (stage, running) = a_seed("127.77.9.61", &[]);
+    store(&running, &blocks(3));
+    let schedule = BackupSchedule::new(&stage.program, "cvn_devnet.db", 24, 2);
+    let directory = stage.folder.path().join("backups");
+    let names = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&directory)
+            .map(|entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        directory,
+        cvn_store::backup::backup_directory(&stage.folder.path().join("cvn_devnet.db"))
+    );
+
+    // None yet: one is due, and one is made.
+    let line = schedule
+        .round(&running, NOW * NANOS)
+        .expect("a backup is due when there is none");
+    let made = names();
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!(
+        line,
+        format!(
+            "💾 [BACKUP] The chain up to block #3 was saved and checked: {}",
+            directory.join(&made[0]).display()
+        )
+    );
+    assert!(made[0].ends_with("_20650124-052000.db"), "{made:?}");
+    assert!(list_holds(&stage, &line), "the owner was not told");
+
+    // Not due again until a day after the last.
+    let recent = directory.join(&made[0]);
+    set_modified(&recent, NOW - 3600);
+    assert_eq!(schedule.round(&running, NOW * NANOS), None);
+    assert_eq!(names(), made);
+    // To the fraction of a second, as the Go program judges it: a backup
+    // last changed three tenths into a second is not due a day less a tenth
+    // later, and is due a day and a tenth later. Judged by whole seconds the
+    // second look would find it too young.
+    let tenth = NANOS / 10;
+    std::fs::File::options()
+        .write(true)
+        .open(&recent)
+        .expect("the file opens")
+        .set_modified(
+            std::time::UNIX_EPOCH
+                + Duration::from_nanos(((NOW + 1 - 24 * 3600) * NANOS + 3 * tenth) as u64),
+        )
+        .expect("the time is set");
+    assert_eq!(
+        schedule.round(&running, (NOW + 1) * NANOS + 2 * tenth),
+        None
+    );
+    assert_eq!(names(), made);
+    assert!(
+        schedule
+            .round(&running, (NOW + 1) * NANOS + 4 * tenth)
+            .is_some()
+    );
+    assert_eq!(names().len(), 2);
+
+    // Only the newest two are kept: the two there are are made old, and the
+    // oldest of the three that then are is put away.
+    let there = names();
+    set_modified(&directory.join(&there[0]), 1_000_000);
+    set_modified(&directory.join(&there[1]), 2_000_000);
+    assert!(schedule.round(&running, (NOW + 2) * NANOS).is_some());
+    let kept = names();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(!kept.contains(&there[0]), "{kept:?}");
+    assert!(kept.contains(&there[1]), "{kept:?}");
+}
+
+// Number 109 in `PARITY.md`: the Go program counts the interval in
+// nanoseconds, in a number that holds 2,562,047 hours, and with one hour
+// more finds a backup due at every look. Here the interval is as many hours
+// as was asked.
+#[test]
+fn an_interval_of_more_hours_than_the_go_program_can_count_is_still_that_many_hours() {
+    let (stage, running) = a_seed("127.77.9.62", &[]);
+    store(&running, &blocks(1));
+    let schedule = BackupSchedule::new(&stage.program, "cvn_devnet.db", 2_562_048, 7);
+    assert!(
+        schedule.round(&running, NOW * NANOS).is_some(),
+        "a backup is due when there is none"
+    );
+    // The backup just made bears the machine's own time, which is decades
+    // before the moment of the test and nowhere near 292 years before it.
+    assert_eq!(schedule.round(&running, (NOW + 600) * NANOS), None);
+}
+
+#[test]
+fn the_schedule_that_cannot_make_a_backup_says_why() {
+    let (stage, running) = a_seed("127.77.9.63", &[]);
+    store(&running, &blocks(2));
+    // A file where the folder for backups is to be.
+    std::fs::write(stage.folder.path().join("backups"), b"in the way").unwrap();
+    let schedule = BackupSchedule::new(&stage.program, "cvn_devnet.db", 24, 7);
+    let line = schedule
+        .round(&running, NOW * NANOS)
+        .expect("a backup was due and was tried");
+    assert!(
+        line.starts_with("\u{26a0}\u{fe0f} [BACKUP] No backup was made: "),
+        "{line}"
+    );
+    assert!(list_holds(&stage, &line));
+}
+
+/// The nanoseconds in a second.
+const NANOS: i64 = 1_000_000_000;
+
+fn set_modified(path: &Path, seconds: i64) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("the file opens")
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(seconds as u64))
+        .expect("the time is set");
+}
+
+// ---------------------------------------------------------------------------
+// Backups of the chain: what the tests above leave unheld
+// ---------------------------------------------------------------------------
+
+// Go: `runBackupCommand` passes `wantGenesis == ""` when the network's first
+// block is not known on this machine, and `checkChainFile` then compares
+// nothing. A backup that starts another network's chain is refused when the
+// first block is known, and said to be a whole chain, with the second line,
+// when it is not.
+#[test]
+fn a_first_block_not_known_here_is_compared_with_nothing() {
+    let stage = stage(&["--network", "devnet"], false);
+    let (path, _) = a_backup_in(&stage, 2);
+    let other = test_network("devnet", |network| network.genesis_timestamp += 1);
+
+    let known = command_stage("--check-backup", &path);
+    assert_eq!(
+        run_backup_command(&known.program, &other, "cvn_devnet.db", true),
+        Some(1),
+        "{}",
+        known.screen.text()
+    );
+
+    let unknown = command_stage("--check-backup", &path);
+    assert_eq!(
+        run_backup_command(&unknown.program, &other, "cvn_devnet.db", false),
+        Some(0),
+        "{}",
+        unknown.screen.text()
+    );
+    let lines = said(&unknown);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[0].starts_with("✅ This file is a whole chain of the devnet network: "),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines[1],
+        "   Its first block was not compared with the network's, which is not known on this machine yet."
+    );
+}
+
+/// What a look of the schedule gave, from inside a pass, and how many files
+/// the backups folder then held.
+#[derive(Clone)]
+struct Looked {
+    gave: Option<String>,
+    files: usize,
+}
+
+// Go: `runBackupSchedule` makes a backup only `if atomic.LoadInt32(
+// &IsSyncingActive) == 0`. A test cannot set that from outside, so it is
+// brought about as `a_worker_stands_by_while_a_pass_is_changing_the_chain`
+// does it: a real pass is run on a node that is behind a seed, and the
+// schedule looks while the pass waits for the answer to a later request for
+// blocks, when the node is changing its chain.
+#[test]
+fn no_backup_is_made_while_a_pass_is_changing_the_chain() {
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    let network = test_network("devnet", |_| {});
+    let genesis = network.genesis_block();
+    let mut full = vec![genesis];
+    full.extend(blocks(6));
+    // The seed starts level with the node, so that the start takes nothing.
+    let peer = support::StandIn::honest("seed", &full[..1]);
+    let url = peer.serve();
+    let mut plan = plan_for(&stage, "127.77.9.21", &[]);
+    plan.chosen.places.extra_sync_urls = vec![url];
+    let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+        panic!(
+            "the node was not started ({answer}):\n{}\n{}",
+            stage.screen.text(),
+            stage.log.text()
+        )
+    });
+    // Then the seed is ahead, with one block in each answer.
+    *peer.blocks.lock().unwrap() = full.iter().map(Block::to_json).collect();
+    *peer.hashes.lock().unwrap() = full.iter().map(|block| block.hash.clone()).collect();
+    peer.claim(6, &support::work_of(&full));
+    *peer.batch_size.lock().unwrap() = 1;
+    stage.clock.set_unix(NOW);
+
+    let schedule = Arc::new(BackupSchedule::new(&stage.program, "cvn_devnet.db", 24, 7));
+    let directory = cvn_store::backup::backup_directory(&stage.folder.path().join("cvn_devnet.db"));
+    let in_folder = {
+        let directory = directory.clone();
+        move || -> usize { std::fs::read_dir(&directory).map_or(0, Iterator::count) }
+    };
+    // What the look saw from inside the pass: whether the node was changing,
+    // what it gave, and how many files the folder held after.
+    let seen: Arc<Mutex<Option<Looked>>> = Arc::default();
+    {
+        let (running, schedule, seen) = (
+            Arc::downgrade(&running),
+            Arc::clone(&schedule),
+            Arc::clone(&seen),
+        );
+        let in_folder = in_folder.clone();
+        peer.on_request(move |path, _| {
+            let running = running.upgrade().expect("the node");
+            if path != "/blocks/batch"
+                || !running.node.keeper.is_changing()
+                || seen.lock().unwrap().is_some()
+            {
+                return;
+            }
+            let gave = schedule.round(&running, NOW * NANOS);
+            *seen.lock().unwrap() = Some(Looked {
+                gave,
+                files: in_folder(),
+            });
+        });
+    }
+    assert!(running.node.keeper.run_one_pass(), "a pass was running");
+    assert_eq!(running.node.keeper.height(), 6, "the pass took the blocks");
+    let Looked { gave, files } = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the look was taken in the pass");
+    assert_eq!(gave, None, "a backup was made while the chain changed");
+    assert_eq!(files, 0, "a file was made while the chain changed");
+
+    // The pass is over and a backup is still due: the same look makes one.
+    assert!(!running.node.keeper.is_changing());
+    let line = schedule
+        .round(&running, NOW * NANOS)
+        .expect("a backup is due once the pass is over");
+    assert!(line.contains("block #6"), "{line}");
+    assert_eq!(in_folder(), 1);
+}
+
+// Go: `time.Sleep(2 * time.Minute)` before the first look and
+// `time.Sleep(10 * time.Minute)` between looks, in `runBackupSchedule`. The
+// loop itself is not run here, because it sleeps and never returns (follow-up
+// 20 in `PORTING.md`); only the two waits it is given are held.
+#[test]
+fn the_schedule_waits_two_minutes_and_then_ten_between_looks() {
+    use cvn_node::start::backups::{BACKUP_LOOKED_FOR_EVERY, FIRST_BACKUP_LOOKED_FOR_AFTER};
+    assert_eq!(FIRST_BACKUP_LOOKED_FOR_AFTER, Duration::from_secs(120));
+    assert_eq!(BACKUP_LOOKED_FOR_EVERY, Duration::from_secs(600));
+}
+
+// Go: in `main`, `backupSettings(os.Args)` gives the interval and the number
+// kept that `runBackupSchedule` is started with, and `on` false for
+// `--no-backups`.
+#[test]
+fn the_schedule_of_a_node_is_made_from_its_backup_options() {
+    let from = |options: &[&str]| {
+        let mut args = vec!["--network", "devnet"];
+        args.extend_from_slice(options);
+        let stage = stage(&args, false);
+        BackupSchedule::for_node(&stage.program, "cvn_devnet.db")
+            .map(|schedule| (schedule.every(), schedule.keep()))
+    };
+    assert_eq!(
+        from(&["--backup-hours", "6", "--backup-keep", "30"]),
+        Some((Duration::from_secs(6 * 3600), 30))
+    );
+    assert_eq!(from(&[]), Some((Duration::from_secs(24 * 3600), 7)));
+    assert_eq!(from(&["--no-backups"]), None);
+}
+
+// Go: `runBackupCommand(os.Args, anchorErr == nil)` in `main`. A network
+// whose first block is not known yet (its Bitcoin block is awaited) has
+// nothing to compare a backup's first block with: the command says so and
+// the program ends with 0. Here the development network is started from a
+// Bitcoin block nobody has given the header of.
+#[test]
+fn check_backup_on_a_network_awaiting_its_anchor_compares_no_first_block() {
+    let first = stage(&["--network", "devnet"], false);
+    let (path, report) = a_backup_in(&first, 2);
+    let stage = stage_changed(
+        &[
+            "--network",
+            "devnet",
+            "--check-backup",
+            path.to_str().expect("a name"),
+        ],
+        false,
+        with_one_set("CVN_DEVNET_ANCHOR_HEIGHT", "100"),
+    );
+    assert_eq!(ends(&stage), 0, "{}", stage.screen.text());
+    let lines = said(&stage);
+    assert_eq!(
+        &lines[lines.len() - 2..],
+        [
+            format!(
+                "✅ This file is a whole chain of the devnet network: {}.",
+                report.sentence(0)
+            ),
+            "   Its first block was not compared with the network's, which is not known on this machine yet.".to_string(),
+        ]
+    );
+}
+
+// Go: `if !anchorRefused && runBackupCommand(...)` in `main`. A network whose
+// start is refused outright (the CVN Testnet, not scheduled yet) takes no
+// backup command: the program says what it says for the refused start, and
+// ends with 1, though the command's own end would have been another.
+#[test]
+fn a_network_whose_start_is_refused_takes_no_backup_command() {
+    let first = stage(&["--network", "devnet"], false);
+    let (path, _) = a_backup_in(&first, 2);
+    let file = path.to_str().expect("a name");
+    for option in ["--check-backup", "--check-backup-fully", "--restore-backup"] {
+        let stage = stage(&[option, file], false);
+        assert_eq!(ends(&stage), 1, "{option}");
+        let lines = said(&stage);
+        assert_eq!(
+            &lines[lines.len() - 2..],
+            [
+                "🚨 the cvn_testnet network has not been scheduled yet.",
+                "   Its start will be announced as a Bitcoin block height, in a new version of this software",
+            ],
+            "{option}"
+        );
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("NOT USABLE") || line.contains("Restored")),
+            "{option}: the command was taken: {lines:?}"
+        );
+    }
 }

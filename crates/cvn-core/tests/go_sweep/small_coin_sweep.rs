@@ -15,6 +15,8 @@
 //!
 //! Not translated from this file: the tests that read what a sweep recorded
 //! (`sweepRecordOf`), take blocks off, make backups or sweep by hand.
+//! `TestABackupWithASmallCoinSetAsideWholePassesItsChecks`, the one that
+//! makes backups, is in `cvn-store\tests\go_storage\sweeps_in_a_backup.rs`.
 
 use std::collections::HashSet;
 

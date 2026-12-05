@@ -11,11 +11,17 @@ use cvn_core::records::{coin_from_json, coin_json, height_key, spent_from_json, 
 use cvn_core::transfer::{Coin, coin_key};
 use cvn_core::wallet::{build_signed_renewal, build_signed_transfer, sign_transfer, wallet_input};
 use cvn_core::wire::{Output, decode_stored_block};
+use cvn_store::backup::restore_backup;
 use cvn_store::check::check_chain_file;
 use cvn_store::{StoredChain, Table};
 use serde_json::json;
 
-use crate::common::{cvn, generate_key_pair, start_test_chain, sum_block_work, test_address};
+use crate::backups::{backup_of, file_digest};
+use crate::common::{
+    NoRandomX, cvn, generate_key_pair, start_test_chain, sum_block_work, test_address,
+};
+use crate::file_check::{BLOCKS, META, altered_copy_of, get, put};
+use crate::full_check::full_check;
 use crate::node::{TABLES, TestNode, start_sweep_node, start_test_node, start_test_node_with};
 
 // ---------------------------------------------------------------------------
@@ -81,7 +87,7 @@ fn write_coin_record(node: &mut TestNode, key: &str, coin: &Coin) {
 }
 
 /// Starts a chain and mines blocks 1 to 3 (Go: `aChainOfThree`).
-fn a_chain_of_three() -> TestNode {
+pub(crate) fn a_chain_of_three() -> TestNode {
     let mut node = start_test_node("devnet");
     let mut timestamp = node.network().genesis_timestamp + 100;
     for i in 0..3 {
@@ -642,11 +648,7 @@ fn spoil_first_blocks_amount(raw: &[u8]) -> Vec<u8> {
     serde_json::to_vec(&block).expect("the block can be written")
 }
 
-/// Go: `TestAFirstBlockWithAnUnreadableAmountIsNotThisNetworksFirstBlock`. The
-/// Go test has a second part, a chain file refused by the full check of a
-/// file (`replayChainFile`). That check is not ported, and the quick check
-/// leaves the first block's other parts to the full check, so that part is
-/// left out.
+/// Go: `TestAFirstBlockWithAnUnreadableAmountIsNotThisNetworksFirstBlock`.
 #[test]
 fn a_first_block_with_an_unreadable_amount_is_not_this_networks_first_block() {
     // The stored first block of an open chain. Here the node is started
@@ -666,6 +668,25 @@ fn a_first_block_with_an_unreadable_amount_is_not_this_networks_first_block() {
     assert!(
         node.start_again().is_err(),
         "the check passed a first block with an amount that is not an amount"
+    );
+
+    // A chain file: the full check refuses it.
+    let mut chain = build_chain_for_full_check();
+    chain.node.stop();
+    the_file_as_the_node_wrote_it_passes(&mut chain);
+    chain.node.stop();
+    let altered = altered_copy_of(&chain.node.path, "altered-first-amount.db", |txn| {
+        let raw = get(txn, BLOCKS, height_key(0).as_bytes()).expect("the first block");
+        put(
+            txn,
+            BLOCKS,
+            height_key(0).as_bytes(),
+            &spoil_first_blocks_amount(&raw),
+        );
+    });
+    assert!(
+        full_check(&chain.node, &altered).is_err(),
+        "the full check let in a file whose first block has an amount that is not an amount"
     );
 }
 
@@ -844,24 +865,54 @@ fn a_node_with_only_the_record_of_total_work_for_its_tip_gone_starts_and_has_the
 // O. A backup whose height is written as 3 and not as the 16 digits a node
 // writes is refused by every check, and a restore leaves the chain file alone.
 /// Go: `TestABackupWhoseHeightIsNotWrittenAsANodeWritesItIsRefusedAndNeverRestored`.
-/// Only the checks are translated: the quick check of the file refuses it, and
-/// the node refuses to start on it. Writing a backup, the full check and
-/// restoring a backup are not ported yet, so the file itself is changed (the
-/// Go test changes a copy of a backup).
 #[test]
 fn a_backup_whose_height_is_not_written_as_a_node_writes_it_is_refused_and_never_restored() {
     let mut node = start_test_node("devnet");
-    let genesis = node.network().genesis_block().hash;
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
     let mut timestamp = node.network().genesis_timestamp + 100;
     for _ in 0..3 {
         node.mine_next(&mut timestamp, &test_address("miner"), &[]);
     }
-    node.put(Table::Meta, b"height", "3");
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, _) = backup_of(&node, folder.path(), 0).expect("a backup");
     node.stop();
+
+    let altered = altered_copy_of(&backup, "unpadded-height.db", |txn| {
+        put(txn, META, b"height", b"3");
+    });
     assert!(
-        check_chain_file(&node.path, node.network(), Some(&genesis)).is_err(),
+        check_chain_file(&altered, &network, Some(&genesis)).is_err(),
         "the quick check let in a backup whose height is written as 3"
     );
+    assert!(
+        full_check(&node, &altered).is_err(),
+        "the full check let in a backup whose height is written as 3"
+    );
+    let before = file_digest(&node.path);
+    match restore_backup(
+        &altered,
+        &node.path,
+        "chain.db",
+        &network,
+        Some(&genesis),
+        &NoRandomX,
+        &|| node.shadow.now,
+        &mut |_| {},
+    ) {
+        Ok(_) => panic!("a backup whose height is written as 3 was restored"),
+        Err(error) => assert!(error.contains("nothing was changed"), "{error}"),
+    }
+    assert_eq!(
+        file_digest(&node.path),
+        before,
+        "a refused restore changed the chain file"
+    );
+    // The node's own file, with its height changed so, is refused at start
+    // as well (this is not in the Go test).
+    node.start_again()
+        .expect("the node starts on the file it wrote");
+    node.put(Table::Meta, b"height", "3");
     node.must_refuse_to_start("a height written as 3");
 }
 
@@ -958,9 +1009,6 @@ fn reopen_and_check(node: &mut TestNode, label: &str, delete_work_index: bool) {
 // sweeping and the like. A file written so is never refused at start, with
 // the records of total work there or wiped.
 /// Go: `TestAChainBuiltOnlyByValidSequencesIsNeverRefusedAtStartOrWhenItsTotalsOfWorkAreRebuilt`.
-/// The Go test ends with a backup that passes the quick and the full check of
-/// a file. Here the file itself is checked, and only by the quick check: the
-/// backup and the full check are not ported.
 #[test]
 fn a_chain_built_only_by_valid_sequences_is_never_refused_at_start_or_when_its_totals_of_work_are_rebuilt()
  {
@@ -1110,9 +1158,19 @@ fn a_chain_built_only_by_valid_sequences_is_never_refused_at_start_or_when_its_t
     reopen_and_check(&mut node, "post-emission", false);
     reopen_and_check(&mut node, "post-emission with chainwork wiped", true);
 
-    // The quick check of the file must also pass on this chain.
+    // Full backup check + quick check must also pass on this chain.
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup_path, _) = backup_of(&node, folder.path(), 0)
+        .unwrap_or_else(|error| panic!("writeBackup failed on healthy complex chain: {error}"));
     let genesis = node.network().genesis_block().hash;
     node.stop();
+    if let Err(error) = check_chain_file(&backup_path, node.network(), Some(&genesis)) {
+        panic!("checkChainFile failed on healthy complex chain: {error}");
+    }
+    if let Err(error) = full_check(&node, &backup_path) {
+        panic!("replayChainFile failed on healthy complex chain: {error}");
+    }
+    // The file itself, too, after the node has stopped.
     if let Err(error) = check_chain_file(&node.path, node.network(), Some(&genesis)) {
         panic!("check_chain_file failed on healthy complex chain: {error}");
     }

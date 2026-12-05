@@ -8,7 +8,7 @@
 //! redraws the miner's window, and does not come back.
 //!
 //! What the Go program does that is not ported yet (the wallets, the pool,
-//! mining at a pool, the fast miner, backups, the speed test) is refused
+//! mining at a pool, the fast miner, the speed test) is refused
 //! in one sentence at the place where the Go program would turn to it.
 
 use std::io::Write;
@@ -31,11 +31,12 @@ use cvn_net::router;
 use cvn_net::standing::{good_records_file, refusals_file, write_whole};
 use cvn_store::{OpenError, StoredChain};
 
+use super::backups::{BackupSchedule, run_backup_command};
 use super::chosen::{
-    self, Getenv, Miner, SettingsFile, backup_settings, chosen_miner, fast_miner_unpacked,
-    has_argument, mining_switched_off, names_with_other_capitals, network_named_twice,
-    pool_address_requested, pool_mine_requested, pool_mine_target, pool_pay_requested,
-    read_settings, requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
+    self, Getenv, Miner, SettingsFile, chosen_miner, fast_miner_unpacked, has_argument,
+    mining_switched_off, names_with_other_capitals, network_named_twice, pool_address_requested,
+    pool_mine_requested, pool_mine_target, pool_pay_requested, read_settings,
+    requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
     settings_problem, unreadable_seeds_lines,
 };
 use super::join_check::{Asking, Outcome, join_before_mining};
@@ -275,14 +276,20 @@ pub fn decide(program: &Program) -> Decided {
         return Decided::Ends(0);
     }
 
-    // The commands of parts that are not ported, in the Go program's order.
-    if !anchor_refused {
-        for option in ["--check-backup", "--check-backup-fully", "--restore-backup"] {
-            if !argument_value(args, option).is_empty() {
-                return not_ported(&format!("Checking and putting back a backup ({option})"));
-            }
-        }
+    // `--check-backup FILE`, `--check-backup-fully FILE` and
+    // `--restore-backup FILE` (see `backups.rs`). A network whose start is
+    // refused outright is reported further down.
+    if !anchor_refused
+        && let Some(answer) = run_backup_command(
+            program,
+            &chosen.network,
+            &chosen.places.database_file,
+            anchor_trouble.is_none(),
+        )
+    {
+        return Decided::Ends(answer);
     }
+    // The commands of parts that are not ported, in the Go program's order.
     for option in ["--check-pool-backup", "--restore-pool-backup"] {
         if !argument_value(args, option).is_empty() {
             return not_ported(&format!("A pool's record ({option})"));
@@ -1080,12 +1087,12 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         let keeper = Arc::clone(&node.keeper);
         in_background("settling", move || keeper.run_download_settler());
     }
-    if let Some((hours, keep)) = backup_settings(&args) {
-        // The Go program makes a checked copy of the chain every so many
-        // hours. That is not ported; an owner who counts on it is told.
-        voice.announce(&format!(
-            "{WARNING}{AS_PICTURE} [BACKUP] The Rust program makes no backups of the chain yet (the Go program would make one every {hours} hours and keep {keep})."
-        ));
+    // A checked copy of the chain once a day (see `backups.rs`).
+    if let Some(schedule) = BackupSchedule::for_node(program, &places.database_file) {
+        let (running, clock) = (Arc::clone(&running), Arc::clone(&program.clock));
+        in_background("backups", move || {
+            schedule.keep_looking(&running, &*clock);
+        });
     }
     // Every kind of node keeps the next day's checking engine ready, and
     // clears out what it remembers of the addresses it deals with.

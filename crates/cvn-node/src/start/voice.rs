@@ -95,6 +95,11 @@ impl Voice {
         }
     }
 
+    /// How many seconds the time shown is ahead of UTC.
+    pub fn east_of_utc(&self) -> i64 {
+        self.east_of_utc
+    }
+
     fn shown_seconds(&self) -> i64 {
         self.clock.unix().wrapping_add(self.east_of_utc)
     }

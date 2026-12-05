@@ -536,6 +536,16 @@ pub fn work_hash_from_json(raw: &[u8]) -> Option<String> {
     work_texts(raw).map(|(hash, _)| hash)
 }
 
+/// The total of a record of total work as the text it is written in, if the
+/// record can be read and was written for the block with this identifier. The
+/// full check of a chain file compares totals as the Go program does, with
+/// numbers of any size (`big.Int`), and a total too large for `u128` is
+/// still a total there.
+pub fn work_text_from_json(raw: &[u8], block_hash: &str) -> Option<String> {
+    let (hash, work) = work_texts(raw)?;
+    (hash == block_hash).then_some(work)
+}
+
 /// The identifier a record of total work was written for, and the total, if
 /// the record can be read.
 pub fn work_from_json(raw: &[u8]) -> Option<(String, u128)> {

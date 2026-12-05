@@ -1,0 +1,587 @@
+{
+ "about": "What the program says of a file that passed the check of a backup (in the machine's own time, which is UTC but for two cases that name their distance from it), what a backup is called for a height and a moment, and which files in a folder are a network's backups, in what order, and when another is due. Nothing here depends on how a chain file is laid out inside.",
+ "network": "devnet",
+ "made_from_commit": "9d146349f5082da6b6766261ff6cf62e33322371",
+ "answers": {
+  "reports": [
+   {
+    "note": "a short chain, no coins set aside",
+    "east_of_utc": 0,
+    "height": 7,
+    "tip_time": 1791979200,
+    "coins_units": 34901000000,
+    "set_aside_units": 0,
+    "vault_units": 99000000,
+    "sentence": "block #7 (14 October 2026 12:00), 349.01 CVN held by addresses, 0.99 CVN in the vault"
+   },
+   {
+    "note": "the first block",
+    "east_of_utc": 0,
+    "height": 0,
+    "tip_time": 1767225600,
+    "coins_units": 0,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #0 (1 January 2026 00:00), 0 CVN held by addresses, 0 CVN in the vault"
+   },
+   {
+    "note": "a day with one digit, and an hour and a minute with one digit",
+    "east_of_utc": 0,
+    "height": 12,
+    "tip_time": 1772420645,
+    "coins_units": 600000000000,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #12 (2 March 2026 03:04), 6000 CVN held by addresses, 0 CVN in the vault"
+   },
+   {
+    "note": "what is set aside is told",
+    "east_of_utc": 0,
+    "height": 90000,
+    "tip_time": 1791979200,
+    "coins_units": 4500000000000,
+    "set_aside_units": 123456789,
+    "vault_units": 5000000000,
+    "sentence": "block #90000 (14 October 2026 12:00), 45000 CVN held by addresses (of which 1.23456789 CVN set aside at a seven-year date), 50 CVN in the vault"
+   },
+   {
+    "note": "what is set aside is nought, so nothing is told of it",
+    "east_of_utc": 0,
+    "height": 31,
+    "tip_time": 1791979200,
+    "coins_units": 1550000000,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #31 (14 October 2026 12:00), 15.5 CVN held by addresses, 0 CVN in the vault"
+   },
+   {
+    "note": "a day with two digits, at the end of a year",
+    "east_of_utc": 0,
+    "height": 4000,
+    "tip_time": 1830297599,
+    "coins_units": 100,
+    "set_aside_units": 0,
+    "vault_units": 1,
+    "sentence": "block #4000 (31 December 2027 23:59), 0.000001 CVN held by addresses, 0.00000001 CVN in the vault"
+   },
+   {
+    "note": "a leap day",
+    "east_of_utc": 0,
+    "height": 123456,
+    "tip_time": 1835478000,
+    "coins_units": 210000000000000,
+    "set_aside_units": 0,
+    "vault_units": 12345678,
+    "sentence": "block #123456 (29 February 2028 23:00), 2100000 CVN held by addresses, 0.12345678 CVN in the vault"
+   },
+   {
+    "note": "midnight",
+    "east_of_utc": 0,
+    "height": 5,
+    "tip_time": 1783123200,
+    "coins_units": 5,
+    "set_aside_units": 0,
+    "vault_units": 5,
+    "sentence": "block #5 (4 July 2026 00:00), 0.00000005 CVN held by addresses, 0.00000005 CVN in the vault"
+   },
+   {
+    "note": "every month has its name: September",
+    "east_of_utc": 0,
+    "height": 8,
+    "tip_time": 1788944949,
+    "coins_units": 1,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #8 (9 September 2026 09:09), 0.00000001 CVN held by addresses, 0 CVN in the vault"
+   },
+   {
+    "note": "the most there can be",
+    "east_of_utc": 0,
+    "height": 9007199254740991,
+    "tip_time": 4102444800,
+    "coins_units": 210000000000000000,
+    "set_aside_units": 1,
+    "vault_units": 100000000,
+    "sentence": "block #9007199254740991 (1 January 2100 00:00), 2100000000 CVN held by addresses (of which 0.00000001 CVN set aside at a seven-year date), 1 CVN in the vault"
+   },
+   {
+    "note": "a machine five and a half hours ahead of UTC",
+    "east_of_utc": 19800,
+    "height": 7,
+    "tip_time": 1792017900,
+    "coins_units": 3500000000,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #7 (15 October 2026 04:15), 35 CVN held by addresses, 0 CVN in the vault"
+   },
+   {
+    "note": "a machine eight hours behind UTC, over a change of day",
+    "east_of_utc": -28800,
+    "height": 7,
+    "tip_time": 1793503800,
+    "coins_units": 3500000000,
+    "set_aside_units": 5,
+    "vault_units": 0,
+    "sentence": "block #7 (31 October 2026 19:30), 35 CVN held by addresses (of which 0.00000005 CVN set aside at a seven-year date), 0 CVN in the vault"
+   },
+   {
+    "note": "the Unix day itself",
+    "east_of_utc": 0,
+    "height": 1,
+    "tip_time": 0,
+    "coins_units": 0,
+    "set_aside_units": 0,
+    "vault_units": 0,
+    "sentence": "block #1 (1 January 1970 00:00), 0 CVN held by addresses, 0 CVN in the vault"
+   }
+  ],
+  "names": [
+   {
+    "chain_file": "cvn_devnet.db",
+    "prefix": "cvn_devnet_block",
+    "directory": "backups",
+    "height": 0,
+    "made": 0,
+    "name": "cvn_devnet_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "cvn_devnet.db",
+    "prefix": "cvn_devnet_block",
+    "directory": "backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "cvn_devnet_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "cvn_devnet.db",
+    "prefix": "cvn_devnet_block",
+    "directory": "backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "cvn_devnet_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "cvn_devnet.db",
+    "prefix": "cvn_devnet_block",
+    "directory": "backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "cvn_devnet_block123456789_20280229-000001.db"
+   },
+   {
+    "chain_file": "cvn_testnet.db",
+    "prefix": "cvn_testnet_block",
+    "directory": "backups",
+    "height": 0,
+    "made": 0,
+    "name": "cvn_testnet_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "cvn_testnet.db",
+    "prefix": "cvn_testnet_block",
+    "directory": "backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "cvn_testnet_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "cvn_testnet.db",
+    "prefix": "cvn_testnet_block",
+    "directory": "backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "cvn_testnet_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "cvn_testnet.db",
+    "prefix": "cvn_testnet_block",
+    "directory": "backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "cvn_testnet_block123456789_20280229-000001.db"
+   },
+   {
+    "chain_file": "data/cvn_mainnet.db",
+    "prefix": "cvn_mainnet_block",
+    "directory": "data/backups",
+    "height": 0,
+    "made": 0,
+    "name": "cvn_mainnet_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "data/cvn_mainnet.db",
+    "prefix": "cvn_mainnet_block",
+    "directory": "data/backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "cvn_mainnet_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "data/cvn_mainnet.db",
+    "prefix": "cvn_mainnet_block",
+    "directory": "data/backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "cvn_mainnet_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "data/cvn_mainnet.db",
+    "prefix": "cvn_mainnet_block",
+    "directory": "data/backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "cvn_mainnet_block123456789_20280229-000001.db"
+   },
+   {
+    "chain_file": "chain.db",
+    "prefix": "chain_block",
+    "directory": "backups",
+    "height": 0,
+    "made": 0,
+    "name": "chain_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "chain.db",
+    "prefix": "chain_block",
+    "directory": "backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "chain_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "chain.db",
+    "prefix": "chain_block",
+    "directory": "backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "chain_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "chain.db",
+    "prefix": "chain_block",
+    "directory": "backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "chain_block123456789_20280229-000001.db"
+   },
+   {
+    "chain_file": "odd.name",
+    "prefix": "odd.name_block",
+    "directory": "backups",
+    "height": 0,
+    "made": 0,
+    "name": "odd.name_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "odd.name",
+    "prefix": "odd.name_block",
+    "directory": "backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "odd.name_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "odd.name",
+    "prefix": "odd.name_block",
+    "directory": "backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "odd.name_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "odd.name",
+    "prefix": "odd.name_block",
+    "directory": "backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "odd.name_block123456789_20280229-000001.db"
+   },
+   {
+    "chain_file": "chain.db.db",
+    "prefix": "chain.db_block",
+    "directory": "backups",
+    "height": 0,
+    "made": 0,
+    "name": "chain.db_block00000000_19700101-000000.db"
+   },
+   {
+    "chain_file": "chain.db.db",
+    "prefix": "chain.db_block",
+    "directory": "backups",
+    "height": 7,
+    "made": 1791979200,
+    "name": "chain.db_block00000007_20261014-120000.db"
+   },
+   {
+    "chain_file": "chain.db.db",
+    "prefix": "chain.db_block",
+    "directory": "backups",
+    "height": 12345678,
+    "made": 1830297599,
+    "name": "chain.db_block12345678_20271231-235959.db"
+   },
+   {
+    "chain_file": "chain.db.db",
+    "prefix": "chain.db_block",
+    "directory": "backups",
+    "height": 123456789,
+    "made": 1835395201,
+    "name": "chain.db_block123456789_20280229-000001.db"
+   }
+  ],
+  "folders": [
+   {
+    "note": "no folder at all",
+    "chain_file": "somewhere/cvn_devnet.db",
+    "files": null,
+    "no_folder": true,
+    "listed": [],
+    "due": [
+     {
+      "every_seconds": 86400,
+      "now": 1791979200,
+      "due": true
+     }
+    ]
+   },
+   {
+    "note": "an empty folder",
+    "chain_file": "somewhere/cvn_devnet.db",
+    "files": null,
+    "no_folder": false,
+    "listed": [],
+    "due": [
+     {
+      "every_seconds": 86400,
+      "now": 1791979200,
+      "due": true
+     }
+    ]
+   },
+   {
+    "note": "three backups of this network, written in no order",
+    "chain_file": "somewhere/cvn_devnet.db",
+    "files": [
+     {
+      "name": "cvn_devnet_block00000009_20261013-120000.db",
+      "is_dir": false,
+      "changed": 1791892800
+     },
+     {
+      "name": "cvn_devnet_block00000003_20261011-120000.db",
+      "is_dir": false,
+      "changed": 1791720000
+     },
+     {
+      "name": "cvn_devnet_block00000006_20261012-120000.db",
+      "is_dir": false,
+      "changed": 1791806400
+     }
+    ],
+    "no_folder": false,
+    "listed": [
+     "cvn_devnet_block00000009_20261013-120000.db",
+     "cvn_devnet_block00000006_20261012-120000.db",
+     "cvn_devnet_block00000003_20261011-120000.db"
+    ],
+    "due": [
+     {
+      "every_seconds": 3600,
+      "now": 1791979200,
+      "due": true
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1791892800,
+      "due": false
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1791896400,
+      "due": true
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1791982800,
+      "due": true
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1791547200,
+      "due": false
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791979200,
+      "due": true
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791892800,
+      "due": false
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791896400,
+      "due": false
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791982800,
+      "due": true
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791547200,
+      "due": false
+     },
+     {
+      "every_seconds": 172800,
+      "now": 1791979200,
+      "due": false
+     },
+     {
+      "every_seconds": 172800,
+      "now": 1791892800,
+      "due": false
+     },
+     {
+      "every_seconds": 172800,
+      "now": 1791896400,
+      "due": false
+     },
+     {
+      "every_seconds": 172800,
+      "now": 1791982800,
+      "due": false
+     },
+     {
+      "every_seconds": 172800,
+      "now": 1791547200,
+      "due": false
+     }
+    ]
+   },
+   {
+    "note": "what is passed over: a folder with a backup's name, another network's backups, a file that does not end in .db, a file being written, a file of no relation",
+    "chain_file": "somewhere/cvn_devnet.db",
+    "files": [
+     {
+      "name": "cvn_devnet_block00000009_20261013-120000.db",
+      "is_dir": false,
+      "changed": 1791943200
+     },
+     {
+      "name": "cvn_devnet_block00000011_20261014-110000.db",
+      "is_dir": true,
+      "changed": 1791975600
+     },
+     {
+      "name": "cvn_testnet_block00000020_20261014-110000.db",
+      "is_dir": false,
+      "changed": 1791979140
+     },
+     {
+      "name": "cvn_devnet_block00000010_20261014-110000.bak",
+      "is_dir": false,
+      "changed": 1791979170
+     },
+     {
+      "name": "cvn_devnet_block.writing",
+      "is_dir": false,
+      "changed": 1791979180
+     },
+     {
+      "name": "readme.txt",
+      "is_dir": false,
+      "changed": 1791979190
+     },
+     {
+      "name": "cvn_devnet_block",
+      "is_dir": false,
+      "changed": 1791979195
+     }
+    ],
+    "no_folder": false,
+    "listed": [
+     "cvn_devnet_block00000009_20261013-120000.db"
+    ],
+    "due": [
+     {
+      "every_seconds": 3600,
+      "now": 1791979200,
+      "due": true
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1792029600,
+      "due": true
+     },
+     {
+      "every_seconds": 36000,
+      "now": 1791979200,
+      "due": true
+     },
+     {
+      "every_seconds": 36000,
+      "now": 1792029600,
+      "due": true
+     },
+     {
+      "every_seconds": 39600,
+      "now": 1791979200,
+      "due": false
+     },
+     {
+      "every_seconds": 39600,
+      "now": 1792029600,
+      "due": true
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1791979200,
+      "due": false
+     },
+     {
+      "every_seconds": 86400,
+      "now": 1792029600,
+      "due": true
+     }
+    ]
+   },
+   {
+    "note": "the newest backup is not the one with the highest block or the latest name",
+    "chain_file": "somewhere/cvn_devnet.db",
+    "files": [
+     {
+      "name": "cvn_devnet_block00000100_20261014-100000.db",
+      "is_dir": false,
+      "changed": 1791547200
+     },
+     {
+      "name": "cvn_devnet_block00000005_20261001-100000.db",
+      "is_dir": false,
+      "changed": 1791979170
+     }
+    ],
+    "no_folder": false,
+    "listed": [
+     "cvn_devnet_block00000005_20261001-100000.db",
+     "cvn_devnet_block00000100_20261014-100000.db"
+    ],
+    "due": [
+     {
+      "every_seconds": 60,
+      "now": 1791979200,
+      "due": false
+     },
+     {
+      "every_seconds": 3600,
+      "now": 1791979200,
+      "due": false
+     }
+    ]
+   }
+  ]
+ }
+}

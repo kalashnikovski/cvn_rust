@@ -11,6 +11,12 @@
 //!
 //! These tests run on a chain where a coin's date is five blocks after it was
 //! made or last swept, and read coins as the chain holds them.
+//!
+//! Not here, because they make a backup of the chain and check it, which this
+//! crate cannot do: `TestABackupCountsWhatIsSetAside`,
+//! `TestABackupWithImpossibleFiguresSetAsideFailsItsCheck` and
+//! `TestAChainFileWhoseVaultWasAlteredAtAnEarlierBlockFailsItsCheck`. They are
+//! in `cvn-store\tests\go_storage\sweeps_in_a_backup.rs`.
 
 use std::collections::HashSet;
 

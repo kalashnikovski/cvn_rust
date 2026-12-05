@@ -1,0 +1,390 @@
+//! Backups of the chain file (Go: `backup.go`).
+//!
+//! The chain is one file. A node that loses it downloads the chain again
+//! from the others, so on a network with other nodes a backup only saves
+//! time. It matters when there are no others: a network of one machine, or a
+//! fault that takes every node at once.
+//!
+//! Copying the file while the node runs does not make a backup. The node may
+//! be half-way through writing, and the copy then holds part of one state and
+//! part of another. So the node makes its own:
+//!
+//! - A snapshot is taken through the database itself
+//!   ([`StoredChain::snapshot_to`]), which gives the file exactly as it
+//!   stood at one moment, however much is being written.
+//! - Every snapshot is checked before it is kept
+//!   ([`check_chain_file`](crate::check::check_chain_file)). A snapshot that
+//!   fails is thrown away and the fault is reported.
+//! - One is made a day, and the newest seven are kept.
+//!
+//! The check of a file, by hand, is in `check.rs`. The full check, which
+//! works the whole chain out again from the file's blocks, is in
+//! `replay.rs`; it is given to a backup first when one is put back
+//! ([`restore_backup`]), with the node stopped, keeping the file it
+//! replaces.
+//!
+//! A backup is a copy of public data. It holds no private key.
+//!
+//! A backup made by one program cannot be read by the other: the Go
+//! program's chain file is a bbolt file and this one is a redb file.
+
+use std::ffi::OsString;
+use std::fs::OpenOptions;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use cvn_core::amount::format_units;
+use cvn_core::hash::sha256_hex_of_reader;
+use cvn_core::network::Network;
+use cvn_core::pow::RandomX;
+
+use crate::StoredChain;
+use crate::check::{FileReport, check_chain_file};
+use crate::replay::replay_chain_file;
+
+/// The folder a network's backups are kept in, beside its chain file.
+pub const BACKUP_FOLDER: &str = "backups";
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A moment taken apart: year, month, day, hour, minute, second.
+fn calendar(seconds: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = seconds.div_euclid(86_400);
+    let in_day = seconds.rem_euclid(86_400);
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_shifted + 2) / 5 + 1;
+    let month = if month_shifted < 10 {
+        month_shifted + 3
+    } else {
+        month_shifted - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (
+        year,
+        month,
+        day,
+        in_day / 3600,
+        in_day / 60 % 60,
+        in_day % 60,
+    )
+}
+
+/// A moment as Go's `20060102-150405` writes it. `seconds` is seconds since
+/// 1970, and the time written is UTC.
+pub fn utc_stamp(seconds: i64) -> String {
+    let (year, month, day, hour, minute, second) = calendar(seconds);
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+impl FileReport {
+    /// What a file that passed its check holds, as a sentence (Go:
+    /// `chainFileReport.String()`). Go writes the newest block's time in the
+    /// machine's own time; the Rust program does not know the machine's
+    /// distance from UTC by itself, so it is handed in, in seconds east of
+    /// UTC.
+    pub fn sentence(&self, east_of_utc: i64) -> String {
+        let set_aside = if self.set_aside_units > 0 {
+            format!(
+                " (of which {} CVN set aside at a seven-year date)",
+                format_units(self.set_aside_units)
+            )
+        } else {
+            String::new()
+        };
+        let (year, month, day, hour, minute, _) = calendar(self.tip_time.wrapping_add(east_of_utc));
+        format!(
+            "block #{} ({day} {} {year:04} {hour:02}:{minute:02}), {} CVN held by addresses{set_aside}, {} CVN in the vault",
+            self.height,
+            MONTHS[(month - 1) as usize],
+            format_units(self.coins_units),
+            format_units(self.vault_units)
+        )
+    }
+}
+
+/// What every backup of this network's chain is called, before the block
+/// number: the chain file's name without `.db`, and `_block` (Go:
+/// `backupNamePrefix`, "cvn_devnet_block").
+pub fn backup_name_prefix(chain_file: &Path) -> String {
+    let name = chain_file
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{}_block", name.strip_suffix(".db").unwrap_or(&name))
+}
+
+/// What a backup of the chain at `height`, made at `made` (seconds since
+/// 1970, UTC), is called: the prefix, the height as eight digits, and the
+/// time (Go: `"%s%08d_%s.db"`).
+pub fn backup_file_name(chain_file: &Path, height: i64, made: i64) -> String {
+    format!(
+        "{}{height:08}_{}.db",
+        backup_name_prefix(chain_file),
+        utc_stamp(made)
+    )
+}
+
+/// The folder this network's backups are kept in (Go: `backupDirectory`).
+pub fn backup_directory(chain_file: &Path) -> PathBuf {
+    chain_file
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(BACKUP_FOLDER)
+}
+
+/// This network's backups in the folder, newest first by the time the file
+/// was last changed. Folders, and files that lack the prefix or the `.db`
+/// ending, are passed over; a folder that cannot be read gives none.
+///
+/// Go: `sort.Slice`, which does not keep the order of two files changed at
+/// the same moment. Here they stay in the order of their names, which is
+/// the order Go reads a folder in.
+pub fn list_backups(directory: &Path, chain_file: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let Ok(mut entries) = entries.collect::<Result<Vec<_>, _>>() else {
+        return Vec::new();
+    };
+    entries.sort_by_key(|entry| entry.file_name());
+    let prefix = backup_name_prefix(chain_file);
+    let mut found: Vec<(PathBuf, SystemTime)> = Vec::new();
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_folder || !name.starts_with(&prefix) || !name.ends_with(".db") {
+            continue;
+        }
+        if let Ok(made) = entry.metadata().and_then(|info| info.modified()) {
+            found.push((directory.join(&name), made));
+        }
+    }
+    found.sort_by_key(|found| std::cmp::Reverse(found.1));
+    found.into_iter().map(|(path, _)| path).collect()
+}
+
+/// Takes a snapshot of the running node's chain into the folder, checks it,
+/// and keeps the newest `keep` backups. It returns the new file and what
+/// the check found in it. `now_utc` is the time to write in the file's name,
+/// in seconds since 1970.
+///
+/// Every step and every sentence is the Go program's (`writeBackup`). Where
+/// a sentence carries the text of the system's own error, it is Rust's text
+/// and not Go's.
+pub fn write_backup(
+    chain: &StoredChain,
+    chain_file: &Path,
+    directory: &Path,
+    keep: usize,
+    now_utc: i64,
+) -> Result<(PathBuf, FileReport), String> {
+    std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    // Written under another name first: a file with a backup's name is
+    // always a whole, checked backup, even if the power fails half-way.
+    let prefix = backup_name_prefix(chain_file);
+    let partial = directory.join(format!("{prefix}.writing"));
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&partial)
+        .map_err(|error| error.to_string())?;
+    if let Err(fault) = chain.snapshot_to(&partial) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("the snapshot could not be written: {}", fault.0));
+    }
+    let network = chain.network();
+    let report = match check_chain_file(&partial, network, Some(&network.genesis_block().hash)) {
+        Ok(report) => report,
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!(
+                "the snapshot did not pass its check and was not kept: {error}"
+            ));
+        }
+    };
+    let last = directory.join(backup_file_name(chain_file, report.height, now_utc));
+    if let Err(error) = std::fs::rename(&partial, &last) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(error.to_string());
+    }
+    if keep > 0 {
+        for (place, old) in list_backups(directory, chain_file).into_iter().enumerate() {
+            if place >= keep && old != last {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
+    Ok((last, report))
+}
+
+/// Whether the newest backup in the folder is older than the interval, or
+/// there is none. Going by the files and not by a timer means a node that is
+/// restarted often still makes one a day and no more. A file dated after
+/// `now` is not older than anything.
+pub fn backup_is_due(
+    directory: &Path,
+    chain_file: &Path,
+    every: Duration,
+    now: SystemTime,
+) -> bool {
+    let backups = list_backups(directory, chain_file);
+    let Some(newest) = backups.first() else {
+        return true;
+    };
+    match std::fs::metadata(newest).and_then(|info| info.modified()) {
+        Err(_) => true,
+        Ok(made) => now.duration_since(made).is_ok_and(|age| age >= every),
+    }
+}
+
+/// Whether a node has this network's chain file open. Opening it fails while
+/// one does. A file that is not there is not held.
+///
+/// Go opens the file for writing and waits two seconds, and takes a
+/// timeout to mean "held". The database library here refuses at once, and
+/// that is taken to mean "held". The file is opened for reading only, so
+/// nothing in it can be changed by the asking.
+pub fn chain_file_is_held(chain_file: &Path) -> bool {
+    if std::fs::metadata(chain_file).is_err() {
+        return false;
+    }
+    matches!(
+        redb::ReadOnlyDatabase::open(chain_file),
+        Err(redb::DatabaseError::DatabaseAlreadyOpen)
+    )
+}
+
+/// The SHA-256 of a file's contents, in hex.
+pub fn file_sha256(path: &Path) -> std::io::Result<String> {
+    sha256_hex_of_reader(std::fs::File::open(path)?)
+}
+
+/// Copies a file, writing the copy to the disk before it returns. A file at
+/// `to` is emptied first.
+pub fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut target = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    target.sync_all()
+}
+
+/// `chain_file` with `suffix` after its name.
+pub(crate) fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
+    let mut name: OsString = chain_file.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Puts a backup in place of this network's chain file. The node must be
+/// stopped. The backup is first checked in full: the chain is worked out
+/// again from its blocks and the file is held to the result
+/// ([`replay_chain_file`]). A node started from a chain file trusts it, so
+/// this is the one moment a file that was altered could do harm. The file the
+/// backup replaces is kept beside it under another name, which is returned
+/// (`None` when there was no file to replace).
+///
+/// `called` is how the chain file is named in what is said: the Go program
+/// names it as it was started, by its name alone. `now` gives the time to
+/// write in the name the old file is kept under, in seconds since 1970; it is
+/// asked once the check is done, as the Go program asks its clock then.
+#[allow(clippy::too_many_arguments)]
+pub fn restore_backup(
+    backup_path: &Path,
+    chain_file: &Path,
+    called: &str,
+    network: &Network,
+    want_first_block: Option<&str>,
+    engine: &dyn RandomX,
+    now: &dyn Fn() -> i64,
+    say: &mut dyn FnMut(&str),
+) -> Result<(FileReport, Option<String>), String> {
+    let held = || format!("a node is running on {called}. Stop it first; nothing was changed");
+    // Asked before the full check, which can take a long time, and again
+    // after it.
+    if chain_file_is_held(chain_file) {
+        return Err(held());
+    }
+    // The full check can take hours, and the file is read again afterwards
+    // to copy it. Its fingerprint is taken now and the copy is held to it,
+    // so that what goes in is the very file that was checked.
+    let checked = file_sha256(backup_path).map_err(|error| {
+        format!("the backup could not be read, so nothing was changed. {error}")
+    })?;
+    let report = replay_chain_file(
+        backup_path,
+        chain_file,
+        network,
+        want_first_block,
+        engine,
+        now,
+        say,
+    )
+    .map_err(|error| {
+        format!("the backup did not pass its check, so nothing was changed. {error}")
+    })?;
+    let mut kept: Option<(String, PathBuf)> = None;
+    if std::fs::metadata(chain_file).is_ok() {
+        if chain_file_is_held(chain_file) {
+            return Err(held());
+        }
+        let suffix = format!(".replaced-{}", utc_stamp(now()));
+        let (shown, real) = (format!("{called}{suffix}"), beside(chain_file, &suffix));
+        std::fs::rename(chain_file, &real).map_err(|error| {
+            format!(
+                "the present chain file could not be set aside, so nothing was changed: {error}"
+            )
+        })?;
+        kept = Some((shown, real));
+    }
+    let partial = beside(chain_file, ".restoring");
+    let put_in_place = copy_file(backup_path, &partial)
+        .and_then(|()| file_sha256(&partial))
+        .and_then(|copied| {
+            if copied == checked {
+                Ok(())
+            } else {
+                Err(std::io::Error::other(
+                    "the backup file changed while it was being checked",
+                ))
+            }
+        })
+        .and_then(|()| std::fs::rename(&partial, chain_file));
+    if let Err(error) = put_in_place {
+        let _ = std::fs::remove_file(&partial);
+        if let Some((shown, real)) = &kept
+            && let Err(back) = std::fs::rename(real, chain_file)
+        {
+            return Err(format!(
+                "the backup could not be copied into place ({error}), and the chain file could not be put back under its own name ({back}). It is whole, and is now called {shown}: rename it to {called} before starting the node"
+            ));
+        }
+        return Err(format!(
+            "the backup could not be copied into place; the chain file is as it was: {error}"
+        ));
+    }
+    Ok((report, kept.map(|(shown, _)| shown)))
+}

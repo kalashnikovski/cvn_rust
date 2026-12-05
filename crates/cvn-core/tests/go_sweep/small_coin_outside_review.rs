@@ -12,7 +12,13 @@
 //! Translated here: the test of a coin of a few units. The others of that file
 //! need what the Rust chain does not have: a damaged or hand-written record of
 //! a sweep, backups and the full check of a copy, the node's web interface,
-//! waiting transfers, or the wallet's printed words.
+//! waiting transfers, or the wallet's printed words. Two of them, of a sweep
+//! record said to be damaged and of a coin the older program passed over, are
+//! translated in `cvn-store\tests\go_storage\sweeps_in_a_backup.rs`
+//! (`TestASweepRecordThatSaysATakenCoinWasKeptIsDamage` and
+//! `TestACoinTheOlderProgramPassedOverIsNotFoundAfterALateChangeOfProgram`).
+//! `TestAnOwnerSeesAndRenewsACoinSetAsideWholeThroughTheNode` is in
+//! `cvn-node\tests\go_pages\small_coin_outside_review.rs`.
 
 use std::collections::HashSet;
 

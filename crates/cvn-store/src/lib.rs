@@ -14,7 +14,9 @@
 //! could not check, holds nobody else to it, and keeps its chain as it was.
 //! Its owner has to put back a backup or let it download the chain again.
 
+pub mod backup;
 pub mod check;
+pub mod replay;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -893,6 +895,49 @@ impl StoredChain {
             UNSETTLED_DOWNLOAD_FROM,
             text.as_ref().map(|text| text.as_bytes()),
         )
+    }
+
+    /// Writes the chain as it stands at one moment to a new file at `to`,
+    /// whatever is being written meanwhile (Go: `tx.WriteTo(file)` inside
+    /// one read transaction). A file already there is emptied first. Every
+    /// key and value of the seven tables is copied, and the seven tables
+    /// are in the copy even where they are empty. The copy is let go when
+    /// this returns. Nothing of this chain is touched, and nothing of it
+    /// is held longer than the one reading.
+    pub fn snapshot_to(&self, to: &Path) -> Result<(), FileFault> {
+        let reading = self.database.begin_read().map_err(fault)?;
+        let from = Tables::for_reading(&reading).map_err(fault)?;
+        // Go: `os.OpenFile(..., O_CREATE|O_TRUNC|O_WRONLY)`. A file of no
+        // length is a new database to redb.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(to)
+            .map_err(fault)?;
+        let copy = Database::create(to).map_err(fault)?;
+        let writing = copy.begin_write().map_err(fault)?;
+        {
+            let mut into = Tables::writing(&writing)?;
+            let pairs: [(&ReadTable, &mut WriteTable<'_>); 7] = [
+                (&from.blocks, &mut into.blocks),
+                (&from.meta, &mut into.meta),
+                (&from.coins, &mut into.coins),
+                (&from.spent, &mut into.spent),
+                (&from.sweeps, &mut into.sweeps),
+                (&from.vault, &mut into.vault),
+                (&from.work, &mut into.work),
+            ];
+            for (source, target) in pairs {
+                for entry in source.iter().map_err(fault)? {
+                    let (key, value) = entry.map_err(fault)?;
+                    target.insert(key.value(), value.value()).map_err(fault)?;
+                }
+            }
+        }
+        writing.commit().map_err(fault)?;
+        drop(copy);
+        Ok(())
     }
 
     /// What is kept under a name in one of the file's tables, exactly as it

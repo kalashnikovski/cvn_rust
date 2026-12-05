@@ -14,7 +14,12 @@
 //! rival blocks at the second date of a small coin, and the small coins of one
 //! transfer. The rest of that file's tests need what the Rust chain does not
 //! have: waiting transfers, backups and the full check of a copy, a damaged
-//! record of a sweep, or the wallet's printed words.
+//! record of a sweep, or the wallet's printed words. Two of them are
+//! translated elsewhere: `TestASweepRecordThatSaysKeptCoinsWereTakenIsDamage`
+//! is in `cvn-store\tests\go_storage\sweeps_in_a_backup.rs`, and
+//! `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` is in
+//! `cvn-node\tests\go_pages\small_coin_review.rs` and
+//! `cvn-node\tests\go_waiting\small_coin_review.rs`, with its backup.
 
 use std::collections::HashSet;
 

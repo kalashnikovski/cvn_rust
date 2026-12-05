@@ -13,6 +13,7 @@ use cvn_core::network::{Economics, Network};
 use cvn_core::transfer::{Coin, SpentCoin, TransferError, check_transfer_against_coins};
 use cvn_core::wallet::{SpendableCoin, build_signed_transfer};
 use cvn_core::wire::{Block, Input, Output, Transaction};
+use cvn_node::Clock;
 use cvn_node::waiting::Candidate;
 
 use crate::common::{TestKey, cvn, generate_key_pair, test_address};
@@ -80,6 +81,43 @@ pub fn economy_that_sweeps_late() -> Economics {
 
 pub fn set_economy(network: &mut Network) {
     network.economics = economy_that_sweeps_late();
+}
+
+/// A copy of the node's chain (a backup) passes the quick check and then the
+/// full check, which works the chain out again from its blocks (Go:
+/// `writeBackup`, `checkChainFile`, `replayChainFile`, as the end of
+/// `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` makes them).
+/// The backup is made in a folder of its own; `what` says which test asks.
+pub fn a_backup_passes_both_checks(mined: &Mined, what: &str) {
+    let folder = tempfile::tempdir().expect("a folder for the backup");
+    let chain_file = folder.path().join("cvn_devnet.db");
+    let directory = folder.path().join("backups");
+    let genesis = mined.network().genesis_block().hash;
+    let (path, _) = mined
+        .node
+        .keeper
+        .with_chain(|chain| {
+            cvn_store::backup::write_backup(chain, &chain_file, &directory, 7, crate::support::NOW)
+        })
+        .unwrap_or_else(|error| {
+            panic!("{what}: a backup did not pass its own check: {error}");
+        });
+    if let Err(error) =
+        cvn_store::check::check_chain_file(&path, mined.network(), Some(genesis.as_str()))
+    {
+        panic!("{what}: the quick check refused it: {error}");
+    }
+    if let Err(error) = cvn_store::replay::replay_chain_file(
+        &path,
+        &chain_file,
+        mined.network(),
+        Some(genesis.as_str()),
+        &crate::support::NoRandomX,
+        &|| mined.node.clock.unix(),
+        &mut |_| {},
+    ) {
+        panic!("{what}: the full check refused it: {error}");
+    }
 }
 
 /// How old a coin must be for the free lane, in the tests of the pool.

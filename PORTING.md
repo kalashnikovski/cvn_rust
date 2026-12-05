@@ -71,8 +71,8 @@ node the machine it runs on.
 Of the wallet there are the recovery words and the file of a saved key
 with its lock, and a new wallet can be made (`--generate-wallet`). The
 text wallet, the desktop wallet, the pool, mining at a pool, the fast
-miner, backups and the speed test are not ported: the program refuses
-each in one sentence (see "The start of a node").
+miner and the speed test are not ported: the program refuses each in
+one sentence (see "The start of a node").
 
 ## Where each part of the Go program went
 
@@ -104,7 +104,8 @@ each in one sentence (see "The start of a node").
 | `database_core.go` | `chain.rs`, and `lib.rs` of `cvn-store` | Storing a block in one write, on top of the newest block or in its place; opening the file, giving a new one its first block, and the checks a node makes when it starts. Not the running balances a node keeps for its address page, and not passing a stored block on to other nodes |
 | `tx_rules.go` (the records) | `records.rs` | The records of the coins each block spent, how they are written, and holding one to its block |
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
-| `backup.go` | `check.rs` of `cvn-store`, `records.rs` | The check that a chain file is a whole chain (`checkChainFile`), and holding the coins to what was issued. Not making, keeping or putting back backups |
+| `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
+| `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
 | `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
 | `gossip_mesh.go` (the parts headed "A message on the wire" and "Room for large messages", and its allowance of messages) | `wire.rs`, `room.rs` of `cvn-net` | Writing a frame, the three ways of reading one, the guess at what sent four bytes that are not a length, the room large messages share and one address's share of it, and the allowance of messages for each address. Serving a connection is in the row for the rest of the file |
@@ -279,15 +280,13 @@ one node says to another.
   (`--wallet` and the desktop window), the speed test
   (`--randomx-bench`), a pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
-  and putting back a backup, and the tools of test builds each end the
-  program with one line, "... is not in the Rust program yet", and 1.
+  and putting back a pool's record, and the tools of test builds each end
+  the program with one line, "... is not in the Rust program yet", and 1.
   Every check the Go program makes before it would begin that part is
   made first, with the Go program's sentences: a pool's address that is
   none is refused as the Go program refuses it.
 - **The fast miner is not ported.** A node whose owner chose it mines
   with the built-in miner and says so.
-- **No backups are made.** A node that would make them says once that it
-  makes none yet.
 - **The time of day is shown in UTC.** The Go program shows the
   machine's own time. Rust's library does not say how far the machine's
   time is from UTC, and no crate was added for it (follow-up 18).
@@ -371,7 +370,7 @@ and 47) "Rust, behind a height", and for all the others "Rust only". The Go
 program and the answer files (`vectors\*.json`) were not touched: the Go
 program still does as `PARITY.md` says, and the answer files hold what it
 does. The table in `PARITY.md` gives the standing of each of the 108
-numbers. Below is what each mend does and where it is.
+numbers there were then (number 109 came with the backups). Below is what each mend does and where it is.
 
 The rules behind a height. Two heights in a network's settings
 (`network.rs`), `plain_sizes_from` and `published_randomx_from`. Both are
@@ -579,10 +578,6 @@ Number 104 was a fixed order in the Rust program from the start.
 
 Each of these is in a Go file that is otherwise ported, and is still to do.
 
-- Making a backup of the chain while the node runs, keeping the newest
-  seven, and putting one back (`backup.go`).
-- Working a chain file out again from its own blocks and comparing
-  (`backup_replay.go`, the "full check").
 - The limit on how many large blocks are read at once.
 - Choosing which of a wallet's coins to combine or renew.
 
@@ -696,7 +691,9 @@ own file is damaged:
 | `missing_records.rs` | `missing_records_test.go` | 10 of 10 |
 | `damaged_file.rs` | `damaged_file_test.go` | 22 of 30 |
 | `own_damage.rs` | `own_damage_test.go`, `round13_fixes_test.go` | 2 |
-| `file_check.rs` | `backup_test.go`, `backup_replay_test.go` | 4 |
+| `file_check.rs` | `backup_test.go`, `backup_replay_test.go` | 5 |
+| `backups.rs` | `backup_test.go` (added when backups were ported) | 11 |
+| `full_check.rs` | `backup_replay_test.go` (added when backups were ported) | 16 |
 
 A test node there is a chain in a file with a second copy of the chain in
 memory beside it (`node.rs`). The copy in memory does the mining, so a sound
@@ -709,9 +706,10 @@ the newest block and the stored height.
 Ten of the 38 leave a part of the Go test out, each for the same reason:
 the part needs something not ported yet.
 
-- Eight leave out the full check of a file, or a backup made and put back:
-  the quick check is made in its place, of the node's own file after the
-  node has stopped.
+- Eight left out the full check of a file, or a backup made and put back:
+  the quick check was made in its place, of the node's own file after the
+  node had stopped. They were given those parts back when backups were
+  ported (see "Backups of the chain").
 - One leaves out the pass that compares chains with another node.
 - One (the difficulty case) carries over the verdict and leaves out what
   the node does next: not shutting the sender out, and waiting before it
@@ -1977,9 +1975,10 @@ block; and what the rest of the node does when blocks come off or go on.
   counted; and seven downloads, settled and not.
 - **49 of the Go program's own tests, translated** (`tests\go_pass`), by a
   helper under the rules of `TRANSLATING.md`, and read afterwards. 4 are
-  left out, each for a part of the node that is not ported: a connection
-  to a node that cannot be called, backups, the table of blocks kept for
-  a parent, and passing a block on. Several are in part, each named where
+  left out, each for a part of the node that was not ported then: a
+  connection to a node that cannot be called, backups (translated since,
+  with the backups, in `cvn-store`), the table of blocks kept for a
+  parent, and passing a block on. Several are in part, each named where
   the missing check stood: what a node does with the sender of a block
   (shutting an address out, and the check of a block's work on arrival)
   comes with the piece after this one.
@@ -3384,6 +3383,326 @@ Left as they are, and why:
   them, was an open question of the reviewer of the rules. The full run
   answers it.
 
+### A real run on the development network, 5 December 2026
+
+On Nikola's word ("go ahead with this even running cvn_miner on devnet as
+no miner is running right now") `cvn_miner` was run as a node on devnet for
+the first time, in a folder of its own, with `--no-mining` and with
+`CVN_DISABLE_UPNP` set so that no router was asked. The Go program at commit
+`9d14634` was then run the same way in another folder, one after the other,
+since both use the network's ports. Devnet stood still at block 10,590 the
+whole time: its newest block was from 3 December and nobody was mining.
+
+What the Rust node did:
+
+- It followed Bitcoin's headers from block 975744 to block 977797 by
+  itself, in about eight seconds, and came to the network's first block.
+- It opened a connection to each of the six seeds and to the pool's server,
+  and downloaded the chain from a seed, checking every block and every proof
+  of work: 512 blocks in about nine and a half seconds.
+- It was ended without warning after three minutes, at block 8,705 or a
+  little above. Started again on the file that left, it went on from block
+  9,089 and was level with the network in 29 seconds.
+- Level with the network, 42 of the 43 pages asked of it and of a seed were
+  the same to the byte, headers and all: the newest block in short, the
+  blocks from fourteen heights, the identifier at fourteen heights, what is
+  answered for heights that are not there, and the coins and the balance of
+  two addresses. The one that differs, `/block`, holds a count of rival
+  blocks each node keeps for itself since it started.
+- Asked `POST /tip`, it answered 405 where the seed answers 200: number 74.
+- It held about 550 MB, two keys' memory and the chain.
+- Started a third time with nothing to download, it said so, and thirty
+  seconds later that the checking engine for the next daily key was ready,
+  as the Go node did.
+
+Set beside the Go node's two runs, line for line with the times and the
+addresses taken out, the two programs said the same things in the same
+words. Lines that several threads say at once came in another order, as they
+do from one run of the Go program to the next. Both wrote the same file of
+nodes remembered. What differed:
+
+- **Two lines of a first start are not said.** On a new chain file the Go
+  node says "[UTXO REINDEX] Rebuilt unspent output set from 1 canonical
+  blocks." and "[CHAIN WORK] Total-work records rebuilt through block #0."
+  (each after a small picture): two repairs it makes once to a file that
+  lacks their note. The Rust
+  chain file is made whole and has no such repairs, so the Rust node says
+  neither. Left as it is: saying them would be untrue.
+- **The time of day** is UTC in the Rust node's lines and the machine's own
+  in the Go node's (follow-up 18).
+- **The Go node is about three times as fast at checking the chain**: all
+  10,590 blocks in 73 seconds, against three and a half minutes. The fast
+  form of RandomX is not ported.
+- **The Go node made a backup** two minutes after it started. The Rust
+  node said it makes none (ported since: see the backups).
+
+What this run did not show, because nobody was mining and nothing was sent:
+a block arriving live and being passed on, a rival block, a pass that
+replaces blocks, a transfer handed in, another node calling this one, a
+miner at the work server, and mining itself. No block made by the Rust
+program has been offered to a Go node.
+
+### Backups of the chain: what was ported
+
+All of `backup.go` and `backup_replay.go`, on 5 December 2026, on Nikola's
+word ("What I would do next: backups ... go ahead with this"). The quick
+check of a file (`check.rs`) was there already.
+
+- **A backup made while the node runs** (`write_backup` in `backup.rs` of
+  `cvn-store`; Go: `writeBackup`). The chain is copied as it stands at one
+  moment into `backups\<chain file's name>_block.writing`, the copy is given
+  the quick check, and only then is it given a backup's name:
+  `cvn_devnet_block00010590_20261205-074217.db`, the height in eight digits
+  and the time in UTC. The newest seven are kept, or as many as
+  `--backup-keep` says.
+- **The copy itself** (`StoredChain::snapshot_to`). One reading of the
+  database, which sees the chain at one moment whatever is being written,
+  copies every record of the seven tables into a new file.
+- **When one is due** (`backup_is_due`, `list_backups`): when the newest
+  backup in the folder is older than the interval, going by the files and
+  not by a timer, so a node restarted often still makes one a day.
+- **The schedule** (`BackupSchedule` in `start\backups.rs` of `cvn-node`;
+  Go: `runBackupSchedule`): a look two minutes after the node starts and
+  every ten minutes after, and no backup while a pass is changing the
+  chain. The owner is told of each one made, and of each that failed and
+  why.
+- **The full check** (`replay.rs` of `cvn-store`; Go: `replayChainFile`):
+  an empty chain is started beside the node's own, the file's blocks are
+  judged and stored on it one by one with every rule and every proof of
+  work, and what they make is held against what the file records: every
+  coin, the vault after every block, the total work through every block,
+  the coins each block spent and the coins each sweep touched, and no
+  record that belongs to no block.
+- **Putting a backup back** (`restore_backup`; Go: `restoreBackup`): refused
+  while a node holds the chain file, asked before the full check and again
+  after it; the backup's fingerprint is taken before the check and the copy
+  is held to it; the file it replaces is kept as
+  `<chain file>.replaced-<time>`, and is put back under its own name if the
+  copy fails.
+- **The three commands** (`run_backup_command`): `--check-backup FILE`,
+  `--check-backup-fully FILE` and `--restore-backup FILE`, at the place in
+  the start where the Go program takes them, with its sentences and its
+  ends (0, or 1 when the file is not usable).
+
+Where it differs from the Go program, each forced by the kind of file or
+by Rust itself:
+
+- **A backup made by one program cannot be read by the other.** The Go
+  program's chain file is a bbolt file and the Rust program's is a redb
+  file. An owner who changes programs downloads the chain again, or keeps
+  the old program to read the old backups.
+- **The copy is written record by record.** Go writes the database's own
+  pages (`tx.WriteTo`). Either way the copy is the chain at one moment. The
+  copy is not the same size as the chain file it was taken from.
+- **Nothing refuses the full check "while a chain is open in this
+  program".** Go's chain is one set of global settings, which the check
+  borrows; here the scratch chain is a value of its own. For the same
+  reason nothing is set to "catching up" while it runs.
+- **A fault inside the full check** is reported as "the full check could not
+  be run", as in Go, without the stack Go prints. The commands do their
+  checking on a thread named "backup check", which is one of the few the
+  program does not end on a fault in.
+- **Whether the file to be checked is one of the check's own scratch
+  files** is told by making both names whole and comparing them, where Go
+  asks the file system (`os.SameFile`). A second hard link to the same file
+  is not told apart.
+- **Whether a node holds the chain file** is asked by opening it for
+  reading, and the answer comes at once; Go opens it for writing and waits
+  two seconds.
+- **The time in a backup's name** is read before the copy is taken. Go
+  reads its clock after the copy has passed its check, some seconds later
+  on a long chain.
+- **The newest block's time in the sentence of a report** is UTC
+  (follow-up 18).
+- **Two backups last changed at the same moment** are listed in the order
+  of their names. Go's sort leaves their order open.
+- **A name that is no text, in the sentence about a record no block
+  makes**, is written as Go's `%q` writes it for control characters and
+  bytes that are no UTF-8; a character that is neither, and that Go does
+  not count as printable, is written as it is.
+- **The files are not made private to their owner.** Go makes the folder
+  with 0700 and the files with 0600 where the system has such rights. A
+  backup is a copy of public data.
+- **A chain file its node never closed is checked from a mended copy.** No
+  node is ever stopped, in either program: it is ended (Ctrl+C, its window
+  closed, the power). The Go program's kind of file does not mind. A redb
+  file that was not closed cannot be read until it has been walked from end
+  to end and mended, which changes it; a node does that when it starts. So
+  the chain file of every node that has run is in that state, and a check,
+  which must change nothing, could not read it. The quick check, the full
+  check and a restore now copy such a file beside it
+  (`FILE.checking-NUMBER`), mend the copy as a node would, read the copy and
+  remove it (`open_chain_file` in `check.rs`). The file itself is not
+  changed, and what is said is what the Go program says. It costs room for
+  a second copy of the file while the check runs; when the copy cannot be
+  made the file is said to be one that "was not closed by the node that
+  wrote it, so it is read from a copy, and the copy could not be made". A
+  copy left by a check that was cut off is cleared away by the next check
+  of the same file; so two checks of one such file begun at the same
+  moment can take each other's copy away, and one of them then calls the
+  file damaged when it is not. A
+  backup is never in that state: it is closed before it is given a backup's
+  name. The real run found this, in two steps: the first wording called
+  such a file "not a chain file, or damaged"; the second said it was not
+  closed and told the owner to start the node on it once and stop it,
+  which cannot be done, since stopping a node is ending it. See follow-up
+  26.
+- **All seven tables must be in the file.** The Go program asks for three
+  (blocks, the node's notes, coins) and reads a missing one of the others
+  as empty, because its chain files from before a table was added must
+  still pass. No such redb files exist: a node makes all seven when it
+  opens a file and a backup holds all seven. A file that lacks one was
+  altered by hand, and is refused where the Go program would go on.
+- **Two lines the Go program prints in every full check are not said.**
+  Its scratch chain is a new chain file, so it says "[UTXO REINDEX] Rebuilt
+  unspent output set from 1 canonical blocks." and "[CHAIN WORK]
+  Total-work records rebuilt through block #0." after "Working the chain
+  out again...". They are the two lines of a first start (see the real run
+  above), left unsaid for the same reason.
+- **A command that falls over outside the full check ends with 2**, as a Go
+  program that panics does. The fault is said as Rust says it. No file is
+  known that makes one fall over.
+- **More hours between backups than the Go program can count** are still
+  that many hours (number 109 in `PARITY.md`).
+- **The full check is slow.** It repeats every block's proof of work on one
+  core, as the Go program's does, with a RandomX engine that is right and
+  slow (follow-up 2). On the development network's 10,590 blocks the Go
+  program's full check took 4 minutes 17 seconds and the Rust program's
+  1 hour 34 minutes 31 seconds, twenty-two times as long. A restore makes
+  the same check first, so it takes as long. A node catching up works the
+  proofs out ahead on every core (`proofs.rs`); the full check does not,
+  in either program. See follow-up 25.
+
+### Backups of the chain: how it was checked
+
+- **The Go program's own tests, translated.** All of `backup_test.go` and
+  `backup_replay_test.go` (`backups.rs`, `full_check.rs` and
+  `file_check.rs` in `go_storage\` of `cvn-store`), the backup tests of
+  `damaged_file_test.go`, and the eight tests of `held_fifth_test.go`,
+  `small_coin_sweep_test.go`, `small_coin_outside_review_test.go`,
+  `small_coin_review_test.go` and `reward_outputs_test.go` that make a
+  backup of a chain with sweeps and small coins in it
+  (`sweeps_in_a_backup.rs`). The eight tests of storage that had left the
+  backup or the full check out were given those parts back, and so was the
+  one test of the node that ended with a backup (in `go_pages` and in
+  `go_waiting`). Left out on purpose: the part that a chain open in the
+  same program refuses the full check, and the checks that the Go
+  program's global settings are put back afterwards. There are no such
+  settings here. No translated test found a difference between the two
+  programs.
+- **Answers from the Go program** (`vectors\backups.json`, made by the
+  answer tool `answer_key_backup_test.go`, which is not part of the Go
+  program): the sentence of a report for twelve files, what a backup is
+  called for a height and a moment, and which files of a folder are a
+  network's backups, in what order, and when another is due
+  (`backups_answers.rs`).
+- **Tests by hand of the commands and the schedule** (`start_by_hand.rs`
+  of `cvn-node`): what each of the three commands prints and ends with,
+  for a good file, a file that is no chain, an empty file, a file that is
+  not there, another network's file, a first block not known on this
+  machine, and a network whose start is refused; a command that falls
+  over ending with 2 (the screen is made to fall over, since no file is
+  known that does it); the schedule making a
+  backup when one is due, to the fraction of a second, keeping the newest,
+  saying why when it cannot, and making none while a pass is changing the
+  chain.
+- **Faults put in on purpose.** 71 faults, one at a time, in the three
+  files of `cvn-store`, in `backups.rs` and `run.rs` of `cvn-node`, and in
+  `cvn_miner`'s `main.rs`; the tests were then run. The first run of 67
+  caught 44. The 23 that got through were lines no test held, most of them
+  unheld by the Go program's tests as well: tests were written for them
+  (in `backups.rs` and `full_check.rs` of `go_storage`, and in
+  `start_by_hand.rs`), and each was seen to fail with its fault. On the
+  finished tree 69 of the 71 are caught. The two that are not are in the
+  full check: a vault figure that is wrong, and one that is missing, are
+  let through there. No test can see either, in either program, because
+  the quick check is made first and refuses both.
+- **The gate**, on the finished tree, 5 December 2026: `cargo fmt` clean,
+  `cargo clippy` on everything with no warning, 1,233 tests passed, none
+  failed, 4 left out as before, and `cvn_miner --network devnet
+  --show-genesis` byte for byte what the Go program prints (957 bytes).
+  The gate was run three times that evening. The second run had one test
+  fail that the other two passed, in a part this work does not touch
+  (follow-up 27).
+- **A real backup on the development network**, in the folder of the real
+  run above, on 5 December 2026:
+  - The chain file left by the node that had been ended was refused by the
+    quick check as "not a chain file, or damaged". That was wrong, and is
+    mended (see above). With the mend the same file, as the ended node
+    left it, passes the quick check in a third of a second with the
+    figures below, and is byte for byte what it was before the check.
+  - Started again, the node made a backup two minutes and seven seconds
+    later and said so in the Go node's words:
+    `backups\cvn_devnet_block00010590_20261205-081016.db`. The backup is
+    17.8 MB; the chain file it was taken from is 35.7 MB, and the Go
+    node's backup of the same chain is 32.4 MB.
+  - While the node ran, the quick check of its chain file said the file
+    "is in use by a running node", and `--restore-backup` said "a node is
+    running on cvn_devnet.db. Stop it first; nothing was changed".
+  - The quick check of the backup said: "block #10590 (3 December 2026
+    18:03), 529500 CVN held by addresses, 0 CVN in the vault". The Go
+    program said the same of its own backup of the same chain, figure for
+    figure, with the time in the machine's own (4 December 2026 05:03).
+  - The Go program's full check of its backup took 4 minutes 17 seconds.
+    The Rust program's full check of the backup its node made took 1 hour
+    34 minutes 31 seconds, passed, said the same figures, and left no
+    scratch file.
+  - `--restore-backup`, in a folder of its own with a copy of the chain
+    file and of the backup, took 1 hour 33 minutes. It said the three
+    lines the Go program says, kept the file it replaced as
+    `cvn_devnet.db.replaced-20261205-100032`, byte for byte what it was,
+    and put in place a file that is byte for byte the backup. That file
+    passed the quick check, and a node started on it at block #10590,
+    joined the six seeds and found nothing to download.
+  - A second restore, in the node's own folder, was ended by hand part
+    way through its check. The chain file was byte for byte what it had
+    been, and one scratch file (`cvn_devnet.db.fullcheck-NUMBER`) was
+    left, of the kind the next full check clears away.
+  - Not tried on the development network: the full check of a file its
+    node never closed (the tests hold it, on a short chain), a restore
+    over a chain file with later blocks than the backup, and a backup
+    made while blocks were arriving, since none arrived.
+
+### Backups of the chain: read by a reviewer
+
+One reviewer read the finished code against `backup.go` and
+`backup_replay.go`, sentence by sentence and step by step. It found no file
+that the Rust program takes and the Go program refuses, no fault in the
+copy, and no file left behind or held open on any path. What it found, and
+what was done:
+
+- **Acted on: four sentences of the quick check had a colon the Go
+  program's have not** ("FILE: is empty" for "FILE is empty", and the same
+  for a file that cannot be read, is in use, or is no chain file). The
+  quick check was ported earlier and nothing printed its sentences until
+  now. Found by the lead's reading at the same time.
+- **Acted on: whether a backup is due was judged by whole seconds.** The
+  Go program holds its clock, to the nanosecond, against the newest
+  backup's time. A look comes a day after the last backup to within a
+  second, so by whole seconds it was often found a fraction too young and
+  put off ten minutes. It is judged to the nanosecond now.
+- **Acted on: a command that fell over ended with 1.** A Go program that
+  panics ends with 2. So does this now.
+- **Written down: more hours than 2,562,047 between backups.** The Go
+  program's count comes round (number 109 in `PARITY.md`); the Rust
+  program's does not.
+- **Written down: a file missing one of the seven tables** is refused,
+  where the Go program reads a missing table as empty (above).
+- **Written down: the two lines the Go program prints in every full
+  check** (above).
+- **Left: the year of a block dated before the year 1** would be written
+  with one nought fewer than Go writes it, in the sentence of a report. No
+  block is dated so.
+- **Left: a drive on which a file's whole name cannot be had** though the
+  file can be read (some network drives): the full check says the file
+  cannot be read. It was not tried.
+
+The reading of a file its node never closed from a mended copy
+(`open_chain_file`) was written after the reviewer's reading, when the real
+run showed the need. No reviewer has read it. It is held by one test, by
+four faults put in on purpose, all caught, and by the real file of the node
+that was ended on the development network.
+
 ### Built on Nikola's word on 4 December 2026
 
 Six things, each asked for by name: three the port lacked, and three
@@ -3792,7 +4111,7 @@ In the order they are meant to be done.
    Bitcoin's headers come from, with the wait for the block a network
    starts from. Still to come: the node that joins the pieces.
    Backups and the full check of a chain file (`backup.go`,
-   `backup_replay.go`) are commands of the node and come with it.
+   `backup_replay.go`) are done too (see "Backups of the chain").
 2. Make the RandomX engine fast enough to download a long chain. It is right
    and slow as it stands.
 3. Number 25 in `PARITY.md` is settled as far as the reference program
@@ -3889,10 +4208,14 @@ In the order they are meant to be done.
     for the second). Without them the window shows UTC and a list of
     twelve lines. Rust's own library gives neither.
 
-19. Start `cvn_miner` as a node on the development network, beside the
-    Go node and not in its place, once Nikola says so: it has only been
-    run in tests. It must be given a folder of its own, since it would
-    wait for a chain file the Go node holds.
+19. Done in part on 5 December 2026 (see "A real run on the development
+    network" and "Backups of the chain: how it was checked"): `cvn_miner`
+    was run on devnet as a node that does not mine, in a folder of its
+    own, and made, checked and put back a backup there. Still to do, and
+    each needs Nikola's word and a moment when devnet is being mined: a
+    block arriving live and passed on, a rival block, a transfer handed
+    in, another node calling this one, a miner at the work server, and a
+    block mined by the Rust program offered to a Go node.
 
 20. A test that watches the loops of a running node being called (the
     ten-minute clean-up, the lag watchdog, the privacy watch, the
@@ -3931,6 +4254,41 @@ In the order they are meant to be done.
     program that repeats the node's reward, vault and sweep rules. It is to
     be looked at when a height is named, so that it changes with them. It
     asks the pages only with `GET`, which number 74 still answers.
+
+25. For Nikola to decide: whether the full check of a chain file
+    (`--check-backup-fully`, and the check `--restore-backup` makes first)
+    may work the proofs of work out ahead on every core, as a node
+    catching up does (`proofs.rs`). The Go program's full check does not,
+    and does not need to: its RandomX is fast. The Rust program's took
+    1 hour 34 minutes for devnet's 10,590 blocks, against 4 minutes 17
+    seconds, and a restore takes as long, since it makes the same check
+    first. At that pace a year of blocks, one every 45 seconds, would take
+    more than four days. Nothing about what is checked would change, only how
+    many cores work at it. A faster RandomX engine (follow-up 2) would
+    mend the same thing at its root.
+
+26. For Nikola to decide: whether the node should write its chain file in
+    the database library's quick-repair way (`set_quick_repair`). A node
+    is never stopped, only ended, so its chain file is never closed, and a
+    redb file that was not closed is walked from end to end the next time
+    it is opened. On devnet's 35.7 MB that takes under a second; it grows
+    with the file, and every start of a node pays it. In the quick-repair
+    way every write to the file also records which of its pages are in
+    use: the file then opens at once however the node was ended, and can
+    be read without being mended, so a check would need no copy. Every
+    write costs more. To be measured before it is decided: a start on a
+    long chain, and a catching-up node's writes, each way. Nothing about
+    the rules or about what the file holds would change.
+
+27. `a_lying_source_is_set_aside` (`go_pass\audit_sync.rs` of `cvn-node`)
+    failed once on 5 December 2026, in one of three runs of the whole
+    gate: the stand-in for another node, asked on this machine itself
+    with a limit of two seconds, was taken as not having answered, so no
+    source was chosen. It passed in the nineteen other runs of its whole
+    test program that day, and in forty runs alone. The backups work touches neither the
+    test nor what it tests. Nobody has found why the answer was lost. To
+    be looked for the next time it fails: whether the stand-in was slow to
+    take the call, or the two seconds ran out while 49 tests ran at once.
 
 ### After the change-over, and not before
 

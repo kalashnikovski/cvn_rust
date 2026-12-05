@@ -10,9 +10,12 @@
 #[path = "../../../cvn-core/tests/common/mod.rs"]
 mod common;
 
+mod backups;
 mod beyond_go;
 mod damaged_file;
 mod file_check;
+mod full_check;
 mod missing_records;
 mod node;
 mod own_damage;
+mod sweeps_in_a_backup;

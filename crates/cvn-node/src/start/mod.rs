@@ -6,6 +6,8 @@
 //! part of the program can reach. Here it is in parts:
 //!
 //! - `go_json`: the settings file read as Go's library reads it;
+//! - `backups`: the commands that check and put back a backup of the chain,
+//!   and the schedule that makes one (`backup.go`);
 //! - `chosen`: the command line, the environment and the settings file;
 //! - `places`: the network, with its ports and the names of its files;
 //! - `join_check`: asking the other machines for their first block before
@@ -14,6 +16,7 @@
 //! - `voice`: where what the program says goes;
 //! - `run`: the order, and the loops.
 
+pub mod backups;
 pub mod chosen;
 pub mod go_json;
 pub mod join_check;

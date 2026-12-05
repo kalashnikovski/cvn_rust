@@ -1,8 +1,9 @@
 //! From `damaged_file_test.go`: four tests, the four that run a sync pass on
 //! a damaged file. `TestABackupThatCarriesTheNoteOfAnUnfinishedDownloadPassesAndKeepsItWhenRestored`
-//! is left out: it writes a backup, runs the full check of a backup file and
-//! restores a backup, and none of those is in the Rust node yet. The other
-//! tests of the file are of the file and the rules, and are with those.
+//! is not here: it writes a backup, runs the full check of a backup file and
+//! restores a backup, and no pass runs in it. It is with the backups, in
+//! `cvn-store` (`tests\go_storage\full_check.rs`). The other tests of the
+//! file are of the file and the rules, and are with those.
 //!
 //! These tests make the damage a disk can do to a node's own file and check
 //! that a pass changes nothing, and blames no one.

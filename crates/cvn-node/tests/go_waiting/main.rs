@@ -31,8 +31,8 @@
 //!   part about waiting of `TestRemovingABlockThatSpentTheCoinPutsItsFifthBack`.
 //! - `small_coin_review_test.go`: `small_coin_review.rs`.
 //!   `TestAWaitingTransferForASmallCoinTheSweepTakesIsDropped` in full and
-//!   `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` in part
-//!   (the backup at its end is left out).
+//!   `TestRemovingABlockThatSpentASmallCoinSetAsideWholePutsItBack` in full,
+//!   the backup at its end included.
 //!
 //! Left out, and what each needs that the Rust program does not have:
 //!

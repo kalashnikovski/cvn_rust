@@ -1,11 +1,7 @@
 //! Translated from backup_test.go and backup_replay_test.go: the check that a
-//! copy of a chain file is whole.
-//!
-//! Making, keeping and putting back backups is not ported yet, and neither is
-//! the full check that works a file out again from its blocks. What is here
-//! is the quick check (Go: `checkChainFile`). Where a Go test checks a backup
-//! the node wrote, the node's own file is checked here after the node has
-//! stopped; a backup is a copy of exactly that file.
+//! copy of a chain file is whole. Making, keeping and putting back backups
+//! is in `backups.rs`, and the full check that works a file out again from
+//! its blocks is in `full_check.rs`.
 //!
 //! As in the Go tests, damage is done to a copy of the good file, with the
 //! database library itself and not through a node.
@@ -18,20 +14,25 @@ use cvn_store::Table;
 use cvn_store::check::check_chain_file;
 use redb::{ReadableTable, TableDefinition};
 
+use crate::backups::backup_of;
 use crate::common::{cvn, generate_key_pair, test_address};
 use crate::damaged_file::{build_chain_for_full_check, the_file_as_the_node_wrote_it_passes};
+use crate::full_check::full_check;
 use crate::node::{TestNode, start_test_node};
 
-type Definition = TableDefinition<'static, &'static [u8], &'static [u8]>;
+pub(crate) type Definition = TableDefinition<'static, &'static [u8], &'static [u8]>;
 /// The tables of a chain file, by the names they have in the file.
-const BLOCKS: Definition = TableDefinition::new("blocks");
-const COINS: Definition = TableDefinition::new("utxo");
-const SPENT: Definition = TableDefinition::new("undo");
-const SWEEPS: Definition = TableDefinition::new("sweeps");
+pub(crate) const BLOCKS: Definition = TableDefinition::new("blocks");
+pub(crate) const COINS: Definition = TableDefinition::new("utxo");
+pub(crate) const SPENT: Definition = TableDefinition::new("undo");
+pub(crate) const SWEEPS: Definition = TableDefinition::new("sweeps");
+pub(crate) const META: Definition = TableDefinition::new("meta");
+pub(crate) const VAULT: Definition = TableDefinition::new("vault");
+pub(crate) const WORK: Definition = TableDefinition::new("chainwork");
 
 /// Copies a good chain file and changes the copy (Go: `alteredCopyOf`, and
 /// the `damage` function of `TestADamagedBackupIsFoundOut`).
-fn altered_copy_of(
+pub(crate) fn altered_copy_of(
     good: &Path,
     name: &str,
     change: impl FnOnce(&redb::WriteTransaction),
@@ -45,17 +46,17 @@ fn altered_copy_of(
     path
 }
 
-fn put(txn: &redb::WriteTransaction, table: Definition, key: &[u8], value: &[u8]) {
+pub(crate) fn put(txn: &redb::WriteTransaction, table: Definition, key: &[u8], value: &[u8]) {
     let mut table = txn.open_table(table).expect("the table can be opened");
     table.insert(key, value).expect("the record can be written");
 }
 
-fn delete(txn: &redb::WriteTransaction, table: Definition, key: &[u8]) {
+pub(crate) fn delete(txn: &redb::WriteTransaction, table: Definition, key: &[u8]) {
     let mut table = txn.open_table(table).expect("the table can be opened");
     table.remove(key).expect("the record can be removed");
 }
 
-fn get(txn: &redb::WriteTransaction, table: Definition, key: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn get(txn: &redb::WriteTransaction, table: Definition, key: &[u8]) -> Option<Vec<u8>> {
     let table = txn.open_table(table).expect("the table can be opened");
     table
         .get(key)
@@ -66,7 +67,7 @@ fn get(txn: &redb::WriteTransaction, table: Definition, key: &[u8]) -> Option<Ve
 /// Five blocks to one owner, a transfer of 10 CVN with a fee of 5 in a block
 /// whose miner claims 1 CVN less than it may, and one block more. The newest
 /// block is 7 (Go: `buildChainForBackup`).
-fn build_chain_for_backup() -> TestNode {
+pub(crate) fn build_chain_for_backup() -> TestNode {
     let mut node = start_test_node("devnet");
     let owner = generate_key_pair();
     let mut timestamp = node.network().genesis_timestamp + 100;
@@ -101,52 +102,15 @@ fn build_chain_for_backup() -> TestNode {
     node
 }
 
-/// Go: `TestABackupIsAWholeCheckedChain`. The Go test checks the backup the
-/// node writes of itself. Writing backups is not ported: the node's own file
-/// is checked here, after the node has stopped.
-#[test]
-fn a_backup_is_a_whole_checked_chain() {
-    let mut node = build_chain_for_backup();
-    let tip = node.tip();
-    let first = node.network().genesis_block().hash;
-    node.stop();
-
-    let report = check_chain_file(&node.path, node.network(), Some(&first))
-        .unwrap_or_else(|error| panic!("the file does not pass its own check: {error}"));
-    assert!(
-        report.height == tip.height && report.tip_hash == tip.hash,
-        "the report is of block #{}, and the chain is at #{}",
-        report.height,
-        tip.height
-    );
-    // The 1 CVN a miner left unclaimed went in; the block after paid a sliver out.
-    assert!(
-        report.vault_units > cvn("0.99") && report.vault_units < cvn("1"),
-        "the vault holds {} units, want a little under 1 CVN",
-        report.vault_units
-    );
-    assert_eq!(
-        report.coins_units + report.vault_units,
-        7 * cvn("50"),
-        "what the file holds in all"
-    );
-    // A chain of another network, or another start, is refused.
-    let other = check_chain_file(&node.path, node.network(), Some(&"ab".repeat(32)))
-        .expect_err("a chain with a different first block passed");
-    assert!(
-        other.reason.contains("another network"),
-        "a chain with a different first block gave: {other}"
-    );
-}
-
 /// Go: `TestADamagedBackupIsFoundOut`.
 #[test]
 fn a_damaged_backup_is_found_out() {
     let mut node = build_chain_for_backup();
     let network = node.network().clone();
     let first = network.genesis_block().hash;
+    let folder = tempfile::tempdir().expect("a folder");
+    let (good, _) = backup_of(&node, folder.path(), 7).expect("a backup");
     node.stop();
-    let good = node.path.clone();
     let key = |height: i64| height_key(height).into_bytes();
 
     type Change = Box<dyn FnOnce(&redb::WriteTransaction)>;
@@ -236,8 +200,7 @@ fn a_damaged_backup_is_found_out() {
     }
 }
 
-/// Go: `TestAChainFileWithASweepRecordMissingFailsItsChecks`. Only the quick
-/// check is made; the full one is not ported.
+/// Go: `TestAChainFileWithASweepRecordMissingFailsItsChecks`.
 #[test]
 fn a_chain_file_with_a_sweep_record_missing_fails_its_checks() {
     let mut chain = build_chain_for_full_check();
@@ -270,6 +233,10 @@ fn a_chain_file_with_a_sweep_record_missing_fails_its_checks() {
             check_chain_file(&path, &network, Some(&chain.genesis)).is_err(),
             "{name}: the quick check passed a file with a sweep record missing"
         );
+        assert!(
+            full_check(&chain.node, &path).is_err(),
+            "{name}: the full check passed a file with a sweep record missing"
+        );
     }
 }
 
@@ -277,7 +244,6 @@ fn a_chain_file_with_a_sweep_record_missing_fails_its_checks() {
 // missing, or is there for a block that spent nothing, is seen without
 // working the chain out again: the quick check refuses it.
 /// Go: `TestAChainFileWhoseRecordOfSpentCoinsDoesNotFitItsBlockFailsItsChecks`.
-/// Only the quick check is made; the full one is not ported.
 #[test]
 fn a_chain_file_whose_record_of_spent_coins_does_not_fit_its_block_fails_its_checks() {
     let mut chain = build_chain_for_full_check();
@@ -311,6 +277,10 @@ fn a_chain_file_whose_record_of_spent_coins_does_not_fit_its_block_fails_its_che
         assert!(
             check_chain_file(&path, &network, Some(&chain.genesis)).is_err(),
             "{name}: the quick check passed the file"
+        );
+        assert!(
+            full_check(&chain.node, &path).is_err(),
+            "{name}: the full check passed the file"
         );
     }
 }
@@ -373,6 +343,13 @@ fn a_chain_file_with_a_block_that_does_not_follow_fails_the_quick_check() {
         .expect_err("the quick check passed a file with a block that does not follow");
     assert!(
         refusal.reason.contains("block #5 does not follow block #4"),
+        "the check said: {refusal}"
+    );
+    // What a file holds is said after its name and a colon (Go: "%s: %v").
+    assert!(
+        refusal
+            .to_string()
+            .starts_with(&format!("{}: block #5 does not follow", path.display())),
         "the check said: {refusal}"
     );
 }
