@@ -5026,8 +5026,77 @@ In the order they are meant to be done.
     by the Go seeds: at the end the Rust node and a Go seed gave the
     same height (10610), the same block hash and the same total work,
     and earlier at height 10602 eight hosts gave the same answer. The
-    node was then stopped. Still to do: a rival block, a transfer handed
-    in, and another node calling this one.
+    node was then stopped.
+
+    A transfer handed in and a rival block were done later the same
+    day, with Nikola's word, at commit 3697405. Two nodes cannot run on
+    one machine at once, since the ports are fixed, so two folders (A
+    and B) were used one after the other.
+
+    A transfer handed in. A wallet was made with `--generate-wallet`
+    and node A mined block 10611 to its address. The text wallet
+    (`--wallet`, with what is typed handed in from a file) then sent
+    1.5 CVN with a fee of 0.001 from that reward to another address,
+    and the node took it. Node A mined block 10612 with the transfer in
+    it; the reward of that block was 50.001. The Rust node and two Go
+    seeds then gave the same block and the same coins for both
+    addresses: 1.5 at the address paid, and 48.499 of change. Not
+    tried: a transfer that waits on a Go node and is mined by a Go
+    node, since nothing but this node mined in that time.
+
+    A rival block. Both folders held the chain to block 10612. Node B,
+    with a seed address that leads nowhere and no list of other nodes,
+    mined a block 10613 of its own (`5442afd6...`) and was stopped; it
+    had no connection but to itself. Node A, on the network, mined
+    block 10613 (`809f78e5...`), which the six seeds took, and was
+    stopped. The two blocks have the same work, and B's has the lower
+    identifier, so by the rule of rivals B's wins. What followed:
+    - Node B was joined to the network, not mining. It kept its block,
+      and within 12 seconds the six Go seeds and the pool's node had
+      put B's block in the place of A's.
+    - Node A, which held the losing block, was then run on the network
+      for 50 seconds, not mining. It stayed on its own block: it called
+      the seeds, and nothing sent it the winning one. Whether a Go
+      node in its place is sent the block was not looked into.
+    - Node A was then let mine. It mined block 10614 on its own losing
+      block, so its branch had more work, and the six Go seeds went
+      over to it at once: each gave `809f78e5...` again at 10613 and
+      A's block at 10614. The pool's node followed within about a
+      minute.
+    - Node B, holding the block now replaced, was started. It said
+      "Switching to the branch ... above block #10612: it proves more
+      work than our 1 block(s) there", and was at block 10614 with the
+      seeds two seconds later. The reward of its own block was gone
+      from its coins and the transfer of block 10612 was still there.
+    So a Go node replaces a block by the rule of rivals and by more
+    work when the blocks come from a Rust node, and a Rust node
+    replaces a block of its own by more work when it comes back. Not
+    tried: a Rust node that is running when the rival or the longer
+    branch arrives, and a branch of more than one block.
+
+    Another node calling this one was done the same day, on Nikola's
+    word "Public for a few minutes". Node A was started with `--public
+    --no-mining` and without `CVN_DISABLE_UPNP`, so for the first time
+    the Rust program asked a real router to open its ports. The router
+    did: the node said "Router mapped ports 28080-28081 to this machine
+    automatically", with the machine's outside address, one second
+    after it began to listen. Within 40 seconds seven nodes had called
+    it on port 28080 and held their connections: the six Go seeds and
+    the pool's node. They were still connected, all seven, when the
+    node was stopped after 3 minutes and 20 seconds, and the node said
+    nothing against any of them. It stayed at block 10614 with the
+    seeds. The node says no line of its own when another node calls
+    it; the callers were counted from the machine's list of
+    connections. The program has no step of its own for stopping, so
+    the router's opening was left to run out: it is asked for an hour
+    at a time.
+
+    Not tried: a block or a transfer that reaches the node only over a
+    connection another node opened (nothing was mined in those
+    minutes, and the node has connections of its own to the same
+    seeds), a caller that is not a seed, and a caller that misbehaves.
+    Which of the three ways the router answered by (UPnP, PCP or
+    NAT-PMP) the node does not say.
 
     A miner at the work server was done the same day, with Nikola's word
     and not on the development network: a Rust node (commit 2e51bc7) was
@@ -5080,7 +5149,10 @@ In the order they are meant to be done.
 23. Try numbers 42 and 43 against a real router, and number 84 against real
     mining software (XMRig's source was not read; XMRig itself was run
     against the work server on 6 December 2026, see follow-up 19, but
-    not in the ways number 84 names). Try numbers 102, 106 and
+    not in the ways number 84 names). A real router was asked to open
+    the ports on the same day and did (follow-up 19); what numbers 42
+    and 43 describe, a device that passes for the router and an
+    outside address that is no address, was not tried against it. Try numbers 102, 106 and
     108 as well: on a real Windows console, at a real terminal and in a Git
     Bash window, and in a container with a processor-time limit.
 
