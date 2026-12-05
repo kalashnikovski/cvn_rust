@@ -20,6 +20,11 @@ then run this again.
 The licence texts come from each crate's own source folder in the registry.
 Crates whose text is byte for byte the same (line endings aside) share one
 copy. The script needs no network and writes the same bytes every time.
+
+A crate that ships no licence file is looked up by hand, once for each
+version: BY_HAND below names the text that was found for it, kept in
+`tools/licences_by_hand/`, and where it was taken from. A crate without a
+file that is not in BY_HAND at its version is listed as not yet checked.
 """
 import json
 import re
@@ -52,6 +57,52 @@ STANDARD = {
     "0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0",
     "CDLA-Permissive-2.0", "ISC", "LLVM-exception", "MIT", "MIT-0", "MPL-2.0",
     "Unicode-3.0", "Unicode-DFS-2016", "Unlicense", "Zlib",
+}
+
+BY_HAND_FOLDER = TOP / "tools" / "licences_by_hand"
+BY_HAND_ON = "6 December 2026"
+# (name, version) -> ([(file in BY_HAND_FOLDER, where it was taken from)], what else was found).
+# The version is part of the key on purpose: a newer version is checked again.
+_DLOPEN2 = ("dlopen2.LICENSE", "https://github.com/OpenByteDev/dlopen2, file `LICENSE`, branch `master`")
+_WEBVIEW2 = ("webview2-rs.LICENSE", "https://github.com/wravery/webview2-rs, file `LICENSE`, branch `main`")
+BY_HAND = {
+    ("alloc-stdlib", "0.3.0"): (
+        [("rust-alloc-no-stdlib.LICENSE",
+          "https://github.com/dropbox/rust-alloc-no-stdlib, file `LICENSE`, branch `master`")],
+        "The crate is a folder of that repository, which has one licence file for all of it.",
+    ),
+    ("dlopen2", "0.8.2"): ([_DLOPEN2], "The crate's README points to this file."),
+    ("dlopen2_derive", "0.4.3"): ([_DLOPEN2], "The crate is a folder of the same repository as `dlopen2`."),
+    ("libappindicator-sys", "0.10.0"): (
+        [("libappindicator-rs.LICENSE-APACHE",
+          "https://github.com/tauri-apps/libappindicator-rs, file `LICENSE-APACHE`, branch `main`"),
+         ("libappindicator-rs.LICENSE-MIT",
+          "https://github.com/tauri-apps/libappindicator-rs, file `LICENSE-MIT`, branch `main`")],
+        "The crate names no repository; it is the folder `sys` of the one above, whose `Cargo.toml` declares "
+        "the same licence. Used on Linux only. It holds no code of the system's tray library "
+        "(`libayatana-appindicator3` or `libappindicator3`, under the LGPL): it looks for that library on the "
+        "user's machine when the window starts, and nothing of it is built into the program or shipped with it.",
+    ),
+    ("selectors", "0.41.0"): (
+        [],
+        "The repository (https://github.com/servo/stylo, branch `main`) has no licence file either. Every "
+        "source file of the crate opens with the notice of the Mozilla Public License 2.0, which is what that "
+        "licence asks for. Its text is in this file, as shipped by `cssparser`. The licence asks that whoever "
+        "is given the program can get the source of these files: `THIRD_PARTY_NOTICES.md` names the "
+        "repository, and the files are used unchanged.",
+    ),
+    ("webview2-com", "0.39.1"): ([_WEBVIEW2], ""),
+    ("webview2-com-macros", "0.8.1"): ([_WEBVIEW2], ""),
+    ("webview2-com-sys", "0.39.1"): (
+        [_WEBVIEW2,
+         ("Microsoft.Web.WebView2.LICENSE.txt",
+          "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58/License")],
+        "Used on Windows only. Besides its own code the crate carries Microsoft's WebView2 loader as built "
+        "libraries (`WebView2Loader.dll`, `WebView2Loader.dll.lib` and `WebView2LoaderStatic.lib` for x64, x86 "
+        "and arm64), taken from Microsoft's WebView2 SDK, and one of them is linked into the window on Windows. "
+        "The crate says nothing of their licence. The second text is the SDK's own, as NuGet shows it for the "
+        "version the crate's list of changes names; it asks that its notice travel with a program in built form.",
+    ),
 }
 
 
@@ -131,12 +182,20 @@ def fence_for(text):
 
 
 def licences_file(everything):
-    """THIRD_PARTY_LICENSES.md for a dict of crates. Returns (text, distinct texts, crates without a file)."""
+    """THIRD_PARTY_LICENSES.md for a dict of crates.
+    Returns (text, distinct texts, crates without a file and not checked, crates checked by hand)."""
     groups = {}  # text -> set of (name, version)
     without = []
+    by_hand = []
     for (name, version), (licence, where, folder, declared) in sorted(everything.items()):
         files = licence_files(folder, declared)
-        if not files:
+        if not files and (name, version) in BY_HAND:
+            taken, found = BY_HAND[(name, version)]
+            by_hand.append((name, version, licence, where, taken, found))
+            for file_name, _ in taken:
+                raw = (BY_HAND_FOLDER / file_name).read_bytes().decode("utf-8")
+                files.append((file_name, raw.replace("\r\n", "\n").replace("\r", "\n")))
+        elif not files:
             without.append((name, version, licence, where))
         for _, text in files:
             groups.setdefault(text, set()).add((name, version))
@@ -149,8 +208,9 @@ def licences_file(everything):
         "Crates that ship the same text share one copy. Above each copy are the crates it belongs to. "
         "A crate that ships more than one licence file appears under each. "
         f"There are {len(ordered)} distinct texts. "
-        f"{len(without)} crate{'s' if len(without) != 1 else ''} ship{'' if len(without) != 1 else 's'} "
-        "no licence file; they are listed after the texts.\n",
+        f"{len(by_hand) + len(without)} crates ship no licence file. "
+        f"{len(by_hand)} of them were looked up by hand, and {len(without)} "
+        f"{'is' if len(without) == 1 else 'are'} not yet checked; both are listed after the texts.\n",
     ]
     for number, (text, owners) in enumerate(ordered, 1):
         parts.append(f"## Text {number}\n")
@@ -158,11 +218,34 @@ def licences_file(everything):
         parts.append("\n".join(f"- `{name}` {version}" for name, version in sorted(owners)) + "\n")
         fence = fence_for(text)
         parts.append(f"{fence}\n{text.rstrip(chr(10))}\n{fence}\n")
-    if without:
-        parts.append("## Crates that ship no licence file\n")
+    if by_hand:
+        parts.append("## Crates that ship no licence file, looked up by hand\n")
         parts.append(
-            "These crates carry no licence file in their source. Each is listed with the licence its authors "
-            "declare and where it is published.\n"
+            "These crates carry no licence file in their source as published on crates.io. Each was looked up "
+            f"by hand on {BY_HAND_ON}, at the version named: the licence its authors declare was compared with "
+            "the place they publish the source, and the licence text found there was copied into "
+            "`tools/licences_by_hand/` and is among the texts above, under the crate's name. The check is of "
+            "one version; `tools/make_notices.py` lists a newer version as not yet checked. It was made by the "
+            "authors of this repository with an AI assistant, and is no lawyer's opinion.\n"
+        )
+        for name, version, licence, where, taken, found in by_hand:
+            parts.append(f"### `{name}` {version}\n")
+            lines = [f"- Declared licence: {licence}"]
+            if where:
+                lines.append(f"- Repository: {where}")
+            for file_name, source in taken:
+                lines.append(f"- Text taken from: {source} (kept as `tools/licences_by_hand/{file_name}`)")
+            if not taken:
+                lines.append("- Text taken from: nowhere; the authors publish no licence file")
+            parts.append("\n".join(lines) + "\n")
+            if found:
+                parts.append(found + "\n")
+    if without:
+        parts.append("## Crates that ship no licence file, not yet checked\n")
+        parts.append(
+            "These crates carry no licence file in their source, and nobody has yet looked them up by hand. "
+            "Each is listed with the licence its authors declare and where it is published. Look each up, and "
+            "add it to `BY_HAND` in `tools/make_notices.py`, before a program is published.\n"
         )
         for name, version, licence, where in without:
             parts.append(f"### `{name}` {version}\n")
@@ -174,7 +257,7 @@ def licences_file(everything):
                 parts.append("The standard text of each licence named above applies. No copyright line is given here, because the crate ships none.\n")
             else:
                 parts.append("The crate ships no text, and the declared licence is not one of the standard ones. Its text must be taken from the repository above before a program is published.\n")
-    return "\n".join(parts), len(ordered), without
+    return "\n".join(parts), len(ordered), without, by_hand
 
 
 # Ask for every system. The first must work; another that does not is left out.
@@ -217,7 +300,7 @@ else:
 
 everything = dict(node)
 everything.update(only_window)
-licences_text, distinct, without = licences_file(everything)
+licences_text, distinct, without, by_hand = licences_file(everything)
 
 text = f"""# Third-party notices
 
@@ -267,7 +350,8 @@ print(f"{OUT.name}: {len(node)} crates for the node, {len(only_window)} more for
 for system, n, w in used:
     print(f"  {system}: node {len(n)}, window {len(w)}")
 print(f"  left out: {', '.join(left_out) if left_out else 'none'}")
-print(f"{OUT_LICENCES.name}: {distinct} distinct texts, {len(without)} crates without a licence file")
+print(f"{OUT_LICENCES.name}: {distinct} distinct texts, {len(by_hand)} crates looked up by hand, "
+      f"{len(without)} without a licence file and not yet checked")
 for name, version, licence, _ in without:
     print(f"  no file: {name} {version} ({licence})")
 unstated = [key for key, value in everything.items() if value[0] == "NOT STATED"]

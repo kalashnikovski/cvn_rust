@@ -5156,10 +5156,55 @@ In the order they are meant to be done.
     108 as well: on a real Windows console, at a real terminal and in a Git
     Bash window, and in a container with a processor-time limit.
 
+    Numbers 42 and 43 were tried on 6 December 2026, on Nikola's word,
+    on his home network with its real router. A small program was run on
+    the same machine, at the machine's home address, as a device that
+    passes for the router: it answered the search, served a description
+    of its own, said yes to every request to open a port, and gave
+    `not-an-address` as the outside address. It opened nothing. Each
+    program was then started as a public node that does not mine, for 40
+    seconds, with an empty chain and a seed address that leads nowhere.
+    - The Go program (the build of 2 December) believed the device. It
+      read the device's description, asked it to open ports 28080 and
+      28081, asked it for the outside address, and told its owner
+      "Router mapped ports 28080-28081 to this machine automatically
+      (public IP not-an-address)". The real router was asked nothing.
+      That is numbers 42 and 43 as `PARITY.md` has them.
+    - The Rust program sent the same four searches, and the device
+      answered all four. The Rust program asked the device for nothing,
+      not even its description. It asked the real router, and told its
+      owner the ports were mapped, with an outside address that is an
+      address anyone can reach. So the mend of number 42 holds where a
+      real router and a pretender both answer.
+    What this does not show. The half of number 43 that refuses an
+    outside address that is no address was not reached, and cannot be on
+    this network with the program as it is: the real router tells the
+    truth, and the pretender is never asked. It rests on the tests. The
+    pretender was on the same machine as the node, not another machine
+    of the home network. One router was tried, and the trial does not
+    say which of the three ways it answered by. And one thing was seen
+    that was not looked into: the Go program, given a seed address that
+    leads nowhere, still compared its chain with a real seed of the
+    development network 28 seconds after it started; the Rust program
+    said nothing of the kind in its 40 seconds.
+
 24. The node's block explorer, `E:\cvn_explorer`, is a separate Rust
     program that repeats the node's reward, vault and sweep rules. It is to
     be looked at when a height is named, so that it changes with them. It
     asks the pages only with `GET`, which number 74 still answers.
+
+    Looked at on 6 December 2026 (explorer commit `da49484`), for the
+    three rules behind heights. It needs no change for any of them. It
+    works out no hash, checks no proof of work and counts no sizes: it
+    takes each block's identifier from the node's answer, and its crates
+    hold nothing that hashes. The three rules change which blocks a node
+    takes and what a block's identifier is, not what a block holds, the
+    names in the node's answers, or the rewards, the vault and the sweep,
+    which are all the explorer repeats. The name it gives the mining
+    algorithm, "RandomX (CVN settings)", stays true from
+    `published_randomx_from`, since the settings stay CVN's and only the
+    making of a key's programs changes. An explorer that follows a
+    network begun afresh needs a fresh index, as after any wipe.
 
 25. Done on 5 December 2026, on his word "I recommend letting the full
     check work the proofs on every core - please do" (see "Backups of the
@@ -5289,6 +5334,33 @@ In the order they are meant to be done.
     can still be added later; what is given up is the cover of the hash
     for coins on an address that has already spent.
 
+    Asked on 6 December 2026, Nikola answered that he will make a new
+    wallet of his own with the Rust program and give its address. That
+    is about his own address, and does not say whether the wallet
+    program should be changed as this number asks. Asked again the same
+    day, he decided against it, in these words: "i prefer have the
+    ability to load more than 1 key into the wallet if the user has been
+    mining on more than 1 address", and then "to be clear i just want
+    the wallet to be able to load another address if i have access to
+    the private keys to it". So the wallet makes no address of its own
+    for change or for a renewal, and the cover of the hash for an
+    address that has already spent is given up, as the last sentence
+    above says.
+
+    What he asks for, both wallets already do, as the Go wallets do.
+    Neither holds a key. The text wallet asks for one at every send,
+    combining and renewal ("Private key, 24 recovery words, or the saved
+    key's password"), and the window has a box for it on each of the
+    three; whichever key is given is the wallet for that one act, and a
+    balance is shown for any address typed. So a person who mined to two
+    addresses spends from either by giving its key or its words. What is
+    single is the key saved on the computer: `wallet_key.json` holds
+    one, so a password stands for one address and a second address's key
+    must be typed or pasted each time. Whether the file should hold
+    several was put to him, and he asked for both: a file that holds
+    several keys, and a key or words typed as before. That is the next
+    change after this note.
+
 31. Nikola's decisions of 6 December 2026, which settle several of the
     numbers above:
     - **The pool need not be ported before the Go program is frozen.**
@@ -5321,6 +5393,40 @@ In the order they are meant to be done.
       already has.
     - **Number 50 in `PARITY.md`** (follow-up 22) waits until after the
       change-over.
+
+32. Nikola's words of 6 December 2026, later the same day:
+    - **The change-over.** Only the six seeds are up on the development
+      network and nobody mines there, so the seeds change over to the
+      Rust program once the outside review has come in and its findings
+      are mended. Until then everything else is made ready for the
+      review.
+    - **The installer and packages of the wallet window** (follow-up
+      28) are built after the review's findings are mended, not before.
+    - **The three rules behind heights** (follow-up 29): "go ahead". The
+      explorer was looked at the same day and needs no change (follow-up
+      24). The heights themselves are still named only on a network that
+      Rust nodes alone run, so they are named when the development
+      network is begun afresh at the change-over, not before: named
+      today, a Rust node would refuse every block the Go seeds hold.
+      Such a network has no pool until the pool is ported (number 31).
+    - **Numbers 42 and 43** were tried against his router on his word
+      (follow-up 23).
+    - **The crates that ship no licence file.** There were eight, all in
+      the wallet window's build. Each was looked up by hand at its
+      version and the text found was added to `THIRD_PARTY_LICENSES.md`
+      (`BY_HAND` in `tools/make_notices.py`, texts in
+      `tools/licences_by_hand/`). Seven declare what their repository
+      says. One thing was found that no list showed: `webview2-com-sys`
+      carries Microsoft's WebView2 loader in built form, which is linked
+      into the window on Windows, under a licence of Microsoft's own
+      that the crate does not mention; its text is now in the file. And
+      `selectors` (MPL-2.0) has no licence file in its repository
+      either; its files carry the licence's notice. This is a check by
+      the authors with an AI assistant, and no lawyer's opinion.
+    - **Follow-up 30** (change and renewals to an address not used
+      before): the wallet makes no fresh address of its own. He asked
+      that it take another address's key, which both wallets already
+      do at every send, combining and renewal; see the note there.
 
 ### After the change-over, and not before
 

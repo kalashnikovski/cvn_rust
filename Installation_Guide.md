@@ -241,7 +241,7 @@ PROGRAM --wallet
 
 Add `--network devnet` for the development network. It opens in the terminal and never starts a node, so it can run beside one. It asks the node on this machine first (at the usual HTTP port, then at the second one) and then the seeds. The transfer is signed on your own computer, and the key is used for that one transfer. It does what the Go program's text wallet does, question for question ([PORTING.md](PORTING.md), "The text wallet"): show a balance, send (with an optional gift to a second address), combine coins, renew coins, make a wallet, show recovery words, and save or remove a key locked with a password. The Go guide's section 4, "Using the wallet", explains each of them in plain words, and holds here: [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md).
 
-No transfer made by the Rust wallet had been handed to a real node when [PORTING.md](PORTING.md) was written. Try it with small amounts on a test network.
+One transfer made by the Rust text wallet has been handed to a real node: 1.5 CVN on the development network on 6 December 2026, which was mined and which Go nodes took ([PORTING.md](PORTING.md), follow-up 19). That is one transfer. Try it with small amounts on a test network.
 
 ### The wallet in a window
 
