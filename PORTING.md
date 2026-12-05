@@ -5027,7 +5027,27 @@ In the order they are meant to be done.
     same height (10610), the same block hash and the same total work,
     and earlier at height 10602 eight hosts gave the same answer. The
     node was then stopped. Still to do: a rival block, a transfer handed
-    in, another node calling this one, and a miner at the work server.
+    in, and another node calling this one.
+
+    A miner at the work server was done the same day, with Nikola's word
+    and not on the development network: a Rust node (commit 2e51bc7) was
+    started alone on a chain of its own (the development network's rules
+    from another Bitcoin height, a seed address that leads nowhere), and
+    the CVN edition of XMRig (6.26.0, four threads, about 2,630 hashes a
+    second, its processor tuning switched off) was pointed at
+    127.0.0.1:28083 with `-a rx/0`, logging in as an address with a rig
+    name after a dot. The node took the login, said the built-in miner
+    was paused, and handed out work; XMRig made its dataset from the key
+    it was given and found blocks. In a first run of 200 seconds the
+    chain went from block 0 to block 43. In a second run of 90 seconds,
+    with XMRig's own log kept, 4 blocks were accepted and none refused
+    (heights 44 to 47), each checked by the node's own slow engine in
+    about a third of a second, and the difficulty in each new job moved
+    as the chain's did. When XMRig left, the node said so and the
+    built-in miner took over. So the hashes of the CVN edition of XMRig
+    and of the Rust engine agree on the keys of that chain. Not tried:
+    more than one miner at once, a miner on another machine, a run of
+    hours, and what number 84 in `PARITY.md` describes.
 
 20. A test that watches the loops of a running node being called (the
     ten-minute clean-up, the lag watchdog, the privacy watch, the
@@ -5058,7 +5078,9 @@ In the order they are meant to be done.
     Nikola's to decide.
 
 23. Try numbers 42 and 43 against a real router, and number 84 against real
-    mining software (XMRig's source was not read). Try numbers 102, 106 and
+    mining software (XMRig's source was not read; XMRig itself was run
+    against the work server on 6 December 2026, see follow-up 19, but
+    not in the ways number 84 names). Try numbers 102, 106 and
     108 as well: on a real Windows console, at a real terminal and in a Git
     Bash window, and in a container with a processor-time limit.
 
