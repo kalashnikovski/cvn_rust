@@ -14,7 +14,7 @@ Coins on a test network have no value.
 | A work server, for mining software of another make to connect to | Yes | |
 | The fast miner (the CVN edition of XMRig, started by the program) | | Not ported |
 | Large pages, and processor tuning for the fast miner | | Not ported |
-| The speed test, `--randomx-bench` | | Not ported |
+| The speed test, `--randomx-bench` | Yes | It measures the engine built into the program, which is the slow, low-memory one |
 | Mining at a pool, `--pool-mine` | | Not ported |
 | Running a pool, `--pool`, `--pool-pay` | | Not ported |
 
@@ -120,7 +120,6 @@ Use the Go program for each of these.
 - **Mining at a pool** (`--pool-mine HOST`, or `"mine_at_pool"` in `miner_config.json`). The program reads the pool's address and checks its form, and then stops with "Mining at a pool ... is not in the Rust program yet." See section 5 of the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md).
 - **Running a pool** (`--pool CVN_ADDRESS`), **paying out from a pool** (`--pool-pay`) and a pool's record (`--check-pool-backup`, `--restore-pool-backup`). See the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). A node of this program answers `/pool` and `/pool.json` by saying it is not a pool.
 - **The fast miner**, and with it the large-pages setting, the processor tuning and the rig packages for HiveOS and mmpOS. The Go guide covers them.
-- **The speed test**, `--randomx-bench`.
 
 ---
 

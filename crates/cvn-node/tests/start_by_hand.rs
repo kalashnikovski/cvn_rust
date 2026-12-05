@@ -1556,14 +1556,279 @@ fn a_fast_miner_is_found_where_the_go_program_looks_for_it() {
     assert!(fast_miner_unpacked(Some(beside.path())));
 }
 
+// The speed test (`--randomx-bench`, `randomx_bench.go`): it measures the
+// engine, starts no node and ends with nought.
+/// An engine that takes a thousandth of a second for a hash, and notes the
+/// keys and inputs it was given.
+#[derive(Default)]
+struct QuickEngine {
+    given: std::sync::Mutex<Vec<(Vec<u8>, Vec<u8>)>>,
+}
+
+impl cvn_core::pow::RandomX for QuickEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        self.given
+            .lock()
+            .unwrap()
+            .push((key.to_vec(), input.to_vec()));
+        Some([1; 32])
+    }
+}
+
+/// An engine that hashes four times and then fails.
+#[derive(Default)]
+struct TiringEngine {
+    hashed: std::sync::atomic::AtomicUsize,
+}
+
+impl cvn_core::pow::RandomX for TiringEngine {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let before = self
+            .hashed
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        (before < 4).then_some([1; 32])
+    }
+}
+
+// An engine that fails part way is said in lines of their own before the
+// result, and the result is still given, with nought as the answer.
+#[test]
+fn the_speed_test_says_so_when_a_thread_stops_early() {
+    let stage = stage_with(
+        &[
+            "--network",
+            "devnet",
+            "--randomx-bench",
+            "--threads",
+            "2",
+            "--seconds",
+            "1",
+        ],
+        false,
+        Arc::new(TiringEngine::default()),
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    assert_eq!(answer, 0);
+    let text = stage.screen.text();
+    let lines: Vec<&str> = text.lines().collect();
+    let said = lines
+        .iter()
+        .position(|line| line.starts_with(" Some threads could not be started or stopped early"))
+        .expect("nothing is said of the thread that stopped");
+    assert_eq!(lines[said - 1], "-".repeat(68));
+    assert!(lines[said + 1].starts_with(" hashed, and the figure for a thread"));
+    assert!(
+        lines[said + 2].starts_with(" Result: "),
+        "{}",
+        lines[said + 2]
+    );
+    assert!(lines[said + 3].ends_with(" hashes per second per thread"));
+}
+
+// Where no memory can be made for the key, the speed test says so and
+// ends, with nought as the Go program does.
+#[test]
+fn the_speed_test_says_so_when_the_engine_cannot_be_made_ready() {
+    let stage = stage(&["--network", "devnet", "--randomx-bench"], false);
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    assert_eq!(answer, 0);
+    let text = stage.screen.text();
+    let last = text.lines().last().expect("a line");
+    assert!(last.starts_with("🚨 Could not prepare RandomX:"), "{last}");
+    assert!(!text.contains("Measuring"));
+}
+
+#[test]
+fn the_speed_test_measures_the_engine_and_starts_no_node() {
+    let engine = Arc::new(QuickEngine::default());
+    let stage = stage_with(
+        &[
+            "--network",
+            "devnet",
+            "--randomx-bench",
+            "--threads",
+            "2",
+            "--seconds",
+            "1",
+        ],
+        false,
+        engine.clone(),
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    assert_eq!(answer, 0);
+    let text = stage.screen.text();
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines
+        .iter()
+        .position(|line| line.contains("CVN RANDOMX SPEED TEST"))
+        .expect("the heading");
+    let rule = "=".repeat(68);
+    assert_eq!(lines[from - 1], rule);
+    assert_eq!(lines[from], "⚙️  CVN RANDOMX SPEED TEST");
+    assert_eq!(lines[from + 1], rule);
+    assert_eq!(lines[from + 2], " Threads: 2   Duration: 1 s");
+    assert!(
+        lines[from + 3].starts_with(" Mode: low-memory   Set-up time: "),
+        "{}",
+        lines[from + 3]
+    );
+    assert_eq!(lines[from + 4], " Measuring...");
+    assert_eq!(lines[from + 5], "-".repeat(68));
+    let total: f64 = lines[from + 6]
+        .strip_prefix(" Result: ")
+        .and_then(|rest| rest.strip_suffix(" hashes per second in total"))
+        .expect("the total")
+        .parse()
+        .expect("a number");
+    let each: f64 = lines[from + 7]
+        .strip_prefix("         ")
+        .and_then(|rest| rest.strip_suffix(" hashes per second per thread"))
+        .expect("the share of a thread")
+        .parse()
+        .expect("a number");
+    assert!(total >= 1.0, "nothing was hashed in a second");
+    assert!((each - total / 2.0).abs() <= 1.0, "{each} of {total}");
+    assert_eq!(lines[from + 8], rule);
+    assert_eq!(lines.len(), from + 9, "nothing is said after the result");
+    // Every hash was under the speed test's key, of 32 bytes, from one of
+    // the two threads, and each thread counted up from nought.
+    let given = engine.given.lock().unwrap();
+    assert!(given.len() as f64 >= total);
+    for thread in 0..2u32 {
+        let mut counts: Vec<u32> = given
+            .iter()
+            .filter(|(_, input)| input[4..8] == thread.to_le_bytes())
+            .map(|(_, input)| u32::from_le_bytes(input[..4].try_into().unwrap()))
+            .collect();
+        counts.sort_unstable();
+        counts.dedup();
+        assert!(counts.len() > 1, "thread {thread} hashed nothing");
+        assert_eq!(counts, (0..counts.len() as u32).collect::<Vec<_>>());
+    }
+    for (key, input) in given.iter() {
+        assert_eq!(key.as_slice(), b"CVN speed test key");
+        assert_eq!(input.len(), 32);
+        assert!(input[4..8] == 0u32.to_le_bytes() || input[4..8] == 1u32.to_le_bytes());
+    }
+}
+
+#[test]
+fn the_speed_test_reads_its_numbers_as_the_go_program_does() {
+    use cvn_node::start::speed_test::{
+        bench_argument, go_duration_in_tenths, measuring_time, speed_test_input,
+    };
+    let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+    assert_eq!(
+        bench_argument(&args(&["x", "--seconds", "5"]), "--seconds", 30),
+        5
+    );
+    assert_eq!(bench_argument(&args(&["x"]), "--seconds", 30), 30);
+    // Nought, a number below nought, a word and a missing number are not
+    // taken; the next good one is.
+    // A digit of another script (the Arabic-Indic three) is no number to
+    // the Go program, nor is a number too large for 64 bits.
+    let foreign_three = char::from_u32(0x0663).unwrap().to_string();
+    for bad in [
+        "0",
+        "-0",
+        "-3",
+        "ten",
+        "1.5",
+        "",
+        "99999999999999999999",
+        foreign_three.as_str(),
+    ] {
+        assert_eq!(
+            bench_argument(&args(&["x", "--seconds", bad]), "--seconds", 30),
+            30,
+            "{bad:?}"
+        );
+        assert_eq!(
+            bench_argument(
+                &args(&["x", "--seconds", bad, "--seconds", "7"]),
+                "--seconds",
+                30
+            ),
+            7,
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        bench_argument(&args(&["x", "--seconds"]), "--seconds", 30),
+        30
+    );
+    // The first good one wins, and the form with an equals sign is not read.
+    assert_eq!(
+        bench_argument(
+            &args(&["x", "--threads", "3", "--threads", "9"]),
+            "--threads",
+            1
+        ),
+        3
+    );
+    assert_eq!(
+        bench_argument(&args(&["x", "--threads=3"]), "--threads", 1),
+        1
+    );
+    // More threads than the machine has are taken as asked.
+    assert_eq!(
+        bench_argument(&args(&["x", "--threads", "500"]), "--threads", 8),
+        500
+    );
+    assert_eq!(
+        bench_argument(&args(&["x", "--threads", "+4"]), "--threads", 8),
+        4
+    );
+
+    let ms = std::time::Duration::from_millis;
+    for (length, written) in [
+        (0, "0s"),
+        (49, "0s"),
+        (50, "100ms"),
+        (449, "400ms"),
+        (949, "900ms"),
+        (950, "1s"),
+        (1_000, "1s"),
+        (2_540, "2.5s"),
+        (59_949, "59.9s"),
+        (59_950, "1m0s"),
+        (60_300, "1m0.3s"),
+        (3_723_000, "1h2m3s"),
+        (3_723_400, "1h2m3.4s"),
+        (3_600_000, "1h0m0s"),
+    ] {
+        assert_eq!(go_duration_in_tenths(ms(length)), written, "{length} ms");
+    }
+
+    // The seconds are multiplied in a 64-bit number as the Go program
+    // does: a count too large goes round on itself, and a length that
+    // comes out below nought measures for no time at all.
+    let seconds = std::time::Duration::from_secs;
+    assert_eq!(measuring_time(30), seconds(30));
+    assert_eq!(measuring_time(9_223_372_036), seconds(9_223_372_036));
+    assert_eq!(measuring_time(9_223_372_037), seconds(0));
+    assert_eq!(
+        measuring_time(18_446_744_074),
+        std::time::Duration::from_nanos(290_448_384)
+    );
+
+    let input = speed_test_input(0x0403_0201, 0x0807_0605);
+    assert_eq!(&input[..8], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert!(input[8..].iter().all(|byte| *byte == 0));
+}
+
 #[test]
 fn what_is_not_ported_is_refused_in_one_sentence() {
     let address = test_address("a pool");
-    let cases: [(&[&str], &str); 5] = [
-        (
-            &["--network", "devnet", "--randomx-bench"],
-            "The speed test (--randomx-bench)",
-        ),
+    let cases: [(&[&str], &str); 4] = [
         (
             &["--network", "devnet", "--pool-pay"],
             "Paying out from a pool (--pool-pay)",

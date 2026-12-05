@@ -345,13 +345,10 @@ fn the_window_shows_its_own_screen_and_lets_nothing_else_reach_the_wallet() {
 }
 
 /// How an answer of the Go program begins when a renewal could not go
-/// through. Where such an answer names the day a renewal was sent, it is
-/// told in the time of the machine in Go and in UTC here (a known, written
-/// difference), so in a script with another time zone the day is passed
-/// over, from "days ago, on" to "has not gone through", and nothing else.
+/// through. Such an answer names the day a renewal was sent, told in the
+/// time of the machine in both programs.
 const NOT_THROUGH: &str = "NOT THROUGH: ";
 const SENT_ON: &str = " days ago, on ";
-const NOT_GONE_THROUGH: &str = ", has not gone through";
 
 /// The clock of the answer file: always its "now".
 struct FixedClock;
@@ -513,12 +510,12 @@ fn strings_of(value: &Value) -> Vec<String> {
 }
 
 /// What one script found: the differences, the number of calls made, the
-/// number of answers compared without their day, and the number that tell
+/// number of answers that tell a day by a time other than UTC, and the number that tell
 /// an address where Go's tells none (number 111).
 fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
-    let mut passed_over = 0;
+    let mut told_by_the_machines_time = 0;
     let mut read_as_the_node = 0;
     let mut differ =
         |what: String, why: String| differences.push(format!("[{name}] {what}: {why}"));
@@ -554,12 +551,15 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         fallback: format!("http://localhost:{}", chosen.places.sync_fallback_port),
         status: format!("http://localhost:{}/status", chosen.places.status_port),
     });
+    // The machine's time in the script: the Go window told its days by it.
+    let east_of_utc = script["east_of_utc"].as_i64().unwrap_or(0);
     let machine = Arc::new(Machine {
         args,
         chosen,
         folder: folder.path().to_path_buf(),
         web: Arc::new(Shared(Arc::clone(&nodes))),
         clock: Arc::new(FixedClock),
+        east_of_utc: Arc::new(move || east_of_utc),
     });
     let app = wired(mock_builder(), machine)
         .build(mock_context(noop_assets()))
@@ -568,7 +568,6 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         .build()
         .expect("the window");
 
-    let east_of_utc = script["east_of_utc"].as_i64().unwrap_or(0);
     let calls = script["calls"].as_array().unwrap();
     for (number, call) in calls.iter().enumerate() {
         let method = call["method"].as_str().unwrap();
@@ -623,18 +622,17 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
             read_as_the_node += 1;
         }
         let folder_text = folder.path().display().to_string();
-        let mut want = as_compared(go_answer, None);
-        let mut found = as_compared(&answer, Some(&folder_text));
+        let want = as_compared(go_answer, None);
+        let found = as_compared(&answer, Some(&folder_text));
         if east_of_utc != 0 && go_answer.starts_with(NOT_THROUGH) {
-            // The Rust program tells dates in UTC: a known, written
-            // difference. Only the day in this one sentence of such a
-            // script is let be; the rest of the sentence is compared.
-            passed_over += 1;
-            want = without_words_between(&want, SENT_ON, NOT_GONE_THROUGH);
-            found = without_words_between(&found, SENT_ON, NOT_GONE_THROUGH);
+            // A day told by a machine whose time is not UTC: the window
+            // tells it by the machine's time, as the Go window does, and
+            // the whole sentence is compared. Counted, so that it is
+            // known the answers hold such days.
+            told_by_the_machines_time += 1;
             assert!(
-                want.contains(&format!("{SENT_ON}{NOT_GONE_THROUGH}")),
-                "[{name}] call {number}: no day to pass over in {go_answer:?}"
+                want.contains(SENT_ON),
+                "[{name}] call {number}: no day in {go_answer:?}"
             );
         }
         if want != found {
@@ -695,13 +693,18 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
             format!("Go {:?}, Rust {renewals:?}", script["renewals_after"]),
         );
     }
-    (differences, calls.len(), passed_over, read_as_the_node)
+    (
+        differences,
+        calls.len(),
+        told_by_the_machines_time,
+        read_as_the_node,
+    )
 }
 
-/// In how many answers of scripts with another time zone than UTC the day
-/// is passed over: the ones that begin "NOT THROUGH: ". It is fixed so that
-/// it cannot grow unseen.
-const PASSED_OVER: usize = 2;
+/// In how many answers of scripts with another time zone than UTC a day
+/// is told: the ones that begin "NOT THROUGH: ". It is fixed so that it is
+/// known the day by the machine's time is compared, and how often.
+const TOLD_BY_THE_MACHINES_TIME: usize = 2;
 
 #[test]
 fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
@@ -724,16 +727,16 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
     assert_eq!(scripts.len(), 232, "how many scripts the file holds");
 
     let mut differences = Vec::new();
-    let (mut calls, mut passed_over, mut read_as_the_node) = (0, 0, 0);
+    let (mut calls, mut told_by_the_machines_time, mut read_as_the_node) = (0, 0, 0);
     for script in scripts {
         let (found, made, over, as_the_node) = play(script);
         differences.extend(found);
         calls += made;
-        passed_over += over;
+        told_by_the_machines_time += over;
         read_as_the_node += as_the_node;
     }
     println!(
-        "window wiring: {} scripts, {calls} calls made through the commands, {passed_over} compared without their day, {} differ",
+        "window wiring: {} scripts, {calls} calls made through the commands, {told_by_the_machines_time} with a day told by another time than UTC, {} differ",
         scripts.len(),
         differences.len()
     );
@@ -748,7 +751,7 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
     // that is no text, where Go's tells none (number 111, mended).
     assert_eq!(read_as_the_node, 1, "number 111");
     assert_eq!(
-        passed_over, PASSED_OVER,
-        "in how many answers the day was passed over"
+        told_by_the_machines_time, TOLD_BY_THE_MACHINES_TIME,
+        "in how many answers a day is told by another time than UTC"
     );
 }

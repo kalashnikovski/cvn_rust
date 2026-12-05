@@ -635,6 +635,7 @@ dependencies = [
 name = "cvn-wallet-window"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cvn-core",
  "cvn-node",
  "cvn-wallet",

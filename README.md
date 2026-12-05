@@ -9,9 +9,8 @@ part by part, and is not finished.
 here builds and has run on the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
 window, which is a program of its own (`wallet-window`). Each part has the
-tests that hold it to the Go program. The pool, mining at a pool, the fast
-miner and the speed test are not ported, and the program refuses each in one
-sentence.
+tests that hold it to the Go program. The pool, mining at a pool and the fast
+miner are not ported, and the program refuses each in one sentence.
 
 ## Why it can be trusted to match
 
@@ -39,6 +38,7 @@ checks do not show. Read those two before relying on anything here.
 | [ROADMAP.md](ROADMAP.md) | What is ported, what is not, and what stands before this program takes the Go program's place |
 | [UPGRADES.md](UPGRADES.md) | How a change to the rules reaches this program |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | The work of others this program is built with |
+| [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | The licence texts of that work, in full |
 
 The pages about the chain itself are the same whichever program a node
 runs, and are kept once, in the Go repository: the
@@ -66,7 +66,7 @@ which this program cannot do yet.
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
 
-Still to come: the pool, mining at a pool, the fast miner and the speed test.
+Still to come: the pool, mining at a pool and the fast miner.
 
 ## Running the tests
 

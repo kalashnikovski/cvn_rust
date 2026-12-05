@@ -14,7 +14,7 @@ Coins on a test network have no value and carry over to nothing.
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**What is not in this program yet:** the pool, mining at a pool, the fast miner and the speed test. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does all of them: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). There are also no launcher files here (`LaunchMiner.bat` and the like): you type the commands below.
+**What is not in this program yet:** the pool, mining at a pool and the fast miner. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does all of them: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). There are also no launcher files here (`LaunchMiner.bat` and the like): you type the commands below.
 
 ---
 
@@ -307,7 +307,7 @@ PROGRAM --network devnet --restore-backup backups/FILE.db
 | "DATABASE DAMAGED" | The node read its chain file and found something it cannot trust, and will not start on it. Move the chain file out of your folder, then put back a backup (`--restore-backup`) or start again and let the node download the chain. Your wallet is not in that file |
 | "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
 | "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
-| "... is not in the Rust program yet. Use the Go program for it." | You asked for the pool, mining at a pool, the fast miner or the speed test. They are not ported |
+| "... is not in the Rust program yet. Use the Go program for it." | You asked for the pool, mining at a pool or the fast miner. They are not ported |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |
 
 To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, do not describe it in a public issue: report it privately on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.

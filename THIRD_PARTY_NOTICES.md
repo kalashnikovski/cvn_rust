@@ -2,7 +2,13 @@
 
 The Rust writing of Covenant Standard (CVN) is published under the MIT licence (see `LICENSE`). It contains, or is built with, the work of others listed here. Each is used under its own licence.
 
-This file is written by `tools/make_notices.py` from the two lock files. It names each crate that a build for Windows on a 64-bit Intel or AMD processor uses (`x86_64-pc-windows-msvc`), and the licence its authors publish it under. A build for Linux uses a few others in place of the Windows ones; they are named in the lock files and are not listed here yet. It does not reproduce the licence texts: each crate carries its own text in its source, which cargo downloads when the program is built. No program built from this repository is published yet. Before one is, this file must carry the texts themselves, as the Go program's `THIRD_PARTY_NOTICES.md` does.
+This file is written by `tools/make_notices.py` from the two lock files. It names each crate that a build for these systems uses: `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`. It gives the licence its authors publish each crate under. The texts of those licences are in `THIRD_PARTY_LICENSES.md`, written by the same script from the source of each crate, and they must travel with any program built from this repository. The count of crates for each system:
+
+- `x86_64-pc-windows-msvc` (Windows on a 64-bit Intel or AMD processor): 90 crates for the node, miner and text wallet, 295 for the wallet window
+- `x86_64-unknown-linux-gnu` (Linux on a 64-bit Intel or AMD processor): 99 crates for the node, miner and text wallet, 336 for the wallet window
+- `aarch64-unknown-linux-gnu` (Linux on a 64-bit ARM processor): 99 crates for the node, miner and text wallet, 336 for the wallet window
+
+No system is left out.
 
 ## Kept inside this repository
 
@@ -22,17 +28,19 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 
 ### The node, the miner and the text wallet
 
-90 crates, at the versions `Cargo.lock` names. By licence:
+102 crates over all the systems above, at the versions `Cargo.lock` names. By licence:
 
 - (MIT OR Apache-2.0) AND Unicode-3.0: 1
 - Apache-2.0 AND ISC: 1
 - Apache-2.0 OR ISC OR MIT: 2
 - Apache-2.0 OR MIT: 21
+- Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT: 2
+- BSD-2-Clause OR Apache-2.0 OR MIT: 2
 - BSD-3-Clause: 1
 - CDLA-Permissive-2.0: 1
 - ISC: 2
-- MIT: 6
-- MIT OR Apache-2.0: 52
+- MIT: 9
+- MIT OR Apache-2.0: 57
 - MIT/Apache-2.0: 2
 - Unlicense OR MIT: 1
 
@@ -42,6 +50,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `autocfg` 1.5.1: Apache-2.0 OR MIT (https://github.com/cuviper/autocfg)
 - `base16ct` 1.0.0: Apache-2.0 OR MIT (https://github.com/RustCrypto/formats)
 - `base64` 0.23.1: MIT OR Apache-2.0 (https://github.com/marshallpierce/rust-base64)
+- `bitflags` 2.13.2: MIT OR Apache-2.0 (https://github.com/bitflags/bitflags)
 - `blake2` 0.11.0: MIT OR Apache-2.0 (https://github.com/RustCrypto/hashes)
 - `block-buffer` 0.12.1: MIT OR Apache-2.0 (https://github.com/RustCrypto/utils)
 - `bytes` 1.12.2: MIT (https://github.com/tokio-rs/bytes)
@@ -60,6 +69,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `digest` 0.11.3: MIT OR Apache-2.0 (https://github.com/RustCrypto/traits)
 - `ecdsa` 0.17.0: Apache-2.0 OR MIT (https://github.com/RustCrypto/signatures)
 - `elliptic-curve` 0.14.3: Apache-2.0 OR MIT (https://github.com/RustCrypto/traits)
+- `errno` 0.3.15: MIT OR Apache-2.0 (https://github.com/lambda-fairy/rust-errno)
 - `fastrand` 2.5.0: Apache-2.0 OR MIT (https://github.com/smol-rs/fastrand)
 - `ff` 0.14.0: MIT/Apache-2.0 (https://github.com/zkcrypto/ff)
 - `find-msvc-tools` 0.1.16: MIT OR Apache-2.0 (https://github.com/rust-lang/cc-rs)
@@ -75,14 +85,20 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `inout` 0.2.6: MIT OR Apache-2.0 (https://github.com/RustCrypto/utils)
 - `ipnet` 2.12.3: MIT OR Apache-2.0 (https://github.com/krisprice/ipnet)
 - `itoa` 1.0.19: MIT OR Apache-2.0 (https://github.com/dtolnay/itoa)
+- `libc` 0.2.191: MIT OR Apache-2.0 (https://github.com/rust-lang/libc)
+- `linux-raw-sys` 0.12.1: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (https://github.com/sunfishcode/linux-raw-sys)
 - `log` 0.4.35: MIT OR Apache-2.0 (https://github.com/rust-lang/log)
 - `mac-addr` 0.3.0: MIT (https://github.com/shellrow/mac-addr)
 - `memchr` 2.8.3: Unlicense OR MIT (https://github.com/BurntSushi/memchr)
 - `netdev` 0.48.1: MIT (https://github.com/shellrow/netdev)
+- `netlink-packet-core` 0.9.0: MIT (https://github.com/rust-netlink/netlink-packet-core)
+- `netlink-packet-route` 0.33.0: MIT (https://github.com/rust-netlink/netlink-packet-route)
+- `netlink-sys` 0.9.0: MIT (https://github.com/rust-netlink/netlink-sys)
 - `num-bigint` 0.5.1: MIT OR Apache-2.0 (https://github.com/rust-num/num-bigint)
 - `num-integer` 0.1.47: MIT OR Apache-2.0 (https://github.com/rust-num/num-integer)
 - `num-traits` 0.2.19: MIT OR Apache-2.0 (https://github.com/rust-num/num-traits)
 - `once_cell` 1.21.4: MIT OR Apache-2.0 (https://github.com/matklad/once_cell)
+- `openssl-probe` 0.2.2: MIT OR Apache-2.0 (https://github.com/rustls/openssl-probe)
 - `p256` 0.14.0: Apache-2.0 OR MIT (https://github.com/RustCrypto/elliptic-curves)
 - `pbkdf2` 0.13.0: MIT OR Apache-2.0 (https://github.com/RustCrypto/password-hashes)
 - `percent-encoding` 2.3.2: MIT OR Apache-2.0 (https://github.com/servo/rust-url/)
@@ -96,6 +112,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `redb` 5.0.0: MIT OR Apache-2.0 (https://github.com/cberner/redb)
 - `rfc6979` 0.6.0: Apache-2.0 OR MIT (https://github.com/RustCrypto/signatures)
 - `ring` 0.17.14: Apache-2.0 AND ISC (https://github.com/briansmith/ring)
+- `rustix` 1.1.6: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (https://github.com/bytecodealliance/rustix)
 - `rustls` 0.23.46: Apache-2.0 OR ISC OR MIT (https://github.com/rustls/rustls)
 - `rustls-native-certs` 0.8.5: Apache-2.0 OR ISC OR MIT (https://github.com/rustls/rustls-native-certs)
 - `rustls-pki-types` 1.16.0: MIT OR Apache-2.0 (https://github.com/rustls/pki-types)
@@ -109,6 +126,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `signature` 3.0.0: Apache-2.0 OR MIT (https://github.com/RustCrypto/traits)
 - `socket2` 0.6.5: MIT OR Apache-2.0 (https://github.com/rust-lang/socket2)
 - `subtle` 2.6.1: BSD-3-Clause (https://github.com/dalek-cryptography/subtle)
+- `syn` 2.0.119: MIT OR Apache-2.0 (https://github.com/dtolnay/syn)
 - `syn` 3.0.10: MIT OR Apache-2.0 (https://github.com/dtolnay/syn)
 - `tempfile` 3.27.0: MIT OR Apache-2.0 (https://github.com/Stebalien/tempfile)
 - `thiserror` 2.0.21: MIT OR Apache-2.0 (https://github.com/dtolnay/thiserror)
@@ -124,24 +142,29 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 - `windows-link` 0.2.1: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
 - `windows-sys` 0.61.2: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
 - `wnaf` 0.14.1: Apache-2.0 OR MIT (https://github.com/RustCrypto/elliptic-curves)
+- `zerocopy` 0.8.66: BSD-2-Clause OR Apache-2.0 OR MIT (https://github.com/google/zerocopy)
+- `zerocopy-derive` 0.8.66: BSD-2-Clause OR Apache-2.0 OR MIT (https://github.com/google/zerocopy)
 - `zeroize` 1.9.2: Apache-2.0 OR MIT (https://github.com/RustCrypto/utils)
 - `zmij` 1.0.23: MIT (https://github.com/dtolnay/zmij)
 
 ### The wallet in a window, in addition
 
-The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.lock`. A build of it uses 295 crates. 89 of them, at the same version, are also in the list above. The other 206 are here; most come with Tauri, which draws the window. By licence:
+The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.lock`. A build of it uses 366 crates over all the systems above. 101 of them, at the same version, are also in the list above. The other 265 are here; most come with Tauri, which draws the window. By licence:
 
 - 0BSD OR MIT OR Apache-2.0: 1
 - Apache-2.0: 1
 - Apache-2.0 / MIT: 1
 - Apache-2.0 AND MIT: 1
-- Apache-2.0 OR MIT: 23
+- Apache-2.0 OR MIT: 30
+- Apache-2.0 WITH LLVM-exception: 1
+- Apache-2.0/MIT: 2
 - BSD-3-Clause: 2
 - BSD-3-Clause AND MIT: 1
 - BSD-3-Clause/MIT: 1
 - CC0-1.0 OR MIT-0 OR Apache-2.0: 1
-- MIT: 39
-- MIT OR Apache-2.0: 88
+- ISC: 1
+- MIT: 74
+- MIT OR Apache-2.0: 101
 - MIT OR Apache-2.0 OR Zlib: 2
 - MIT OR Zlib OR Apache-2.0: 2
 - MIT/Apache-2.0: 4
@@ -157,19 +180,25 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `alloc-no-stdlib` 3.0.0: BSD-3-Clause (https://github.com/dropbox/rust-alloc-no-stdlib)
 - `alloc-stdlib` 0.3.0: BSD-3-Clause (https://github.com/dropbox/rust-alloc-no-stdlib)
 - `anyhow` 1.0.105: MIT OR Apache-2.0 (https://github.com/dtolnay/anyhow)
+- `async-channel` 2.5.0: Apache-2.0 OR MIT (https://github.com/smol-rs/async-channel)
+- `atk` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `atk-sys` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
 - `bit-set` 0.11.1: Apache-2.0 OR MIT (https://github.com/contain-rs/bit-vec)
 - `bit-vec` 0.10.2: Apache-2.0 OR MIT (https://github.com/contain-rs/bit-vec)
-- `bitflags` 2.13.2: MIT OR Apache-2.0 (https://github.com/bitflags/bitflags)
 - `brotli` 9.1.5: BSD-3-Clause AND MIT (https://github.com/dropbox/rust-brotli)
 - `brotli-decompressor` 6.4.2: BSD-3-Clause/MIT (https://github.com/dropbox/rust-brotli-decompressor)
 - `bs58` 0.5.1: MIT/Apache-2.0 (https://github.com/Nullus157/bs58-rs)
 - `byteorder` 1.5.1: Unlicense OR MIT (https://github.com/BurntSushi/byteorder)
+- `cairo-rs` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `cairo-sys-rs` 0.22.9: MIT (https://github.com/gtk-rs/gtk-rs-core)
 - `camino` 1.2.6: MIT OR Apache-2.0 (https://github.com/camino-rs/camino)
 - `cargo-platform` 0.3.3: MIT OR Apache-2.0 (https://github.com/rust-lang/cargo)
 - `cargo_metadata` 0.23.1: MIT (https://github.com/oli-obk/cargo_metadata)
 - `cargo_toml` 1.0.1: Apache-2.0 OR MIT (https://gitlab.com/lib.rs/cargo_toml)
 - `cfb` 0.14.0: MIT (https://github.com/mdsteele/rust-cfb)
+- `cfg-expr` 0.20.11: MIT OR Apache-2.0 (https://github.com/EmbarkStudios/cfg-expr)
 - `chrono` 0.4.45: MIT OR Apache-2.0 (https://github.com/chronotope/chrono)
+- `concurrent-queue` 2.5.0: Apache-2.0 OR MIT (https://github.com/smol-rs/concurrent-queue)
 - `cookie` 0.18.3: MIT OR Apache-2.0 (https://github.com/SergioBenitez/cookie-rs)
 - `crc32fast` 1.5.6: MIT OR Apache-2.0 (https://github.com/srijs/rust-crc32fast)
 - `crossbeam-channel` 0.5.17: MIT OR Apache-2.0 (https://github.com/crossbeam-rs/crossbeam)
@@ -180,12 +209,15 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `darling` 0.24.1: MIT (https://github.com/TedDriggs/darling)
 - `darling_core` 0.24.1: MIT (https://github.com/TedDriggs/darling)
 - `darling_macro` 0.24.1: MIT (https://github.com/TedDriggs/darling)
+- `dbus` 0.9.12: Apache-2.0/MIT (https://github.com/diwic/dbus-rs)
 - `deranged` 0.5.9: MIT OR Apache-2.0 (https://github.com/jhpratt/deranged)
 - `derive_more` 2.1.1: MIT (https://github.com/JelteF/derive_more)
 - `derive_more-impl` 2.1.1: MIT (https://github.com/JelteF/derive_more)
 - `dirs` 7.0.0: MIT OR Apache-2.0 (https://codeberg.org/dirs/dirs-rs)
 - `dirs-sys` 0.5.0: MIT OR Apache-2.0 (https://github.com/dirs-dev/dirs-sys-rs)
 - `displaydoc` 0.2.7: MIT OR Apache-2.0 (https://github.com/yaahc/displaydoc)
+- `dlopen2` 0.8.2: MIT (https://github.com/OpenByteDev/dlopen2)
+- `dlopen2_derive` 0.4.3: MIT (https://github.com/OpenByteDev/dlopen2)
 - `dom_query` 0.30.0: MIT (https://github.com/niklak/dom_query)
 - `dpi` 0.1.2: Apache-2.0 AND MIT (https://github.com/rust-windowing/winit)
 - `dtoa` 1.0.11: MIT OR Apache-2.0 (https://github.com/dtolnay/dtoa)
@@ -195,17 +227,45 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `embed-resource` 3.0.12: MIT (https://github.com/nabijaczleweli/rust-embed-resource)
 - `equivalent` 1.0.3: Apache-2.0 OR MIT (https://github.com/indexmap-rs/equivalent)
 - `erased-serde` 0.4.11: MIT OR Apache-2.0 (https://github.com/dtolnay/erased-serde)
+- `event-listener` 5.4.2: Apache-2.0 OR MIT (https://github.com/smol-rs/event-listener)
+- `event-listener-strategy` 0.5.4: Apache-2.0 OR MIT (https://github.com/smol-rs/event-listener-strategy)
 - `fdeflate` 0.3.7: MIT OR Apache-2.0 (https://github.com/image-rs/fdeflate)
+- `field-offset` 0.3.6: MIT OR Apache-2.0 (https://github.com/Diggsey/rust-field-offset)
 - `flate2` 1.1.11: MIT OR Apache-2.0 (https://github.com/rust-lang/flate2-rs)
 - `fnv` 1.0.7: Apache-2.0 / MIT (https://github.com/servo/rust-fnv)
 - `foldhash` 0.2.0: Zlib (https://github.com/orlp/foldhash)
 - `form_urlencoded` 1.2.3: MIT OR Apache-2.0 (https://github.com/servo/rust-url)
+- `futures-channel` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-core` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-executor` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-io` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-macro` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-sink` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-task` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `futures-util` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/futures-rs)
+- `gdk` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gdk-pixbuf` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `gdk-pixbuf-sys` 0.22.9: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `gdk-sys` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gdkwayland-sys` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gdkx11` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gdkx11-sys` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gio` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `gio-sys` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `glib` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `glib-macros` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `glib-sys` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
 - `glob` 0.3.4: MIT OR Apache-2.0 (https://github.com/rust-lang/glob)
+- `gobject-sys` 0.22.9: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `gtk` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gtk-sys` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
+- `gtk3-macros` 0.19.0: MIT (https://github.com/gtk-rs/gtk3-rs)
 - `hashbrown` 0.12.3: MIT OR Apache-2.0 (https://github.com/rust-lang/hashbrown)
 - `hashbrown` 0.17.2: MIT OR Apache-2.0 (https://github.com/rust-lang/hashbrown)
 - `heck` 0.5.0: MIT OR Apache-2.0 (https://github.com/withoutboats/heck)
 - `hex` 0.4.3: MIT OR Apache-2.0 (https://github.com/KokaKiwi/rust-hex)
 - `html5ever` 0.40.1: MIT OR Apache-2.0 (https://github.com/servo/html5ever)
+- `iana-time-zone` 0.1.65: MIT OR Apache-2.0 (https://github.com/strawlab/iana-time-zone)
 - `ico` 0.6.0: MIT (https://github.com/mdsteele/rust-ico)
 - `icu_collections` 2.4.0: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `icu_locale_core` 2.4.0: Unicode-3.0 (https://github.com/unicode-org/icu4x)
@@ -220,6 +280,8 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `indexmap` 1.9.3: Apache-2.0 OR MIT (https://github.com/bluss/indexmap)
 - `indexmap` 2.14.2: Apache-2.0 OR MIT (https://github.com/indexmap-rs/indexmap)
 - `infer` 0.22.0: MIT (https://github.com/bojand/infer)
+- `javascriptcore-rs` 2.1.0: MIT (https://github.com/tauri-apps/javascriptcore-rs)
+- `javascriptcore-rs-sys` 2.1.0: MIT (https://github.com/tauri-apps/javascriptcore-rs)
 - `jiff` 0.2.46: Unlicense OR MIT (https://github.com/BurntSushi/jiff)
 - `jiff` 1.1.0: Unlicense OR MIT (https://github.com/BurntSushi/jiff)
 - `jiff-core` 0.1.8: Unlicense OR MIT (https://github.com/BurntSushi/jiff)
@@ -231,10 +293,14 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `json-patch` 5.0.0: MIT/Apache-2.0 (https://github.com/idubrov/json-patch)
 - `jsonptr` 0.8.2: MIT OR Apache-2.0 (https://github.com/chanced/jsonptr)
 - `keyboard-types` 0.8.3: MIT OR Apache-2.0 (https://github.com/rust-windowing/keyboard-types)
-- `libc` 0.2.191: MIT OR Apache-2.0 (https://github.com/rust-lang/libc)
+- `libappindicator` 0.10.0: Apache-2.0 OR MIT
+- `libappindicator-sys` 0.10.0: Apache-2.0 OR MIT
+- `libdbus-sys` 0.2.7: Apache-2.0/MIT (https://github.com/diwic/dbus-rs)
+- `libloading` 0.9.1: ISC (https://github.com/nagisa/rust_libloading/)
 - `litemap` 0.8.3: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `lock_api` 0.4.14: MIT OR Apache-2.0 (https://github.com/Amanieu/parking_lot)
 - `markup5ever` 0.40.0: MIT OR Apache-2.0 (https://github.com/servo/html5ever)
+- `memoffset` 0.9.1: MIT (https://github.com/Gilnaa/memoffset)
 - `mime` 0.3.18: MIT OR Apache-2.0 (https://github.com/hyperium/mime)
 - `miniz_oxide` 0.8.9: MIT OR Zlib OR Apache-2.0 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
 - `miniz_oxide` 0.9.1: MIT OR Zlib OR Apache-2.0 (https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide)
@@ -243,6 +309,9 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `new_debug_unreachable` 1.0.6: MIT (https://github.com/mbrubeck/rust-debug-unreachable)
 - `num-conv` 0.2.2: MIT OR Apache-2.0 (https://github.com/jhpratt/num-conv)
 - `option-ext` 0.2.0: MPL-2.0 (https://github.com/soc/option-ext.git)
+- `pango` 0.22.9: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `pango-sys` 0.22.11: MIT (https://github.com/gtk-rs/gtk-rs-core)
+- `parking` 2.2.1: Apache-2.0 OR MIT (https://github.com/smol-rs/parking)
 - `parking_lot` 0.12.5: MIT OR Apache-2.0 (https://github.com/Amanieu/parking_lot)
 - `parking_lot_core` 0.9.12: MIT OR Apache-2.0 (https://github.com/Amanieu/parking_lot)
 - `phf` 0.14.0: MIT (https://github.com/rust-phf/rust-phf)
@@ -251,11 +320,13 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `phf_macros` 0.14.0: MIT (https://github.com/rust-phf/rust-phf)
 - `phf_shared` 0.14.0: MIT (https://github.com/rust-phf/rust-phf)
 - `pin-project-lite` 0.2.19: Apache-2.0 OR MIT (https://github.com/taiki-e/pin-project-lite)
+- `pkg-config` 0.3.34: MIT OR Apache-2.0 (https://github.com/rust-lang/pkg-config-rs)
 - `plist` 1.10.5: MIT (https://github.com/ebarnard/rust-plist/)
 - `png` 0.18.1: MIT OR Apache-2.0 (https://github.com/image-rs/image-png)
 - `potential_utf` 0.1.6: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `powerfmt` 0.2.1: MIT OR Apache-2.0 (https://github.com/jhpratt/powerfmt)
 - `precomputed-hash` 0.1.1: MIT (https://github.com/emilio/precomputed-hash)
+- `proc-macro-crate` 3.5.0: MIT OR Apache-2.0 (https://github.com/bkchr/proc-macro-crate)
 - `raw-window-handle` 0.6.2: MIT OR Apache-2.0 OR Zlib (https://github.com/rust-windowing/raw-window-handle)
 - `ref-cast` 1.0.27: MIT OR Apache-2.0 (https://github.com/dtolnay/ref-cast)
 - `ref-cast-impl` 1.0.27: MIT OR Apache-2.0 (https://github.com/dtolnay/ref-cast)
@@ -285,16 +356,21 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `servo_arc` 0.5.0: MIT OR Apache-2.0 (https://github.com/servo/stylo)
 - `simd-adler32` 0.3.10: MIT (https://github.com/mcountryman/simd-adler32)
 - `siphasher` 1.0.4: MIT OR Apache-2.0 (https://github.com/jedisct1/rust-siphash)
+- `slab` 0.4.12: MIT (https://github.com/tokio-rs/slab)
 - `smallvec` 1.16.6: MIT OR Apache-2.0 (https://github.com/smallvec/smallvec)
 - `softbuffer` 0.4.8: MIT OR Apache-2.0 (https://github.com/rust-windowing/softbuffer)
+- `soup3` 0.9.0: MIT (https://gitlab.gnome.org/World/Rust/soup3-rs)
+- `soup3-sys` 0.9.0: MIT (https://gitlab.gnome.org/World/Rust/soup3-rs)
 - `stable_deref_trait` 1.2.1: MIT OR Apache-2.0 (https://github.com/storyyeller/stable_deref_trait)
 - `static_vcruntime` 3.0.0: MIT OR Apache-2.0 OR Zlib (https://github.com/ChrisDenton/static_vcruntime)
 - `string_cache` 0.11.0: MIT OR Apache-2.0 (https://github.com/servo/string-cache)
 - `string_cache_codegen` 0.11.2: MIT OR Apache-2.0 (https://github.com/servo/string-cache)
 - `strsim` 0.11.1: MIT (https://github.com/rapidfuzz/strsim-rs)
-- `syn` 2.0.119: MIT OR Apache-2.0 (https://github.com/dtolnay/syn)
 - `synstructure` 0.14.0: MIT (https://github.com/mystor/synstructure)
+- `system-deps` 7.0.8: MIT OR Apache-2.0 (https://github.com/gdesmott/system-deps)
+- `system-deps` 9.0.1: MIT OR Apache-2.0 (https://github.com/gdesmott/system-deps)
 - `tao` 0.38.0: Apache-2.0 (https://github.com/tauri-apps/tao)
+- `target-lexicon` 0.13.5: Apache-2.0 WITH LLVM-exception (https://github.com/bytecodealliance/target-lexicon)
 - `tauri` 2.13.0: Apache-2.0 OR MIT (https://github.com/tauri-apps/tauri)
 - `tauri-build` 2.8.0: Apache-2.0 OR MIT (https://github.com/tauri-apps/tauri)
 - `tauri-codegen` 2.8.0: Apache-2.0 OR MIT (https://github.com/tauri-apps/tauri)
@@ -312,6 +388,7 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `tokio` 1.54.1: MIT (https://github.com/tokio-rs/tokio)
 - `toml` 1.2.3+spec-1.1.0: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)
 - `toml_datetime` 1.1.3+spec-1.1.0: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)
+- `toml_edit` 0.25.21+spec-1.1.0: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)
 - `toml_parser` 1.1.7+spec-1.1.0: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)
 - `toml_writer` 1.2.0+spec-1.1.0: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)
 - `tracing` 0.1.44: MIT (https://github.com/tokio-rs/tracing)
@@ -324,12 +401,15 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `utf8_iter` 1.1.0: Apache-2.0 OR MIT (https://github.com/hsivonen/utf8_iter)
 - `utf_types` 1.0.0: Apache-2.0 OR MIT (https://github.com/hsivonen/utf_types)
 - `uuid` 1.29.3: Apache-2.0 OR MIT (https://github.com/uuid-rs/uuid)
+- `version-compare` 0.2.1: MIT (https://gitlab.com/timvisee/version-compare)
 - `version_check` 0.9.5: MIT/Apache-2.0 (https://github.com/SergioBenitez/version_check)
 - `vswhom` 0.1.0: MIT (https://github.com/nabijaczleweli/vswhom.rs)
 - `vswhom-sys` 0.1.3: MIT (https://github.com/nabijaczleweli/vswhom-sys.rs)
 - `walkdir` 2.5.1: Unlicense/MIT (https://github.com/BurntSushi/walkdir)
 - `web-time` 1.1.0: MIT OR Apache-2.0 (https://github.com/daxpedda/web-time)
 - `web_atoms` 0.3.0: MIT OR Apache-2.0 (https://github.com/servo/html5ever)
+- `webkit2gtk` 3.1.0: MIT (https://github.com/tauri-apps/webkit2gtk-rs)
+- `webkit2gtk-sys` 3.1.0: MIT (https://github.com/tauri-apps/webkit2gtk-rs)
 - `webview2-com` 0.39.1: MIT (https://github.com/wravery/webview2-rs)
 - `webview2-com-macros` 0.8.1: MIT (https://github.com/wravery/webview2-rs)
 - `webview2-com-sys` 0.39.1: MIT (https://github.com/wravery/webview2-rs)
@@ -350,6 +430,8 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `winreg` 0.56.0: MIT (https://github.com/gentoo90/winreg-rs)
 - `writeable` 0.6.4: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `wry` 0.58.2: Apache-2.0 OR MIT (https://github.com/tauri-apps/wry)
+- `x11` 2.21.0: MIT (https://github.com/AltF02/x11-rs.git)
+- `x11-dl` 2.21.0: MIT (https://github.com/AltF02/x11-rs.git)
 - `yoke` 0.8.4: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `yoke-derive` 0.8.4: Unicode-3.0 (https://github.com/unicode-org/icu4x)
 - `zerofrom` 0.1.8: Unicode-3.0 (https://github.com/unicode-org/icu4x)

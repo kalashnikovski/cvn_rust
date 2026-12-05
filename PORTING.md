@@ -87,8 +87,8 @@ file of the node and the miner. It holds the screen, which is the Go
 program's with one line changed, and what hands each of the screen's
 seven calls to `cvn-wallet` (see "The wallet in a window").
 
-The text wallet and the wallet in a window are ported. The pool, mining
-at a pool, the fast miner and the speed test are not: the program
+The text wallet, the wallet in a window and the speed test are ported.
+The pool, mining at a pool and the fast miner are not: the program
 refuses each in one sentence (see "The start of a node").
 
 ## Where each part of the Go program went
@@ -300,8 +300,30 @@ At the start of a node (`start\` in `cvn-node`, and the program
 `cvn_miner`). None of these is a rule of the chain, and none changes what
 one node says to another.
 
-- **What is not ported is refused in one sentence.** The speed test
-  (`--randomx-bench`), a pool (`--pool`), mining at a pool (`--pool-mine`
+- **The speed test measures the engine the program has.**
+  `--randomx-bench` was ported on 6 December 2026
+  (`start\speed_test.rs` of `cvn-node`): the same heading, the same
+  options read the same way (`--threads` and `--seconds`, the first that
+  is a whole number above nought, more threads than the machine has
+  taken as asked), the same key and the same 32 bytes hashed, the same
+  two lines of result, and nought as its answer. What differs, since the
+  Rust program has only the low-memory engine: the mode is always
+  "low-memory", with `CVN_RANDOMX_LIGHT` set or not; the line about too
+  little memory for the full dataset is never said; the line "Threads
+  pinned to processor threads: yes" is not said, since the Rust program
+  pins none; and where the Go program gives the library's reason for an
+  engine that cannot be made, the Rust program says no memory could be
+  made for the key. A thread that cannot be started, or that an engine
+  fails part way, is said in a line of its own before the result; the Go
+  program says nothing of it. On Nikola's machine, beside a node mining
+  on 16 threads, four threads gave 12 hashes a second. The seconds are
+  multiplied in a 64-bit number as the Go program does, so a count too
+  large goes round on itself there and here alike (`measuring_time`).
+  Four tests hold it (`start_by_hand.rs`), one of them with an engine
+  that fails part way. Not held by a test: the 30 seconds and the
+  count of the machine's threads used when no option is given, since a
+  test of them would measure for 30 seconds.
+- **What is not ported is refused in one sentence.** A pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
   and putting back a pool's record, and the tools of test builds each end
   the program with one line, "... is not in the Rust program yet", and 1.
@@ -637,9 +659,24 @@ Number 104 was a fixed order in the Rust program from the start.
 
 ## Not ported from the files above
 
-Each of these is in a Go file that is otherwise ported, and is still to do.
-
-- The limit on how many large blocks are read at once.
+Nothing is left here. The last was the limit on how many large blocks are
+read at once (`largeBlockDecodes` in `decode_limits.go`), ported on
+6 December 2026: a block's message of more than 256 KiB from another node
+waits for one of four places before it is read
+(`decode_block_from_peer` in `wire.rs` of `cvn-core`), and gives the place
+back however the reading ends. A block refused unread for its lists takes
+no place, as in the Go program. The places are shared by the whole
+program, as the Go program's are. Six tests hold it
+(`tests\large_blocks.rs`). Of six faults put in on purpose, five were
+caught by a failing test. The sixth, a place that is never given back,
+makes the tests wait for ever and had to be stopped by hand: it shows,
+but as a run that does not end, not as a failing test. No test shows
+that the place is held until the reading has ended, since nothing
+outside can see into the reading; the code lets the place go by name
+after the reading (`drop(place)`), so that it cannot be let go sooner
+without the line being moved. The two Go tests of large messages arriving together
+(`frame_room.rs` in the tests of `cvn-net`) still hold a kept message by
+keeping the node busy, not by taking the places.
 
 ## The tests
 
@@ -4965,7 +5002,10 @@ In the order they are meant to be done.
     that says how far the machine's time is from UTC and how many lines
     the terminal has (`time` or `chrono` for the first; `terminal_size`
     for the second). Without them the window shows UTC and a list of
-    twelve lines. Rust's own library gives neither.
+    twelve lines. Rust's own library gives neither. Decided on
+    6 December 2026 (number 31): no crate more for the node, which
+    keeps UTC and twelve lines; the wallet in a window tells the day of
+    a renewal by the machine's time.
 
 19. Done in part on 5 December 2026 (see "A real run on the development
     network" and "Backups of the chain: how it was checked"): `cvn_miner`
@@ -4975,6 +5015,19 @@ In the order they are meant to be done.
     block arriving live and passed on, a rival block, a transfer handed
     in, another node calling this one, a miner at the work server, and a
     block mined by the Rust program offered to a Go node.
+
+    The last of these, and a block arriving live, were done on
+    6 December 2026 with Nikola's word: `cvn_miner` (built before the
+    speed test was ported) ran for 35 minutes as a private node with its
+    built-in miner, in a folder of its own, against the six seeds. It
+    took blocks 10591 to 10610 of the development network, twenty in
+    all and every block of that time, since the low difficulty there
+    lets 16 threads of the slow engine outrun the pool. Each was taken
+    by the Go seeds: at the end the Rust node and a Go seed gave the
+    same height (10610), the same block hash and the same total work,
+    and earlier at height 10602 eight hosts gave the same answer. The
+    node was then stopped. Still to do: a rival block, a transfer handed
+    in, another node calling this one, and a miner at the work server.
 
 20. A test that watches the loops of a running node being called (the
     ten-minute clean-up, the lag watchdog, the privacy watch, the
@@ -5104,8 +5157,17 @@ In the order they are meant to be done.
     how far the machine's time is from UTC (`chrono` and `time`), so the
     window could tell the day a renewal was sent by the machine's time,
     as the Go window does, without a crate more in the node's lock file.
+    Decided and done on 6 December 2026 (`machine_east_of_utc` in the
+    window's `machine.rs`, with `chrono`, which adds no crate to the
+    window's lock file). One difference from the Go window is kept: the
+    distance from UTC is today's, not that of the day told, so a renewal
+    sent before the clocks changed, within an hour of midnight, can be
+    told as the neighbouring day. Not held by a test: that the window's
+    `main.rs` hands this function in and not a fixed nought.
 
-29. For Nikola to decide: when a network names `transactions_root_from`
+29. Decided on 6 December 2026 (number 31): the height is named only
+    on a network that Rust nodes alone run. As it stood, for Nikola to
+    decide: when a network names `transactions_root_from`
     (the root of a block's transactions; see "A rule of the Rust program's
     own" in `PARITY.md`). It changes every block's identifier from the
     height, so every node of the network must have it. Two ways: give the
@@ -5132,6 +5194,39 @@ In the order they are meant to be done.
     address is the same question. Without it another kind of signature
     can still be added later; what is given up is the cover of the hash
     for coins on an address that has already spent.
+
+31. Nikola's decisions of 6 December 2026, which settle several of the
+    numbers above:
+    - **The pool need not be ported before the Go program is frozen.**
+      The node and the wallet change over first; the Go pool keeps
+      running until its port is done and tried. What follows from it: a
+      network that names the three heights below cannot have the Go
+      pool on it, so the pool must be ported before such a network has
+      a pool.
+    - **Mining after the change-over** (settles the rest of follow-up 2
+      for now): the miner built into the node stays the safe, slow one,
+      with no `unsafe` code, and people who want speed run the CVN
+      edition of XMRig against the Rust work server, which the guides
+      tell them how to do. The fast miner is not ported.
+    - **The three rules behind heights** (follow-ups 21 and 29: plain
+      sizes, published RandomX, the root of a block's transactions):
+      their heights are named only on a network that Rust nodes alone
+      run, beginning with the CVN Testnet's first block. The Go program
+      is not given them. They may be tried on the development network
+      first, once the Go development network of today is let go and a
+      new one is begun with Rust nodes alone.
+    - **The two faults of the Go program** (follow-ups 3 and 8) are left
+      as they are. The Go program is to be frozen.
+    - **An outside review** of the Rust program is held before the seeds
+      change over (follow-up 5).
+    - **A Rust node may be run from Nikola's machine against the
+      development network** for the trials of follow-up 19.
+    - **The machine's own time and the terminal's height** (follow-ups 18
+      and 28): no crate more for the node; the window may tell the day a
+      renewal was sent by the machine's time, with the `chrono` it
+      already has.
+    - **Number 50 in `PARITY.md`** (follow-up 22) waits until after the
+      change-over.
 
 ### After the change-over, and not before
 

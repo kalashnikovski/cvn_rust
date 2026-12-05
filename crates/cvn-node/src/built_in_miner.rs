@@ -370,7 +370,7 @@ pub fn mining_threads(args: &[String], all: usize) -> usize {
 
 /// A whole number as Go's `strconv.Atoi` reads one: digits with at most
 /// one sign before them, and nothing that does not fit 64 bits.
-fn atoi_as_go(text: &str) -> Option<i64> {
+pub(crate) fn atoi_as_go(text: &str) -> Option<i64> {
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;

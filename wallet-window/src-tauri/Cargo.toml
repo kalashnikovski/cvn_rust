@@ -32,6 +32,10 @@ cvn-wallet = { path = "../../crates/cvn-wallet" }
 # they are written once: which network was asked for and what its seeds and
 # ports are, the way to a node over HTTP, and the clock. No node is started.
 cvn-node = { path = "../../crates/cvn-node" }
+# How far the machine's time is from UTC, for the day a renewal was sent.
+# The crate is in the lock file already, under Tauri, at this version:
+# nothing new is fetched for it.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # The small window that tells why the wallet did not open is the system's
 # own (`src/not_opened.rs`). The crate is in the lock file already, under

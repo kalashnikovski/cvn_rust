@@ -1,0 +1,63 @@
+name: Tests
+
+# Checks the form of the code, its lints and every test on each push and
+# pull request, on Linux and on Windows.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  test:
+    name: Format, lints and tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # The suite takes about ten minutes on a desktop with 32 processor
+    # threads. The RandomX engine is the slow, low-memory one, and a runner
+    # has four threads.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          rustc --version
+      - name: The form of the code
+        run: cargo fmt --all -- --check
+      - name: Lints, with every warning an error
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Every test
+        run: cargo test --workspace --locked
+      - name: Build the program
+        run: cargo build --release --locked -p cvn-miner
+
+  # A node on an ARM server must work out the same hashes as a node on any
+  # other machine, or it would disagree about which blocks are valid. The
+  # engine asks nothing special of the processor, and this shows it: its
+  # known values, CVN's own and RandomX's published ones, are worked out
+  # on an ARM machine here.
+  arm:
+    name: Known hashes on ARM
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - name: The engine's tests
+        run: cargo test --locked -p cvn-randomx

@@ -24,6 +24,7 @@ pub mod join_check;
 pub use cvn_core::go_json;
 pub mod places;
 pub mod run;
+pub mod speed_test;
 pub mod voice;
 pub mod wallet;
 pub mod window;

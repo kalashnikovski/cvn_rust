@@ -86,6 +86,23 @@ pub struct Machine {
     /// The way to a node.
     pub web: Arc<dyn Web + Send + Sync>,
     pub clock: Arc<dyn Clock>,
+    /// How many seconds the machine's own time is east of UTC, asked each
+    /// time a day is told (see [`machine_east_of_utc`]).
+    pub east_of_utc: Arc<dyn Fn() -> i64 + Send + Sync>,
+}
+
+/// How many seconds the machine's own time is east of UTC at this moment.
+/// The day a renewal was sent is told by the machine's time, as the Go
+/// window tells it (Nikola's word of 6 December 2026). The crate that
+/// says so, `chrono`, is in the window's lock file already, under Tauri;
+/// the node program takes in no such crate and tells its times in UTC.
+///
+/// The Go window uses the distance that held on the day it tells. This
+/// uses today's, so for a renewal sent before the clocks changed, within
+/// an hour of midnight, the day told can be the neighbouring one.
+pub fn machine_east_of_utc() -> i64 {
+    use chrono::Offset;
+    i64::from(chrono::Local::now().offset().fix().local_minus_utc())
 }
 
 impl Machine {
@@ -110,10 +127,7 @@ impl Machine {
             args: &self.args,
             status_url: local_status_url(&self.chosen),
             settings_file: self.folder.join(SETTINGS_FILE),
-            // The time shown is UTC, as in the node program: Rust's own
-            // library does not say how far the machine's time is from it
-            // (`PORTING.md`, follow-up 18).
-            east_of_utc: 0,
+            east_of_utc: (self.east_of_utc)(),
         })
     }
 }
@@ -122,6 +136,24 @@ impl Machine {
 mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
+
+    /// How far the machine's time is from UTC is in seconds, is no
+    /// further than any place on earth is (14 hours east, 12 west), falls
+    /// on a quarter of an hour as every place's time does, and is what
+    /// the machine's time and UTC differ by when both are read as clock
+    /// times, east counted above nought.
+    #[test]
+    fn the_machines_distance_from_utc_is_in_seconds_and_east_is_above_nought() {
+        use chrono::{Local, Utc};
+        let before = Local::now().naive_local() - Utc::now().naive_utc();
+        let east = super::machine_east_of_utc();
+        assert!((-12 * 3600..=14 * 3600).contains(&east), "{east}");
+        assert_eq!(east % 900, 0, "{east}");
+        // The two clocks are read a moment apart, so to the nearest
+        // quarter of an hour.
+        let by_the_clocks = (before.num_seconds() as f64 / 900.0).round() as i64 * 900;
+        assert_eq!(east, by_the_clocks);
+    }
 
     use cvn_node::MachineClock;
     use cvn_wallet::nodes::Answer;
@@ -401,6 +433,7 @@ mod tests {
             folder: folder.path().to_path_buf(),
             web: Arc::clone(&web) as Arc<dyn Web + Send + Sync>,
             clock: Arc::new(MachineClock),
+            east_of_utc: Arc::new(|| 0),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert_eq!(
@@ -440,6 +473,7 @@ mod tests {
             folder: folder.path().to_path_buf(),
             web: Arc::clone(&web) as Arc<dyn Web + Send + Sync>,
             clock: Arc::new(MachineClock),
+            east_of_utc: Arc::new(|| 0),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert!(
@@ -467,6 +501,7 @@ mod tests {
                 asked: Mutex::new(Vec::new()),
             }),
             clock: Arc::new(MachineClock),
+            east_of_utc: Arc::new(|| 0),
         };
         let (record, keys, settings) = machine.ask(|wallet| {
             (

@@ -4,6 +4,8 @@
 //! each field here. Reading follows `crate::json`: a message is read the way
 //! the Go program reads it, oddities included.
 
+use std::sync::{Condvar, Mutex, PoisonError};
+
 use crate::amount::Amount;
 use crate::json::{self, GoList, JsonError, Kind, Reader};
 use crate::network::Network;
@@ -304,8 +306,63 @@ pub fn decode_transfer_from_peer(data: &[u8]) -> Result<Transaction, WireError> 
     Ok(transfer)
 }
 
+/// A block's message longer than this is a large one.
+pub const LARGE_BLOCK_MESSAGE_BYTES: usize = 256 << 10;
+
+/// How many large blocks from other nodes are read at once. Within the
+/// limits above a block can still take some megabytes to read; a few at a
+/// time keeps that bounded however many connections send one together.
+pub const LARGE_BLOCKS_READ_AT_ONCE: usize = 4;
+
+/// The places to read a large block, shared by the whole program as the
+/// Go program's are (`largeBlockDecodes`).
+static LARGE_BLOCK_PLACES: Places = Places {
+    free: Mutex::new(LARGE_BLOCKS_READ_AT_ONCE),
+    given_back: Condvar::new(),
+};
+
+struct Places {
+    free: Mutex<usize>,
+    given_back: Condvar,
+}
+
+/// One of the places to read a large block, held. It is given back when
+/// this is let go, however the reading ended.
+#[must_use = "the place is given back as soon as this is let go"]
+pub struct LargeBlockPlace(());
+
+impl Drop for LargeBlockPlace {
+    fn drop(&mut self) {
+        let mut free = LARGE_BLOCK_PLACES
+            .free
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *free += 1;
+        LARGE_BLOCK_PLACES.given_back.notify_one();
+    }
+}
+
+/// Takes one of the places to read a large block, waiting until one is
+/// free. A block that is read takes one by itself; this is for whoever
+/// must know that the places are taken, as a test must.
+pub fn take_large_block_place() -> LargeBlockPlace {
+    let mut free = LARGE_BLOCK_PLACES
+        .free
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    while *free == 0 {
+        free = LARGE_BLOCK_PLACES
+            .given_back
+            .wait(free)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+    *free -= 1;
+    LargeBlockPlace(())
+}
+
 /// Reads a block another node sent, refusing it unread if its lists hold
-/// more than a valid block can.
+/// more than a valid block can. A large block waits its turn: no more than
+/// [`LARGE_BLOCKS_READ_AT_ONCE`] are read at once.
 pub fn decode_block_from_peer(data: &[u8], network: &Network) -> Result<Block, WireError> {
     let items = list_items(data);
     if max_block_list_items(network).is_some_and(|most| items > most)
@@ -313,6 +370,16 @@ pub fn decode_block_from_peer(data: &[u8], network: &Network) -> Result<Block, W
     {
         return Err(WireError::TooManyListItems);
     }
+    let place = (data.len() > LARGE_BLOCK_MESSAGE_BYTES).then(take_large_block_place);
+    let read = read_whole_block(data);
+    // The place is held until the reading has ended, well or badly, and
+    // is let go here by name so that it cannot be let go sooner unseen.
+    drop(place);
+    read
+}
+
+/// Reads a block's bytes, with no limit of its own on lists or places.
+fn read_whole_block(data: &[u8]) -> Result<Block, WireError> {
     let mut reader = Reader::new(data)?;
     let mut block = Block::default();
     read_block(&mut reader, &mut block)?;

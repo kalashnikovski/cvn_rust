@@ -40,6 +40,7 @@ use super::chosen::{
 };
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
+use super::speed_test;
 use super::voice::{Voice, file_stamp_at};
 use super::wallet::{WalletWorld, run_text_wallet};
 use super::window::{self, DASHBOARD_INTERVAL, Readings, Shown, Speeds};
@@ -301,7 +302,9 @@ pub fn decide(program: &Program) -> Decided {
         return not_ported("Paying out from a pool (--pool-pay)");
     }
     if has_argument(args, "--randomx-bench") {
-        return not_ported("The speed test (--randomx-bench)");
+        // The speed test measures the engine and never starts a node.
+        speed_test::run_speed_test(args, program.cores, &*program.engine, &program.voice);
+        return Decided::Ends(0);
     }
     if has_argument(args, "--wallet") {
         // The text wallet opens in this terminal and never starts a node,

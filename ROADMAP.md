@@ -28,8 +28,8 @@ The program refuses each of these in one sentence and does nothing else.
 - [ ] **The pool**, and the command that pays what a block could not.
 - [ ] **Mining at a pool.**
 - [ ] **The fast miner.** The Go program starts the CVN edition of XMRig by itself when it is beside the program. The Rust program does not.
-- [ ] **The speed test.**
-- [ ] **RandomX fast enough to download a long chain.** The checking form is what a first download uses today.
+- [x] **The speed test.** `--randomx-bench` measures the engine built into the program.
+- [ ] **RandomX fast enough to download a long chain.** Partly done: several proofs are worked out side by side, and a first download checks them about 1.8 times as fast as it did. The Go engine is still several times faster.
 
 ## 3. Before it takes the Go program's place
 
