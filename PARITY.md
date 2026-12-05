@@ -1259,6 +1259,44 @@ Not the same, and why:
   library is set to refuse the lock outright (`GODEBUG=fips140=only`),
   which the Rust lock has no like of. Found by a reviewer.
 
+- **More than one saved key.** Added on 6 December 2026, on Nikola's
+  word: a person who mined to more than one address may save the key of
+  each, and may still type a key or its words as before. In the Go
+  program `wallet_key.json` holds one key, and a key saved where one is
+  saved already takes its place. In the Rust program:
+  - A key saved for an address that has none in the file is added, and
+    the keys already there stay. A key saved for an address that has one
+    takes that one's place and no other.
+  - The first key is written as the Go program writes it. The others
+    follow in a list named `more_keys`, each with the fields of the
+    first but `about`, and each locked by itself: its own salt, its own
+    nonce, its own password, and its own address bound into the lock. A
+    file of one key is the Go program's file to the byte.
+  - A password typed where a wallet asks for a key is tried on each
+    saved key in the order of the file, and the first it opens is the
+    key meant. So that a password stands for one key, a password that
+    already opens the key of another address is refused when a key is
+    saved under it.
+  - The file is read for sixteen keys at most and written with no more,
+    since a wrong password is tried on every one of them.
+  - With several saved, the menu lists their addresses, and removing
+    asks which, by its number, or `all`. With none or one saved every
+    line of the menu is the Go program's: of the 351 scripts of the Go
+    menu one differs, the one that saves a key where a key of another
+    address is saved, and `menu_answers.rs` names it.
+  What follows while both programs are used in one folder: the Go
+  program reads the first key of such a file and passes over the list
+  (its reader passes over a field it does not know; this is from how
+  Go's reader is written, and was not run), and when the Go wallet saves
+  or removes a key it writes the file with one key or deletes it, so the
+  others are gone from the computer. They are not lost: the file is no
+  backup, and the words on paper bring each back. Kept as it was: the
+  file is written in place, not through a second file, so a write that
+  is cut short can leave it unreadable; and a key is not checked against
+  the address written beside it when it is opened, in either program.
+  The window has no screen for saving or removing a key, as before; its
+  box for a key takes the password of any saved key.
+
 The lock itself (PBKDF2 with SHA-256, then AES-256 in GCM) is the same to
 the byte: 31 locks and 51 openings of the Go program's own lock are in
 `lock.json`, and the Rust lock gives and opens the same. So a Rust wallet

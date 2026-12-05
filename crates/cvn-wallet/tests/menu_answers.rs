@@ -38,6 +38,12 @@
 //!   `nodes.rs` says so; `PARITY.md` has no number for it). The two scripts
 //!   are named in `ESCAPED_ADDRESSES`, and the escaped form is the exact
 //!   one expected.
+//! - A key saved where a key of another address is saved already: Go puts
+//!   it in the place of the first, Rust keeps both (`PARITY.md`, "More than
+//!   one saved key"). One script does that, `A_SECOND_KEY_IS_SAVED`. Its
+//!   file is expected to hold the first key as it was, to the letter, and
+//!   then the key Go's file holds; and one line more is printed, which says
+//!   that two keys are saved.
 //!
 //! Nothing here touches a real node, a real key or a real folder: the nodes
 //! are tables in this file and the folder is a new one for each script.
@@ -251,6 +257,19 @@ const ESCAPED_ADDRESSES: [(&str, &str); 2] = [
     ),
 ];
 
+/// The one script that saves a key where a key of another address is saved
+/// already. Go's file holds the new key alone; Rust's holds both.
+const A_SECOND_KEY_IS_SAVED: &str =
+    "keys: c, the words are saved with a password, and the key was saved before";
+/// The last line both programs print when a key is saved, and the line the
+/// Rust program adds when the file then holds two.
+const SAVED_KEY_LAST_LINE: &str =
+    "   only the 24 recovery words (or the private key) on paper bring the coins back.
+";
+const TWO_KEYS_NOW: &str =
+    "   2 keys are saved here now. The password you type picks the key: each has its own.
+";
+
 /// How the questions end whose answer the Go program reads unseen
 /// (`readSecretLine` in `wallet.go`: a key, the 24 words, a password).
 const UNSEEN: [&str; 2] = ["(not shown while typing): ", "The same password again: "];
@@ -311,6 +330,13 @@ fn expected_for(script: &Value) -> Expected {
             &format!("Replace this machine's mining address ({address}) with the new one? (y/n): "),
         );
         output = format!("{changed}{after}");
+    }
+    if script["name"] == A_SECOND_KEY_IS_SAVED {
+        assert_eq!(output.matches(SAVED_KEY_LAST_LINE).count(), 1);
+        output = output.replace(
+            SAVED_KEY_LAST_LINE,
+            &format!("{SAVED_KEY_LAST_LINE}{TWO_KEYS_NOW}"),
+        );
     }
     let Some(point) = script.get("point_alone").filter(|point| !point.is_null()) else {
         return Expected { typed, output };
@@ -523,13 +549,37 @@ fn compare(script: &Value) -> (Vec<String>, usize) {
             }
         }
         (Some(go), Some(raw)) => {
-            let Some(saved) = cvn_core::recovery::SavedKey::read(&raw) else {
+            // One key in the file, as in Go's; but for the one script that
+            // saves a second, whose file must hold the first key untouched
+            // and then the key Go's file holds.
+            let mut all = cvn_core::recovery::SavedKey::read_all(&raw);
+            let before = text_of(&script["wallet_key_before"])
+                .and_then(|text| cvn_core::recovery::SavedKey::read(text.as_bytes()));
+            let keys_wanted = if name == A_SECOND_KEY_IS_SAVED {
+                if before.is_none() || all.first() != before.as_ref() {
+                    differ(
+                        "wallet_key.json",
+                        "the key saved before is not the first of the file, as it was".to_string(),
+                    );
+                }
+                2
+            } else {
+                1
+            };
+            if all.len() != keys_wanted {
                 differ(
                     "wallet_key.json",
-                    "the file left is not a saved key".to_string(),
+                    format!("the file holds {} keys, not {keys_wanted}", all.len()),
                 );
                 return (differences, compared);
-            };
+            }
+            let mut saved = all.pop().expect("a key");
+            if let Some(first) = all.first() {
+                // A key after the first is written without the words of
+                // `about`, which the file says once, with its first key.
+                assert_eq!(saved.about, "", "{name}");
+                saved.about = first.about.clone();
+            }
             let opens = &go["opens"];
             let password = match opens["password_hex"].as_str() {
                 Some(in_hex) => decode_hex(in_hex).expect("a password in hex"),

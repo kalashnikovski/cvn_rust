@@ -190,6 +190,11 @@ cannot exhaust the program's stack.
 
 None of these changes what a block or a transfer is judged to be.
 
+- **The file of a saved key may hold more than one key** (6 December
+  2026, on Nikola's word). The Go program's holds one. See "More than one
+  saved key" under "What the wallet makes of a key must match" in
+  `PARITY.md`, and follow-up 30 below.
+
 - **The network's settings are passed in.** The Go program keeps the chosen
   network in one shared variable. The Rust rules take it as an argument.
 - **A network always has its figures.** The Go program allows a network with
@@ -5357,9 +5362,40 @@ In the order they are meant to be done.
     single is the key saved on the computer: `wallet_key.json` holds
     one, so a password stands for one address and a second address's key
     must be typed or pasted each time. Whether the file should hold
-    several was put to him, and he asked for both: a file that holds
-    several keys, and a key or words typed as before. That is the next
-    change after this note.
+    several was put to him, and he asked for both: "can we have both
+    options? if they have password to the saved-key file that holds
+    several keys they can open their wallet and if they just type
+    private key or the 24 words they can open the wallet". He had said
+    before that it can be done before the outside review.
+
+    Done on 6 December 2026: `wallet_key.json` may hold up to sixteen
+    keys, each under a password of its own, and a key or its words typed
+    are taken as before (`SavedKey::read_all` and `written_all` and
+    `signing_key_from_saved_keys` in `recovery.rs` of `cvn-core`;
+    `KeyFile` in `keys.rs` and the keys menu in `text.rs` of
+    `cvn-wallet`). What it does, and what follows for a folder both
+    programs use, is in `PARITY.md` under "More than one saved key". One
+    reading of his words is this port's and not his: he spoke of the
+    password of the file, and here each key has its own password, which
+    is what tells the wallet which address is meant without a question
+    more at every send. Nothing in a window's screens changed, so its
+    built screens were not made again.
+
+    Held by eight tests in `by_hand.rs` of `cvn-wallet`, and the replay
+    of the Go menu still holds for 350 of its 351 scripts as it stood;
+    the one that saves a second key is expected with both keys in the
+    file. Ten faults were put into the code one at a time and each was
+    caught: one password opening two addresses; a file read for any
+    number of keys; a seventeenth key saved; a later key with nothing
+    locked kept; only the first saved key tried; removing one keeping
+    it and dropping the others; removing all without asking which; a
+    later key holding keys of its own; a key saved again added beside
+    itself; and, with several keys, the first key's refusal given
+    whatever it is (this last was caught by no test at first, and a
+    test was written for it). Not tried: the Go program reading a file
+    of several keys; the window, by hand, with such a file; and a file
+    of sixteen keys at the real 600,000 rounds, where a wrong password
+    is sixteen locks tried, some seconds on an ordinary machine.
 
 31. Nikola's decisions of 6 December 2026, which settle several of the
     numbers above:
@@ -5426,7 +5462,9 @@ In the order they are meant to be done.
     - **Follow-up 30** (change and renewals to an address not used
       before): the wallet makes no fresh address of its own. He asked
       that it take another address's key, which both wallets already
-      do at every send, combining and renewal; see the note there.
+      do at every send, combining and renewal, and that the saved-key
+      file hold several keys, which was built the same day; see the
+      note there.
 
 ### After the change-over, and not before
 

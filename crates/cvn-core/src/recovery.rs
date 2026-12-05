@@ -30,7 +30,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use crate::address::address_of_public_key;
 use crate::amount::quoted;
 use crate::hash::{decode_hex, hex_lower, lowercase_as_go, sha256};
-use crate::json::{JsonError, Reader, names_field, read_i64, read_object, read_text};
+use crate::json::{JsonError, Kind, Reader, names_field, read_i64, read_object, read_text};
 use crate::recovery_wordlist::RECOVERY_WORDS_ENGLISH;
 use crate::signature::{curve_order, public_key_of};
 
@@ -52,6 +52,13 @@ pub const SAVED_KEY_ABOUT: &str = "A CVN private key, locked with a password. It
 /// for a whole private key where it might be a password. A key is 64
 /// characters, and older programs wrote it without its leading noughts.
 pub const WHOLE_KEY_AT_LEAST: usize = 56;
+
+/// The most keys the file of saved keys is read for or written with. Every
+/// one of them may be tried with a password that was typed, so the number
+/// is kept small.
+pub const SAVED_KEYS_MOST: usize = 16;
+/// The field of the file that holds the keys after the first.
+const MORE_KEYS: &str = "more_keys";
 
 /// Why a key, a set of words or a saved key was not taken.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -240,30 +247,112 @@ impl SavedKey {
     /// `readSavedKey`). Nothing for a file that cannot be read as one, or
     /// that holds no locked key.
     pub fn read(data: &[u8]) -> Option<SavedKey> {
-        let mut record = SavedKey::default();
+        SavedKey::read_all(data).into_iter().next()
+    }
+
+    /// One saved key as an object of the file. `more` is where the keys
+    /// under `more_keys` go; without it that field is passed over, so a
+    /// key after the first cannot hold keys of its own.
+    fn read_one(
+        reader: &mut Reader,
+        record: &mut SavedKey,
+        mut more: Option<&mut Vec<SavedKey>>,
+    ) -> Result<(), JsonError> {
+        read_object(reader, "saved key", |reader, name| {
+            if names_field(name, "about") {
+                read_text(reader, &mut record.about, "about")
+            } else if names_field(name, "address") {
+                read_text(reader, &mut record.address, "address")
+            } else if names_field(name, "method") {
+                read_text(reader, &mut record.method, "method")
+            } else if names_field(name, "rounds") {
+                read_i64(reader, &mut record.rounds, "rounds")
+            } else if names_field(name, "salt") {
+                read_text(reader, &mut record.salt, "salt")
+            } else if names_field(name, "nonce") {
+                read_text(reader, &mut record.nonce, "nonce")
+            } else if names_field(name, "locked_key") {
+                read_text(reader, &mut record.locked_key, "locked_key")
+            } else if let Some(more) = more.as_deref_mut()
+                && names_field(name, MORE_KEYS)
+                && reader.kind() == Kind::List
+            {
+                reader
+                    .items(|reader, _| {
+                        if reader.kind() == Kind::Object {
+                            let mut another = SavedKey::default();
+                            SavedKey::read_one(reader, &mut another, None)?;
+                            more.push(another);
+                        }
+                        Ok(())
+                    })
+                    .map(|_| ())
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    /// Every key of the file, without opening a lock: the first as the Go
+    /// program writes it, then those under `more_keys`, which the Go
+    /// program does not have and passes over. Nothing for a file that
+    /// cannot be read as one, or whose first key holds no locked key. A key
+    /// after the first that holds none is left out, and no more than
+    /// [`SAVED_KEYS_MOST`] are given.
+    pub fn read_all(data: &[u8]) -> Vec<SavedKey> {
+        let mut first = SavedKey::default();
+        let mut more = Vec::new();
         let read = (|| -> Result<(), JsonError> {
             let mut reader = Reader::new(data)?;
-            read_object(&mut reader, "saved key", |reader, name| {
-                if names_field(name, "about") {
-                    read_text(reader, &mut record.about, "about")
-                } else if names_field(name, "address") {
-                    read_text(reader, &mut record.address, "address")
-                } else if names_field(name, "method") {
-                    read_text(reader, &mut record.method, "method")
-                } else if names_field(name, "rounds") {
-                    read_i64(reader, &mut record.rounds, "rounds")
-                } else if names_field(name, "salt") {
-                    read_text(reader, &mut record.salt, "salt")
-                } else if names_field(name, "nonce") {
-                    read_text(reader, &mut record.nonce, "nonce")
-                } else if names_field(name, "locked_key") {
-                    read_text(reader, &mut record.locked_key, "locked_key")
-                } else {
-                    Ok(())
-                }
-            })
+            SavedKey::read_one(&mut reader, &mut first, Some(&mut more))
         })();
-        (read.is_ok() && !record.locked_key.is_empty()).then_some(record)
+        if read.is_err() || first.locked_key.is_empty() {
+            return Vec::new();
+        }
+        let mut all = vec![first];
+        all.extend(more.into_iter().filter(|key| !key.locked_key.is_empty()));
+        all.truncate(SAVED_KEYS_MOST);
+        all
+    }
+
+    /// The file for these keys. For one key it is the file as the Go
+    /// program writes it, byte for byte. For more, the first key is written
+    /// the same way and the others follow under `more_keys`, each with the
+    /// same fields but `about`. Nothing is written for no keys.
+    pub fn written_all(keys: &[SavedKey]) -> String {
+        let Some((first, more)) = keys.split_first() else {
+            return String::new();
+        };
+        if more.is_empty() {
+            return first.written();
+        }
+        let whole = first.written();
+        let mut out = whole.strip_suffix("\n}\n").unwrap_or(&whole).to_string();
+        out.push_str(&format!(",\n  {}: [\n", crate::json::quoted(MORE_KEYS)));
+        let field = |name: &str, value: &str| {
+            format!(
+                "      {}: {}",
+                crate::json::quoted(name),
+                crate::json::quoted(value)
+            )
+        };
+        let written: Vec<String> = more
+            .iter()
+            .map(|key| {
+                format!(
+                    "    {{\n{},\n{},\n      \"rounds\": {},\n{},\n{},\n{}\n    }}",
+                    field("address", &key.address),
+                    field("method", &key.method),
+                    key.rounds,
+                    field("salt", &key.salt),
+                    field("nonce", &key.nonce),
+                    field("locked_key", &key.locked_key),
+                )
+            })
+            .collect();
+        out.push_str(&written.join(",\n"));
+        out.push_str("\n  ]\n}\n");
+        out
     }
 
     /// The file as the Go program writes it: two spaces to a step, and a
@@ -387,6 +476,18 @@ pub fn signing_key_from(
     signing_key_from_bytes(typed.as_bytes(), saved, lock)
 }
 
+/// [`signing_key_from_bytes`], where more than one key may be saved on this
+/// computer. A password is tried on each saved key in the order of the
+/// file, and the first it opens is the key meant. The wallet lets no two
+/// keys be saved under one password, so that a password stands for one key.
+pub fn signing_key_from_saved_keys(
+    typed: &[u8],
+    saved: &[SavedKey],
+    lock: &dyn KeyLock,
+) -> Result<(String, String), RecoveryError> {
+    signing_key_among(typed, saved, lock)
+}
+
 /// What was typed without the blank space at its ends, as Go's
 /// `strings.TrimSpace` leaves it: a byte that is no UTF-8 is no blank
 /// space, and stays.
@@ -415,6 +516,14 @@ pub fn signing_key_from_bytes(
     saved: Option<&SavedKey>,
     lock: &dyn KeyLock,
 ) -> Result<(String, String), RecoveryError> {
+    signing_key_among(typed, saved.map(std::slice::from_ref).unwrap_or(&[]), lock)
+}
+
+fn signing_key_among(
+    typed: &[u8],
+    saved: &[SavedKey],
+    lock: &dyn KeyLock,
+) -> Result<(String, String), RecoveryError> {
     let as_typed = trimmed_as_go(typed);
     let typed = String::from_utf8_lossy(as_typed);
     let typed = typed.as_ref();
@@ -423,16 +532,33 @@ pub fn signing_key_from_bytes(
         return Err(RecoveryError::NothingGiven);
     } else if words == RECOVERY_WORD_COUNT {
         key_from_recovery_words(typed)?
-    } else if let Some(saved) = saved {
+    } else if !saved.is_empty() {
         // With a key saved, anything that is not the words is tried as the
         // password first. A password may itself be made only of the
         // characters 0-9 and a-f, and must not be taken for a key. If it
-        // does not open the saved key, a text long enough to be a whole key
+        // does not open a saved key, a text long enough to be a whole key
         // is taken as one. Anything shorter is refused as a wrong password.
-        match saved.open(as_typed, lock) {
-            Ok(key) => key,
-            Err(_) if looks_like_whole_key(typed) => typed.to_string(),
-            Err(refused) => return Err(refused),
+        let mut opened = None;
+        let mut refusals = Vec::new();
+        for key in saved {
+            match key.open(as_typed, lock) {
+                Ok(key) => {
+                    opened = Some(key);
+                    break;
+                }
+                Err(refused) => refusals.push(refused),
+            }
+        }
+        match opened {
+            Some(key) => key,
+            None if looks_like_whole_key(typed) => typed.to_string(),
+            // One saved key: its own refusal, as the Go program gives it.
+            // Several: a wrong password if that is why any of them stayed
+            // shut, and otherwise what is wrong with the first.
+            None if refusals.len() > 1 && refusals.contains(&RecoveryError::WrongPassword) => {
+                return Err(RecoveryError::WrongPassword);
+            }
+            None => return Err(refusals.swap_remove(0)),
         }
     } else if looks_like_hex(typed) && typed.len() <= 64 {
         typed.to_string()

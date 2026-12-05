@@ -1132,3 +1132,313 @@ fn the_real_way_to_a_node_reads_no_more_than_it_is_asked_for() {
     assert_eq!(cvn_net::wallet_web::get(&url, within, 10), None);
     assert!(cvn_net::wallet_web::post_json(&url, b"{}", within, 10).is_err());
 }
+
+// ---------------------------------------------------------------------------
+// More than one saved key
+// ---------------------------------------------------------------------------
+//
+// Go: `wallet_key.json` holds one key, and saving another puts it in the
+// place of the first. Here the file holds as many as its owner saves, each
+// under a password of its own (`PARITY.md`, "More than one saved key"), so
+// no script of the Go answer file comes here but one, which `menu_answers.rs`
+// names.
+
+/// A second key made for the tests, which holds nothing, and its address.
+const SECOND_KEY: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+
+fn address_of(key: &str) -> String {
+    let public_key = cvn_core::signature::public_key_of(key).unwrap();
+    cvn_core::address::address_of_public_key(&public_key)
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn dice() -> Option<[u8; 32]> {
+    Some([9u8; 32])
+}
+
+/// A key file in a folder with few rounds, so that a test does not wait.
+fn quick_keys(folder: &std::path::Path) -> KeyFile<'static> {
+    KeyFile {
+        rounds: 2,
+        ..KeyFile::in_folder(folder, &PasswordLock)
+    }
+}
+
+#[test]
+fn a_second_key_is_added_and_each_password_opens_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let second = address_of(SECOND_KEY);
+
+    assert_eq!(keys.save(KEY, b"first password", &dice).unwrap(), ADDRESS);
+    let one_key = std::fs::read(&keys.path).unwrap();
+    // One key: the file is the Go program's, and holds no list.
+    assert!(!String::from_utf8_lossy(&one_key).contains("more_keys"));
+
+    assert_eq!(
+        keys.save(SECOND_KEY, b"second password", &dice).unwrap(),
+        second
+    );
+    assert_eq!(keys.addresses(), [ADDRESS.to_string(), second.clone()]);
+    // The first key is still what the Go program reads from the file.
+    assert_eq!(keys.address().as_deref(), Some(ADDRESS));
+    let two_keys = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    assert!(
+        two_keys.starts_with(String::from_utf8_lossy(&one_key).trim_end_matches("\n}\n")),
+        "the first key was written again otherwise:\n{two_keys}"
+    );
+    assert!(serde_json::from_str::<serde_json::Value>(&two_keys).is_ok());
+
+    let (first_opened, _) = keys.signing_key_from(b"first password").unwrap();
+    let (second_opened, _) = keys.signing_key_from(b"second password").unwrap();
+    assert_eq!(first_opened, KEY);
+    assert_eq!(second_opened, SECOND_KEY);
+    // A password of neither is a wrong password, and a key or words typed
+    // are taken as before.
+    assert_eq!(
+        keys.signing_key_from(b"neither password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+    assert_eq!(
+        keys.signing_key_from(SECOND_KEY.as_bytes()).unwrap().0,
+        SECOND_KEY
+    );
+    let words = cvn_core::recovery::recovery_words_from_key(KEY).unwrap();
+    assert_eq!(keys.signing_key_from(words.as_bytes()).unwrap().0, KEY);
+}
+
+#[test]
+fn a_password_that_opens_another_address_is_refused_and_nothing_is_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"one password", &dice).unwrap();
+    let before = std::fs::read(&keys.path).unwrap();
+
+    let refused = keys.save(SECOND_KEY, b"one password", &dice).unwrap_err();
+    assert!(
+        refused.contains(&format!("already opens the key saved here for {ADDRESS}")),
+        "{refused}"
+    );
+    assert_eq!(std::fs::read(&keys.path).unwrap(), before);
+    // The same address under the same password is the key saved again, and
+    // is taken: one key still.
+    keys.save(KEY, b"one password", &dice).unwrap();
+    assert_eq!(keys.addresses(), [ADDRESS.to_string()]);
+}
+
+#[test]
+fn a_key_saved_again_for_its_address_takes_its_own_place_and_no_other() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let second = address_of(SECOND_KEY);
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+
+    keys.save(KEY, b"a newer password", &dice).unwrap();
+    assert_eq!(keys.addresses(), [ADDRESS.to_string(), second]);
+    assert_eq!(keys.signing_key_from(b"a newer password").unwrap().0, KEY);
+    assert_eq!(
+        keys.signing_key_from(b"first password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+    assert_eq!(
+        keys.signing_key_from(b"second password").unwrap().0,
+        SECOND_KEY
+    );
+}
+
+#[test]
+fn one_saved_key_is_removed_and_the_others_stay_and_the_file_goes_with_the_last() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let second = address_of(SECOND_KEY);
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+
+    assert!(!keys.remove_one("CVN_nobody").unwrap());
+    assert_eq!(keys.addresses().len(), 2);
+
+    // The first is removed: the second becomes the file's one key, written
+    // as the Go program writes a file of one.
+    assert!(keys.remove_one(ADDRESS).unwrap());
+    assert_eq!(keys.addresses(), std::slice::from_ref(&second));
+    let left = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    assert!(!left.contains("more_keys"), "{left}");
+    assert_eq!(
+        keys.signing_key_from(b"second password").unwrap().0,
+        SECOND_KEY
+    );
+    assert_eq!(
+        keys.signing_key_from(b"first password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+
+    assert!(keys.remove_one(&second).unwrap());
+    assert!(!keys.path.exists());
+}
+
+#[test]
+fn the_file_holds_sixteen_keys_and_not_one_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    for number in 1..=16u8 {
+        let key = format!("{:064x}", u32::from(number) + 100);
+        keys.save(&key, format!("password {number}").as_bytes(), &dice)
+            .unwrap();
+    }
+    assert_eq!(keys.addresses().len(), 16);
+    let refused = keys
+        .save(SECOND_KEY, b"one more password", &dice)
+        .unwrap_err();
+    assert!(refused.contains("holds no more"), "{refused}");
+    assert_eq!(keys.addresses().len(), 16);
+    // A file written by hand with more is read for sixteen.
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let more = file["more_keys"].as_array_mut().unwrap();
+    let extra = more[0].clone();
+    more.extend(std::iter::repeat_n(extra, 40));
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+    assert_eq!(keys.addresses().len(), 16);
+}
+
+#[test]
+fn a_file_with_a_list_that_is_no_list_of_keys_is_read_for_its_first_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    for more in [
+        "7",
+        "null",
+        "\"text\"",
+        "{}",
+        "[]",
+        "[7, null, \"text\", [], {}]",
+        "[{\"address\": \"CVN_x\", \"more_keys\": [{\"locked_key\": \"00\"}]}]",
+    ] {
+        let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        file["more_keys"] = serde_json::from_str(more).unwrap();
+        std::fs::write(&keys.path, file.to_string()).unwrap();
+        assert_eq!(keys.addresses(), [ADDRESS.to_string()], "more_keys: {more}");
+        assert_eq!(
+            keys.signing_key_from(b"first password").unwrap().0,
+            KEY,
+            "more_keys: {more}"
+        );
+    }
+}
+
+#[test]
+fn the_menu_lists_several_saved_keys_and_removes_the_one_chosen() {
+    let folder = tempfile::tempdir().unwrap();
+    let web = FakeWeb::new(healthy_node);
+    let keys = KeyFile::in_folder(folder.path(), &PasswordLock);
+    let second = address_of(SECOND_KEY);
+
+    // Two keys are saved through the menu, each under its own password.
+    let printed = run_menu(
+        &web,
+        folder.path(),
+        &format!(
+            "6\nc\n{KEY}\nfirst password\nfirst password\n6\nc\n{SECOND_KEY}\nsecond password\nsecond password\n6\nx\n7\n"
+        ),
+    );
+    assert_eq!(keys.addresses(), [ADDRESS.to_string(), second.clone()]);
+    assert_eq!(
+        printed
+            .matches("   2 keys are saved here now. The password you type picks the key: each has its own.\n")
+            .count(),
+        1,
+        "{printed}"
+    );
+    assert!(
+        printed.contains(&format!(
+            " 2 keys are saved on this computer (in wallet_key.json), each under its own password:\n   1. {ADDRESS}\n   2. {second}\n"
+        )),
+        "{printed}"
+    );
+
+    // A password already used for the other address is refused.
+    let printed = run_menu(
+        &web,
+        folder.path(),
+        &format!("6\nc\n{SECOND_KEY}\nfirst password\nfirst password\n7\n"),
+    );
+    assert!(
+        printed.contains(&format!(
+            "❌ that password already opens the key saved here for {ADDRESS}. Choose another: a password stands for one key. Nothing was saved.\n"
+        )),
+        "{printed}"
+    );
+
+    // What is no number of a saved key removes nothing, nor does a no.
+    for typed in [
+        "6\nd\n3\n7\n",
+        "6\nd\n0\n7\n",
+        "6\nd\n\n7\n",
+        "6\nd\n2\nn\n7\n",
+        "6\nd\nall\nn\n7\n",
+    ] {
+        run_menu(&web, folder.path(), typed);
+        assert_eq!(keys.addresses().len(), 2, "typed {typed:?}");
+    }
+
+    // The second is removed by its number, and the first stays.
+    let printed = run_menu(&web, folder.path(), "6\nd\n2\ny\n6\nx\n7\n");
+    assert!(
+        printed.contains(&format!(
+            "Remove the saved key of {second}? Make sure you have its recovery words on paper first. (y/n): ✅ The saved key of {second} was removed from this computer.\n"
+        )),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(&format!(
+            " A key is saved on this computer for {ADDRESS} (in wallet_key.json).\n"
+        )),
+        "{printed}"
+    );
+    assert_eq!(keys.addresses(), [ADDRESS.to_string()]);
+    assert_eq!(keys.signing_key_from(b"first password").unwrap().0, KEY);
+
+    // And all of several go together when that is asked for.
+    run_menu(
+        &web,
+        folder.path(),
+        &format!("6\nc\n{SECOND_KEY}\nsecond password\nsecond password\n6\nd\nALL\ny\n7\n"),
+    );
+    assert!(!keys.path.exists());
+}
+
+#[test]
+fn a_damaged_first_key_does_not_shut_the_others_and_a_wrong_password_is_called_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    file["nonce"] = "not hex".into();
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+
+    // The second key still opens with its password.
+    assert_eq!(
+        keys.signing_key_from(b"second password").unwrap().0,
+        SECOND_KEY
+    );
+    // A password that opens neither is a wrong password: that is why the
+    // second stayed shut, whatever is wrong with the first.
+    assert_eq!(
+        keys.signing_key_from(b"neither password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+    // With the damaged key alone in the file, the damage is what is said,
+    // as the Go program says it.
+    keys.remove_one(&address_of(SECOND_KEY)).unwrap();
+    assert_eq!(
+        keys.signing_key_from(b"neither password"),
+        Err(cvn_core::recovery::RecoveryError::Damaged)
+    );
+}

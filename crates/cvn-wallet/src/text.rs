@@ -764,13 +764,26 @@ impl TextWallet<'_> {
 
     /// The menu for keeping a key: its recovery words, and a copy on this
     /// computer locked with a password.
+    ///
+    /// Go: one key can be saved. Here more can, each under a password of
+    /// its own. With none or one saved, every line is the Go program's.
     fn keys_menu(&self, t: &mut Terminal) {
         t.say("");
-        match self.keys.address() {
-            Some(address) => t.say(&format!(
+        let saved = self.keys.addresses();
+        match saved.as_slice() {
+            [] => t.say(" No key is saved on this computer."),
+            [address] => t.say(&format!(
                 " A key is saved on this computer for {address} (in {SAVED_KEY_FILE})."
             )),
-            None => t.say(" No key is saved on this computer."),
+            several => {
+                t.say(&format!(
+                    " {} keys are saved on this computer (in {SAVED_KEY_FILE}), each under its own password:",
+                    several.len()
+                ));
+                for (place, address) in several.iter().enumerate() {
+                    t.say(&format!("   {}. {address}", place + 1));
+                }
+            }
         }
         t.say(" a. Show the 24 recovery words of a private key");
         t.say(" b. Check recovery words I have written down");
@@ -854,9 +867,16 @@ impl TextWallet<'_> {
                         t.say("   From now on, where a wallet asks for the private key you can type the password.");
                         t.say("   This file is not a backup. If this computer is lost, or the password forgotten,");
                         t.say("   only the 24 recovery words (or the private key) on paper bring the coins back.");
+                        let now = self.keys.addresses().len();
+                        if now > 1 {
+                            t.say(&format!(
+                                "   {now} keys are saved here now. The password you type picks the key: each has its own."
+                            ));
+                        }
                     }
                 }
             }
+            "d" if saved.len() > 1 => self.remove_one_of(t, &saved),
             "d" => {
                 if self.keys.address().is_none() {
                     t.say("There is no saved key to remove.");
@@ -872,6 +892,51 @@ impl TextWallet<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Removes one of several saved keys, or all of them, as its owner
+    /// chooses. The Go program has no such question: it saves one key.
+    fn remove_one_of(&self, t: &mut Terminal, saved: &[String]) {
+        let chosen = t
+            .ask(&format!(
+                "Which saved key? Its number (1-{}), or all: ",
+                saved.len()
+            ))
+            .to_lowercase();
+        if chosen == "all" {
+            if !t.yes(&format!(
+                "Remove all {} saved keys? Make sure you have the recovery words of each on paper first. (y/n): ",
+                saved.len()
+            )) {
+                t.say("The saved keys were left as they are.");
+                return;
+            }
+            match self.keys.remove() {
+                Err(why) => t.say(&format!("❌ {why}")),
+                Ok(()) => t.say("✅ The saved keys were removed from this computer."),
+            }
+            return;
+        }
+        let address = match chosen.parse::<usize>() {
+            Ok(number) if (1..=saved.len()).contains(&number) => &saved[number - 1],
+            _ => {
+                t.say("❌ That is not one of the saved keys. Nothing was removed.");
+                return;
+            }
+        };
+        if !t.yes(&format!(
+            "Remove the saved key of {address}? Make sure you have its recovery words on paper first. (y/n): "
+        )) {
+            t.say("The saved keys were left as they are.");
+            return;
+        }
+        match self.keys.remove_one(address) {
+            Err(why) => t.say(&format!("❌ {why}")),
+            Ok(true) => t.say(&format!(
+                "✅ The saved key of {address} was removed from this computer."
+            )),
+            Ok(false) => t.say("❌ That key is no longer saved here. Nothing was removed."),
         }
     }
 }
