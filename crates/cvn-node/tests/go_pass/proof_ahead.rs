@@ -328,6 +328,17 @@ impl RandomX for Engine {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash(key, input)
     }
+
+    // Handed on as the program's own engine hands it on, so that the
+    // proofs here are worked out side by side by the real engine.
+    fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        let maker = if published {
+            cvn_randomx::Maker::Published
+        } else {
+            cvn_randomx::Maker::AsGo
+        };
+        self.0.hash_each_as(maker, key, inputs)
+    }
 }
 
 /// Working proofs out on several cores gives the same answers as one at a

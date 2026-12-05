@@ -543,12 +543,88 @@ fn schedule_mop(
     -1
 }
 
+/// What an instruction does when it is run: one of the ten things the
+/// fourteen kinds of instruction come to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Deed {
+    Sub,
+    Xor,
+    AddShifted,
+    Mul,
+    RotateRight,
+    AddConstant,
+    XorConstant,
+    MulHigh,
+    MulHighSigned,
+    MulConstant,
+}
+
+/// An instruction made ready to run: what it does, on which registers, and
+/// the one number it needs (a shift, a rotation, a constant with its sign
+/// spread, or a reciprocal). It is 16 bytes, so four fit in a line of the
+/// processor's memory. An instruction that does nothing has no step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Step {
+    deed: Deed,
+    dst: u8,
+    src: u8,
+    value: u64,
+}
+
+impl Step {
+    fn of(instruction: &Instruction) -> Option<Step> {
+        let constant = i64::from(instruction.imm32 as i32) as u64;
+        let (deed, value) = match instruction.opcode {
+            Opcode::IsubR => (Deed::Sub, 0),
+            Opcode::IxorR => (Deed::Xor, 0),
+            // A shift is by nought to three, a rotation by one to 63.
+            Opcode::IaddRs => (Deed::AddShifted, u64::from(instruction.imm32)),
+            Opcode::ImulR => (Deed::Mul, 0),
+            Opcode::IrorC => (Deed::RotateRight, u64::from(instruction.imm32)),
+            Opcode::IaddC7 | Opcode::IaddC8 | Opcode::IaddC9 => (Deed::AddConstant, constant),
+            Opcode::IxorC7 | Opcode::IxorC8 | Opcode::IxorC9 => (Deed::XorConstant, constant),
+            Opcode::ImulhR => (Deed::MulHigh, 0),
+            Opcode::IsmulhR => (Deed::MulHighSigned, 0),
+            Opcode::ImulRcp => (Deed::MulConstant, instruction.imm64),
+            Opcode::Nop | Opcode::Unset => return None,
+        };
+        Some(Step {
+            deed,
+            dst: instruction.dst & 7,
+            src: instruction.src & 7,
+            value,
+        })
+    }
+
+    /// What the step leaves in its register, given what the register and
+    /// the other one hold.
+    #[inline(always)]
+    fn done_on(&self, dst: u64, src: u64) -> u64 {
+        match self.deed {
+            Deed::Sub => dst.wrapping_sub(src),
+            Deed::Xor => dst ^ src,
+            Deed::AddShifted => dst.wrapping_add(src.wrapping_shl(self.value as u32)),
+            Deed::Mul => dst.wrapping_mul(src),
+            Deed::RotateRight => dst.rotate_right(self.value as u32),
+            Deed::AddConstant => dst.wrapping_add(self.value),
+            Deed::XorConstant => dst ^ self.value,
+            Deed::MulHigh => ((u128::from(dst) * u128::from(src)) >> 64) as u64,
+            Deed::MulHighSigned => ((i128::from(dst as i64) * i128::from(src as i64)) >> 64) as u64,
+            Deed::MulConstant => dst.wrapping_mul(self.value),
+        }
+    }
+}
+
 /// One SuperscalarHash program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     /// The register whose value says where in the cache to look next.
     pub address_register: u8,
+    /// The instructions as they were made, for whoever reads a program.
+    /// It is run from the steps made of them when it was made, so changing
+    /// these afterwards changes nothing it does.
     pub instructions: Vec<Instruction>,
+    steps: Vec<Step>,
 }
 
 impl Program {
@@ -724,32 +800,61 @@ impl Program {
                 address_register = register as u8;
             }
         }
+        let steps = instructions.iter().filter_map(Step::of).collect();
         Ok(Program {
             address_register,
             instructions,
+            steps,
         })
     }
 
     /// Runs the program on eight registers.
     pub fn execute(&self, r: &mut [u64; 8]) {
-        for instruction in &self.instructions {
-            let (dst, src) = (usize::from(instruction.dst), usize::from(instruction.src));
-            let constant = i64::from(instruction.imm32 as i32) as u64;
-            r[dst] = match instruction.opcode {
-                Opcode::IsubR => r[dst].wrapping_sub(r[src]),
-                Opcode::IxorR => r[dst] ^ r[src],
-                Opcode::IaddRs => r[dst].wrapping_add(r[src] << instruction.imm32),
-                Opcode::ImulR => r[dst].wrapping_mul(r[src]),
-                Opcode::IrorC => r[dst].rotate_right(instruction.imm32),
-                Opcode::IaddC7 | Opcode::IaddC8 | Opcode::IaddC9 => r[dst].wrapping_add(constant),
-                Opcode::IxorC7 | Opcode::IxorC8 | Opcode::IxorC9 => r[dst] ^ constant,
-                Opcode::ImulhR => ((u128::from(r[dst]) * u128::from(r[src])) >> 64) as u64,
-                Opcode::IsmulhR => {
-                    ((i128::from(r[dst] as i64) * i128::from(r[src] as i64)) >> 64) as u64
+        for step in &self.steps {
+            let (dst, src) = (usize::from(step.dst), usize::from(step.src));
+            r[dst & 7] = step.done_on(r[dst & 7], r[src & 7]);
+        }
+    }
+
+    /// Runs the program on several sets of eight registers, each as
+    /// [`Program::execute`] would run it alone.
+    ///
+    /// Each step is done on every set before the next step is looked at.
+    /// Looking at a step is the slow part of running a program this way,
+    /// and one set's sums do not wait for another's, so a processor does
+    /// several sets' in the time it would do one set's.
+    pub fn execute_each(&self, sets: &mut [[u64; 8]]) {
+        for step in &self.steps {
+            let (dst, src) = (usize::from(step.dst & 7), usize::from(step.src & 7));
+            // The kind of step is looked at once, outside the loop over
+            // the sets, and each kind has a loop of its own.
+            macro_rules! on_each {
+                (|$d:ident, $s:ident| $done:expr) => {
+                    for r in sets.iter_mut() {
+                        let ($d, $s) = (r[dst], r[src]);
+                        r[dst] = $done;
+                    }
+                };
+            }
+            let value = step.value;
+            match step.deed {
+                Deed::Sub => on_each!(|d, s| d.wrapping_sub(s)),
+                Deed::Xor => on_each!(|d, s| d ^ s),
+                Deed::AddShifted => {
+                    on_each!(|d, s| d.wrapping_add(s.wrapping_shl(value as u32)))
                 }
-                Opcode::ImulRcp => r[dst].wrapping_mul(instruction.imm64),
-                Opcode::Nop | Opcode::Unset => r[dst],
-            };
+                Deed::Mul => on_each!(|d, s| d.wrapping_mul(s)),
+                Deed::RotateRight => on_each!(|d, _s| d.rotate_right(value as u32)),
+                Deed::AddConstant => on_each!(|d, _s| d.wrapping_add(value)),
+                Deed::XorConstant => on_each!(|d, _s| d ^ value),
+                Deed::MulHigh => {
+                    on_each!(|d, s| ((u128::from(d) * u128::from(s)) >> 64) as u64)
+                }
+                Deed::MulHighSigned => on_each!(|d, s| {
+                    ((i128::from(d as i64) * i128::from(s as i64)) >> 64) as u64
+                }),
+                Deed::MulConstant => on_each!(|d, _s| d.wrapping_mul(value)),
+            }
         }
     }
 }

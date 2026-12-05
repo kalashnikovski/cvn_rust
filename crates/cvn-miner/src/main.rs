@@ -17,7 +17,7 @@ use cvn_node::start::join_check::JOIN_RETRY_EVERY;
 use cvn_node::start::run::{Program, run};
 use cvn_node::start::voice::Voice;
 use cvn_node::start::wallet::{OverHttp, WalletWorld};
-use cvn_randomx::{Settings, Verifier};
+use cvn_randomx::{Maker, Settings, Verifier};
 
 /// The engine blocks are checked with, and mined with until the fast form
 /// is ported.
@@ -30,6 +30,15 @@ impl RandomX for Engine {
 
     fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash_published(key, input)
+    }
+
+    fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        let maker = if published {
+            Maker::Published
+        } else {
+            Maker::AsGo
+        };
+        self.0.hash_each_as(maker, key, inputs)
     }
 }
 
@@ -160,5 +169,19 @@ mod tests {
         let published = engine.hash_published(key, b"a block").expect("a hash");
         assert_ne!(as_go, published);
         assert_eq!(engine.hash(key, b"a block"), Some(as_go));
+        // Several at once go the same two ways, each to its own.
+        let two: [&[u8]; 2] = [b"a block", b"another block"];
+        let another = engine.hash(key, b"another block").expect("a hash");
+        assert_eq!(
+            engine.hash_each(false, key, &two),
+            Some(vec![as_go, another])
+        );
+        let another = engine
+            .hash_published(key, b"another block")
+            .expect("a hash");
+        assert_eq!(
+            engine.hash_each(true, key, &two),
+            Some(vec![published, another])
+        );
     }
 }

@@ -267,7 +267,16 @@ impl Proofs {
         // makes the memory for the key, once; and where none can be made it
         // is one try that fails, not one for every core.
         let first = self.hash_with_the_engine(group[0].published, key, &group[0].blob)?;
-        let threads = self.threads.min(group.len() - 1);
+        // How many proofs a core takes at a time. A full group gives every
+        // core its four. A shorter one is spread over the cores first: a
+        // core works four out side by side in less time than four alone,
+        // but in more time than one, so four are not given to one core
+        // while another has none.
+        let rest = group.len() - 1;
+        let each = rest
+            .div_ceil(self.threads.max(1))
+            .clamp(1, PROOFS_AT_ONCE_PER_THREAD);
+        let threads = self.threads.min(rest.div_ceil(each));
         let next = AtomicUsize::new(1);
         let done: Mutex<Vec<Option<[u8; 32]>>> = Mutex::new(vec![None; group.len()]);
         done.lock().unwrap_or_else(PoisonError::into_inner)[0] = Some(first);
@@ -275,12 +284,40 @@ impl Proofs {
             for _ in 0..threads {
                 let work = || {
                     loop {
-                        let i = next.fetch_add(1, Ordering::SeqCst);
-                        let Some(wanted) = group.get(i) else {
+                        // A core takes its proofs a few at a time and hands
+                        // them to the engine together: an engine works out
+                        // several side by side in far less time than one
+                        // after another.
+                        let from = next.fetch_add(each, Ordering::SeqCst);
+                        let Some(taken) = group.get(from..) else {
                             return;
                         };
-                        let hash = self.hash_with_the_engine(wanted.published, key, &wanted.blob);
-                        done.lock().unwrap_or_else(PoisonError::into_inner)[i] = hash;
+                        let taken = &taken[..taken.len().min(each)];
+                        if taken.is_empty() {
+                            return;
+                        }
+                        // Those made one way go together, and those made
+                        // the other way after them.
+                        let mut at = 0;
+                        for alike in taken.chunk_by(|a, b| a.published == b.published) {
+                            let blobs: Vec<&[u8]> =
+                                alike.iter().map(|wanted| wanted.blob.as_slice()).collect();
+                            // An answer with a hash too few or too many
+                            // is no answer: which hash is whose cannot be
+                            // known.
+                            let hashes = self
+                                .engine
+                                .hash_each(alike[0].published, key, &blobs)
+                                .filter(|hashes| hashes.len() == alike.len());
+                            let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+                            for (i, place) in done[from + at..from + at + alike.len()]
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                *place = hashes.as_ref().and_then(|hashes| hashes.get(i).copied());
+                            }
+                            at += alike.len();
+                        }
                     }
                 };
                 match &self.workers_named {

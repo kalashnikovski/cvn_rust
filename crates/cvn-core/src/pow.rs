@@ -48,6 +48,27 @@ pub trait RandomX {
     fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.hash(key, input)
     }
+
+    /// The hashes of several inputs under one key, in their order: for
+    /// each, what [`RandomX::hash`] gives, or [`RandomX::hash_published`]
+    /// when `published` is set. Nothing if any of them could not be worked
+    /// out.
+    ///
+    /// An engine may work them out together in less time than one after
+    /// another; the answers are the same. An engine that hands the work to
+    /// another must hand this on too, or the time is not saved.
+    fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        inputs
+            .iter()
+            .map(|input| {
+                if published {
+                    self.hash_published(key, input)
+                } else {
+                    self.hash(key, input)
+                }
+            })
+            .collect()
+    }
 }
 
 /// What a node can say of a block's proof of work.

@@ -25,8 +25,9 @@ file through it.
 
 `crates\cvn-randomx`: RandomX, the proof-of-work hash, in the form a node
 checks blocks with. It is the slow form, with 256 MiB of memory for a key
-and about a third of a second for a hash. The fast form a miner uses is not
-ported.
+and about a quarter of a second for a hash alone, or about a tenth of a
+second each for several worked out side by side (follow-up 2). The fast
+form a miner uses is not ported.
 
 `crates\cvn-net`: how a node reaches the network. So far it holds five
 parts. One asks the home router to let other nodes in, and is the first
@@ -4447,12 +4448,13 @@ What was mended after this pass has itself been read by nobody else. On the fini
   starting a copy of itself, that one test fails for that reason and no
   other.
 
-- **The engine is slow.** About a third of a second for a hash on this
-  machine, with a miner running beside it, against about 40 milliseconds for
-  the Go engine with its machine code. That is enough to follow a chain with
-  a block every 45 seconds. It is not enough to download a long chain in
-  good time: a year of blocks would take days. Making it fast is a piece of
-  work of its own.
+- **The engine is slow.** About a quarter of a second for a hash alone on
+  this machine, and about 120 thousandths each for four worked out side by
+  side (follow-up 2), against about 40 for the Go engine with its machine
+  code. That is enough to follow a chain with a block every 45 seconds. A
+  long chain downloads in hours on a machine with many cores, and slowly
+  on one with few. Making it as fast as the Go engine is a piece of work
+  of its own.
 - **One oddity of the Go engine is shown by no test** (number 26 in
   `PARITY.md`: a program is never stopped at 512 instructions). The Rust
   engine was written to do the same, by reading. Among four million keys no
@@ -4756,8 +4758,105 @@ In the order they are meant to be done.
    starts from. Still to come: the node that joins the pieces.
    Backups and the full check of a chain file (`backup.go`,
    `backup_replay.go`) are done too (see "Backups of the chain").
-2. Make the RandomX engine fast enough to download a long chain. It is right
-   and slow as it stands.
+2. Make the RandomX engine fast enough to download a long chain. Partly
+   done on 6 December 2026; the rest is still open.
+   What was done: the engine works out several hashes side by side
+   (`Cache::hash_each`, eight at most), and the keeper of proofs
+   (`proofs.rs` of `cvn-node`) hands each core its four proofs together
+   and not one after another. Nearly all of a hash's time went on the
+   16,384 items of the dataset it reads, and nearly all of an item's time
+   on finding out, instruction by instruction, what each of its eight
+   small programs does next. Side by side, each instruction is looked at
+   once and done for every hash, so that cost is shared. A program is
+   also made ready when its key's memory is made (`Step` in
+   `superscalar.rs`), not read afresh on every run. No answer changes:
+   each hash is what the engine gives for it alone, and nothing new is
+   asked of the processor (still no `unsafe` code, no machine code
+   written as it goes).
+   Measured on Nikola's machine (32 cores as the system counts them, with
+   no miner running; 32 together do less than 32 times what one does,
+   since the cores come in pairs that share a processor core and all of
+   them share the memory), three rounds, the build of commit `52c5e81`
+   against the new one, turn about (`cargo run --release -p cvn-randomx
+   --example speed`):
+
+   | | Before | After |
+   |---|---|---|
+   | One hash alone | 235 to 266 ms | 257 to 282 ms (no gain) |
+   | One hash, eight side by side | (not possible) | 96 to 101 ms |
+   | One hash, four side by side, as a node hands them over | (not possible) | 112 to 128 ms |
+   | 32 cores together, as a node catching up | 79 to 83 hashes a second | 139 to 149 hashes a second |
+
+   Each core was given inputs of its own, and one hash was worked out
+   before the timing began. So a node catching up works proofs out about
+   1.8 times as fast on this machine as it did, and on one core about 2.2
+   times (four side by side). The full check of a chain file does other
+   work beside the proofs, so it gains somewhat less than that; it has
+   not been timed again. The memory for a key is made as before (430 to
+   620 ms).
+   A group too short to give every core its four is spread over the
+   cores first (five proofs on four cores are one each, not four on one
+   core): four side by side take one core longer than one alone.
+   One thing was tried and taken out: finding what rounding left out of a
+   product with whole numbers and not with `mul_add`. It gave no gain
+   (279 ms a hash either way), so `float.rs` is as it was.
+   What is still open: the Go program's full check takes about 24 ms a
+   block on one core, proof and all (10,590 blocks in 4 minutes 17
+   seconds), and the Rust engine takes about 100 ms for the proof alone
+   at best. A hash alone (a
+   new block at the head of the chain) is as slow as before, which does
+   not matter there. Closing the rest of the gap without machine code
+   means making an item's programs cheaper again (steps of one kind run
+   in a row, so the processor guesses the next one right), and the same
+   for the main program's 2,048 runs; with the Go engine's way (machine
+   code, the processor's AES and rounding switch) it means `unsafe` code,
+   which is Nikola's to decide.
+   How it was checked: 22 new tests (11 of the engine in
+   `tests\side_by_side.rs` of `cvn-randomx`, 5 of the rule's default in
+   `tests\rule_heights.rs` of `cvn-core`, 6 of the keeper of proofs in
+   `tests\proofs_by_hand.rs` of `cvn-node`), each holding the hashes
+   worked out together to the hashes worked out alone. The code was then
+   broken on purpose 27 ways, one at a time. 24 were caught at once. Two
+   were not, and each showed a weak test, since mended: the maker asked
+   for not being the one used (nearly every key gives the same programs
+   either way, so the test now uses the key number 25 in `PARITY.md`
+   names), and three hashes spread over four proofs (the test's last
+   proof was asked for alone and hid it; it now has five proofs). Both
+   are caught now. One cannot be caught: an instruction that does
+   nothing kept as a subtraction, since no program the engine makes
+   holds such an instruction. The whole gate then passed: format and
+   lints clean, 1,362 tests passed, none failed, 4 ignored, and the
+   first block as the Go program prints it, byte for byte.
+   Read by four reviewers (Rust, the code at large, security, and faults
+   that pass without a word), each once. Two set the new code beside the
+   code it replaced, line by line, and found no hash that could differ;
+   the security reviewer found nothing a peer can use, and noted that a
+   core working proofs out now holds four scratchpads (8 MiB) where it
+   held one. What they found and what was done:
+   - An engine that gave more hashes than it was asked for was believed.
+     Mended: an answer of any other length than asked for is no answer.
+   - A short group was given to few cores, four each, and so took longer
+     than before the change. Mended, as said above.
+   - Nothing tested the two places in the program that hand several
+     hashes on (the miner's engine and the node's shared engine), nor
+     the keeper of proofs over the real engine. Mended: a test of each,
+     and the Go test of proofs on several cores now goes side by side.
+   - The measuring program gave every core the same inputs, had no
+     warm-up, and did not time four side by side. Mended, and every
+     figure above was taken again afterwards.
+   - Two comments said more than the code does. Mended.
+   - Left as they are: the first proof of a group is still worked out
+     alone before the cores join in (it makes the key's memory once);
+     the node hands a core four and the engine would take eight (four
+     is the Go program's number, and how many blocks are asked for
+     ahead hangs on it); and a program keeps its instructions beside
+     the steps made of them.
+   After the mends: 25 new tests in all, and 31 faults, of which 29 are
+   caught and two cannot be (the one above, and too few hashes spread
+   over the proofs, which the check of an answer's length now stands in
+   front of). The whole gate passed again: format and lints clean, 1,365
+   tests passed, none failed, 4 ignored, and the first block as the Go
+   program prints it, byte for byte.
 3. Number 25 in `PARITY.md` is settled as far as the reference program
    goes: a reviewer ran it, and it differs from the Go program for such a
    key. What is left is Nikola's to decide, and is about the Go program:

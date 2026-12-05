@@ -897,3 +897,327 @@ fn a_fault_while_proofs_are_worked_out_ahead_is_the_full_checks_answer() {
         "{refused}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Proofs worked out several at a time (`RandomX::hash_each`), a few for each
+// core, with the proofs of the two ways of making a key's programs mixed.
+// ---------------------------------------------------------------------------
+
+/// What the engine below answers: its two ways give different hashes, and
+/// the hash depends on the key and the blob.
+fn hash_by_hand(published: bool, key: &[u8], blob: &[u8]) -> [u8; 32] {
+    let way: &[u8] = if published { b"published|" } else { b"plain|" };
+    sha256(&[way, key, b"|", blob].concat())
+}
+
+/// What a test makes `ByEach` do when it is asked for several hashes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    /// Every hash.
+    All,
+    /// None at all.
+    Nothing,
+    /// One hash fewer than there are inputs.
+    OneFewer,
+    /// One hash more than there are inputs.
+    OneMore,
+}
+
+/// One call of `hash_each`: whether it was for the published way, and the
+/// inputs.
+type Call = (bool, Vec<Vec<u8>>);
+
+/// An engine that works several hashes out as `hash_each` and notes each
+/// call: whether it was for the published way, and the blobs.
+#[derive(Clone)]
+struct ByEach {
+    answers: Answers,
+    /// The answers are those of `answers` only under this key; under any
+    /// other every hash is given. Under every key if nothing is named.
+    only_under: Option<Vec<u8>>,
+    calls: Arc<std::sync::Mutex<Vec<Call>>>,
+    asked: Arc<AtomicUsize>,
+}
+
+impl ByEach {
+    fn new(answers: Answers) -> Self {
+        ByEach {
+            answers,
+            only_under: None,
+            calls: Arc::default(),
+            asked: Arc::default(),
+        }
+    }
+}
+
+impl RandomX for ByEach {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Some(hash_by_hand(false, key, input))
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Some(hash_by_hand(true, key, input))
+    }
+
+    fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        self.calls.lock().unwrap().push((
+            published,
+            inputs.iter().map(|input| input.to_vec()).collect(),
+        ));
+        let mut hashes: Vec<[u8; 32]> = inputs
+            .iter()
+            .map(|input| hash_by_hand(published, key, input))
+            .collect();
+        let answers = match &self.only_under {
+            Some(only) if only != key => Answers::All,
+            _ => self.answers,
+        };
+        match answers {
+            Answers::All => Some(hashes),
+            Answers::Nothing => None,
+            Answers::OneFewer => {
+                hashes.pop();
+                Some(hashes)
+            }
+            Answers::OneMore => {
+                hashes.push([7; 32]);
+                Some(hashes)
+            }
+        }
+    }
+}
+
+/// Proofs under one key, one for each flag, for the way their hashes are to
+/// be made. A blob begins with `P` for the published way and `A` for the
+/// other, so that an engine can tell the two kinds apart, and each is its
+/// own. A target nothing falls short of.
+fn proofs_under(key: &[u8], ways: &[bool]) -> Vec<Wanted> {
+    ways.iter()
+        .enumerate()
+        .map(|(i, published)| Wanted {
+            key: key.to_vec(),
+            blob: vec![if *published { b'P' } else { b'A' }, i as u8, 9, 9],
+            target: "f".repeat(64),
+            published: *published,
+        })
+        .collect()
+}
+
+/// Both ways in one group, in an order that puts both in every run of four a
+/// core takes (the first of the group is worked out apart from them).
+#[test]
+fn proofs_of_both_ways_are_each_given_the_hash_made_their_own_way_and_kept_in_their_own_place() {
+    let engine = ByEach::new(Answers::All);
+    let proofs = Proofs::new(Box::new(engine.clone()), 4);
+    let key = b"a key for both ways";
+    // Thirteen: the first, and three runs of four after it.
+    let ways: Vec<bool> = (0..13).map(|i| i % 3 == 1).collect();
+    let list = proofs_under(key, &ways);
+    assert_eq!(proofs.work_out(&list), 13);
+    assert_eq!(proofs.worked_out_ahead(), 13);
+    let asked = engine.asked.load(Ordering::SeqCst);
+
+    for (i, wanted) in list.iter().enumerate() {
+        let found = if wanted.published {
+            proofs.hash_published(key, &wanted.blob)
+        } else {
+            proofs.hash(key, &wanted.blob)
+        };
+        assert_eq!(
+            found,
+            Some(hash_by_hand(wanted.published, key, &wanted.blob)),
+            "proof {i}"
+        );
+    }
+    assert_eq!(proofs.found_ready(), 13, "every one was found ready");
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst),
+        asked,
+        "and none was worked out again"
+    );
+    // A blob is not found ready the other way: that way's hash is not kept.
+    let (plain, published) = (&list[0], &list[1]);
+    assert!(!plain.published && published.published);
+    assert_eq!(
+        proofs.hash_published(key, &plain.blob),
+        Some(hash_by_hand(true, key, &plain.blob))
+    );
+    assert_eq!(
+        proofs.hash(key, &published.blob),
+        Some(hash_by_hand(false, key, &published.blob))
+    );
+    assert_eq!(proofs.found_ready(), 13);
+    assert_eq!(engine.asked.load(Ordering::SeqCst), asked + 2);
+}
+
+#[test]
+fn the_engine_is_given_several_inputs_at_once_and_never_inputs_of_two_ways_together() {
+    let engine = ByEach::new(Answers::All);
+    // Two cores, eight proofs (a whole group for two cores): more proofs
+    // than cores, and the runs of four are cut from the seven after the
+    // first.
+    let proofs = Proofs::new(Box::new(engine.clone()), 2);
+    let key = b"a key for the calls";
+    let ways = [false, false, false, true, true, false, false, true];
+    let list = proofs_under(key, &ways);
+    assert_eq!(proofs.work_out(&list), 8);
+
+    let calls = engine.calls.lock().unwrap();
+    assert!(
+        calls.iter().any(|(_, blobs)| blobs.len() > 1),
+        "no call had more than one input"
+    );
+    for (published, blobs) in calls.iter() {
+        assert!(!blobs.is_empty(), "a call with nothing to work out");
+        assert!(blobs.len() <= PROOFS_AT_ONCE_PER_THREAD);
+        for blob in blobs {
+            assert_eq!(
+                blob[0] == b'P',
+                *published,
+                "an input of the other way in a call for published={published}"
+            );
+        }
+    }
+    // The first proof was worked out alone, the other seven through
+    // `hash_each`, each once.
+    let mut given: Vec<Vec<u8>> = calls
+        .iter()
+        .flat_map(|(_, blobs)| blobs.iter().cloned())
+        .collect();
+    given.sort();
+    let mut expected: Vec<Vec<u8>> = list[1..].iter().map(|wanted| wanted.blob.clone()).collect();
+    expected.sort();
+    assert_eq!(given, expected);
+    assert_eq!(engine.asked.load(Ordering::SeqCst), 1);
+}
+
+/// `randomXVerifyTogether`, when the engine could work nothing out for the
+/// key: nothing is prepared, as when it has no memory for it.
+#[test]
+fn nothing_is_prepared_for_a_group_when_the_engine_gives_no_hashes_together() {
+    let engine = ByEach::new(Answers::Nothing);
+    let proofs = Proofs::new(Box::new(engine.clone()), 4);
+    let key = b"a key without hashes";
+    let list = proofs_under(key, &[false, true, false, true, false, false]);
+    assert_eq!(proofs.work_out(&list), 0);
+    assert_eq!(proofs.worked_out_ahead(), 0);
+    // Nothing was prepared: each is worked out by the engine when asked.
+    let asked = engine.asked.load(Ordering::SeqCst);
+    for wanted in &list {
+        let found = if wanted.published {
+            proofs.hash_published(key, &wanted.blob)
+        } else {
+            proofs.hash(key, &wanted.blob)
+        };
+        assert_eq!(
+            found,
+            Some(hash_by_hand(wanted.published, key, &wanted.blob))
+        );
+    }
+    assert_eq!(proofs.found_ready(), 0);
+    assert_eq!(engine.asked.load(Ordering::SeqCst), asked + list.len());
+}
+
+/// The proofs of the keys before it stay prepared, and no key after it is
+/// tried.
+#[test]
+fn a_key_whose_group_the_engine_gives_no_hashes_for_ends_the_work_after_the_keys_before_it() {
+    let mut engine = ByEach::new(Answers::Nothing);
+    engine.only_under = Some(b"second".to_vec());
+    let proofs = Proofs::new(Box::new(engine.clone()), 4);
+    let mut list = proofs_under(b"first", &[false, true, false, false]);
+    list.extend(proofs_under(b"second", &[false, true, true, false]));
+    list.extend(proofs_under(b"third", &[false, false]));
+    assert_eq!(proofs.work_out(&list), 4, "only the first key's group");
+    assert_eq!(proofs.worked_out_ahead(), 4);
+    assert_eq!(
+        proofs.hash_published(b"first", &list[1].blob),
+        Some(hash_by_hand(true, b"first", &list[1].blob))
+    );
+    assert_eq!(proofs.found_ready(), 1);
+    assert!(proofs.hash(b"third", &list[8].blob).is_some());
+    assert_eq!(proofs.found_ready(), 1, "the third key was not prepared");
+}
+
+/// An engine that gives back fewer hashes than it was given inputs: the
+/// group is not prepared, and no hash is kept for any proof in it. There
+/// are five proofs: the first is worked out alone, and the other four are
+/// one core's full share, so the engine is asked once for four and gives
+/// three. (With six, the last would be asked for alone and get nothing,
+/// which hides a keeper that spreads three hashes over four proofs.)
+#[test]
+fn nothing_is_prepared_for_a_group_when_the_engine_gives_fewer_hashes_than_inputs() {
+    let engine = ByEach::new(Answers::OneFewer);
+    let proofs = Proofs::new(Box::new(engine.clone()), 4);
+    let key = b"a key with too few hashes";
+    let list = proofs_under(key, &[false, false, false, false, false]);
+    assert_eq!(proofs.work_out(&list), 0);
+    assert_eq!(proofs.worked_out_ahead(), 0);
+    let asked = engine.asked.load(Ordering::SeqCst);
+    for wanted in &list {
+        assert_eq!(
+            proofs.hash(key, &wanted.blob),
+            Some(hash_by_hand(false, key, &wanted.blob))
+        );
+    }
+    assert_eq!(proofs.found_ready(), 0, "none was kept ahead");
+    assert_eq!(
+        engine.asked.load(Ordering::SeqCst),
+        asked + list.len(),
+        "each was worked out by the engine when asked"
+    );
+}
+
+/// An engine that gives back more hashes than it was given inputs is not
+/// believed either: nothing says which hash is whose.
+#[test]
+fn nothing_is_prepared_for_a_group_when_the_engine_gives_more_hashes_than_inputs() {
+    let engine = ByEach::new(Answers::OneMore);
+    let proofs = Proofs::new(Box::new(engine.clone()), 4);
+    let key = b"a key with too many hashes";
+    let list = proofs_under(key, &[false, false, false, false, false]);
+    assert_eq!(proofs.work_out(&list), 0);
+    assert_eq!(proofs.worked_out_ahead(), 0);
+}
+
+/// A group too short to give every core its four is spread over the cores:
+/// five proofs on four cores are the first alone and then one for each
+/// core, not four for one core while three stand idle. Nine are the first
+/// and two for each core.
+#[test]
+fn a_short_group_is_spread_over_the_cores_before_a_core_is_given_several() {
+    for (count, at_a_time, calls_wanted) in [(5, 1, 4), (9, 2, 4), (4, 1, 3), (13, 3, 4)] {
+        let engine = ByEach::new(Answers::All);
+        let proofs = Proofs::new(Box::new(engine.clone()), 4);
+        let key = b"a key for a short group";
+        let list = proofs_under(key, &vec![false; count]);
+        assert_eq!(proofs.work_out(&list), count);
+        let calls = engine.calls.lock().unwrap();
+        assert_eq!(calls.len(), calls_wanted, "{count} proofs");
+        for (_, inputs) in calls.iter() {
+            assert_eq!(inputs.len(), at_a_time, "{count} proofs");
+        }
+    }
+}
+
+/// A run of one is short by its only hash: it must not leave a place of the
+/// group filled either.
+#[test]
+fn a_group_with_runs_of_one_and_too_few_hashes_for_each_is_not_prepared() {
+    let engine = ByEach::new(Answers::OneFewer);
+    let proofs = Proofs::new(Box::new(engine.clone()), 2);
+    let key = b"a key with runs of one";
+    let list = proofs_under(key, &[false, true, false, true, false]);
+    assert_eq!(proofs.work_out(&list), 0);
+    assert_eq!(proofs.worked_out_ahead(), 0);
+    for wanted in &list {
+        let _ = if wanted.published {
+            proofs.hash_published(key, &wanted.blob)
+        } else {
+            proofs.hash(key, &wanted.blob)
+        };
+    }
+    assert_eq!(proofs.found_ready(), 0);
+}

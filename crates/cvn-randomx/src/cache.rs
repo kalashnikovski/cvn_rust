@@ -19,6 +19,10 @@ pub const PASSES: u32 = 3;
 /// How many times an item reads from the memory, and so how many programs
 /// there are.
 pub const CACHE_ACCESSES: usize = 8;
+/// How many hashes are worked out side by side, and so how many items of
+/// the dataset at once. More than a few gain little: each hash has a
+/// scratchpad of 2 MiB, and the processor's own fast memory is soon full.
+pub const SIDE_BY_SIDE: usize = 8;
 /// How many 64-byte lines the memory holds, less one: a mask for a line's
 /// number.
 const LINE_MASK: u64 = (MEMORY_KIB as u64 * 1024 / 64) - 1;
@@ -143,8 +147,59 @@ impl Cache {
         r
     }
 
+    /// Works out several items of the dataset at once, each as
+    /// [`Cache::dataset_item`] works it out alone: `items[i]` becomes the
+    /// item with the number `numbers[i]`. Worked out together they take
+    /// far less time than one after another (see
+    /// [`Program::execute_each`]). The two lists are of one length.
+    pub fn dataset_items(&self, numbers: &[u64], items: &mut [[u64; 8]]) {
+        assert_eq!(numbers.len(), items.len(), "an item for every number");
+        let constants = &*ITEM_CONSTANTS;
+        for (r, number) in items.iter_mut().zip(numbers) {
+            r[0] = number.wrapping_add(1).wrapping_mul(constants[0]);
+            for i in 1..8 {
+                r[i] = r[0] ^ constants[i];
+            }
+        }
+        // Where each item reads its next line of the memory from. The
+        // first line is read at the item's own number. No more are worked
+        // out together than `SIDE_BY_SIDE`, so this is not a list that
+        // grows.
+        let mut addresses = [0u64; SIDE_BY_SIDE];
+        for (some_items, some_numbers) in items
+            .chunks_mut(SIDE_BY_SIDE)
+            .zip(numbers.chunks(SIDE_BY_SIDE))
+        {
+            let addresses = &mut addresses[..some_numbers.len()];
+            addresses.copy_from_slice(some_numbers);
+            for program in &self.programs {
+                program.execute_each(some_items);
+                let register = usize::from(program.address_register & 7);
+                for (r, address) in some_items.iter_mut().zip(addresses.iter_mut()) {
+                    let line = self.line(*address);
+                    for (word, kept) in r.iter_mut().zip(line) {
+                        *word ^= *kept;
+                    }
+                    *address = r[register];
+                }
+            }
+        }
+    }
+
     /// The RandomX hash of some bytes under this cache's key.
     pub fn hash(&self, input: &[u8]) -> [u8; 32] {
         crate::vm::Vm::new(self).hash(input)
+    }
+
+    /// The RandomX hash of each of several inputs under this cache's key,
+    /// in their order: what [`Cache::hash`] gives for each alone. Worked
+    /// out together, a few at a time, they take well under half the time.
+    /// Each one being worked out holds a scratchpad of 2 MiB.
+    pub fn hash_each(&self, inputs: &[&[u8]]) -> Vec<[u8; 32]> {
+        let mut hashes = Vec::with_capacity(inputs.len());
+        for some in inputs.chunks(SIDE_BY_SIDE) {
+            crate::vm::hash_side_by_side(self, some, &mut hashes);
+        }
+        hashes
     }
 }

@@ -365,6 +365,57 @@ impl Registers {
     }
 }
 
+/// What a program keeps from one of its runs to the next.
+struct Running {
+    program: Vec<Instruction>,
+    /// Where in the dataset this run reads, and where the next will.
+    ma: u32,
+    mx: u32,
+    /// Which registers say where to read: one of each pair.
+    read_reg: [usize; 4],
+    dataset_offset: u64,
+    e_mask: [u64; 2],
+    /// Where in the scratchpad this run reads and writes.
+    sp_addr0: u64,
+    sp_addr1: u64,
+}
+
+/// Works out the hashes of several inputs under one key side by side, and
+/// adds them to `hashes` in the inputs' order. Each is what
+/// [`Vm::hash`] gives for it alone.
+///
+/// Every hash runs eight programs 2,048 times each and reads one item of
+/// the dataset on every run, so the machines are kept in step: each is run
+/// as far as its item, the items of all of them are worked out together
+/// (which is where the time is saved, see [`Cache::dataset_items`]), and
+/// each is run on.
+pub(crate) fn hash_side_by_side(cache: &Cache, inputs: &[&[u8]], hashes: &mut Vec<[u8; 32]>) {
+    let mut machines: Vec<Vm> = inputs.iter().map(|_| Vm::new(cache)).collect();
+    for (machine, input) in machines.iter_mut().zip(inputs) {
+        machine.begin(input);
+    }
+    let mut numbers = vec![0u64; machines.len()];
+    let mut items = vec![[0u64; 8]; machines.len()];
+    for _ in 0..PROGRAM_COUNT {
+        let mut running: Vec<Running> = machines.iter_mut().map(Vm::start_program).collect();
+        for _ in 0..PROGRAM_ITERATIONS {
+            for ((machine, running), number) in
+                machines.iter_mut().zip(&mut running).zip(&mut numbers)
+            {
+                *number = machine.run_to_the_item(running);
+            }
+            cache.dataset_items(&numbers, &mut items);
+            for ((machine, running), item) in machines.iter_mut().zip(&mut running).zip(&items) {
+                machine.run_on_from_the_item(running, item);
+            }
+        }
+        for machine in &mut machines {
+            machine.end_program();
+        }
+    }
+    hashes.extend(machines.iter_mut().map(Vm::finish));
+}
+
 /// A machine for working out hashes under one key.
 pub struct Vm<'a> {
     cache: &'a Cache,
@@ -413,7 +464,17 @@ impl<'a> Vm<'a> {
     /// but the eighth, the seed for the next is the BLAKE2b hash of the
     /// registers.
     pub fn run_program(&mut self) {
-        self.run();
+        let mut running = self.start_program();
+        for _ in 0..PROGRAM_ITERATIONS {
+            let number = self.run_to_the_item(&mut running);
+            let item = self.cache.dataset_item(number);
+            self.run_on_from_the_item(&mut running, &item);
+        }
+        self.end_program();
+    }
+
+    /// What follows a program's last run: the seed for the next program.
+    fn end_program(&mut self) {
         self.programs_run += 1;
         if self.programs_run < PROGRAM_COUNT {
             self.seed = blake2b_512(&self.registers.bytes());
@@ -467,7 +528,9 @@ impl<'a> Vm<'a> {
         [f64::from(word(at)), f64::from(word(at + 4))]
     }
 
-    fn run(&mut self) {
+    /// Makes the next program from the seed, and the registers ready for
+    /// its first run.
+    fn start_program(&mut self) -> Running {
         aes::fill_4r(&mut self.seed, &mut self.program_bytes);
         let entropy: [u64; 16] = std::array::from_fn(|i| {
             u64::from_le_bytes(
@@ -480,8 +543,8 @@ impl<'a> Vm<'a> {
         for (i, bits) in entropy[..8].iter().enumerate() {
             self.registers.a[i / 2][i % 2] = small_positive_float(*bits);
         }
-        let mut ma = (entropy[8] & DATASET_ALIGN_MASK) as u32;
-        let mut mx = entropy[10] as u32;
+        let ma = (entropy[8] & DATASET_ALIGN_MASK) as u32;
+        let mx = entropy[10] as u32;
         // Which registers say where to read: one of each pair.
         let read_reg: [usize; 4] =
             std::array::from_fn(|i| 2 * i + ((entropy[12] >> i) & 1) as usize);
@@ -489,57 +552,74 @@ impl<'a> Vm<'a> {
         let dataset_offset = (entropy[13] % (extra_items + 1)) * 64;
         let e_mask = [exponent_mask(entropy[14]), exponent_mask(entropy[15])];
         let program = compile(&self.program_bytes[128..]);
-
-        let mut sp_addr0 = u64::from(mx);
-        let mut sp_addr1 = u64::from(ma);
-        for _ in 0..PROGRAM_ITERATIONS {
-            let mix = self.registers.r[read_reg[0]] ^ self.registers.r[read_reg[1]];
-            sp_addr0 = (sp_addr0 ^ mix) & L3_MASK_64;
-            sp_addr1 = (sp_addr1 ^ (mix >> 32)) & L3_MASK_64;
-
-            for i in 0..8 {
-                self.registers.r[i] ^= self.load64(sp_addr0 as u32 + 8 * i as u32);
-            }
-            for i in 0..4 {
-                self.registers.f[i] = self.load_floats(sp_addr1 as u32 + 8 * i as u32);
-            }
-            for i in 0..4 {
-                let loaded = self.load_floats(sp_addr1 as u32 + 8 * (i as u32 + 4));
-                self.registers.e[i] = [
-                    mask_register(loaded[0], e_mask[0]),
-                    mask_register(loaded[1], e_mask[1]),
-                ];
-            }
-
-            self.execute(&program, &e_mask);
-
-            mx ^= (self.registers.r[read_reg[2]] ^ self.registers.r[read_reg[3]]) as u32;
-            mx &= DATASET_ALIGN_MASK as u32;
-            let item = self
-                .cache
-                .dataset_item((dataset_offset + u64::from(ma)) / 64);
-            for (register, word) in self.registers.r.iter_mut().zip(item) {
-                *register ^= word;
-            }
-            std::mem::swap(&mut mx, &mut ma);
-
-            let at = sp_addr1 as usize;
-            for (i, value) in self.registers.r.iter().enumerate() {
-                self.scratchpad[at + 8 * i..at + 8 * i + 8].copy_from_slice(&value.to_le_bytes());
-            }
-            let at = sp_addr0 as usize;
-            for i in 0..4 {
-                for half in 0..2 {
-                    let mixed =
-                        self.registers.f[i][half].to_bits() ^ self.registers.e[i][half].to_bits();
-                    self.registers.f[i][half] = f64::from_bits(mixed);
-                    let place = at + 16 * i + 8 * half;
-                    self.scratchpad[place..place + 8].copy_from_slice(&mixed.to_le_bytes());
-                }
-            }
-            sp_addr0 = 0;
-            sp_addr1 = 0;
+        Running {
+            program,
+            ma,
+            mx,
+            read_reg,
+            dataset_offset,
+            e_mask,
+            sp_addr0: u64::from(mx),
+            sp_addr1: u64::from(ma),
         }
+    }
+
+    /// One run of the program as far as the item of the dataset it reads:
+    /// the registers are stirred with the scratchpad and the instructions
+    /// carried out. It gives the number of the item.
+    fn run_to_the_item(&mut self, running: &mut Running) -> u64 {
+        let read_reg = running.read_reg;
+        let e_mask = running.e_mask;
+        let mix = self.registers.r[read_reg[0]] ^ self.registers.r[read_reg[1]];
+        running.sp_addr0 = (running.sp_addr0 ^ mix) & L3_MASK_64;
+        running.sp_addr1 = (running.sp_addr1 ^ (mix >> 32)) & L3_MASK_64;
+        let (sp_addr0, sp_addr1) = (running.sp_addr0, running.sp_addr1);
+
+        for i in 0..8 {
+            self.registers.r[i] ^= self.load64(sp_addr0 as u32 + 8 * i as u32);
+        }
+        for i in 0..4 {
+            self.registers.f[i] = self.load_floats(sp_addr1 as u32 + 8 * i as u32);
+        }
+        for i in 0..4 {
+            let loaded = self.load_floats(sp_addr1 as u32 + 8 * (i as u32 + 4));
+            self.registers.e[i] = [
+                mask_register(loaded[0], e_mask[0]),
+                mask_register(loaded[1], e_mask[1]),
+            ];
+        }
+
+        self.execute(&running.program, &e_mask);
+
+        running.mx ^= (self.registers.r[read_reg[2]] ^ self.registers.r[read_reg[3]]) as u32;
+        running.mx &= DATASET_ALIGN_MASK as u32;
+        (running.dataset_offset + u64::from(running.ma)) / 64
+    }
+
+    /// The rest of the run: the item is worked into the registers, and the
+    /// registers written back to the scratchpad.
+    fn run_on_from_the_item(&mut self, running: &mut Running, item: &[u64; 8]) {
+        for (register, word) in self.registers.r.iter_mut().zip(item) {
+            *register ^= *word;
+        }
+        std::mem::swap(&mut running.mx, &mut running.ma);
+
+        let at = running.sp_addr1 as usize;
+        for (i, value) in self.registers.r.iter().enumerate() {
+            self.scratchpad[at + 8 * i..at + 8 * i + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        let at = running.sp_addr0 as usize;
+        for i in 0..4 {
+            for half in 0..2 {
+                let mixed =
+                    self.registers.f[i][half].to_bits() ^ self.registers.e[i][half].to_bits();
+                self.registers.f[i][half] = f64::from_bits(mixed);
+                let place = at + 16 * i + 8 * half;
+                self.scratchpad[place..place + 8].copy_from_slice(&mixed.to_le_bytes());
+            }
+        }
+        running.sp_addr0 = 0;
+        running.sp_addr1 = 0;
     }
 
     fn execute(&mut self, program: &[Instruction], e_mask: &[u64; 2]) {

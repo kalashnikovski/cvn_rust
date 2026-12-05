@@ -501,6 +501,10 @@ impl RandomX for SharedEngine {
     fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.hash_published(key, input)
     }
+
+    fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        self.0.hash_each(published, key, inputs)
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1530,5 +1534,46 @@ pub fn run(program: Arc<Program>) -> i32 {
     match start(&program, plan) {
         Ok(running) => keep_window(&program, &running),
         Err(answer) => answer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An engine that answers several hashes at once with a mark of its
+    /// own, so that a test can tell they were asked of it together.
+    struct Together;
+
+    impl RandomX for Together {
+        fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+            Some([1; 32])
+        }
+
+        fn hash_each(
+            &self,
+            published: bool,
+            _key: &[u8],
+            inputs: &[&[u8]],
+        ) -> Option<Vec<[u8; 32]>> {
+            Some(vec![[if published { 3 } else { 2 }; 32]; inputs.len()])
+        }
+    }
+
+    // The engine the keeper of proofs is handed must hand several proofs on
+    // together. If it did not, every answer would still be right, and the
+    // time side by side saves would be lost without a word.
+    #[test]
+    fn the_shared_engine_hands_several_hashes_on_together() {
+        let shared = SharedEngine(Arc::new(Together));
+        let two: [&[u8]; 2] = [b"one", b"two"];
+        assert_eq!(
+            shared.hash_each(false, b"a key", &two),
+            Some(vec![[2; 32]; 2])
+        );
+        assert_eq!(
+            shared.hash_each(true, b"a key", &two),
+            Some(vec![[3; 32]; 2])
+        );
     }
 }

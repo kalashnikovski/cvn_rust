@@ -207,6 +207,20 @@ impl Verifier {
         let cache = self.cache_for(maker, key)?;
         Some(cache.hash(input))
     }
+
+    /// The hashes of several inputs under one key, in their order, with the
+    /// key's programs made the way of one maker: what [`Verifier::hash_as`]
+    /// gives for each. They are worked out side by side, which takes far
+    /// less time than one after another (see [`Cache::hash_each`]).
+    pub fn hash_each_as(
+        &self,
+        maker: Maker,
+        key: &[u8],
+        inputs: &[&[u8]],
+    ) -> Option<Vec<[u8; 32]>> {
+        let cache = self.cache_for(maker, key)?;
+        Some(cache.hash_each(inputs))
+    }
 }
 
 #[cfg(test)]

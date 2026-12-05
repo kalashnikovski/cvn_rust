@@ -320,3 +320,107 @@ fn a_proof_is_worked_out_the_published_way_only_from_the_height_named() {
         None
     );
 }
+
+// ---------------------------------------------------------------------------
+// Several hashes at once: the default `hash_each`
+// ---------------------------------------------------------------------------
+
+/// An engine whose two ways give hashes that tell the way, the key and the
+/// input, and that cannot hash an input that begins with `!`.
+struct ByHand;
+
+impl RandomX for ByHand {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if input.first() == Some(&b'!') {
+            return None;
+        }
+        Some(by_hand(0x01, key, input))
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if input.first() == Some(&b'!') {
+            return None;
+        }
+        Some(by_hand(0x02, key, input))
+    }
+}
+
+fn by_hand(way: u8, key: &[u8], input: &[u8]) -> [u8; 32] {
+    let mut hash = [way; 32];
+    hash[1] = key.len() as u8;
+    hash[2] = input.len() as u8;
+    hash[3] = input.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    hash
+}
+
+#[test]
+fn hash_each_gives_what_hash_gives_for_each_input_in_their_order() {
+    let inputs: [&[u8]; 4] = [b"first", b"", b"third one", b"first"];
+    let each = ByHand.hash_each(false, b"key", &inputs).expect("hashes");
+    let alone: Vec<[u8; 32]> = inputs
+        .iter()
+        .map(|input| ByHand.hash(b"key", input).unwrap())
+        .collect();
+    assert_eq!(each, alone);
+    assert_eq!(each[0], each[3], "the same input, the same hash");
+    assert_ne!(each[0], each[1]);
+}
+
+#[test]
+fn hash_each_goes_to_hash_published_when_published_and_to_hash_when_not() {
+    let inputs: [&[u8]; 2] = [b"one", b"two"];
+    let plain = ByHand.hash_each(false, b"key", &inputs).unwrap();
+    let published = ByHand.hash_each(true, b"key", &inputs).unwrap();
+    assert_eq!(
+        plain,
+        vec![by_hand(0x01, b"key", b"one"), by_hand(0x01, b"key", b"two")]
+    );
+    assert_eq!(
+        published,
+        vec![by_hand(0x02, b"key", b"one"), by_hand(0x02, b"key", b"two")]
+    );
+}
+
+#[test]
+fn hash_each_gives_nothing_when_any_input_cannot_be_hashed() {
+    for published in [false, true] {
+        for inputs in [
+            vec![b"!bad".as_slice()],
+            vec![b"good".as_slice(), b"!bad".as_slice(), b"good".as_slice()],
+            vec![
+                b"good".as_slice(),
+                b"also good".as_slice(),
+                b"!bad".as_slice(),
+            ],
+        ] {
+            assert_eq!(
+                ByHand.hash_each(published, b"key", &inputs),
+                None,
+                "published={published}, {} inputs",
+                inputs.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn hash_each_of_no_inputs_is_an_empty_list_not_nothing() {
+    for published in [false, true] {
+        assert_eq!(ByHand.hash_each(published, b"key", &[]), Some(Vec::new()));
+    }
+}
+
+/// An engine with only `hash`, as most are: `hash_published` gives the same
+/// and so does `hash_each` for either way.
+#[test]
+fn hash_each_of_an_engine_with_one_hash_gives_it_for_either_way() {
+    let inputs: [&[u8]; 2] = [b"a", b"b"];
+    assert_eq!(
+        OneHash.hash_each(true, b"k", &inputs),
+        Some(vec![[0x00; 32], [0x00; 32]])
+    );
+    assert_eq!(
+        OneHash.hash_each(false, b"k", &inputs),
+        Some(vec![[0x00; 32], [0x00; 32]])
+    );
+}
