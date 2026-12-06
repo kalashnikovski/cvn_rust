@@ -5094,7 +5094,12 @@ In the order they are meant to be done.
     it; the callers were counted from the machine's list of
     connections. The program has no step of its own for stopping, so
     the router's opening was left to run out: it is asked for an hour
-    at a time.
+    at a time. It did not run out. Five and a half hours after the last
+    public node of the day was stopped, the router still listed ports
+    28080 and 28081 as passed to this machine, each with a full hour
+    left: this router does not count the hour down. Neither program
+    asks a router to close what it opened (see "After the change-over",
+    14).
 
     Not tried: a block or a transfer that reaches the node only over a
     connection another node opened (nothing was mined in those
@@ -5187,11 +5192,44 @@ In the order they are meant to be done.
     truth, and the pretender is never asked. It rests on the tests. The
     pretender was on the same machine as the node, not another machine
     of the home network. One router was tried, and the trial does not
-    say which of the three ways it answered by. And one thing was seen
-    that was not looked into: the Go program, given a seed address that
-    leads nowhere, still compared its chain with a real seed of the
-    development network 28 seconds after it started; the Rust program
-    said nothing of the kind in its 40 seconds.
+    say which of the three ways it answered by.
+
+    One thing was seen in that trial and looked into afterwards, on
+    Nikola's word "look into why and fix": the Go program, given a seed
+    address that leads nowhere, still compared its chain with a real
+    seed of the development network 28 seconds after it started. No
+    fault of either program was found. What happened:
+    - The router was already passing port 28080 to this machine. An
+      earlier trial the same day had asked for that (follow-up 19), and
+      the router had not let it run out (see there).
+    - The six seeds and the pool's node knew this machine's outside
+      address from that earlier trial, and they call every node they
+      know of every 15 seconds. So they called the new node within 11
+      seconds, with a hello signed with the development network's
+      message key. A node lists whoever says such a hello, and opens a
+      live feed to everyone it lists. `--seeds` names whom a node asks
+      first. It was never a fence, in either program, and
+      `peers_devnet.json` in both trial folders ended with the same
+      seven addresses.
+    - The node had been started without `CVN_DEVNET_ANCHOR_HEIGHT`, so
+      its first block was the plain one (`4b2bc687...`), and the
+      development network that is running is a rehearsal that starts
+      from a Bitcoin block. A seed reported block 10614, the node
+      compared, found no block in common, "not even the first", said
+      so, and set the seed aside for ten minutes. That is the right
+      answer. It took no block and gave none.
+    - The Rust program was called the same way in an earlier trial (31
+      seconds after it started). In this one it opened the same seven
+      feeds and was stopped at 40 seconds before any seed had called
+      it, so it had nothing to compare. That is a matter of seconds,
+      as far as the logs show, and was not tried again.
+    What follows for trials. A node that must not meet the running
+    network is started private, or with `CVN_DISABLE_UPNP`, and only
+    while the router passes no port of that network to the machine. Two
+    development networks with different first blocks share one message
+    key and one set of ports, so each lists the other's nodes and holds
+    feeds to them; nothing worse was seen, and it is so only on the
+    development network, where the first block can be changed.
 
 24. The node's block explorer, `E:\cvn_explorer`, is a separate Rust
     program that repeats the node's reward, vault and sweep rules. It is to
@@ -5473,6 +5511,7 @@ first four change what nodes say to each other, and wait on Nikola's
 decision of 3 December 2026 (see "What waits until the Go program is
 frozen"). The other nine were found while the public pages were written,
 and handed to this port in a note so that each is mended once, on purpose.
+The last was found in a trial of the port.
 
 1. A second machine behind one router. 
 2. Compressed messages, and a key of a node's own.
@@ -5501,6 +5540,14 @@ and handed to this port in a note so that each is mended once, on purpose.
 12. Nothing signs a transfer unattended, so an exchange has only an
     example script. A small signing program is wanted.
 13. A pool's figures under the names trackers read (`/pool/stats.json`).
+14. **A node does not close the ports it had the router open.** It asks
+    for an hour and renews every twenty minutes, and a router is trusted
+    to let the hour run out once the node is gone. Nikola's router did
+    not (follow-up 19): the ports stayed passed to his machine for hours
+    after the node had stopped, and any node knowing the address could
+    call whatever was started there next. Wanted: on an orderly stop,
+    ask the router to close them. Found on 6 December 2026; the Go
+    program is the same, so it is no part of the port.
 
 Decisions of Nikola's that touch the program's words and guides, to be
 used when the Rust program comes to say them: exchanges are advised to
