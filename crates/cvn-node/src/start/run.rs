@@ -1215,9 +1215,12 @@ fn ask_the_router(program: &Arc<Program>, running: &Arc<Running>) {
 /// looks each time it is asked). The same loop has the names among the
 /// nodes the owner named looked up again every ten minutes.
 fn watch_the_settings_file(program: &Arc<Program>, running: &Arc<Running>) {
-    let (program, running) = (Arc::clone(program), Arc::clone(running));
+    let running = Arc::clone(running);
+    // The first look is taken here and not by the watcher itself, which
+    // may begin a moment later: a change made in that moment would be
+    // taken for how the file stood at the start, and never be read.
+    let mut watch = SettingsWatch::begin(program, Instant::now());
     in_background("settings file", move || {
-        let mut watch = SettingsWatch::begin(&program, Instant::now());
         loop {
             std::thread::sleep(SETTINGS_LOOKED_AT_EVERY);
             watch.round(&running, Instant::now());
