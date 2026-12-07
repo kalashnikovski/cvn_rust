@@ -12,8 +12,8 @@ Coins on a test network have no value.
 |---|---|---|
 | Mining by yourself, with the miner built into the node | Yes (slow) | |
 | A work server, for mining software of another make to connect to | Yes | |
-| The fast miner (the CVN edition of XMRig, started by the program) | | Not ported |
-| Large pages, and processor tuning for the fast miner | | Not ported |
+| The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | The program does not come with it: you download it and unpack it beside the program |
+| Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | The Go guide says how to set them up |
 | The speed test, `--randomx-bench` | Yes | It measures the engine built into the program, which is the slow, low-memory one |
 | Mining at a pool, `--pool-mine` | | Not ported |
 | Running a pool, `--pool`, `--pool-pay` | | Not ported |
@@ -34,7 +34,7 @@ PROGRAM --miner-address CVN_your_address
 
 What to know:
 
-- **It is slow.** A hash takes about a third of a second, and the memory for one RandomX key is 256 MiB ([PORTING.md](PORTING.md), "What exists"). Do not expect it to find a block. It is there so that the program does what the Go program does, and for tests.
+- **It is slow.** A hash takes about a third of a second, and the memory for one RandomX key is 256 MiB ([PORTING.md](PORTING.md), "What exists"). Do not expect it to find a block. It is there so that the program does what the Go program does, and for tests. For speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in this same window (see "Choosing a miner" below).
 - **It uses all your processor threads** unless you add `--threads N`. `N` must be at least 1 and less than the number your machine has, or all are used.
 - **It waits while the node catches up.** A node checks every five seconds whether it is level with the network, and holds back while it is not, or while other nodes say they are ahead. The window shows `WAITING` and the reason.
 - **A machine with little memory should not mine.** Run it as a node that does not mine:
@@ -54,9 +54,17 @@ The option `--miner`, the environment variable `CVN_MINER` and the setting `"min
 | Value | Means |
 |---|---|
 | `builtin` (or `cvn`) | The miner inside this program |
-| `xmrig` (or `xmrig-cvn`, or `fast`) | The CVN edition of XMRig. **Not ported:** the program says "The fast miner is not in the Rust program yet. Mining with the built-in miner." and mines with the built-in miner |
+| `xmrig` (or `xmrig-cvn`, or `fast`) | The CVN edition of XMRig, which the program starts and stops itself and shows in its own window |
 
-Any other value is refused. If a folder `xmrig-cvn` holding `xmrig` (`xmrig.exe` on Windows) sits beside the program and you chose nothing, the program takes that as a request for the fast miner and says the same sentence. Add `--miner builtin` to be rid of it. The options `--xmrig-path` and the setting `xmrig_path` of the Go program are not read.
+Any other value is refused.
+
+**Nobody has to choose.** If a folder `xmrig-cvn` holding `xmrig` (`xmrig.exe` on Windows) sits beside the program and you chose nothing, the fast miner is used. It is also found one folder further down (`xmrig-cvn\xmrig-cvn`, where it lands when the download is unpacked into a folder you made first) and beside the program itself. Add `--miner builtin` to mine with the built-in miner all the same. A fast miner kept somewhere else is pointed to with `--xmrig-path FILE` (or the folder it is in), or with `"xmrig_path"` in `miner_config.json`. The program only looks beside its own file, never in the folder you started it from.
+
+**What happens then.** The program asks the file which edition it is (`--version`) and starts it only if it is the CVN edition: the standard XMRig computes a different RandomX and every result it sent would be refused. It says "Starting the fast miner:" with the file's place, the built-in miner stands by, and the window goes on as before, now with the fast miner's speed. What XMRig prints does not reach the screen; the few lines worth seeing (large pages, the dataset, processor tuning, errors, refusals) appear in the window's list under `[FAST MINER]`. The fast miner is stopped when the program ends, however it ends.
+
+**If it cannot run.** A fast miner that is not found, cannot be started or is not the CVN edition is said so in one line that ends "Mining with the built-in miner." One that stops is started again after five seconds. After three failed starts in a row, or five stops in ten minutes, the program says "The built-in miner is taking over." and mines by itself, so the machine never sits idle because of this choice.
+
+`--threads N` limits either miner to N processor threads.
 
 ---
 
@@ -119,7 +127,7 @@ Use the Go program for each of these.
 
 - **Mining at a pool** (`--pool-mine HOST`, or `"mine_at_pool"` in `miner_config.json`). The program reads the pool's address and checks its form, and then stops with "Mining at a pool ... is not in the Rust program yet." See section 5 of the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md).
 - **Running a pool** (`--pool CVN_ADDRESS`), **paying out from a pool** (`--pool-pay`) and a pool's record (`--check-pool-backup`, `--restore-pool-backup`). See the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). A node of this program answers `/pool` and `/pool.json` by saying it is not a pool.
-- **The fast miner**, and with it the large-pages setting, the processor tuning and the rig packages for HiveOS and mmpOS. The Go guide covers them.
+- **The rig packages for HiveOS and mmpOS**, and this guide has no chapter of its own on the large-pages setting and the processor tuning: they are settings of the system and of XMRig, and the Go guide covers them (sections 2 and 3 there).
 
 ---
 

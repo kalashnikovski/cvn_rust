@@ -3,7 +3,8 @@
 //!
 //! The piece is `miner.rs` and `built_in_miner.rs` of this crate, which are
 //! the Go files `builtin_miner.go`, `mining_readiness.go` and (for
-//! `miningThreads`) `fast_miner.go`. The Go files with the tests, all in
+//! `miningThreads`) `fast_miner.go`, and `start\fast_miner.rs`, which is the
+//! rest of `fast_miner.go`. The Go files with the tests, all in
 //! `E:\cvn_node\node`, and what became of each test that calls a function of
 //! those:
 //!
@@ -15,13 +16,22 @@
 //! | `miner_status_test.go` `TestTheShortStatusFitsTheHeading` | `miner_status::the_short_status_fits_the_heading` | the held case gives no reason, as the Go case leaves whatever reason an earlier test left; the short answer is the same |
 //! | `miner_status_test.go` `TestAverageOfLast` | `miner_status::average_of_last_gives_the_average_of_the_newest_readings` | all |
 //! | `miner_status_test.go` `TestProgressBar` | `miner_status::progress_bar_draws_done_out_of_total` | all (`progress_bar` is `said.rs`, used by `status`) |
-//! | `miner_status_test.go` `TestTheFastMinersRetriesAreNotShown` | left out | the separate fast miner's output (`fastMinerWaiting`) is not in the Rust program |
+//! | `miner_status_test.go` `TestTheFastMinersRetriesAreNotShown` | `miner_status::the_fast_miners_retries_are_not_shown` | all; the times are moments counted from one the test takes, where Go counts from a date |
 //! | `audit_fairlaunch_test.go` `TestNobodyCanHoldMinersBackForLong` | `audit_fairlaunch::nobody_can_hold_miners_back_for_long` | all; `onNetwork` has nothing to choose (no network is read) |
 //! | `audit_fairlaunch_test.go` `TestAnAnchorDatedAheadIdlesNobody` | `audit_fairlaunch::an_anchor_dated_ahead_idles_nobody` | all; `resolveGenesisAnchor` is `resolve_genesis_anchor`, with a folder of its own for `t.Chdir(t.TempDir())` |
 //! | `audit_launch_test.go` `TestMinerDoesNotIdleForFutureDatedBlocks` | `audit_launch::miner_does_not_idle_for_future_dated_blocks` | all |
 //! | `audit_round3_test.go` `TestANodeAtTheStartCountsAsAnAnswer` | `audit_round3::a_node_at_the_start_counts_as_an_answer` | in part: the last check, that `miningReadinessGateways` lists seeds alone, needs the node's knowledge of seeds and of nodes reached before (`reachableSeedSyncURLs`, `cachedPeerHTTPGateways`), which `miner.rs` does not hold. The gateways are handed to `probe_peer_heights` and what asking each gives stands in for `probeChain` |
 //! | `audit_round5_test.go` `TestMinersClaimALateBlockHalvingAsEarlyAsAllowed` | `audit_round5::miners_claim_a_late_block_halving_as_early_as_allowed` | all; `storePlainBlocks` writes into the database in Go and into a `ChainHistory` of its own here |
-//! | `fast_miner_test.go` `TestFastMinerCommandLine` | `fast_miner::fast_miner_command_line` | in part: only the checks of `miningThreads`. `fastMinerArguments` and `fastMinerHashrate` (the separate fast miner) are not in the Rust program |
+//! | `fast_miner_test.go` `TestFastMinerCommandLine` | `fast_miner::fast_miner_command_line` | all, and the whole command line spelt out |
+//! | `fast_miner_test.go` `TestFastMinerOutputIsUnderstood` | `fast_miner::fast_miner_output_is_understood` | all |
+//! | `fast_miner_test.go` `TestOnlyTheCVNEditionIsAccepted` | `fast_miner::only_the_cvn_edition_is_accepted` | all; a folder of the test's own is handed over where Go changes folder |
+//! | `fast_miner_test.go` `TestFastMinerStandIn` | `fast_miner::fast_miner_stand_in` | the part of the fast miner, played by the test program started a second time, as in Go |
+//! | `fast_miner_test.go` `TestFastMinerIsRunAndItsSpeedIsShown` | `fast_miner::fast_miner_is_run_and_its_speed_is_shown` | all; the node's engine stands in for RandomX (the stand-in logs in and mines nothing) |
+//! | `fast_miner_test.go` `TestFastMinerThatNeverConnectsIsStopped` | `fast_miner::fast_miner_that_never_connects_is_stopped` | all |
+//! | `fast_miner_test.go` `TestBuiltInMinerTakesOverWhenTheFastMinerKeepsFailing` | `fast_miner::built_in_miner_takes_over_when_the_fast_miner_keeps_failing` | all, and what the owner is told |
+//! | `round7_fixes_test.go` `TestRound7AFastMinerThatKeepsStoppingIsGivenUpOn` | `fast_miner::a_fast_miner_that_keeps_stopping_is_given_up_on` | all |
+//! | `round7_fixes_test.go` `TestRound7TheTimeToConnectWaitsWhileTheNodeWaitsForTheClock` | `fast_miner::the_time_to_connect_waits_while_the_node_lets_no_miner_in` | in part: what the node says of itself is a stand-in that lets no miner in for five seconds, where Go dates a block ahead of the clock |
+//! | `fast_miner_test.go` `TestChosenMiner`, `TestMiningAddressMustBeARealWallet`, `TestMiningCanBeSwitchedOff`, `TestTheFastMinerIsUsedWhenItsFolderIsThere`, `TestTheFastMinerIsFoundOneFolderFurtherDown`, `TestASettingsFileThatCannotBeReadIsSaidSo` | not here: `tests\start.rs` and `tests\start_by_hand.rs` | they test what the owner chose (`start\chosen.rs`) |
 //! | `fees_test.go` `TestTheMinersOwnBlockClaimsEveryFee` | `fees::the_miners_own_block_claims_every_fee` | all |
 //! | `fees_test.go` `TestTheMinersOwnBlockWithFeesAndAVaultPayoutIsTaken` | `fees::the_miners_own_block_with_fees_and_a_vault_payout_is_taken` | all |
 //! | `fees_test.go` `TestADividedRewardPaysOutTheFeesToo` | `fees::a_divided_reward_pays_out_the_fees_too` | all |

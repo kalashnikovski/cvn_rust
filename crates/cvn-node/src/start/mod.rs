@@ -13,11 +13,14 @@
 //! - `join_check`: asking the other machines for their first block before
 //!   a block is mined (`join_check.go`);
 //! - `window`: the miner's window (`dashboard.go`);
+//! - `fast_miner`: the CVN edition of XMRig, started and read by this
+//!   program (`fast_miner.go`);
 //! - `voice`: where what the program says goes;
 //! - `run`: the order, and the loops.
 
 pub mod backups;
 pub mod chosen;
+pub mod fast_miner;
 pub mod join_check;
 /// Go's JSON library reading into a map. It is in `cvn-core`, where the
 /// wallet reads a node's answers with it too.

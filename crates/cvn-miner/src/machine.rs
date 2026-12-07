@@ -167,6 +167,88 @@ pub fn cores() -> usize {
     fewer_of(cores_allowed(), cores_as_rust_counts())
 }
 
+// ---------------------------------------------------------------------------
+// The fast miner must never outlive this program
+// ---------------------------------------------------------------------------
+
+/// Before another program is started: on Linux the system is asked to stop
+/// it whenever this program ends, for any reason (Go: `prepareChildProcess`,
+/// `Pdeathsig`). Nothing elsewhere.
+#[cfg(target_os = "linux")]
+pub fn end_with_this_program(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: what runs between the fork and the start of the other program
+    // is one call of the system's, which takes two numbers and touches no
+    // memory of this program's.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn end_with_this_program(_command: &mut std::process::Command) {}
+
+/// Once another program runs: on Windows it is put in a "job" that the
+/// system closes, ending that program with it, when this program exits for
+/// any reason, including being closed or killed (Go: `bindChildProcess`).
+/// Nothing elsewhere. If the job cannot be made the other program runs on
+/// without it, as in the Go program.
+#[cfg(windows)]
+pub fn bind_to_this_program(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    // The job, as a number so that it can be kept; nought if none could be
+    // made. It is never closed: the system closes it when this program ends,
+    // which is what ends the other program.
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| {
+        // SAFETY: the job is made with no name and no settings of its own;
+        // the limits handed over are this function's own, zeroed (every
+        // field of them is a number) and of the size given.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            );
+            if set == 0 {
+                CloseHandle(job);
+                return 0;
+            }
+            job as usize
+        }
+    });
+    if job == 0 {
+        return;
+    }
+    // SAFETY: the job is the one made above, and the other program's handle
+    // is held by `child` for as long as this call lasts.
+    unsafe {
+        AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn bind_to_this_program(_child: &std::process::Child) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

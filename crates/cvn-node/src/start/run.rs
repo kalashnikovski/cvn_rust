@@ -7,8 +7,8 @@
 //! to its networking, opens its ports and starts its work. `keep_window`
 //! redraws the miner's window, and does not come back.
 //!
-//! What the Go program does that is not ported yet (the wallets, the pool,
-//! mining at a pool, the fast miner, the speed test) is refused
+//! What the Go program does that is not ported yet (the pool, mining at a
+//! pool) is refused
 //! in one sentence at the place where the Go program would turn to it.
 
 use std::io::Write;
@@ -38,6 +38,7 @@ use super::chosen::{
     requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
     settings_problem, unreadable_seeds_lines,
 };
+use super::fast_miner::{self, ReportedSpeed, fast_miner_arguments, locate_fast_miner};
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
 use super::speed_test;
@@ -140,6 +141,8 @@ pub struct Program {
     pub look_up: cvn_net::private::LookUp,
     /// What the text wallet needs of the machine.
     pub wallet_world: WalletWorld,
+    /// What starting the fast miner needs of the machine.
+    pub fast_miner: fast_miner::OfTheMachine,
 }
 
 /// What a node is started with.
@@ -491,6 +494,8 @@ pub struct Running {
     /// The mining speed at the latest reading, as the bits of a number of
     /// millions of hashes a second (Go: `currentLiveHashrateTrack`).
     pub speed_now: Arc<AtomicU64>,
+    /// The speed the fast miner last reported.
+    pub fast_speed: Arc<ReportedSpeed>,
 }
 
 /// One engine for checking and for mining.
@@ -925,6 +930,7 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         ),
         work_server: OnceLock::new(),
         speed_now: Arc::new(AtomicU64::new(0)),
+        fast_speed: Arc::new(ReportedSpeed::default()),
     });
     let node = &running.node;
 
@@ -1352,9 +1358,10 @@ pub fn warm_next_key(program: &Program, running: &Running) -> bool {
     }
 }
 
-/// Starts the work server and the built-in miner (Go: `StartChosenMiner`,
-/// `StartMiningWorkServer` and `startBuiltInMiner`). The fast miner is not
-/// ported: an owner who chose it is told, and the built-in miner mines.
+/// Starts the work server, the fast miner if it was chosen and can run
+/// here, and the built-in miner, which stands by for as long as the fast
+/// miner is expected to do the mining (Go: `StartMiningWorkServer`,
+/// `StartChosenMiner` and `startBuiltInMiner`).
 fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
     let voice = Arc::clone(&program.voice);
     let node = &running.node;
@@ -1378,18 +1385,61 @@ fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
     if let Some(address) = listening {
         let _ = running.work_server.set(address);
     }
+    let threads = mining_threads(&program.args, program.cores);
     if plan.miner == Miner::Xmrig {
-        if listening.is_none() {
-            voice.announce(&format!(
+        match listening {
+            None => voice.announce(&format!(
                 "{PICK}{AS_PICTURE} [MINER] The fast miner works on RandomX networks only. This network is mined with the built-in miner."
-            ));
-        } else {
-            voice.announce(&format!(
-                "{WARNING}{AS_PICTURE} [MINER] The fast miner is not in the Rust program yet. Mining with the built-in miner."
-            ));
+            )),
+            Some(listening) => match locate_fast_miner(
+                &program.args,
+                &plan.settings,
+                program.program_folder.as_deref(),
+                &program.folder,
+                &program.fast_miner.version_of,
+            ) {
+                Err(why) => voice.announce(&format!(
+                    "{WARNING}{AS_PICTURE} [MINER] {why}. Mining with the built-in miner."
+                )),
+                Ok(path) => {
+                    // The work server may be open to other machines; the
+                    // miner started here always reaches it on this machine.
+                    let arguments = fast_miner_arguments(
+                        &format!("127.0.0.1:{}", listening.port()),
+                        plan.miner_address.trim(),
+                        threads,
+                        program.cores,
+                    );
+                    let around = Arc::new(fast_miner::Around {
+                        switches: Arc::clone(&running.switches),
+                        speed: Arc::clone(&running.fast_speed),
+                        announce: {
+                            let voice = Arc::clone(&voice);
+                            Box::new(move |line| voice.announce(line))
+                        },
+                        lets_miners_in: {
+                            let (server, switches) =
+                                (Arc::clone(&server), Arc::clone(&running.switches));
+                            Box::new(move || {
+                                !server.keeper.is_changing()
+                                    && !switches.hold.load(Ordering::SeqCst)
+                                    && !server.work_waits_for_clock()
+                            })
+                        },
+                        machine: program.fast_miner.clone(),
+                    });
+                    running.switches.fast_miner.store(true, Ordering::SeqCst);
+                    voice.announce(&format!(
+                        "{PICK}{AS_PICTURE} [MINER] Starting the fast miner: {}",
+                        path.display()
+                    ));
+                    in_background("fast miner", move || {
+                        fast_miner::supervise_fast_miner(&path, &arguments, &around);
+                    });
+                }
+            },
         }
     }
-    let threads = mining_threads(&program.args, program.cores);
     for worker in 0..threads {
         let (program, running) = (Arc::clone(program), Arc::clone(running));
         in_background("miner", move || {
@@ -1436,7 +1486,11 @@ pub fn window_round(program: &Program, running: &Running, readings: &mut Reading
     let height = keeper.tip_while_still().height;
     let balance_units = keeper.balances.of(&plan.miner_address).unwrap_or(0);
     let hashes = running.switches.hashes.swap(0, Ordering::SeqCst);
-    let speeds: Speeds = readings.record(hashes, None);
+    // While the fast miner does the work, the speed it reports is shown.
+    let reported = running
+        .fast_speed
+        .hashrate(&running.switches, Instant::now());
+    let speeds: Speeds = readings.record(hashes, reported);
     running
         .speed_now
         .store(speeds.now.to_bits(), Ordering::SeqCst);

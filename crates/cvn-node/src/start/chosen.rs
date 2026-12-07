@@ -6,7 +6,7 @@
 //! that a test can stand in for both.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cvn_core::address::{complete_older_address, looks_like_address};
 use cvn_core::amount::quoted;
@@ -152,15 +152,15 @@ pub struct SettingsFile {
     pub kept_as_written: BTreeMap<String, String>,
 }
 
-/// The names the program reads in the settings file. (The Go program also
-/// reads `xmrig_path`, for the fast miner, which is not ported.)
-pub const SETTINGS_NAMES: [&str; 6] = [
+/// The names the program reads in the settings file.
+pub const SETTINGS_NAMES: [&str; 7] = [
     "miner_address",
     ADDRESS_SAVED_BY_KEY,
     "miner",
     "mining",
     POOL_MINE_SETTING,
     "static_mesh_seeds",
+    "xmrig_path",
 ];
 
 impl SettingsFile {
@@ -410,14 +410,22 @@ pub fn fast_miner_unpacked(program_folder: Option<&Path>) -> bool {
     let Some(folder) = program_folder else {
         return false;
     };
+    fast_miner_places(folder)
+        .iter()
+        .any(|candidate| candidate.metadata().is_ok_and(|found| !found.is_dir()))
+}
+
+/// Where the fast miner is looked for inside the program's folder (Go:
+/// `fastMinerPlaces`). The download unpacks into a folder of its own named
+/// `xmrig-cvn`, so someone who made that folder first and unpacked into it
+/// has the miner one level further down; it is found there too.
+pub fn fast_miner_places(folder: &Path) -> [PathBuf; 3] {
     let name = fast_miner_file_name();
     [
         folder.join("xmrig-cvn").join(name),
         folder.join("xmrig-cvn").join("xmrig-cvn").join(name),
         folder.join(name),
     ]
-    .iter()
-    .any(|candidate| candidate.metadata().is_ok_and(|found| !found.is_dir()))
 }
 
 /// Which miner to use: what was asked for on the command line first, then

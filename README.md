@@ -66,7 +66,7 @@ which this program cannot do yet.
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
 
-Still to come: the pool, mining at a pool and the fast miner.
+Still to come: the pool and mining at a pool.
 
 ## Running the tests
 

@@ -150,6 +150,7 @@ fn stage_changed(args: &[&str], on_screen: bool, change: impl FnOnce(&mut Progra
         // No test looks a name up on the network: no name stands for a number.
         look_up: Arc::new(|_| Vec::new()),
         wallet_world: cvn_node::start::wallet::WalletWorld::nobody_there(),
+        fast_miner: cvn_node::start::fast_miner::OfTheMachine::plain(),
     };
     change(&mut program);
     Stage {
@@ -1438,9 +1439,9 @@ impl cvn_core::pow::RandomX for NeverHasTheWork {
 }
 
 // Go: `StartChosenMiner` with the fast miner chosen, on a network mined with
-// RandomX: the work server says where external miners can connect, and the
-// owner is told the fast miner is not there yet (in the Rust program), and
-// that the built-in miner mines.
+// RandomX, and no fast miner on the machine: the work server says where
+// external miners can connect, and the owner is told where to get the fast
+// miner and where to put it, and that the built-in miner mines.
 #[test]
 fn a_miner_that_chose_the_fast_miner_on_a_randomx_network_is_told_where_work_is_offered() {
     use cvn_core::network::{PowAlgorithm, PowEra};
@@ -1494,9 +1495,12 @@ fn a_miner_that_chose_the_fast_miner_on_a_randomx_network_is_told_where_work_is_
         character(0x26cf)
     );
     let fast = format!(
-        "{}{picture} [MINER] The fast miner is not in the Rust program yet. Mining with the built-in miner.",
-        character(0x26a0)
+        "{}{picture} [MINER] the CVN edition of XMRig was not found. Download it from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it so that {} is in a folder named xmrig-cvn inside the folder this program is in ({}), or point to it with --xmrig-path. Mining with the built-in miner.",
+        character(0x26a0),
+        fast_miner_file_name(),
+        stage.folder.path().join("where the program is").display()
     );
+    assert!(!running.switches.fast_miner.load(Ordering::SeqCst));
     let log = stage.log.text();
     let stamp = log_stamp_at(NOW);
     let work_at = log
@@ -1512,6 +1516,111 @@ fn a_miner_that_chose_the_fast_miner_on_a_randomx_network_is_told_where_work_is_
     assert!(list_holds(&stage, &work), "the list: {:?}", listed(&stage));
     assert!(list_holds(&stage, &fast), "the list: {:?}", listed(&stage));
     assert!(!list_holds(&stage, "works on RandomX networks only"));
+}
+
+// Go: `StartChosenMiner` with a fast miner unpacked beside the program,
+// and nothing said about which miner to use: it is asked which edition it
+// is, started, and the built-in miner stands by. The file here says it is
+// the CVN edition (what it would print is stood in for) and is no program,
+// so it cannot be started; after three tries the built-in miner takes
+// over, as it does when a real one keeps failing.
+#[test]
+fn a_fast_miner_beside_the_program_is_started_and_given_up_on_when_it_cannot_run() {
+    use cvn_core::network::{PowAlgorithm, PowEra};
+    use cvn_node::start::fast_miner::Times;
+
+    let address = test_address("a fast miner beside the program");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&asked);
+    let stage = stage_changed(
+        &["--network", "devnet", "--miner-address", &address],
+        false,
+        move |program| {
+            let beside = program
+                .program_folder
+                .clone()
+                .expect("the folder the program is in")
+                .join("xmrig-cvn");
+            std::fs::create_dir_all(&beside).expect("a folder for the miner");
+            std::fs::write(beside.join(fast_miner_file_name()), b"not a program")
+                .expect("a file for the miner");
+            program.fast_miner.version_of = Arc::new(move |path: &Path| {
+                noted.lock().unwrap().push(path.to_path_buf());
+                Ok("XMRig-CVN 6.26.0
+ built on Nov 14 2026 with MSVC 2022
+"
+                .to_string())
+            });
+            program.fast_miner.times = Times {
+                restart_pause: Duration::from_millis(50),
+                ..Times::default()
+            };
+        },
+    );
+    let miner = stage
+        .folder
+        .path()
+        .join("where the program is")
+        .join("xmrig-cvn")
+        .join(fast_miner_file_name());
+    let port = TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .expect("a port on this machine");
+    let mut plan = plan_for(&stage, "127.77.9.64", &[]);
+    // Nobody chose: the folder beside the program is the choice.
+    assert_eq!(plan.miner, Miner::Xmrig);
+    plan.chosen.network = test_network("devnet", |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 1,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 32,
+            start_difficulty: 0,
+        }];
+        network.initial_difficulty = 32;
+    });
+    plan.chosen.places.stratum_port = i64::from(port);
+    let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+        panic!(
+            "the node was not started (the program's answer is {answer}):
+{}
+{}",
+            stage.screen.text(),
+            stage.log.text()
+        )
+    });
+    assert_eq!(*asked.lock().unwrap(), vec![miner.clone()]);
+    assert!(
+        list_holds(
+            &stage,
+            &format!("[MINER] Starting the fast miner: {}", miner.display())
+        ),
+        "the list: {:?}",
+        listed(&stage)
+    );
+    assert!(
+        until(
+            || list_holds(&stage, "The built-in miner is taking over."),
+            Duration::from_secs(20)
+        ),
+        "the list: {:?}",
+        listed(&stage)
+    );
+    assert!(!running.switches.fast_miner.load(Ordering::SeqCst));
+    assert!(list_holds(
+        &stage,
+        "[MINER] The fast miner failed 3 times in a row ("
+    ));
+    assert_eq!(
+        listed(&stage)
+            .iter()
+            .filter(|line| line.contains("The fast miner is not running ("))
+            .count(),
+        2,
+        "the list: {:?}",
+        listed(&stage)
+    );
+    running.switches.stop.store(true, Ordering::SeqCst);
 }
 
 #[test]

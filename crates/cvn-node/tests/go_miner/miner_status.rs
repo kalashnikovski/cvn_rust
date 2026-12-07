@@ -1,5 +1,6 @@
 //! Go: miner_status_test.go (TestTheMinerWindowSaysWhatTheNodeIsDoing,
-//! TestTheShortStatusFitsTheHeading, TestAverageOfLast, TestProgressBar).
+//! TestTheShortStatusFitsTheHeading, TestAverageOfLast, TestProgressBar,
+//! TestTheFastMinersRetriesAreNotShown).
 //!
 //! The Go program keeps what the status reads in three variables
 //! (`IsSyncingActive`, `MiningHoldActive`, `networkHeightHeard`) and the
@@ -124,4 +125,45 @@ fn progress_bar_draws_done_out_of_total() {
         let got = progress_bar(done, total, 10);
         assert_eq!(got, want, "{done} of {total} draws {got}, want {want}");
     }
+}
+
+/// While the node is not handing out work the fast miner asks again every
+/// few seconds, and each refusal used to put two errors on screen.
+///
+/// Go: TestTheFastMinersRetriesAreNotShown
+#[test]
+fn the_fast_miners_retries_are_not_shown() {
+    use std::time::{Duration, Instant};
+
+    let mut waiting = cvn_node::start::fast_miner::Waiting::default();
+    let start = Instant::now();
+    let refusal = r#"[2026-11-18 19:53:57.101]  net      127.0.0.1:28083 error: "the node is not ready to hand out work yet", code: -1"#;
+    let closed = r#"[2026-11-18 19:53:57.102]  net      127.0.0.1:28083 read error: "end of file""#;
+
+    // A closed connection with no refusal before it is a real fault and is
+    // shown.
+    assert!(
+        !waiting.hides(closed, start),
+        "a lost connection was hidden although the node had refused nothing"
+    );
+    assert!(
+        waiting.hides(refusal, start + Duration::from_secs(1)),
+        "the node's own \"not ready\" answer was shown"
+    );
+    assert!(
+        waiting.hides(closed, start + Duration::from_secs(2)),
+        "the closed connection that follows a refusal was shown"
+    );
+    // Long after the last refusal, a lost connection is shown again.
+    assert!(
+        !waiting.hides(closed, start + Duration::from_secs(60)),
+        "a lost connection a minute after the last refusal was hidden"
+    );
+    assert!(
+        !waiting.hides(
+            "[2026-11-18 19:56:01.000]  cpu      READY threads 32/32 (32) huge pages 100% 32/32",
+            start
+        ),
+        "an ordinary line was hidden"
+    );
 }

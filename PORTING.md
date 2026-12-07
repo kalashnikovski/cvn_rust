@@ -87,9 +87,10 @@ file of the node and the miner. It holds the screen, which is the Go
 program's with one line changed, and what hands each of the screen's
 seven calls to `cvn-wallet` (see "The wallet in a window").
 
-The text wallet, the wallet in a window and the speed test are ported.
-The pool, mining at a pool and the fast miner are not: the program
-refuses each in one sentence (see "The start of a node").
+The text wallet, the wallet in a window, the speed test and the fast
+miner (the CVN edition of XMRig, started and read by the program) are
+ported. The pool and mining at a pool are not: the program refuses each
+in one sentence (see "The start of a node").
 
 ## Where each part of the Go program went
 
@@ -118,7 +119,8 @@ refuses each in one sentence (see "The start of a node").
 | `anchor_wait.go` | `bitcoin_peers.rs` of `cvn-net`, `anchor_wait.rs` of `cvn-node` | All of it. Asking explorers for one block is in `cvn-net`; the anchor file and the wait are in `cvn-node`. What the Go program prints is handed to the caller. Explorers are asked over `https://`, and through a proxy by Go's rule (`proxy.rs`) |
 | `genesis_watch.go` | `genesis_watch.rs` of `cvn-node` | All of it. The loop that sleeps five minutes between rounds and shows the warnings is in `start\run.rs` |
 | `fast_miner.go` (`argumentValue`, `miningThreads`) | `anchor_wait.rs`, `built_in_miner.rs` of `cvn-node` | What follows a name on the command line, and how many threads mining may use |
-| `fast_miner.go` (`readMinerConfig`, `minerConfigProblem`, `saveMinerAddress`, `resolveMinerAddress`, `miningSwitchedOff`, `fastMinerUnpacked`, `chosenMiner`) | `start\chosen.rs`, `start\go_json.rs` of `cvn-node` | The settings file, the mining address, whether mining is switched off, and which miner was chosen. The rest of the file is the fast miner, not ported: a node asked for it mines with the built-in miner and says so |
+| `fast_miner.go` (`readMinerConfig`, `minerConfigProblem`, `saveMinerAddress`, `resolveMinerAddress`, `miningSwitchedOff`, `fastMinerUnpacked`, `chosenMiner`) | `start\chosen.rs`, `start\go_json.rs` of `cvn-node` | The settings file, the mining address, whether mining is switched off, and which miner was chosen |
+| The rest of `fast_miner.go` (`fastMinerPlaces`, `locateFastMiner`, `usableFastMiner`, `isCVNEditionBanner`, `fastMinerArguments`, `parseFastMinerSpeed`, `fastMinerMessage`, `fastMinerWaiting`, `fastMinerHashrate`, `StartChosenMiner`, `superviseFastMiner`, `runFastMinerOnce`), `fastminer_windows.go`, `fastminer_linux.go`, `fastminer_other.go` | `start\fast_miner.rs` of `cvn-node`, `start_mining` in `start\run.rs`, and `machine.rs` of `cvn-miner` | The fast miner: finding the CVN edition of XMRig, starting it, reading its speed and its lines into the miner's window, starting it again, and handing the mining back to the built-in miner (see "The fast miner", 7 December 2026) |
 | `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it: the block a miner builds, and one worker step for step. The workers are started in `start\run.rs`. A worker can be told to stop, is not tied to a processor thread, and is handed its RandomX engine |
 | `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | The work server as a node that mines for itself runs it. Not what a pool adds to it |
 | `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it, the lock on a saved key included (`PasswordLock`: PBKDF2 and AES-GCM) |
@@ -160,7 +162,7 @@ refuses each in one sentence (see "The start of a node").
 | `main.go`, and the rest of `chain_params.go` (`SelectNetwork`, `applyDevnetOverrides`, `applySeedOverride`, `requestedNetworkName`, a network's ports and file names), `listen_host.go`, `ShowGenesis` and the sentences of `checkStoredGenesis` in `genesis.go`, the sentences of `InitBoltEngine` | `start\run.rs`, `start\places.rs`, `start\chosen.rs` of `cvn-node`, and the crate `cvn-miner` | The whole of `Run` as far as it starts a node: the order of the checks and where each ends the program, a new wallet, showing a network's start, the wait for the anchor, the chain file, every port, every loop, and the miner. What is not ported is refused there in one sentence |
 | `join_check.go` | `start\join_check.rs` of `cvn-node` | All of it. Ending the program when the others are on another chain is in `start\run.rs` |
 | `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address. Mining at the pool is not ported |
-| `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of a pool and of the fast miner are not shown: neither is ported |
+| `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. The speed of a pool is not: the pool is not ported |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
 | Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `go_json.rs` | Written by hand from the library of Go 1.27, which the Go program is built with. It was `start\go_json.rs` of `cvn-node` until the wallet needed it too |
@@ -335,8 +337,8 @@ one node says to another.
   Every check the Go program makes before it would begin that part is
   made first, with the Go program's sentences: a pool's address that is
   none is refused as the Go program refuses it.
-- **The fast miner is not ported.** A node whose owner chose it mines
-  with the built-in miner and says so.
+- **The fast miner was not ported with the start of a node.** It came on
+  7 December 2026: see "The fast miner" under "The miner".
 - **The time of day is shown in UTC.** The Go program shows the
   machine's own time. Rust's library does not say how far the machine's
   time is from UTC, and no crate was added for it (follow-up 18).
@@ -2634,13 +2636,106 @@ the newest block has become since.
 Not done:
 
 - **The fast miner** (`fast_miner.go`), which starts the CVN edition of
-  XMRig beside the node and stands the built-in miner down. A Rust node
-  mines with the checking engine, which is thousands of times too slow
-  to earn anything. Follow-up 2 (a fast RandomX engine) is what makes
-  the built-in miner worth running.
+  XMRig beside the node and stands the built-in miner down, was not done
+  with the miner. It was done on 7 December 2026: see "The fast miner"
+  below. The built-in miner still mines with the checking engine, which
+  is thousands of times too slow to earn anything (follow-up 2).
 - **The work server** (`stratum.go`), through which miners of other
   makes are given work, came next: see below.
 - **Starting the workers** (`startBuiltInMiner`) is the node's.
+
+### The fast miner (7 December 2026)
+
+Nikola asked for it on 7 December 2026, after mining on the development
+network with the built-in miner at 88 hashes a second: the Go program,
+when it found the CVN edition of XMRig in a folder `xmrig-cvn` beside
+it, ran that and showed it in its own window, and the Rust program
+should do the same. This changes what was decided on 6 December 2026
+(follow-up 32, "Mining after the change-over"): the miner built into
+the node stays the safe, slow one, and the program now starts the fast
+one itself where it is found. Running XMRig by hand against the work
+server still works as before.
+
+What it does, which is what the Go program does:
+
+- **Nobody has to choose.** With nothing said, a file `xmrig`
+  (`xmrig.exe` on Windows) in `xmrig-cvn` beside the program, one folder
+  further down, or beside the program itself is the choice. `--miner`,
+  `CVN_MINER` and `"miner"` in the settings file say otherwise, and
+  `--xmrig-path` and `"xmrig_path"` point to one kept elsewhere. Only
+  beside the program is looked, never in the folder it was started from.
+- **Only the CVN edition is started.** The program found is run with
+  `--version` and must answer with a first line that begins `XMRig-CVN`.
+  One that is not found, cannot be asked or is another edition is said
+  so in one line, and the built-in miner mines.
+- **It is started with the Go program's command line**: the work server
+  at `127.0.0.1` and its port, the mining address, `rx/0`, no donation,
+  no colours, a speed line every ten seconds, `--keepalive`, and `-t N`
+  when `--threads` asks for fewer than the machine has.
+- **What it prints never reaches the screen.** Its speed is read from
+  its speed lines and shown in the miner's window for 45 seconds after
+  each. Lines about large pages, the dataset, the processor tuning,
+  errors, failures and refusals go into the window's list under
+  `[FAST MINER]`. Stale jobs are not shown, and neither are its retries
+  while the node hands out no work.
+- **It is kept running.** Stopped, it is started again after five
+  seconds. One that has not connected within 40 seconds is stopped; time
+  in which the node would let no miner in (catching up, held back, or
+  its newest block dated ahead of the clock) does not count. After three
+  runs in a row of under a minute, or five stops in ten minutes, the
+  built-in miner takes over and the owner is told.
+- **It never outlives the node.** On Windows it is put in a job the
+  system closes when the node ends for any reason; on Linux the system
+  is asked to stop it when the node ends. This is the only new `unsafe`
+  code, and it is in `cvn-miner\src\machine.rs` with the rest of what is
+  asked of the system; `cvn-node` still has none.
+
+Where it is not the Go program's, and why:
+
+- **Why a program could not be started is told in Rust's words.** The
+  sentence around it is the Go program's; the reason inside it comes
+  from the system through Rust's library and reads differently from
+  Go's (`exit status 3` is the same; a file that is no program is not).
+- **A started miner is looked at every 50 milliseconds** until it has
+  connected, where the Go program looks every 250. The 40 seconds are
+  counted the same.
+- **A speed written in sixteens** (`0x1p4`) is read by Go and not here.
+  XMRig writes none.
+- **The settings file is the one read at the start.** The Go program
+  reads it again when it starts the miner, a moment later.
+- **A node told to end ends its fast miner.** The Go program has no such
+  switch; here tests use it.
+- **On Windows the job is given the handle Rust already holds** for the
+  miner, where the Go program opens the process again by its number.
+
+How it was checked:
+
+- **Nine of the Go program's tests, translated** (`tests\go_miner`):
+  what is read from XMRig's lines, which edition is accepted, the
+  command line, the retries that are not shown, a miner that connects
+  and reports a speed, one that never connects, one that fails every
+  time, one that keeps stopping, and the time to connect that waits
+  while the node lets no miner in. As in Go, the test program is started
+  a second time to play XMRig. The last of the nine is in part: what the
+  node says of itself is stood in for.
+- **Two tests by hand** (`tests\start_by_hand.rs`, `tests\go_miner`): a
+  file beside the program that says it is the CVN edition is started,
+  the built-in miner stands by, and after three failed starts takes
+  over; and a program found is asked which edition it is wherever the
+  owner pointed.
+- **The CVN edition itself answers `--version` as expected**
+  (`XMRig-CVN 6.26.0`, the copy in `E:\cvn_node\xmrig-cvn`).
+- **Not tried yet: the Rust program starting the real XMRig on a
+  network.** Nikola's node was mining the development network on this
+  machine's ports while this was built, and no second node was started
+  beside it.
+
+Found on the way, and mended in a change of its own: the watcher of the
+settings file took its first look from its own thread, so a change made
+to the file in the moment before that thread ran was taken for how the
+file stood at the start and never read. On a busy machine the test of it
+failed about one run in two, and before this change every run. The first
+look is now taken before the thread is started.
 
 ### The miner: how it was checked
 
@@ -2657,8 +2752,8 @@ Not done:
 - **16 of the Go program's own tests, translated** (`tests\go_miner`), by
   a helper: the hold, the window, the dates a miner chooses (with the
   simulation that shows choosing dates pays nobody more than its share),
-  and the fees in a block. Tests of the fast miner and of the pool wait
-  for those.
+  and the fees in a block. Tests of the pool wait for the pool; those of
+  the fast miner came with it (see "The fast miner").
 - **40 tests worked out by hand from the Go code**: 32 by a helper
   (`tests\miner_by_hand.rs`) on one look of the readiness check, asking
   the other nodes, the number of threads, and a worker on a small chain
@@ -5447,7 +5542,10 @@ In the order they are meant to be done.
       for now): the miner built into the node stays the safe, slow one,
       with no `unsafe` code, and people who want speed run the CVN
       edition of XMRig against the Rust work server, which the guides
-      tell them how to do. The fast miner is not ported.
+      tell them how to do. The fast miner is not ported. (Changed at
+      Nikola's word on 7 December 2026: the program now starts the CVN
+      edition of XMRig itself where it finds it, as the Go program does.
+      See "The fast miner".)
     - **The three rules behind heights** (follow-ups 21 and 29: plain
       sizes, published RandomX, the root of a block's transactions):
       their heights are named only on a network that Rust nodes alone

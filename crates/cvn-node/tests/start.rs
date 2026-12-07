@@ -654,6 +654,7 @@ fn program_in(
         // No test looks a name up on the network: no name stands for a number.
         look_up: Arc::new(|_| Vec::new()),
         wallet_world: WalletWorld::nobody_there(),
+        fast_miner: cvn_node::start::fast_miner::OfTheMachine::plain(),
     };
     (program, screen, log)
 }

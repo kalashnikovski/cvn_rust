@@ -138,6 +138,11 @@ fn main() {
             typed: Mutex::new(Box::new(std::io::BufReader::new(std::io::stdin()))),
             hide_typing: Arc::new(machine::hide_typing),
         },
+        fast_miner: cvn_node::start::fast_miner::OfTheMachine {
+            before_start: Arc::new(machine::end_with_this_program),
+            after_start: Arc::new(machine::bind_to_this_program),
+            ..cvn_node::start::fast_miner::OfTheMachine::plain()
+        },
     };
     std::process::exit(run(Arc::new(program)));
 }
