@@ -2725,10 +2725,18 @@ How it was checked:
   owner pointed.
 - **The CVN edition itself answers `--version` as expected**
   (`XMRig-CVN 6.26.0`, the copy in `E:\cvn_node\xmrig-cvn`).
-- **Not tried yet: the Rust program starting the real XMRig on a
-  network.** Nikola's node was mining the development network on this
-  machine's ports while this was built, and no second node was started
-  beside it.
+- **Tried on the development network, on Windows, on 7 December 2026.**
+  Nikola stopped his node, copied `E:\cvn_node\xmrig-cvn` beside a
+  release build of commit `bfbf1c5` in `E:\cvn_devnet`, and started the
+  node with nothing said about which miner to use. The program found the
+  CVN edition of XMRig (6.26.0), started it, and showed its speed in the
+  miner's own window: about 17,000 hashes a second, where the built-in
+  miner had given 88. Blocks 10886 to 10895 were found by it and stored,
+  and at block 10896 his node and two of the seeds (207.148.67.11 and
+  64.177.44.185) named the same newest block.
+- **Not tried: on Linux**, where the project has run the Rust program on
+  no machine of its own; a run of hours; and a fast miner that fails on
+  a real network.
 
 Found on the way, and mended in a change of its own: the watcher of the
 settings file took its first look from its own thread, so a change made
