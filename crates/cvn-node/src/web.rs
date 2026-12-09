@@ -19,13 +19,15 @@
 //! sent after an answer. A node uses none of them.
 
 use std::any::Any;
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use cvn_net::hosts::{ip_text, join_host_port};
+use cvn_net::hosts::{ip_text, is_loopback, join_host_port, parse_ip};
+use cvn_net::room::address_key;
 
 use crate::urls::{Address, parse_request_address};
 
@@ -48,8 +50,18 @@ pub struct Limits {
     pub header_lines: usize,
     /// How many connections are served at once. The Go program has no
     /// such limit: a connection there costs a few kilobytes, and here it
-    /// costs a thread. Past it a caller waits to be let in.
+    /// costs a thread. Past it a caller is hung up on at once. (It used
+    /// to wait to be let in, and while it waited nobody else was let in
+    /// either.)
     pub connections: usize,
+    /// How many of them one address may hold, so that one caller cannot
+    /// take every place. An IPv6 address is counted under its first 64
+    /// bits. This machine's own callers are not held to it.
+    pub connections_per_address: usize,
+    /// How many of the places are kept for this machine's own callers:
+    /// the owner's wallet and tools are let in when callers from outside
+    /// have taken all of theirs.
+    pub connections_kept_for_this_machine: usize,
 }
 
 impl Default for Limits {
@@ -64,6 +76,106 @@ impl Default for Limits {
             header_bytes: (64 << 10) + 4096,
             header_lines: 500,
             connections: 1024,
+            connections_per_address: 32,
+            connections_kept_for_this_machine: 64,
+        }
+    }
+}
+
+/// Why a caller was given no place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoPlace {
+    /// Every place a caller like this one may have is taken.
+    AllTaken,
+    /// This address holds as many as one address may.
+    TooManyForItsAddress,
+}
+
+/// A fixed number of places, of which one address may hold only so many
+/// and some are kept for this machine's own callers. The web server
+/// gives its connections out of one of these, and the pages the answers
+/// that are large and held until they are sent.
+#[derive(Debug)]
+pub struct Places {
+    in_all: usize,
+    per_address: usize,
+    kept_for_this_machine: usize,
+    /// How many are taken, and how many by each address from outside.
+    taken: Mutex<(usize, HashMap<String, usize>)>,
+}
+
+/// One place, given back when this is let go.
+#[derive(Debug)]
+pub struct Place {
+    places: Arc<Places>,
+    /// The address it is counted under, if it is one from outside.
+    counted_under: Option<String>,
+}
+
+impl Places {
+    pub fn new(in_all: usize, per_address: usize, kept_for_this_machine: usize) -> Arc<Self> {
+        Arc::new(Places {
+            in_all,
+            per_address,
+            kept_for_this_machine,
+            taken: Mutex::default(),
+        })
+    }
+
+    /// Takes a place for a caller, by its address as it is written (and
+    /// not its port). A caller whose address cannot be read is one from
+    /// outside, counted under what it is called.
+    pub fn take(self: &Arc<Self>, host: &str) -> Result<Place, NoPlace> {
+        let own = parse_ip(host).is_some_and(is_loopback);
+        let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        let open_to_it = if own {
+            self.in_all
+        } else {
+            self.in_all.saturating_sub(self.kept_for_this_machine)
+        };
+        if taken.0 >= open_to_it {
+            return Err(NoPlace::AllTaken);
+        }
+        let counted_under = if own {
+            None
+        } else {
+            let key = address_key(host);
+            let held = taken.1.get(&key).copied().unwrap_or(0);
+            if held >= self.per_address {
+                return Err(NoPlace::TooManyForItsAddress);
+            }
+            taken.1.insert(key.clone(), held + 1);
+            Some(key)
+        };
+        taken.0 += 1;
+        Ok(Place {
+            places: Arc::clone(self),
+            counted_under,
+        })
+    }
+
+    /// How many places are taken, and by how many addresses from outside.
+    pub fn taken(&self) -> (usize, usize) {
+        let taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
+        (taken.0, taken.1.len())
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut taken = self
+            .places
+            .taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        taken.0 = taken.0.saturating_sub(1);
+        if let Some(key) = &self.counted_under {
+            match taken.1.get_mut(key) {
+                Some(held) if *held > 1 => *held -= 1,
+                _ => {
+                    taken.1.remove(key);
+                }
+            }
         }
     }
 }
@@ -552,8 +664,14 @@ fn read_header_lines<S: Source>(
         let mut whole = trim(&line).to_vec();
         while incoming.peek(until).is_some_and(is_blank) {
             while incoming.peek(until).is_some_and(is_blank) {
+                // The blanks count against the room the lines may take.
+                // Without this a caller could send blanks without end,
+                // and be read until its time ran out.
+                if *room == 0 {
+                    return Err(NoHeaders::TooLarge);
+                }
                 incoming.skip(1);
-                *room = room.saturating_sub(1);
+                *room -= 1;
             }
             whole.push(b' ');
             let more = incoming.line(room, until)?.bytes;
@@ -1070,7 +1188,42 @@ struct Asked<'a> {
     close_after: bool,
 }
 
-/// Writes an answer as the Go library's web server writes it (Go:
+/// An answer as it goes down the connection: what comes before the page's
+/// body, whether the body is sent, and what comes after it. The body is
+/// not copied in here: a page of blocks is megabytes, and a caller may
+/// take minutes over it.
+struct Framed {
+    before: Vec<u8>,
+    with_body: bool,
+    after: &'static [u8],
+    /// Whether the connection ends after it.
+    close_after: bool,
+}
+
+/// Sends an answer, taking no longer over it than until the moment given.
+/// A short one goes in one piece, as it always did.
+fn write_answer(
+    stream: &TcpStream,
+    framed: &Framed,
+    body: &[u8],
+    until: Instant,
+) -> io::Result<()> {
+    if !framed.with_body {
+        return write_until(stream, &framed.before, until);
+    }
+    if body.len() <= WRITTEN_AT_ONCE {
+        let mut all = Vec::with_capacity(framed.before.len() + body.len() + framed.after.len());
+        all.extend_from_slice(&framed.before);
+        all.extend_from_slice(body);
+        all.extend_from_slice(framed.after);
+        return write_until(stream, &all, until);
+    }
+    write_until(stream, &framed.before, until)?;
+    write_until(stream, body, until)?;
+    write_until(stream, framed.after, until)
+}
+
+/// Frames an answer as the Go library's web server writes it (Go:
 /// `chunkWriter.writeHeader`), and says whether the connection ends after
 /// it. `read_off` reads what is left of the request's body off the
 /// connection; it is asked to only if the connection is to be used again.
@@ -1079,7 +1232,7 @@ fn answer_bytes(
     response: &Response,
     date: &str,
     read_off: &mut dyn FnMut() -> Leftover,
-) -> (Vec<u8>, bool) {
+) -> Framed {
     let request = asked.request;
     let is_head = request.method == "HEAD";
     let is_connect = request.method == "CONNECT";
@@ -1156,7 +1309,7 @@ fn answer_bytes(
         connection = (modern && !connect_went_well).then_some("close");
     }
 
-    let mut out = Vec::with_capacity(response.body.len() + 512);
+    let mut out = Vec::with_capacity(512);
     out.extend_from_slice(if modern { b"HTTP/1.1 " } else { b"HTTP/1.0 " });
     out.extend_from_slice(format!("{status} {}\r\n", status_text(status)).as_bytes());
     headers.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1177,18 +1330,20 @@ fn answer_bytes(
         out.extend_from_slice(b"Transfer-Encoding: chunked\r\n");
     }
     out.extend_from_slice(b"\r\n");
-    if !is_head && body_allowed {
-        if in_pieces {
-            // The whole answer as one piece, and the piece of no bytes
-            // that ends it.
-            out.extend_from_slice(format!("{:x}\r\n", response.body.len()).as_bytes());
-            out.extend_from_slice(&response.body);
-            out.extend_from_slice(b"\r\n0\r\n\r\n");
-        } else {
-            out.extend_from_slice(&response.body);
-        }
+    let with_body = !is_head && body_allowed;
+    let mut after: &'static [u8] = b"";
+    if with_body && in_pieces {
+        // The whole answer as one piece, and the piece of no bytes that
+        // ends it.
+        out.extend_from_slice(format!("{:x}\r\n", response.body.len()).as_bytes());
+        after = b"\r\n0\r\n\r\n";
     }
-    (out, close_after)
+    Framed {
+        before: out,
+        with_body,
+        after,
+        close_after,
+    }
 }
 
 /// Writes all of an answer, taking no longer over it than until the moment
@@ -1304,8 +1459,8 @@ pub fn serve_connection(stream: TcpStream, remote: SocketAddr, site: &dyn Site, 
                 wants_close,
                 close_after: false,
             };
-            let (bytes, _) = answer_bytes(&asked, &response, &date, &mut Leftover::default);
-            let _ = write_until(stream, &bytes, write_by);
+            let framed = answer_bytes(&asked, &response, &date, &mut Leftover::default);
+            let _ = write_answer(stream, &framed, &response.body, write_by);
             hang_up(stream);
             return;
         }
@@ -1398,8 +1553,9 @@ pub fn serve_connection(stream: TcpStream, remote: SocketAddr, site: &dyn Site, 
             }
             leftover
         };
-        let (bytes, close_after) = answer_bytes(&asked, &response, &date, &mut read_off);
-        if write_until(stream, &bytes, write_by).is_err() {
+        let framed = answer_bytes(&asked, &response, &date, &mut read_off);
+        let close_after = framed.close_after;
+        if write_answer(stream, &framed, &response.body, write_by).is_err() {
             return;
         }
         // What a page held until its answer was sent is let go of here.
@@ -1464,7 +1620,11 @@ pub fn serve_on(listener: TcpListener, site: Arc<dyn Site>, limits: Limits) -> i
         stopping: Arc::new(AtomicBool::new(false)),
     };
     let stopping = Arc::clone(&serving.stopping);
-    let open = Arc::new((Mutex::new(0usize), Condvar::new()));
+    let places = Places::new(
+        limits.connections,
+        limits.connections_per_address,
+        limits.connections_kept_for_this_machine,
+    );
     std::thread::Builder::new()
         .name("web server".to_string())
         .spawn(move || {
@@ -1486,31 +1646,22 @@ pub fn serve_on(listener: TcpListener, site: Arc<dyn Site>, limits: Limits) -> i
                     }
                 };
                 wait = Duration::ZERO;
-                // Wait for room.
-                {
-                    let (count, freed) = &*open;
-                    let mut count = count.lock().unwrap_or_else(PoisonError::into_inner);
-                    while *count >= limits.connections {
-                        count = freed.wait(count).unwrap_or_else(PoisonError::into_inner);
-                    }
-                    *count += 1;
-                }
-                struct Leaves(Arc<(Mutex<usize>, Condvar)>);
-                impl Drop for Leaves {
-                    fn drop(&mut self) {
-                        let (count, freed) = &*self.0;
-                        *count.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-                        freed.notify_one();
-                    }
-                }
-                let leaves = Leaves(Arc::clone(&open));
+                // A caller for whom there is no place is hung up on, with
+                // nothing said, and the next caller is looked at. Nobody
+                // waits here: a caller from outside that held every place
+                // would otherwise keep this machine's own callers out,
+                // for whom places are kept.
+                let Ok(place) = places.take(&ip_text(remote.ip())) else {
+                    drop(stream);
+                    continue;
+                };
                 let (site, limits) = (Arc::clone(&site), limits.clone());
                 // A machine that will start no more threads: the caller
                 // is hung up on, and its place is free again.
                 let _ = std::thread::Builder::new()
                     .name(CONNECTION_THREAD.to_string())
                     .spawn(move || {
-                        let _leaves = leaves;
+                        let _place = place;
                         serve_connection(stream, remote, &*site, &limits);
                     });
             }

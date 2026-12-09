@@ -898,12 +898,27 @@ idle).
 Not the same, and why:
 
 - **The date in an answer** is the moment it was given.
-- **So many connections are served at once, and one more waits to be let
-  in** (1,024 unless a node is told otherwise). The Go program has no
+- **So many connections are served at once, and one more is hung up
+  on** (1,024 unless a node is told otherwise). The Go program has no
   such limit. A connection costs it a few kilobytes and costs the Rust
   program a thread, so without a limit a stranger could tie up far more
-  of a Rust node for the same effort. A caller past the limit is not
-  refused: it is let in when another connection ends.
+  of a Rust node for the same effort. One address may hold 32 of them
+  (an IPv6 address is counted under its first 64 bits), and 64 are kept
+  for this machine's own callers, who are not held to the 32. A caller
+  for whom there is no place is hung up on at once with nothing said.
+  (Until the second outside review a caller past the limit waited to be
+  let in, and while it waited nobody else was let in either: one caller
+  holding 1,024 idle connections locked everyone out, the owner's own
+  wallet too.)
+- **So many pages of blocks are held at once** (`/blocks/batch`: 32 in
+  all, 4 for one address, this machine's own callers not held to the
+  4). The Rust program makes a page whole, up to four megabytes, and
+  holds it until its caller has taken it, which may be two minutes; the
+  Go program writes a page out as it makes it and holds none. Past the
+  limit a caller is told 429 (its address holds four) or 503 (all are
+  taken), as JSON, in the form of the refusals of `/utxos`. A node that
+  is catching up takes any answer but the page as no answer from that
+  source. The Go program never gives these two answers on this page.
 - **The lines before a body are counted from the first byte of the
   request.** The Go library counts what it reads from the connection
   while it reads them, so a second request that was already read off the

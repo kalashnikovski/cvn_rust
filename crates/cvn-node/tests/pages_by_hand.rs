@@ -26,7 +26,8 @@ use cvn_node::balances::BALANCE_RECOUNT_INTERVAL_SECONDS;
 use cvn_node::pages::{COIN_LISTS_AT_ONCE, Pages, explorer_page};
 use cvn_node::races::{NOT_BEGUN_SINCE, RACE_HEIGHTS_REMEMBERED, Races, race_percent};
 use cvn_node::web::{
-    Body, BodyInMemory, Limits, Request, Response, Site, http_date, request_from_bytes, serve,
+    Body, BodyInMemory, Limits, NoPlace, Places, Request, Response, Site, http_date,
+    request_from_bytes, serve,
 };
 use cvn_store::Table;
 
@@ -751,41 +752,6 @@ fn a_kept_connection_is_hung_up_on_when_nothing_is_asked_for_too_long() {
     );
 }
 
-/// The one limit the Go program does not have: so many connections are
-/// served at once, and one more waits to be let in until another ends.
-/// (A connection costs the Go program a few kilobytes, and this one a
-/// thread.)
-#[test]
-fn no_more_connections_are_served_at_once_than_the_limit_and_one_more_waits() {
-    let limits = Limits {
-        header_time: Duration::from_secs(8),
-        connections: 2,
-        ..Limits::default()
-    };
-    let serving = serve("127.0.0.1:0", Arc::new(GivesBack), limits).unwrap();
-    let first = connect(serving.address());
-    let _second = connect(serving.address());
-    // Both are let in and say nothing.
-    std::thread::sleep(Duration::from_millis(200));
-    let mut third = connect(serving.address());
-    third.write_all(ASK).unwrap();
-    third
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .unwrap();
-    let mut byte = [0u8; 1];
-    assert!(
-        third.read(&mut byte).is_err(),
-        "a third connection was served beside two"
-    );
-    // One of the two ends: the third is let in and answered.
-    first.shutdown(Shutdown::Both).unwrap();
-    drop(first);
-    third
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    assert_eq!(one_answer(&mut third), "here");
-}
-
 /// The `Date` header: the moment of the answer, in the one form the Go
 /// library writes ("Mon, 02 Jan 2006 15:04:05 GMT").
 #[test]
@@ -1401,4 +1367,310 @@ fn a_page_that_only_reads_is_answered_to_get_and_head_and_to_nothing_else() {
         );
     }
     assert_eq!(ask(&pages, another, "GET", "/utxos?address=x").status, 429);
+}
+
+// ---------------------------------------------------------------------------
+// What the second outside review found of the web server (part 5, F-01 to
+// F-03). None of this is held to the Go program, whose library serves a
+// connection for a few kilobytes and writes an answer out as it is made.
+// ---------------------------------------------------------------------------
+
+/// A caller that finds every place taken is hung up on at once, and is not
+/// left waiting to be let in: while one waited, nobody else was let in
+/// either, the owner's own wallet included. When a place is free again the
+/// next caller is served.
+#[test]
+fn a_caller_that_finds_no_place_is_hung_up_on_at_once_and_the_next_is_let_in() {
+    let limits = Limits {
+        header_time: Duration::from_secs(8),
+        connections: 2,
+        ..Limits::default()
+    };
+    let serving = serve("127.0.0.1:0", Arc::new(GivesBack), limits).unwrap();
+    let first = connect(serving.address());
+    let _second = connect(serving.address());
+    // Both are let in and say nothing.
+    std::thread::sleep(Duration::from_millis(200));
+    for _ in 0..3 {
+        let mut third = connect(serving.address());
+        let _ = third.write_all(ASK);
+        third
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut came = Vec::new();
+        // Hung up on with nothing said. (A connection cut short may be
+        // told as an error instead of an end: either is a hanging up.)
+        match third.read_to_end(&mut came) {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    || error.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                panic!("a third caller was left waiting beside two")
+            }
+            _ => assert!(came.is_empty(), "a third connection was served beside two"),
+        }
+    }
+    // One of the two ends: the next caller is let in and answered.
+    first.shutdown(Shutdown::Both).unwrap();
+    drop(first);
+    std::thread::sleep(Duration::from_millis(300));
+    let mut fourth = connect(serving.address());
+    fourth.write_all(ASK).unwrap();
+    assert_eq!(one_answer(&mut fourth), "here");
+}
+
+/// The lines before a body may take so many bytes, and the blanks at the
+/// start of a line that carries a header on count among them. A caller
+/// that sends blanks without end is told its headers are too large as
+/// soon as it is past the limit, and not when the time for them runs out.
+#[test]
+fn blanks_without_end_on_a_line_that_carries_a_header_on_are_stopped_at_the_limit() {
+    let limits = Limits {
+        header_time: Duration::from_secs(8),
+        header_bytes: 4096,
+        ..Limits::default()
+    };
+    let serving = serve("127.0.0.1:0", Arc::new(GivesBack), limits).unwrap();
+    for blank in *b" \t" {
+        let mut stream = connect(serving.address());
+        stream
+            .write_all(b"GET /x HTTP/1.1\r\nHost: node.example\r\nX-Long: a\r\n")
+            .unwrap();
+        // Four times the limit, and no end of the line.
+        let began = Instant::now();
+        let _ = stream.write_all(&vec![blank; 4 * 4096]);
+        let (came, _) = until_hung_up(&mut stream);
+        assert!(
+            came.starts_with("HTTP/1.1 431 Request Header Fields Too Large\r\n"),
+            "the caller was told {came:?}"
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(4),
+            "it was told only after {:?}",
+            began.elapsed()
+        );
+    }
+    // Blanks that stay within the limit carry the header on as before.
+    let mut stream = connect(serving.address());
+    stream
+        .write_all(b"GET /x HTTP/1.1\r\nHost: node.example\r\nX-Long: a\r\n")
+        .unwrap();
+    stream.write_all(&vec![b' '; 3000]).unwrap();
+    stream.write_all(b"b\r\n\r\n").unwrap();
+    assert_eq!(one_answer(&mut stream), "here");
+}
+
+const BATCHES_TOO_MANY: &str = "{\"error\":\"too many pages of blocks are being sent to this address; try again in a moment\"}\n";
+const BATCHES_BUSY: &str =
+    "{\"error\":\"the node is busy sending blocks to others; try again in a moment\"}\n";
+
+/// A page of blocks is up to four megabytes, held until its caller has
+/// taken it, and a caller may take two minutes. So only so many are held
+/// at once, and only a few of them for one address: the rest are told to
+/// come back. A place is given back when its answer has been sent.
+#[test]
+fn only_so_many_pages_of_blocks_are_held_at_once_and_few_for_one_address() {
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    let ask = |remote: &str| get(&pages, remote, "/blocks/batch?start=0");
+
+    // One address has four.
+    let mut held: Vec<Response> = (0..4).map(|_| ask("198.51.100.7:5000")).collect();
+    assert!(held.iter().all(|answer| answer.status == 200));
+    let fifth = ask("198.51.100.7:5001");
+    assert_eq!(
+        (fifth.status, body(&fifth).as_str()),
+        (429, BATCHES_TOO_MANY)
+    );
+    assert_eq!(header(&fifth, "Content-Type"), "application/json");
+    // Another address is not held to what the first one took.
+    let other = ask("198.51.100.8:5000");
+    assert_eq!(other.status, 200);
+    // One given back is one to be had again.
+    held.pop();
+    assert_eq!(ask("198.51.100.7:5000").status, 200);
+    drop(other);
+    drop(held);
+
+    // Thirty-two in all, whoever asks.
+    let held: Vec<Response> = (0..32)
+        .map(|n| ask(&format!("198.51.{n}.9:5000")))
+        .collect();
+    assert!(held.iter().all(|answer| answer.status == 200));
+    let busy = ask("203.0.113.1:5000");
+    assert_eq!((busy.status, body(&busy).as_str()), (503, BATCHES_BUSY));
+    // This machine's own callers are counted with the rest in all, and
+    // are not held to four.
+    drop(held);
+    let own: Vec<Response> = (0..32).map(|_| ask("127.0.0.1:5000")).collect();
+    assert!(own.iter().all(|answer| answer.status == 200));
+    assert_eq!(ask("[::1]:5000").status, 503);
+    // A request that is refused for what it asks takes no place.
+    drop(own);
+    for _ in 0..40 {
+        assert_eq!(
+            get(&pages, "198.51.100.7:5000", "/blocks/batch").status,
+            400
+        );
+    }
+    assert_eq!(ask("198.51.100.7:5000").status, 200);
+}
+
+/// One address may hold only so many of the places, another address is
+/// not held to what the first took, and a place given back is one to be
+/// had again. An IPv6 address is counted under its first 64 bits, and an
+/// IPv4 address is itself however it is written.
+#[test]
+fn one_address_holds_only_so_many_places() {
+    let places = Places::new(10, 2, 0);
+    let first = places.take("198.51.100.7").expect("a first place");
+    let _second = places.take("198.51.100.7").expect("a second place");
+    assert_eq!(
+        places.take("198.51.100.7").unwrap_err(),
+        NoPlace::TooManyForItsAddress
+    );
+    assert_eq!(
+        places.take("::ffff:198.51.100.7").unwrap_err(),
+        NoPlace::TooManyForItsAddress,
+        "the same address written inside an IPv6 address had places of its own"
+    );
+    let _other = places.take("198.51.100.8").expect("another address");
+    assert_eq!(places.taken(), (3, 2));
+    drop(first);
+    assert_eq!(places.taken(), (2, 2));
+    let _again = places.take("198.51.100.7").expect("the place given back");
+
+    let _a = places.take("2001:db8:1:2::1").expect("a place");
+    let _b = places.take("2001:db8:1:2:ffff::9").expect("a place");
+    assert_eq!(
+        places.take("2001:db8:1:2:3:4:5:6").unwrap_err(),
+        NoPlace::TooManyForItsAddress,
+        "one network of IPv6 addresses had more than one address may"
+    );
+    let _c = places
+        .take("2001:db8:1:3::1")
+        .expect("the network beside it");
+
+    // A caller whose address cannot be read is one from outside, counted
+    // under what it is called.
+    let _d = places.take("").expect("a place");
+    let _e = places.take("").expect("a place");
+    assert_eq!(places.take("").unwrap_err(), NoPlace::TooManyForItsAddress);
+    // Ten are taken: nobody has another.
+    let _f = places.take("203.0.113.1").expect("the ninth");
+    let _g = places.take("203.0.113.1").expect("the tenth");
+    assert_eq!(places.taken().0, 10);
+    assert_eq!(places.take("203.0.113.2").unwrap_err(), NoPlace::AllTaken);
+    assert_eq!(places.take("127.0.0.1").unwrap_err(), NoPlace::AllTaken);
+
+    // When every place has been given back nothing is still counted.
+    let emptied = Places::new(4, 2, 0);
+    drop(
+        (0..2)
+            .map(|_| emptied.take("198.51.100.7"))
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(emptied.taken(), (0, 0));
+}
+
+/// Some places are kept for this machine's own callers: callers from
+/// outside can take the rest and no more, and this machine's own are not
+/// held to what one address may have. (A reviewer showed that one caller
+/// from outside could hold every connection and lock the owner's own
+/// wallet out.)
+#[test]
+fn places_are_kept_for_this_machines_own_callers() {
+    let places = Places::new(6, 100, 2);
+    let outside: Vec<_> = (0..4)
+        .map(|n| places.take(&format!("198.51.100.{n}")).expect("a place"))
+        .collect();
+    assert_eq!(
+        places.take("198.51.100.99").unwrap_err(),
+        NoPlace::AllTaken,
+        "a caller from outside took a place kept for this machine"
+    );
+    let _own = places.take("127.0.0.1").expect("a place kept for it");
+    let _own_too = places.take("::1").expect("a place kept for it");
+    assert_eq!(places.take("127.9.9.9").unwrap_err(), NoPlace::AllTaken);
+    drop(outside);
+    // Its own callers may have any place, and as many as there are.
+    let own: Vec<_> = (0..4).map(|_| places.take("127.0.0.1")).collect();
+    assert!(own.iter().all(Result::is_ok));
+    assert_eq!(places.taken(), (6, 0));
+
+    // The limits a node runs with: 1,024 in all, 32 for one address, 64
+    // kept for this machine.
+    let limits = Limits::default();
+    assert_eq!(
+        (
+            limits.connections,
+            limits.connections_per_address,
+            limits.connections_kept_for_this_machine
+        ),
+        (1024, 32, 64)
+    );
+    // More kept than there are: nobody from outside is let in.
+    let none = Places::new(2, 2, 5);
+    assert_eq!(none.take("198.51.100.7").unwrap_err(), NoPlace::AllTaken);
+    assert!(none.take("127.0.0.1").is_ok());
+}
+
+/// A page that answers with so many bytes of one letter.
+struct OfOneLetter(usize);
+
+impl Site for OfOneLetter {
+    fn answer(&self, _request: &Request, _body: &mut dyn Body) -> Response {
+        let mut response = Response::new(200);
+        response.body = vec![b'x'; self.0];
+        response
+    }
+}
+
+/// A long answer is sent without being copied whole a second time, and
+/// is the same bytes as before: in one piece with its size before it and
+/// the piece of no bytes after it, or, for a caller that knows no pieces,
+/// as it is until the connection ends.
+#[test]
+fn a_long_answer_arrives_whole_however_it_is_framed() {
+    const BYTES: usize = 300_000;
+    let serving = serve(
+        "127.0.0.1:0",
+        Arc::new(OfOneLetter(BYTES)),
+        Limits::default(),
+    )
+    .unwrap();
+    let body = "x".repeat(BYTES);
+
+    let mut stream = connect(serving.address());
+    stream
+        .write_all(b"GET /x HTTP/1.1\r\nHost: node.example\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let (came, _) = until_hung_up(&mut stream);
+    let (head, rest) = came.split_once("\r\n\r\n").expect("an end of the head");
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+    assert!(head.contains("\r\nTransfer-Encoding: chunked"), "{head}");
+    assert!(!head.contains("Content-Length"), "{head}");
+    assert!(
+        rest == format!("{BYTES:x}\r\n{body}\r\n0\r\n\r\n"),
+        "the answer in pieces is not one piece of {BYTES} bytes and the piece that ends it ({} bytes came)",
+        rest.len()
+    );
+
+    let mut stream = connect(serving.address());
+    stream
+        .write_all(b"GET /x HTTP/1.0\r\nHost: node.example\r\n\r\n")
+        .unwrap();
+    let (came, _) = until_hung_up(&mut stream);
+    let (head, rest) = came.split_once("\r\n\r\n").expect("an end of the head");
+    assert!(head.starts_with("HTTP/1.0 200 OK\r\n"), "{head}");
+    assert!(!head.contains("Transfer-Encoding"), "{head}");
+    assert!(rest == body, "{} bytes came", rest.len());
+
+    // Asked for its head alone, it sends no body.
+    let mut stream = connect(serving.address());
+    stream
+        .write_all(b"HEAD /x HTTP/1.1\r\nHost: node.example\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let (came, _) = until_hung_up(&mut stream);
+    assert!(came.ends_with("\r\n\r\n") && !came.contains("xx"), "{came}");
 }

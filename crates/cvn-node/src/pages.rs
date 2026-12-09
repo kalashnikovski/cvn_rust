@@ -36,7 +36,21 @@ use cvn_net::sync::{SYNC_BATCH_MAX_BYTES, blocks_for_batch};
 use crate::keeper::Keeper;
 use crate::races::Races;
 use crate::urls::{clean_path, hex_escape_non_ascii, html_escape, segments};
-use crate::web::{BODY_READ_OFF_AT_MOST, Body, Request, Response, Site, UntilSent, status_text};
+use crate::web::{
+    BODY_READ_OFF_AT_MOST, Body, NoPlace, Places, Request, Response, Site, UntilSent, status_text,
+};
+
+/// How many pages of blocks are held at once, made and not yet taken by
+/// whoever asked. A page is up to four megabytes and its caller may take
+/// two minutes over it, so without a limit slow callers could fill the
+/// machine's memory. The Go program has no such limit: it writes a page
+/// out as it makes it and holds none of it.
+pub const BLOCK_PAGES_AT_ONCE: usize = 32;
+
+/// How many of them one address may hold, so that one caller cannot take
+/// them all. A node catching up asks for one at a time. This machine's
+/// own callers are not held to it.
+pub const BLOCK_PAGES_PER_ADDRESS: usize = 4;
 
 /// How many lists of an address's coins are made at once. Finding one
 /// address's coins reads every coin there is (Go: `coinListsInProgress`).
@@ -230,6 +244,8 @@ pub struct Pages {
     /// two seconds (Go: `coinListAllowance`).
     coin_lists: Mutex<RateLimiters>,
     lists_in_progress: Arc<AtomicUsize>,
+    /// The places for pages of blocks that are being sent.
+    block_pages: Arc<Places>,
     /// The address this node mines to (Go: `CustomMinerAddress`).
     miner_address: RwLock<String>,
     /// Reads the block explorer's page, if it is there to be read.
@@ -263,6 +279,7 @@ impl Pages {
             seed_addresses,
             coin_lists: Mutex::new(RateLimiters::new(10.0, 0.5, now)),
             lists_in_progress: Arc::new(AtomicUsize::new(0)),
+            block_pages: Places::new(BLOCK_PAGES_AT_ONCE, BLOCK_PAGES_PER_ADDRESS, 0),
             miner_address: RwLock::new(String::new()),
             explorer,
         }
@@ -454,6 +471,32 @@ impl Pages {
             response.status = 400;
             return response;
         };
+        // The page is held until its caller has taken it, so only so many
+        // are held at once, and few for one address. Not in the Go
+        // program, which holds none: a caller is told here to come back,
+        // in the words and the form of the page of coins. A node that is
+        // catching up takes any answer but the page as no answer, and
+        // asks again or asks another.
+        let host = split_host_port(&request.remote).map_or("", |(host, _)| host);
+        let place = match self.block_pages.take(host) {
+            Ok(place) => place,
+            Err(why) => {
+                let (status, words) = match why {
+                    NoPlace::TooManyForItsAddress => (
+                        429,
+                        "too many pages of blocks are being sent to this address; try again in a moment",
+                    ),
+                    NoPlace::AllTaken => (
+                        503,
+                        "the node is busy sending blocks to others; try again in a moment",
+                    ),
+                };
+                response.status = status;
+                response.body = object(&[("error", quoted(words))]);
+                return response;
+            }
+        };
+        response.until_sent = Some(UntilSent(Arc::new(place)));
         let tip = self.keeper.tip_while_still().height;
         let network = self.keeper.network();
         let blocks = blocks_for_batch(
