@@ -112,7 +112,7 @@ PROGRAM
 
 With no options it starts a **private** node on the **CVN Testnet** and mines to the address saved in `miner_config.json`. If there is no address it stops and says so; give one with `--miner-address CVN_your_address`, or make a wallet first.
 
-**Mining.** The miner inside this program checks and mines with the slow form of RandomX, which is thousands of times too slow to earn anything ([PORTING.md](PORTING.md), "The miner: what was ported"). The fast form is not ported. So for now this program is useful as a node, not as a miner. To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
+**Mining.** The miner inside this program checks and mines with the slow form of RandomX, which is thousands of times too slow to earn anything ([PORTING.md](PORTING.md), "The miner: what was ported"). To mine at a useful speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in its own window ([MINING_GUIDE.md](MINING_GUIDE.md), "Choosing a miner"). To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
 
 ```
 PROGRAM --no-mining

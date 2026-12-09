@@ -7,3 +7,5 @@
 /wallet-window/node_modules/
 /wallet-window/src-tauri/target/
 /wallet-window/src-tauri/gen/
+# A miner's own settings, with its owner's address
+/miner_config.json
