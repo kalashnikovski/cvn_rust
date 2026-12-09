@@ -2461,6 +2461,12 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     emptied by the copy that was to be made from it, and where there was
     no chain file neither is left. (Numbers 122 and 123: the second
     outside review, part 3, F-02 and F-01.)
+124. The miner's window is cleared, each time it is drawn, by starting
+    the system's own command for it (`cmd /c cls`, or `clear`). On a
+    machine whose every processor thread is mining, starting a program
+    takes long enough to see: the window stands empty for about half a
+    second every four seconds. (Nikola saw it with the built-in miner on
+    10 December 2026.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2593,6 +2599,7 @@ number and holds the new answer beside the old.
 | 121 | mended | Such a list is not believed and the next node is asked; where no node gives a list a chain could hold, the wallet says so and sends nothing (`a_chain_could_hold` in `nodes.rs`). A figure that could be true and is not (a nearer date, a part set aside that is not) cannot be told by a wallet, and is still believed. |
 | 122 | mended | The backup is copied beside the chain file and the copy held to the fingerprint while the chain file still bears its name; then the two files are moved, one after the other (`restore_backup` in `backup.rs` of `cvn-store`). A restore ended between those two moves still leaves no chain file; that is an instant and no longer the whole copy. A node that finds no chain file still begins a new chain and does not look for a `.replaced-` file. |
 | 123 | mended | The old file is kept under `.replaced-<time>`, or `.replaced-<time>-2`, `-3` and so on, the first that no file bears (`free_suffix`). A backup that is the chain file itself, or lies where the working copy is written, is refused before anything is touched (`same_file`). Two names of one file made as a hard link are not found out. |
+| 124 | mended | A terminal that takes codes is cleared by codes this program writes itself: to the top, and wipe to the end (`clearing`, `clear_screen` in `main.rs` of `cvn-miner`). The lines printed before the window stay above it, where the system's command threw them away. A console that takes no codes is cleared by the command as before. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

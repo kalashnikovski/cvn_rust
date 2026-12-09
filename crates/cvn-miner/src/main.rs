@@ -83,10 +83,44 @@ fn miner_with_little_memory() -> Miner {
     )
 }
 
-/// Clears the terminal, as the Go program does: by the system's own
-/// command for it, which is given this program's screen to write to and
-/// nothing else.
-fn clear_screen() {
+/// The codes that put the cursor at the top of the screen and wipe from
+/// there to its end. The window is drawn over at once, so the screen is
+/// never seen empty.
+const TO_THE_TOP_AND_WIPE: &str = "\x1b[H\x1b[J";
+
+/// How the terminal is cleared before the window is drawn again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Clearing {
+    /// By codes written to the screen itself.
+    ByCodes,
+    /// By the system's own command for it, as the Go program does.
+    ByTheSystemsCommand,
+}
+
+/// How to clear a terminal that does, or does not, take codes.
+///
+/// The Go program always starts the system's command (`cmd /c cls`, or
+/// `clear`). Starting a program takes a moment, and on a machine whose
+/// every processor thread is mining it takes long enough to see: the
+/// window stood empty for about half a second each time it was drawn.
+/// Codes are written by this program itself and take no time.
+fn clearing(takes_codes: bool) -> Clearing {
+    if takes_codes {
+        Clearing::ByCodes
+    } else {
+        Clearing::ByTheSystemsCommand
+    }
+}
+
+/// Clears the terminal in the way given.
+fn clear_screen(how: Clearing) {
+    if how == Clearing::ByCodes {
+        use std::io::Write;
+        let mut screen = std::io::stdout().lock();
+        let _ = screen.write_all(TO_THE_TOP_AND_WIPE.as_bytes());
+        let _ = screen.flush();
+        return;
+    }
     let mut clear = if cfg!(windows) {
         let mut cmd = Command::new("cmd");
         cmd.args(["/c", "cls"]);
@@ -130,7 +164,12 @@ fn end_the_program_on_a_fault() {
 fn main() {
     end_the_program_on_a_fault();
     // The program carries on unchanged if the console cannot be told.
-    let _ = machine::switch_colours_on(&std::io::stdout());
+    // A console that was told, and any terminal that is no Windows
+    // console, takes codes; the window is then cleared by codes.
+    let told = machine::switch_colours_on(&std::io::stdout());
+    let takes_codes =
+        told || (cfg!(not(windows)) && machine::a_person_is_watching(&std::io::stdout()));
+    let how_to_clear = clearing(takes_codes);
     let args: Vec<String> = std::env::args_os()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
@@ -177,7 +216,7 @@ fn main() {
         // Not known: Rust's own library does not say how many lines the
         // terminal shows either. The window then shows twelve lines.
         terminal_rows: Arc::new(|| 0),
-        clear_screen: Arc::new(clear_screen),
+        clear_screen: Arc::new(move || clear_screen(how_to_clear)),
         bitcoin: Arc::new(TheInternet::default()) as Arc<dyn BitcoinSources>,
         bitcoin_setting: BitcoinSetting::default(),
         random_bytes: Arc::new(|| {
@@ -203,6 +242,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    /// A terminal that takes codes is cleared by codes, with no program
+    /// started for it: starting one left the window empty for a moment
+    /// on a machine busy mining. The codes go to the top and wipe; they do
+    /// not scroll, and they clear nothing above the screen.
+    #[test]
+    fn a_terminal_that_takes_codes_is_cleared_without_starting_a_program() {
+        assert_eq!(super::clearing(true), super::Clearing::ByCodes);
+        assert_eq!(super::clearing(false), super::Clearing::ByTheSystemsCommand);
+        assert_eq!(super::TO_THE_TOP_AND_WIPE, "\x1b[H\x1b[J");
+    }
+
     use super::*;
 
     #[test]
