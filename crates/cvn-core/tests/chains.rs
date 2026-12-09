@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use cvn_core::block::pow_commitment;
-use cvn_core::chain::{Chain, StoreError, Verdict, peer_chain_is_better};
+use cvn_core::chain::{Chain, StoreError, Verdict, no_chain_could_hold, peer_chain_is_better};
 use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::network::{Anchor, Economics, Network, PowAlgorithm, PowEra};
 use cvn_core::pow::{RandomX, pow_blob};
@@ -751,6 +751,9 @@ struct EventsDone {
     /// Branches measured from a block the chain does not hold, where the
     /// Rust program no longer answers as the Go program did (number 24).
     measured_from_a_block_not_held: usize,
+    /// Branches measured that hold a block no chain could hold, whose work
+    /// the Go program counted and the Rust program does not (number 115).
+    measured_over_a_block_no_chain_holds: usize,
     /// Blocks the Go program's store took for claiming more difficulty than
     /// the rule gives, which the Rust program's store refuses (number 20).
     refused_for_their_difficulty: usize,
@@ -1046,6 +1049,44 @@ fn go_through_written_events(file: &str, what: &str) -> (Chain, EventsDone) {
                     done.measured_from_a_block_not_held += 1;
                     differences.check(&at, "work found, as mended", found, 0);
                     differences.check(&at, "whether it beats ours, as mended", beats, false);
+                } else if let Some(first) = served
+                    .iter()
+                    .find(|block| no_chain_could_hold(chain.network(), block))
+                    .filter(|_| found != work(details, "work"))
+                {
+                    // The branch holds a block that breaks a rule which
+                    // looks at nothing but the block, and that no store
+                    // takes. The Go program counted its work; that answer
+                    // is number 115 in `PARITY.md`. The Rust program
+                    // counts what stands below that block and no more.
+                    assert!(
+                        chain.judge(first, i64::MAX / 2, engine) != Verdict::Sound
+                            && found < work(details, "work"),
+                        "{at}: the Go program's answer is no longer the one that was mended"
+                    );
+                    let below: Vec<Block> = served
+                        .iter()
+                        .filter(|block| block.height < first.height)
+                        .cloned()
+                        .collect();
+                    let mut fetch_below = |start: i64| -> Vec<Block> {
+                        below
+                            .iter()
+                            .filter(|block| block.height >= start)
+                            .cloned()
+                            .collect()
+                    };
+                    let (found_below, beats_below) = chain.measure_candidate_branch(
+                        &mut fetch_below,
+                        whole(details, "ancestor_height"),
+                        text(details, "ancestor_hash"),
+                        whole(details, "peer_tip_height"),
+                        work(details, "work_to_beat"),
+                        engine,
+                    );
+                    done.measured_over_a_block_no_chain_holds += 1;
+                    differences.check(&at, "work found, as mended", found, found_below);
+                    differences.check(&at, "whether it beats ours, as mended", beats, beats_below);
                 } else {
                     differences.check(&at, "work found", found, work(details, "work"));
                     differences.check(&at, "whether it beats ours", beats, flag(details, "beats"));
@@ -1127,10 +1168,11 @@ fn blocks_are_replaced_taken_off_and_put_back_as_the_go_program_did() {
     assert_eq!(
         (
             done.measured_from_a_block_not_held,
-            done.refused_for_their_difficulty
+            done.refused_for_their_difficulty,
+            done.measured_over_a_block_no_chain_holds
         ),
-        (1, 1),
-        "the script no longer holds each of the two events that were mended"
+        (1, 1, 1),
+        "the script no longer holds each of the three events that were mended"
     );
     // The two events after the refused block are played: a block that
     // stands on it, and a block for a place below the newest.
@@ -1168,9 +1210,10 @@ fn a_branch_that_parts_below_a_key_block_is_measured_as_the_go_program_did() {
         (
             done.measured_from_a_block_not_held,
             done.refused_for_their_difficulty,
-            done.played_after_the_store_refused
+            done.played_after_the_store_refused,
+            done.measured_over_a_block_no_chain_holds
         ),
-        (0, 0, 0),
+        (0, 0, 0, 0),
         "nothing in this script is answered otherwise than the Go program answered"
     );
     assert_eq!(

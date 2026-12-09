@@ -30,9 +30,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use num_bigint::BigUint;
 
 use crate::amount::{Amount, AmountError, MAX_AMOUNT_UNITS, add_units};
-use crate::block::{block_hash, block_work, check_block_format, sibling_wins};
+use crate::block::{
+    block_hash, block_size_bytes, block_work, check_block_format, check_reward_format, sibling_wins,
+};
 use crate::difficulty::{BlockSummary, ChainHistory, HEARTBEAT_MAX_FUTURE_DRIFT_SECONDS};
-use crate::economics::BlockAccounting;
+use crate::economics::{BlockAccounting, TX_MAX_PER_BLOCK};
 use crate::hash::sha256_hex;
 use crate::network::{Network, PowAlgorithm};
 use crate::pow::{RandomX, judge_proof};
@@ -41,7 +43,9 @@ use crate::records::{
     Change, Damage, Records, StoredBlock, Unreadable, coin_record_sound, first_coin,
     spent_coins_of, swept_coins, vault_units_after, work_from_blocks,
 };
-use crate::transfer::{BlockRuleError, Coin, SpentCoin, coin_key, validate_block_transactions};
+use crate::transfer::{
+    BlockRuleError, Coin, SpentCoin, check_transfer_format, coin_key, validate_block_transactions,
+};
 use crate::wire::Block;
 
 /// How much of a competing branch is examined at most when it is measured.
@@ -940,6 +944,42 @@ fn candidate_proof_valid_with_key(
         && judge_proof(network, block, block.difficulty, key_block_hash, engine).valid
 }
 
+/// Whether a block is one that no chain could hold, whatever stands below
+/// it: one that breaks a rule which looks at nothing but the block itself.
+/// These are the rules of that kind which a block's identifier does not
+/// stand for. A block's identifier covers its header and what its
+/// transactions say, and leaves out a few fields that must be empty, and
+/// the way a size was written. So a block as it was mined, and a copy of
+/// it with one of those fields filled in, have one identifier and one
+/// proof of work, and the rules refuse the copy alone.
+///
+/// Every check here is one [`judge_block`] makes of every block above the
+/// first, so a block this refuses is a block that is refused there too.
+pub fn no_chain_could_hold(network: &Network, block: &Block) -> bool {
+    if check_block_format(block).is_err() {
+        return true;
+    }
+    let Some((reward, transfers)) = block.transactions.split_first() else {
+        return true;
+    };
+    if block.transactions.len() > TX_MAX_PER_BLOCK
+        || check_reward_format(reward, block).is_err()
+        || transfers
+            .iter()
+            .any(|tx| check_transfer_format(tx).is_err())
+    {
+        return true;
+    }
+    if network.sizes_must_be_plain_at(block.height)
+        && block.transactions.iter().any(|tx| tx.size_oddly_written)
+    {
+        return true;
+    }
+    network.max_block_bytes > 0
+        && i64::try_from(block_size_bytes(network, block))
+            .map_or(true, |size| size > network.max_block_bytes)
+}
+
 /// Checks what can be checked about a block without its parent's state,
 /// taking the RandomX key from this chain. Work claimed this way is work
 /// done.
@@ -1018,7 +1058,16 @@ pub fn measure_branch<R: Records + ?Sized>(
             } else {
                 branch_hashes.get(&key_height).cloned()
             };
+            // Go: `measureCandidateBranch` counts the work of any block
+            // that is what its identifier says and has done its work. A
+            // copy of a mined block, changed where the identifier does not
+            // look, is such a block, and no node stores it: the node took
+            // its own blocks off for that branch, was refused the copy,
+            // and put its own back. Here such a copy ends the measuring
+            // like a block that proves no work. (Number 115 in
+            // `PARITY.md`.)
             let proven = block.prev_hash.trim() == previous_hash
+                && !no_chain_could_hold(network, &block)
                 && key_hash.is_some_and(|key| {
                     candidate_proof_valid_with_key(network, &block, &key, engine)
                 });

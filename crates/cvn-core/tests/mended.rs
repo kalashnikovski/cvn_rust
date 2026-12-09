@@ -17,8 +17,8 @@ use common::{
     NoRandomX, TestChain, generate_key_pair, mined, start_test_chain, sum_block_work, test_address,
 };
 use cvn_core::amount::{AmountError, parse_cvn};
-use cvn_core::block::block_work;
-use cvn_core::chain::{StoreError, Verdict};
+use cvn_core::block::{block_hash, block_work};
+use cvn_core::chain::{StoreError, Verdict, no_chain_could_hold};
 use cvn_core::signature::{sign, verify_signature};
 use cvn_core::wire::Block;
 
@@ -308,4 +308,127 @@ fn a_branch_measured_from_a_block_the_chain_does_not_hold_proves_nothing() {
         chain.measure_candidate_branch(&[orphan], 3, "", 4, 0),
         (0, false)
     );
+}
+
+// ---------------------------------------------------------------------------
+// Number 115: a branch's work is not counted from a block no chain could hold
+// ---------------------------------------------------------------------------
+
+/// Their blocks 4, 5 and 6 on block 3, this node's own block 4 put back in
+/// their place, and the block both chains hold.
+fn their_branch_of_three() -> (TestChain, Vec<Block>, Block) {
+    let (mut chain, timestamp) = three_blocks();
+    let shared = chain.tip();
+    let mut date = timestamp;
+    for _ in 0..3 {
+        date += 45;
+        chain.extend_test_chain(date, &test_address("theirs"), &[]);
+    }
+    let theirs = chain.roll_back_to(3);
+    assert_eq!(theirs.len(), 3, "set-up");
+    chain.extend_test_chain(timestamp + 50, &test_address("ours"), &[]);
+    (chain, theirs, shared)
+}
+
+#[test]
+fn a_copy_changed_where_its_identifier_does_not_look_adds_nothing_to_a_branch() {
+    let (chain, theirs, shared) = their_branch_of_three();
+    let all = u128::MAX;
+    assert_eq!(
+        chain.measure_candidate_branch(&theirs, 3, &shared.hash, 6, all),
+        (sum_block_work(&theirs), false),
+        "set-up: the branch as it was mined is counted whole"
+    );
+
+    // Each of these is block 5 with something changed that its identifier
+    // does not cover. The identifier and the proof of work are still those
+    // of the block as it was mined, and no node stores the copy.
+    let changes: [(&str, fn(&mut Block)); 4] = [
+        ("the reward carries extra bytes", |block| {
+            block.transactions.as_mut_slice()[0].extra = vec![b'A'; 16].into();
+        }),
+        ("the reward states a size", |block| {
+            block.transactions.as_mut_slice()[0].data_size_kb = 1.0;
+        }),
+        ("the reward states another version", |block| {
+            block.transactions.as_mut_slice()[0].version = 2;
+        }),
+        ("the header carries text", |block| {
+            block.guard_matrix = "text".to_string();
+        }),
+    ];
+    let mut outside_the_identifier = Vec::new();
+    for (what, change) in changes {
+        let mut copy = theirs[1].clone();
+        change(&mut copy);
+        if block_hash(chain.network(), &copy) == theirs[1].hash {
+            outside_the_identifier.push(what);
+        }
+        let served = [theirs[0].clone(), copy.clone(), theirs[2].clone()];
+        // Go: `measureCandidateBranch` counts the copy's work, and the
+        // work of block 6 on top of it.
+        assert_eq!(
+            chain.measure_candidate_branch(&served, 3, &shared.hash, 6, all),
+            (block_work(&theirs[0]), false),
+            "{what}: the copy's work was counted"
+        );
+        // Told to beat the work of blocks 4 and 5 less one, the branch as
+        // mined does it, and the branch with the copy in it does not.
+        let nearly_two = block_work(&theirs[0]) + block_work(&theirs[1]) - 1;
+        assert!(
+            chain
+                .measure_candidate_branch(&theirs, 3, &shared.hash, 6, nearly_two)
+                .1,
+            "{what}: set-up"
+        );
+        assert!(
+            !chain
+                .measure_candidate_branch(&served, 3, &shared.hash, 6, nearly_two)
+                .1,
+            "{what}: the branch won with the copy's work"
+        );
+    }
+    println!("outside the identifier: {outside_the_identifier:?}");
+    assert!(
+        outside_the_identifier.contains(&"the reward carries extra bytes")
+            && outside_the_identifier.contains(&"the reward states a size"),
+        "set-up: {outside_the_identifier:?}"
+    );
+}
+
+#[test]
+fn what_no_parent_could_take_is_what_the_rules_refuse_whatever_stands_below() {
+    let (mut chain, theirs, _) = their_branch_of_three();
+    let network = chain.network().clone();
+    // The blocks as they were mined could be stored, and are.
+    for block in &theirs {
+        assert!(!no_chain_could_hold(&network, block), "as mined");
+    }
+    chain.restore(3, &theirs);
+    assert_eq!(
+        chain.tip().hash,
+        theirs[2].hash,
+        "set-up: the branch is stored"
+    );
+
+    let mut extra = theirs[1].clone();
+    extra.transactions.as_mut_slice()[0].extra = vec![b'A'; 16].into();
+    assert_eq!(extra.hash, block_hash(&network, &extra), "set-up");
+    assert!(no_chain_could_hold(&network, &extra));
+
+    let mut none = theirs[1].clone();
+    none.transactions = Vec::new().into();
+    assert!(no_chain_could_hold(&network, &none));
+
+    // A size written oddly is refused from the height a network names, and
+    // nowhere else.
+    let mut odd = theirs[1].clone();
+    odd.transactions.as_mut_slice()[0].size_oddly_written = true;
+    assert_eq!(odd.hash, block_hash(&network, &odd), "set-up");
+    assert!(!no_chain_could_hold(&network, &odd), "no height is named");
+    let mut named = network.clone();
+    named.plain_sizes_from = Some(odd.height);
+    assert!(no_chain_could_hold(&named, &odd), "at the height named");
+    named.plain_sizes_from = Some(odd.height + 1);
+    assert!(!no_chain_could_hold(&named, &odd), "below the height named");
 }

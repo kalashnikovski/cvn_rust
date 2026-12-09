@@ -2404,6 +2404,18 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     amount of more than about seventeen digits in all is rounded on the
     way. The question the screen asks before it sends shows the rounded
     amount, so what is agreed to is what is sent.
+115. A branch another node offers is measured by its blocks' identifiers
+    and proofs of work alone. A block's identifier does not cover every
+    field the rules look at: a transaction's `extra`, an input's own
+    `signature` and `data_size_kb` are outside it, and must be empty or
+    nought. So whoever serves a branch can serve a copy of a mined block
+    with one of them filled in. The copy has the block's identifier and
+    its proof, its work is counted, and no node stores it. A node that
+    is behind takes its own newest blocks off for such a branch, is
+    refused the copy, puts its own blocks back, and sets the source
+    aside for ten minutes. Nothing is lost by it but the work of taking
+    off and putting back. (The second outside review, part 1, F-01, F-04
+    and F-05.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2527,6 +2539,7 @@ number and holds the new answer beside the old.
 | 112 | kept: harmless or never reached | The Rust window goes by the words too, and says the same in both cases (one script of `wallet_window.json`). No node refuses in those words. |
 | 113 | mended | When the wallet cannot open, the Rust program shows the lines it said in a small window of the system's own, on Windows, the one system the wallet in a window is published for. That window needs no web view, so it is shown too when the wallet's own window could not be opened. The line that names the network of a wallet that did open is still read by nobody in a build for release. Mended on Nikola's word of 6 December 2026. |
 | 114 | kept: harmless or never reached | The screen is the Go program's file. Seventeen digits is a hundred million CVN written to the last of its eight decimal places. |
+| 115 | mended | A block that breaks a rule which looks at nothing but the block itself ends the measuring of a branch, like a block that proves no work (`no_chain_could_hold` in `chain.rs`): its shape, that it has a reward, the count of its transactions, the form of its reward and of its transfers, its size, and the way a size was written from the height a network names. Each is a check every block gets when it is judged, so no block a node would store is turned away. The node's own blocks are then never taken off for such a copy. The source is not set aside for it, as it is not for a block that proves no work. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
