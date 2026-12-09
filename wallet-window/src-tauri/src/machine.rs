@@ -21,7 +21,7 @@ use cvn_wallet::actions::Wallet;
 use cvn_wallet::keys::KeyFile;
 use cvn_wallet::nodes::{Nodes, Web};
 use cvn_wallet::record::RenewalRecord;
-use cvn_wallet::window::WindowWallet;
+use cvn_wallet::window::{AskedAgainKept, WindowWallet};
 
 const LONG_DASH: char = char::from_u32(0x2014).unwrap();
 
@@ -89,6 +89,9 @@ pub struct Machine {
     /// How many seconds the machine's own time is east of UTC, asked each
     /// time a day is told (see [`machine_east_of_utc`]).
     pub east_of_utc: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// What the owner was last asked about sending a renewal again, kept
+    /// from the question to its answer.
+    pub asked_again: AskedAgainKept,
 }
 
 /// How many seconds the machine's own time is east of UTC at this moment.
@@ -128,6 +131,7 @@ impl Machine {
             status_url: local_status_url(&self.chosen),
             settings_file: self.folder.join(SETTINGS_FILE),
             east_of_utc: (self.east_of_utc)(),
+            asked_again: &self.asked_again,
         })
     }
 }
@@ -434,6 +438,7 @@ mod tests {
             web: Arc::clone(&web) as Arc<dyn Web + Send + Sync>,
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
+            asked_again: AskedAgainKept::default(),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert_eq!(
@@ -474,6 +479,7 @@ mod tests {
             web: Arc::clone(&web) as Arc<dyn Web + Send + Sync>,
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
+            asked_again: AskedAgainKept::default(),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert!(
@@ -502,6 +508,7 @@ mod tests {
             }),
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
+            asked_again: AskedAgainKept::default(),
         };
         let (record, keys, settings) = machine.ask(|wallet| {
             (

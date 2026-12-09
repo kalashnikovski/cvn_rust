@@ -905,6 +905,8 @@ pub struct WalletRig {
     pub now: i64,
     gateway: String,
     web: ThisNodeOnly,
+    /// What the window last asked about sending a renewal again.
+    asked_again: cvn_wallet::window::AskedAgainKept,
     _serving: cvn_node::web::Serving,
 }
 
@@ -934,6 +936,7 @@ impl WalletRig {
             web: ThisNodeOnly {
                 gateway: gateway.clone(),
             },
+            asked_again: Default::default(),
             gateway,
             _serving: serving,
         }
@@ -968,6 +971,7 @@ impl WalletRig {
             status_url: "http://127.0.0.1:1/status".to_string(),
             settings_file: self.folder.path().join("miner_config.json"),
             east_of_utc: 0,
+            asked_again: &self.asked_again,
         }
     }
 

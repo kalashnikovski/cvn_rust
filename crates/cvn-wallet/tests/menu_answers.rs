@@ -44,6 +44,19 @@
 //!   file is expected to hold the first key as it was, to the letter, and
 //!   then the key Go's file holds; and one line more is printed, which says
 //!   that two keys are saved.
+//! - Combining, renewing and a second try of a renewal sign what was shown
+//!   and agreed to. Go asks the node for the coins again after the yes, and
+//!   when renewing for the newest block again too, and signs by the second
+//!   answers (the second outside review, part 4, F-01; mended here alone).
+//!   So where Go asks a second time, Rust does not: those asks are left
+//!   out of what Go asked before the two are compared, and they are
+//!   counted, so that no other ask can go missing unseen. In one script
+//!   the second answer is not the first: `BY_THE_HEIGHT_SHOWN`, where the
+//!   newest block is known when the renewal is shown and no node says it
+//!   after the yes. Go then renews nothing; Rust renews what it showed,
+//!   and is expected to print, ask and leave behind what the script beside
+//!   it does, `THE_SAME_RENEWAL_IN_GO`, in which Go's second answer is
+//!   there.
 //!
 //! Nothing here touches a real node, a real key or a real folder: the nodes
 //! are tables in this file and the folder is a new one for each script.
@@ -270,6 +283,74 @@ const TWO_KEYS_NOW: &str =
     "   2 keys are saved here now. The password you type picks the key: each has its own.
 ";
 
+/// The script in which a node says what the newest block is when a renewal
+/// is shown, and no node says it after the yes.
+const BY_THE_HEIGHT_SHOWN: &str = "renew: the height is known at the menu and gone at the renewal";
+/// A script that shows the same renewal, of the same coin, in which Go's
+/// second asks are answered, and Go renews.
+const THE_SAME_RENEWAL_IN_GO: &str =
+    "renew: the height is known at the renewal and was not at the menu";
+/// What Go says where no node told it the newest block the second time.
+const NO_HEIGHT_THE_SECOND_TIME: &str = "❌ no node could say what the newest block is, so the wallet cannot tell which coins are near their date\n";
+/// How many asks of Go's are expected to be second asks, over all the
+/// scripts. It is counted so that it cannot grow unseen.
+static ASKED_A_SECOND_TIME_IN_GO: AtomicUsize = AtomicUsize::new(0);
+
+/// `BY_THE_HEIGHT_SHOWN` as Rust is expected to play it: Go's script up to
+/// the yes, and from there what `THE_SAME_RENEWAL_IN_GO` printed, asked and
+/// left behind.
+fn by_the_height_shown(script: &Value, beside: &Value) -> Value {
+    const ASKED: &str = "Renew these coins? (y/n): ";
+    let mut script = script.clone();
+    let output = script["output"].as_str().unwrap().to_string();
+    assert_eq!(output.matches(NO_HEIGHT_THE_SECOND_TIME).count(), 1);
+    let renewed = beside["output"].as_str().unwrap();
+    let (_, after) = renewed.split_once(ASKED).expect("the renewal is asked");
+    let (line, _) = after.split_once('\n').expect("a line");
+    assert!(line.starts_with("✅ Renewed 1 coin(s) with 1 transfer(s) to "));
+    script["output"] = Value::from(output.replace(NO_HEIGHT_THE_SECOND_TIME, &format!("{line}\n")));
+    for what in ["requests", "files_after", "renewals_after"] {
+        script[what] = beside[what].clone();
+    }
+    script
+}
+
+/// What Go asked of the nodes, without what it asked a second time after a
+/// yes (see the top of this file). An ask is left out only where it is not
+/// the ask Rust made in its place, asks for the coins of an address or for
+/// the newest block, and was made already, word for word, since the coins
+/// were first asked for after the menu was last shown.
+fn without_second_asks(asked_go: &[Value], asked_here: &[Value]) -> Vec<Value> {
+    let is = |ask: &Value, begins: &str| {
+        ask["method"] == "GET"
+            && ask["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with(begins))
+    };
+    let mut kept: Vec<Value> = Vec::new();
+    // Where, in what is kept, the coins were first asked for since the menu.
+    let mut coins_asked_at: Option<usize> = None;
+    for ask in asked_go {
+        if is(ask, "/status") {
+            coins_asked_at = None;
+        }
+        let second = coins_asked_at.is_some_and(|from| {
+            (is(ask, "/utxos?address=") || is(ask, "/block"))
+                && kept[from..].contains(ask)
+                && asked_here.get(kept.len()) != Some(ask)
+        });
+        if second {
+            ASKED_A_SECOND_TIME_IN_GO.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        if coins_asked_at.is_none() && is(ask, "/utxos?address=") {
+            coins_asked_at = Some(kept.len());
+        }
+        kept.push(ask.clone());
+    }
+    kept
+}
+
 /// How the questions end whose answer the Go program reads unseen
 /// (`readSecretLine` in `wallet.go`: a key, the 24 words, a password).
 const UNSEEN: [&str; 2] = ["(not shown while typing): ", "The same password again: "];
@@ -437,8 +518,8 @@ fn compare(script: &Value) -> (Vec<String>, usize) {
     }
 
     // What was asked of the nodes.
-    let asked_go = script["requests"].as_array().unwrap();
     let asked_here: Vec<Value> = played.requests.iter().map(request_value).collect();
+    let asked_go = without_second_asks(script["requests"].as_array().unwrap(), &asked_here);
     compared += asked_go.len().max(asked_here.len());
     if asked_go.len() != asked_here.len() {
         differ(
@@ -644,7 +725,18 @@ fn every_script_of_the_menu_goes_as_it_went_in_go() {
     assert_eq!(scripts.len(), 351, "how many scripts the file holds");
     let mut differences = Vec::new();
     let mut compared = 0;
+    let beside = scripts
+        .iter()
+        .find(|script| script["name"] == THE_SAME_RENEWAL_IN_GO)
+        .expect("the script beside");
     for script in scripts {
+        let changed;
+        let script = if script["name"] == BY_THE_HEIGHT_SHOWN {
+            changed = by_the_height_shown(script, beside);
+            &changed
+        } else {
+            script
+        };
         let (found, count) = compare(script);
         differences.extend(found);
         compared += count;
@@ -660,7 +752,15 @@ fn every_script_of_the_menu_goes_as_it_went_in_go() {
         differences.len(),
         differences.join("\n")
     );
-    assert_eq!(compared, 4665, "how many answers were compared");
+    // 100 fewer asks are compared than Go made: those it made a second time
+    // after a yes, which Rust does not make (and one more in the script
+    // that is played as the script beside it).
+    assert_eq!(compared, 4566, "how many answers were compared");
+    assert_eq!(
+        ASKED_A_SECOND_TIME_IN_GO.load(Ordering::Relaxed),
+        100,
+        "how many asks Go made a second time after a yes (part 4, F-01)"
+    );
     // Three scripts start with a settings file that holds a setting that is
     // no text, and each shows its menu once before the file is written. One
     // of them makes a new wallet, and is asked about replacing the address.

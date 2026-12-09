@@ -165,6 +165,7 @@ fn main() {
         web: Arc::new(OverHttp),
         clock: Arc::new(MachineClock),
         east_of_utc: Arc::new(machine::machine_east_of_utc),
+        asked_again: Default::default(),
     });
     let opened = wired(tauri::Builder::default(), machine).run(tauri::generate_context!());
     if let Err(why) = opened {

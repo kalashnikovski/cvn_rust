@@ -560,6 +560,7 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         web: Arc::new(Shared(Arc::clone(&nodes))),
         clock: Arc::new(FixedClock),
         east_of_utc: Arc::new(move || east_of_utc),
+        asked_again: Default::default(),
     });
     let app = wired(mock_builder(), machine)
         .build(mock_context(noop_assets()))

@@ -482,8 +482,10 @@ impl TextWallet<'_> {
             return;
         };
         let nodes = &self.wallet.nodes;
-        let coins = match nodes.spendable_coins(&address) {
-            Ok((coins, _)) => coins,
+        // The coins are asked for once. What is shown below, and what is
+        // signed after the yes, are both of this one answer.
+        let (coins, gateway) = match nodes.spendable_coins(&address) {
+            Ok(answered) => answered,
             Err(why) => {
                 t.say(&format!("❌ {why}"));
                 return;
@@ -492,7 +494,14 @@ impl TextWallet<'_> {
         // First, a renewal sent some days ago that has not gone through:
         // the wallet offers to send it again with a small fee.
         let now = (self.wallet.now)();
-        if self.renew_again(t, &private_key, &public_key, &address, &coins, now) {
+        if self.renew_again(
+            t,
+            &private_key,
+            &public_key,
+            &address,
+            (&coins, &gateway),
+            now,
+        ) {
             return;
         }
         let earliest = earliest_sweep_block(&coins);
@@ -563,9 +572,15 @@ impl TextWallet<'_> {
             t.say("Nothing was sent.");
             return;
         }
-        let (result, stopped) =
-            self.wallet
-                .renew_coins(&private_key, &public_key, fee_units, everything);
+        let (result, stopped) = self.wallet.renew_coins_of(
+            &private_key,
+            &public_key,
+            fee_units,
+            everything,
+            &coins,
+            &gateway,
+            Some(height),
+        );
         if !result.transfers.is_empty() {
             t.say(&format!(
                 "✅ {}",
@@ -590,7 +605,7 @@ impl TextWallet<'_> {
         private_key: &str,
         public_key: &str,
         address: &str,
-        coins: &[SpendableCoin],
+        (coins, gateway): (&[SpendableCoin], &str),
         now: i64,
     ) -> bool {
         let waiting = self.wallet.record.not_gone_through(address, coins, now);
@@ -643,9 +658,9 @@ impl TextWallet<'_> {
             t.say("Nothing was sent.");
             return true;
         }
-        let (result, stopped) = self
-            .wallet
-            .renew_again(private_key, public_key, fee_units, now);
+        let (result, stopped) =
+            self.wallet
+                .renew_again_of(private_key, public_key, fee_units, now, coins, gateway);
         if !result.transfers.is_empty() {
             t.say(&format!(
                 "✅ {}",
@@ -672,8 +687,10 @@ impl TextWallet<'_> {
         let Some((private_key, public_key, address)) = self.key_typed(t, KEY_PROMPT) else {
             return;
         };
-        let coins = match self.wallet.nodes.spendable_coins(&address) {
-            Ok((coins, _)) => coins,
+        // The coins are asked for once. What is shown below, and what is
+        // signed after the yes, are both of this one answer.
+        let (coins, gateway) = match self.wallet.nodes.spendable_coins(&address) {
+            Ok(answered) => answered,
             Err(why) => {
                 t.say(&format!("❌ {why}"));
                 return;
@@ -712,9 +729,9 @@ impl TextWallet<'_> {
             t.say("Nothing was sent.");
             return;
         }
-        let (result, stopped) = self
-            .wallet
-            .combine_coins(&private_key, &public_key, fee_units);
+        let (result, stopped) =
+            self.wallet
+                .combine_coins_of(&private_key, &public_key, fee_units, &coins, &gateway);
         if !result.transfers.is_empty() {
             t.say(&format!("✅ {}", result.summary()));
         }

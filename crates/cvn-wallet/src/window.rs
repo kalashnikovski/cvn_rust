@@ -11,12 +11,14 @@
 //! `REJECTED: `, `GIFT: `, `NOT THROUGH: ` or `NOTHING DUE: `.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 use cvn_core::address::address_of_public_key;
 use cvn_core::amount::{format_units, parse_cvn};
 use cvn_core::giving::{gift_from_what_was_typed, gift_in_words};
 use cvn_core::go_json::Value;
 use cvn_core::json::quoted;
+use cvn_core::wallet::SpendableCoin;
 
 use crate::actions::{ActionError, RenewResult, Wallet};
 use crate::keys::KeyFile;
@@ -27,6 +29,37 @@ const AMOUNT_REFUSED: &str =
     "REJECTED: Enter an amount greater than zero, with at most 8 decimal places.";
 const FEE_REFUSED: &str =
     "REJECTED: The fee must be zero or a positive number, with at most 8 decimal places.";
+
+/// What the owner was last asked about sending a renewal again: whose it
+/// was, the coins the node had named, the node, and the fee the question
+/// named for each transfer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedAgain {
+    pub address: String,
+    pub coins: Vec<SpendableCoin>,
+    pub gateway: String,
+    pub fee_units: i64,
+}
+
+/// Where a window keeps what it last asked about sending a renewal again,
+/// from the question to its answer. A wallet is made for each call and
+/// holds nothing afterwards, so this is kept beside it.
+///
+/// The Go window keeps nothing: when the owner says yes it asks the node
+/// for the coins again, and sends whatever the node names the second time
+/// (the second outside review, part 4, F-01).
+#[derive(Debug, Default)]
+pub struct AskedAgainKept(Mutex<Option<AskedAgain>>);
+
+impl AskedAgainKept {
+    fn keep(&self, asked: Option<AskedAgain>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = asked;
+    }
+
+    fn take(&self) -> Option<AskedAgain> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
 
 /// The wallet behind a window, with what lies outside it.
 pub struct WindowWallet<'a> {
@@ -40,6 +73,8 @@ pub struct WindowWallet<'a> {
     pub settings_file: PathBuf,
     /// How many seconds this machine's time is ahead of UTC.
     pub east_of_utc: i64,
+    /// What the owner was last asked about sending a renewal again.
+    pub asked_again: &'a AskedAgainKept,
 }
 
 /// A fee as it was typed: nought for nothing typed. Nothing when it is no
@@ -261,6 +296,9 @@ impl WindowWallet<'_> {
     /// renewal again, with the fee the question named) or "skip" (leave it
     /// and renew as usual) (Go: `RenewCoinsSubmit`).
     pub fn renew(&self, fee: &str, key: &str, mode: &str) -> String {
+        // What was asked is answered by the next call to renew, whatever
+        // it is, and is not kept beyond it.
+        let asked = self.asked_again.take();
         let Some(fee_units) = fee_typed(fee) else {
             return FEE_REFUSED.to_string();
         };
@@ -272,9 +310,30 @@ impl WindowWallet<'_> {
         let now = (self.wallet.now)();
         match mode {
             "again" => {
-                let (result, stopped) =
-                    self.wallet
-                        .renew_again(&private_key, &public_key, fee_units, now);
+                // The yes is to what was asked: those coins, at that node,
+                // for that fee. The node is not asked again. Where nothing
+                // was asked of this wallet, the node is asked now, as the
+                // Go window always does.
+                let asked = asked.filter(|asked| {
+                    address_of_public_key(&public_key).is_ok_and(|address| address == asked.address)
+                });
+                let (result, stopped) = match asked {
+                    Some(asked) => self.wallet.renew_again_of(
+                        &private_key,
+                        &public_key,
+                        if fee_units <= 0 {
+                            asked.fee_units
+                        } else {
+                            fee_units
+                        },
+                        now,
+                        &asked.coins,
+                        &asked.gateway,
+                    ),
+                    None => self
+                        .wallet
+                        .renew_again(&private_key, &public_key, fee_units, now),
+                };
                 return self.renewed(&result, stopped, false);
             }
             "" => {
@@ -285,11 +344,19 @@ impl WindowWallet<'_> {
                 let waiting = address_of_public_key(&public_key)
                     .ok()
                     .and_then(|address| {
-                        let (coins, _) = self.wallet.nodes.spendable_coins(address.trim()).ok()?;
-                        Some(self.wallet.record.not_gone_through(&address, &coins, now))
+                        let (coins, gateway) =
+                            self.wallet.nodes.spendable_coins(address.trim()).ok()?;
+                        let waiting = self.wallet.record.not_gone_through(&address, &coins, now);
+                        Some((waiting, address, coins, gateway))
                     })
-                    .filter(|waiting| waiting.any());
-                if let Some(waiting) = waiting {
+                    .filter(|(waiting, ..)| waiting.any());
+                if let Some((waiting, address, coins, gateway)) = waiting {
+                    self.asked_again.keep(Some(AskedAgain {
+                        address,
+                        coins,
+                        gateway,
+                        fee_units: waiting.proposed_fee_units(),
+                    }));
                     return format!(
                         "NOT THROUGH: {}. {}",
                         waiting.describe(now, self.east_of_utc),

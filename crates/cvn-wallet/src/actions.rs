@@ -16,7 +16,7 @@ use cvn_core::choosing::{
 use cvn_core::giving::build_signed_transfer_with_gift;
 use cvn_core::network::Network;
 use cvn_core::wallet::{
-    WalletError, build_signed_combine, build_signed_renewal, build_signed_transfer,
+    SpendableCoin, WalletError, build_signed_combine, build_signed_renewal, build_signed_transfer,
 };
 use cvn_core::wire::Transaction;
 
@@ -270,12 +270,33 @@ impl Wallet<'_> {
             Ok(answered) => answered,
             Err(why) => return (CombineResult::default(), Err(why.into())),
         };
+        self.combine_coins_of(private_key_hex, public_key_hex, fee_units, &coins, &gateway)
+    }
+
+    /// Combines coins a node has already been asked for, and hands each
+    /// group's transfer to that node. A wallet that showed its owner what
+    /// combining these coins would do, and was told yes, combines these
+    /// coins: it does not ask the node again, for a node may say something
+    /// else the second time.
+    pub fn combine_coins_of(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+        coins: &[SpendableCoin],
+        gateway: &str,
+    ) -> (CombineResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner,
+            Err(why) => return (CombineResult::default(), Err(why.into())),
+        };
         let mut result = CombineResult {
             address: owner,
             coins_before: coins.len(),
             ..CombineResult::default()
         };
-        let groups = plan_combine(&coins);
+        let groups = plan_combine(coins);
         if groups.is_empty() {
             return (result, Err(ActionError::NothingToCombine(coins.len())));
         }
@@ -290,7 +311,7 @@ impl Wallet<'_> {
             )
             .map_err(ActionError::from)
             .and_then(|transfer| {
-                self.nodes.submit(&gateway, &transfer)?;
+                self.nodes.submit(gateway, &transfer)?;
                 Ok(transfer)
             });
             match sent {
@@ -325,16 +346,55 @@ impl Wallet<'_> {
             Ok(answered) => answered,
             Err(why) => return (RenewResult::default(), Err(why.into())),
         };
+        // The newest block is asked for only where there is a coin with a
+        // date, as it always was.
+        let height = if earliest_sweep_block(&coins) == 0 {
+            None
+        } else {
+            self.nodes.chain_height()
+        };
+        self.renew_coins_of(
+            private_key_hex,
+            public_key_hex,
+            fee_units,
+            everything,
+            &coins,
+            &gateway,
+            height,
+        )
+    }
+
+    /// Renews coins a node has already been asked for, by the height of
+    /// the newest block it has already been asked for (nothing where no
+    /// node said), and hands each transfer to that node. A wallet that
+    /// showed its owner what renewing these coins would do, and was told
+    /// yes, renews these coins: it does not ask the node again, for a node
+    /// may say something else the second time.
+    #[allow(clippy::too_many_arguments)]
+    pub fn renew_coins_of(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+        everything: bool,
+        coins: &[SpendableCoin],
+        gateway: &str,
+        height: Option<i64>,
+    ) -> (RenewResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner,
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
         let mut result = RenewResult {
             address: owner.clone(),
             coins_held: coins.len(),
-            earliest_due: earliest_sweep_block(&coins),
+            earliest_due: earliest_sweep_block(coins),
             ..RenewResult::default()
         };
         if result.earliest_due == 0 {
             return (result, Err(ActionError::NoCoinWithADate));
         }
-        let height = self.nodes.chain_height();
         let tip = height.unwrap_or(0);
         let horizon = if everything {
             0
@@ -343,7 +403,7 @@ impl Wallet<'_> {
         } else {
             RENEW_HORIZON_BLOCKS
         };
-        let groups = plan_renewal(&coins, tip, horizon);
+        let groups = plan_renewal(coins, tip, horizon);
         if groups.is_empty() {
             let nothing_due = ActionError::NothingDueYet {
                 earliest: result.earliest_due,
@@ -363,7 +423,7 @@ impl Wallet<'_> {
             )
             .map_err(ActionError::from)
             .and_then(|transfer| {
-                self.nodes.submit(&gateway, &transfer)?;
+                self.nodes.submit(gateway, &transfer)?;
                 Ok(transfer)
             });
             match sent {
@@ -418,14 +478,43 @@ impl Wallet<'_> {
             Ok(answered) => answered,
             Err(why) => return (RenewResult::default(), Err(why.into())),
         };
+        self.renew_again_of(
+            private_key_hex,
+            public_key_hex,
+            fee_units,
+            now,
+            &coins,
+            &gateway,
+        )
+    }
+
+    /// Sends again the renewals that have not gone through, by coins a
+    /// node has already been asked for, and hands each transfer to that
+    /// node. A wallet that showed its owner what a second try would send,
+    /// and was told yes, sends that: it does not ask the node again, for a
+    /// node may say something else the second time.
+    pub fn renew_again_of(
+        &self,
+        private_key_hex: &str,
+        public_key_hex: &str,
+        fee_units: i64,
+        now: i64,
+        coins: &[SpendableCoin],
+        gateway: &str,
+    ) -> (RenewResult, Result<(), ActionError>) {
+        let (private_key_hex, public_key_hex) = (private_key_hex.trim(), public_key_hex.trim());
+        let owner = match address_of_public_key(public_key_hex) {
+            Ok(owner) => owner.trim().to_string(),
+            Err(why) => return (RenewResult::default(), Err(why.into())),
+        };
         let mut result = RenewResult {
             address: owner.clone(),
             coins_held: coins.len(),
-            earliest_due: earliest_sweep_block(&coins),
+            earliest_due: earliest_sweep_block(coins),
             sent_again: true,
             ..RenewResult::default()
         };
-        let waiting = self.record.not_gone_through(&owner, &coins, now);
+        let waiting = self.record.not_gone_through(&owner, coins, now);
         if !waiting.any() {
             return (result, Err(ActionError::NoRenewalWaiting));
         }
@@ -448,7 +537,7 @@ impl Wallet<'_> {
             )
             .map_err(ActionError::from)
             .and_then(|transfer| {
-                self.nodes.submit(&gateway, &transfer)?;
+                self.nodes.submit(gateway, &transfer)?;
                 Ok(transfer)
             });
             match sent {

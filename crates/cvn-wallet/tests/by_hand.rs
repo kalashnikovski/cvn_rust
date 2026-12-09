@@ -1442,3 +1442,241 @@ fn a_damaged_first_key_does_not_shut_the_others_and_a_wrong_password_is_called_o
         Err(cvn_core::recovery::RecoveryError::Damaged)
     );
 }
+
+// ---------------------------------------------------------------------------
+// A node that lies (the second outside review, part 4, F-01 and F-06)
+// ---------------------------------------------------------------------------
+
+/// A node that says one thing of an address's coins the first time it is
+/// asked and another every time after, at a height of 4242.
+fn node_that_changes_its_coins(first: Vec<u8>, later: Vec<u8>) -> FakeWeb {
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    FakeWeb::new(move |url| {
+        let path = url.strip_prefix("http://local")?;
+        Some(if path.starts_with("/block") {
+            answer(200, "{\"current_height\": 4242}")
+        } else if path.starts_with("/utxos") {
+            if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                answer(200, first.clone())
+            } else {
+                answer(200, later.clone())
+            }
+        } else {
+            answer(404, "")
+        })
+    })
+}
+
+/// How many transfers were handed to a node.
+fn handed_in(web: &FakeWeb) -> usize {
+    web.asked()
+        .iter()
+        .filter(|asked| asked.method == "POST")
+        .count()
+}
+
+// The wallet shows what it is about to do and what it will cost, and asks.
+// What it then signs is what it showed. The Go wallet asks the node for
+// the coins again after the yes (`CombineCoinsFromWallet` after
+// `textWalletCombine`'s own `FetchSpendableCoinsOverHTTP`), and signs
+// whatever the node says the second time: a node that lies can have up to
+// 25 transfers signed, each with the fee, where one was agreed to.
+#[test]
+fn combining_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let web = node_that_changes_its_coins(coin_list_of(2), coin_list_of(400));
+    let printed = run_menu(&web, folder.path(), &format!("3\n{KEY}\n0.01\ny\n7\n"));
+    assert!(
+        printed.contains(" Transfers:     1, each back to this same address"),
+        "{printed}"
+    );
+    assert!(printed.contains(" Total fee:     0.01 CVN"), "{printed}");
+    assert_eq!(handed_in(&web), 1, "{printed}");
+    assert!(printed.contains("\u{2705} Combined 2 coins"), "{printed}");
+}
+
+// Go: `RenewCoinsFromWallet` after `textWalletRenew`'s own fetch, the same.
+#[test]
+fn renewing_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let web = node_that_changes_its_coins(coin_list_of(1), coin_list_of(400));
+    let printed = run_menu(&web, folder.path(), &format!("4\n{KEY}\n0.01\ny\n7\n"));
+    assert!(printed.contains(" Coins to renew:  1 of 1"), "{printed}");
+    assert!(
+        printed.contains(" Transfers:       1, each back to this same address as one new coin"),
+        "{printed}"
+    );
+    assert!(printed.contains(" Total fee:       0.01 CVN"), "{printed}");
+    assert_eq!(handed_in(&web), 1, "{printed}");
+}
+
+// Go: `RenewAgainFromWallet` after `textWalletRenewAgain`, the same. The
+// renewal noted here was of 400 coins; the node shows one of them still
+// unspent when the owner is asked, and all 400 after the yes.
+#[test]
+fn a_second_try_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more() {
+    let folder = tempfile::tempdir().unwrap();
+    RenewalRecord::in_folder(folder.path())
+        .save(vec![RenewalNote {
+            address: ADDRESS.to_string(),
+            sent: NOW - 4 * DAY,
+            fee_units: 0,
+            coins: (0..400).map(|at| format!("C{at}_0")).collect(),
+        }])
+        .unwrap();
+    let web = node_that_changes_its_coins(coin_list_of(1), coin_list_of(400));
+    let printed = run_menu(&web, folder.path(), &format!("4\n{KEY}\n\ny\n7\n"));
+    assert!(printed.contains(" Coins to send again: 1"), "{printed}");
+    assert!(
+        printed.contains(" Transfers:           1, each back to this same address as one new coin"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains(" Total fee:           0.001 CVN"),
+        "{printed}"
+    );
+    assert_eq!(handed_in(&web), 1, "{printed}");
+}
+
+// Go: `RenewCoinsSubmit` in `app.go` answers the question from one fetch
+// and, called with "again", has `RenewAgainFromWallet` fetch once more.
+#[test]
+fn a_yes_in_the_window_sends_again_what_the_question_was_about_and_no_more() {
+    let folder = tempfile::tempdir().unwrap();
+    RenewalRecord::in_folder(folder.path())
+        .save(vec![RenewalNote {
+            address: ADDRESS.to_string(),
+            sent: NOW - 4 * DAY,
+            fee_units: 0,
+            coins: (0..400).map(|at| format!("C{at}_0")).collect(),
+        }])
+        .unwrap();
+    let web = node_that_changes_its_coins(coin_list_of(1), coin_list_of(400));
+    let network = Network::named("devnet").unwrap();
+    let now = || NOW;
+    let args: Vec<String> = Vec::new();
+    let asked_again = cvn_wallet::window::AskedAgainKept::default();
+    let window = cvn_wallet::window::WindowWallet {
+        wallet: Wallet {
+            network: &network,
+            nodes: nodes(&web, &["local"]),
+            record: RenewalRecord::in_folder(folder.path()),
+            now: &now,
+        },
+        keys: KeyFile::in_folder(folder.path(), &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.path().join("miner_config.json"),
+        east_of_utc: 0,
+        asked_again: &asked_again,
+    };
+    let question = window.renew("", KEY, "");
+    assert!(question.starts_with("NOT THROUGH: "), "{question}");
+    assert_eq!(handed_in(&web), 0, "{question}");
+    let answer = window.renew("", KEY, "again");
+    assert_eq!(handed_in(&web), 1, "{answer}");
+    // The yes was to that one question. Said again with no question before
+    // it, the node is asked, as it is in Go.
+    let asked_before = web.asked().len();
+    window.renew("", KEY, "again");
+    assert!(
+        web.urls()[asked_before..]
+            .iter()
+            .any(|url| url.contains("/utxos")),
+        "a yes with no question before it asks the node"
+    );
+}
+
+/// A list of coins from their JSON, one after another.
+fn list_of(coins: &[String]) -> Vec<u8> {
+    format!("[{}]", coins.join(",")).into_bytes()
+}
+
+// A list of coins that no chain could hold is not believed: more coins than
+// a sum can hold, something set aside on a coin that is below nought or
+// more than the coin, or a date below nought. The Go wallet takes each
+// (`FetchSpendableCoinsOverHTTP` reads what it is given), and its balance
+// adds the coins with a sum that goes round on itself (`spendable +=
+// coin.Amount.Units()` in `textWalletBalance`), so 44 coins of the largest
+// amount show as a balance below nought.
+#[test]
+fn a_list_of_coins_that_no_chain_could_hold_is_not_believed() {
+    let largest = cvn_core::amount::MAX_AMOUNT_UNITS;
+    let coin = |at: usize, more: &str| {
+        format!("{{\"tx_id\":\"L{at}\",\"output_index\":0,\"amount\":{largest}{more}}}")
+    };
+    let impossible = [
+        // 43 of the largest amount is the most a sum holds.
+        list_of(&(0..44).map(|at| coin(at, "")).collect::<Vec<_>>()),
+        list_of(&[coin(0, ",\"held_units\":-1,\"sweep_at\":5")]),
+        list_of(&[
+            r#"{"tx_id":"L","output_index":0,"amount":100,"held_units":101,"sweep_at":5}"#
+                .to_string(),
+        ]),
+        list_of(&[coin(0, ",\"sweep_at\":-1")]),
+    ];
+    for body in impossible {
+        let shown = String::from_utf8_lossy(&body[..body.len().min(120)]).into_owned();
+        // No other node answers: nothing is believed.
+        let lying = body.clone();
+        let web = FakeWeb::new(move |_| Some(answer(200, lying.clone())));
+        assert_eq!(
+            nodes(&web, &["local"]).spendable_coins(ADDRESS),
+            Err(NodesError::CoinListImpossible),
+            "{shown}"
+        );
+        // Another node that answers is believed in its place.
+        let lying = body.clone();
+        let web = FakeWeb::new(move |url| {
+            Some(if url.starts_with("http://local/") {
+                answer(200, lying.clone())
+            } else {
+                answer(200, coin_list_of(3))
+            })
+        });
+        let (coins, gateway) = nodes(&web, &["local", "other"])
+            .spendable_coins(ADDRESS)
+            .expect("the second node's list");
+        assert_eq!(
+            (coins.len(), gateway.as_str()),
+            (3, "http://other"),
+            "{shown}"
+        );
+    }
+    // What a chain could hold is believed as before: 43 of the largest
+    // amount, all of a coin set aside, and a date of nought.
+    let possible = list_of(
+        &(0..43)
+            .map(|at| coin(at, &format!(",\"held_units\":{largest}")))
+            .collect::<Vec<_>>(),
+    );
+    let web = FakeWeb::new(move |_| Some(answer(200, possible.clone())));
+    let (coins, _) = nodes(&web, &["local"]).spendable_coins(ADDRESS).unwrap();
+    assert_eq!(coins.len(), 43);
+}
+
+// And so the balance never shows coins below nought.
+#[test]
+fn the_balance_shows_no_coins_from_a_list_that_no_chain_could_hold() {
+    let largest = cvn_core::amount::MAX_AMOUNT_UNITS;
+    let body = list_of(
+        &(0..45)
+            .map(|at| format!("{{\"tx_id\":\"L{at}\",\"output_index\":0,\"amount\":{largest}}}"))
+            .collect::<Vec<_>>(),
+    );
+    let web = FakeWeb::new(move |url| {
+        let path = url.strip_prefix("http://local")?;
+        Some(if path.starts_with("/audit") {
+            answer(200, "{\"balance\": 12.5}")
+        } else if path.starts_with("/utxos") {
+            answer(200, body.clone())
+        } else {
+            answer(404, "")
+        })
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let printed = run_menu(&web, folder.path(), &format!("1\n{ADDRESS}\n7\n"));
+    assert!(printed.contains("Balance of"), "{printed}");
+    assert!(!printed.contains("Ready to spend now: -"), "{printed}");
+    assert!(!printed.contains("Ready to spend now"), "{printed}");
+}

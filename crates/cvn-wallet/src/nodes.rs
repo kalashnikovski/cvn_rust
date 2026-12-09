@@ -55,6 +55,30 @@ pub trait Web {
     ) -> Result<Answer, String>;
 }
 
+/// Whether a list of one address's coins is one a chain could hold: the
+/// coins together are no more than a sum of 64 bits holds, what is set
+/// aside on a coin is neither below nought nor more than the coin, and no
+/// date is below nought. A node that answers honestly never gives another.
+///
+/// What a wallet cannot tell is a figure that could be true and is not: a
+/// date that is nearer than the coin's own, or a part set aside that is
+/// not. A node that lies so can have a wallet say a renewal is due that is
+/// not; the renewal costs the fee the owner chooses, which may be none.
+pub fn a_chain_could_hold(coins: &[SpendableCoin]) -> bool {
+    let mut together: i64 = 0;
+    for coin in coins {
+        let units = coin.amount.units();
+        if units < 0 || coin.sweep_at < 0 || coin.held_units < 0 || coin.held_units > units {
+            return false;
+        }
+        match together.checked_add(units) {
+            Some(sum) => together = sum,
+            None => return false,
+        }
+    }
+    true
+}
+
 /// Why nodes gave a wallet nothing to go on.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NodesError {
@@ -64,6 +88,10 @@ pub enum NodesError {
         ANSWER_LIST_ITEMS_AT_MOST
     )]
     CoinListTooLong,
+    #[error(
+        "a node's list of this address's coins cannot be right (it holds more than there could be, or a coin with a figure no coin has), and no other node answered. Nothing was sent"
+    )]
+    CoinListImpossible,
     #[error("no updated node answered; start your node or check your connection")]
     NoNodeAnswered,
     #[error("could not reach the node: {0}")]
@@ -230,7 +258,7 @@ impl Nodes<'_> {
         &self,
         address: &str,
     ) -> Result<(Vec<SpendableCoin>, String), NodesError> {
-        let mut too_long = false;
+        let (mut too_long, mut impossible) = (false, false);
         if let Some(asked) = address_as_asked(address) {
             for gateway in &self.gateways {
                 let Some(answer) = self.web.get(
@@ -248,13 +276,18 @@ impl Nodes<'_> {
                 match within(&answer, COIN_LIST_LIMIT_BYTES, |body| {
                     read_spendable_coins(body).ok()
                 }) {
+                    // A list no chain could hold is some node's mistake or
+                    // its lie, and the next node is asked.
+                    Taken::Read(coins) if !a_chain_could_hold(&coins) => impossible = true,
                     Taken::Read(coins) => return Ok((coins, gateway.clone())),
                     Taken::TooLarge => too_long = true,
                     Taken::NotRead => {}
                 }
             }
         }
-        Err(if too_long {
+        Err(if impossible {
+            NodesError::CoinListImpossible
+        } else if too_long {
             NodesError::CoinListTooLong
         } else {
             NodesError::NoNodeAnswered

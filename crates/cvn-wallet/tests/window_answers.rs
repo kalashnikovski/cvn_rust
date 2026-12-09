@@ -40,6 +40,13 @@
 //!   address as the node reads it (number 111 in `PARITY.md`, mended). One
 //!   call meets it, in "telemetry: the file holds a setting that is not a
 //!   text", and there the file's address is the one expected.
+//! - A yes to sending a renewal again is a yes to what was asked. The Go
+//!   window asks the node for the coins again when the yes comes, and
+//!   sends by the second answer (the second outside review, part 4, F-01;
+//!   mended here alone). Rust sends by the coins it asked about. So where
+//!   a call that says "again" follows the question, Go's second ask for
+//!   the coins is left out before the two are compared, and counted:
+//!   three calls, in three scripts.
 //!
 //! The folder of a script has another name every time. Where an answer
 //! names it, the Go tool wrote FOLDER, and so does this replay.
@@ -58,7 +65,7 @@ use cvn_wallet::actions::Wallet;
 use cvn_wallet::keys::KeyFile;
 use cvn_wallet::nodes::Nodes;
 use cvn_wallet::record::RenewalRecord;
-use cvn_wallet::window::WindowWallet;
+use cvn_wallet::window::{AskedAgainKept, WindowWallet};
 use serde_json::Value;
 
 mod stand_ins;
@@ -157,7 +164,7 @@ fn strings_of(value: &Value) -> Vec<String> {
 /// The last two counts are of the answers in which the words of a signing
 /// library were passed over, and those in which the words of the system
 /// about a file that would not move were.
-fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
+fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 4]) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
     let mut compared = 0;
@@ -179,6 +186,7 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
     let mut args = vec!["cvn".to_string()];
     args.extend(strings_of(&script["args"]));
     let now = || NOW;
+    let asked_again = AskedAgainKept::default();
     let window = WindowWallet {
         wallet: Wallet {
             network: &network,
@@ -194,10 +202,12 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
         status_url: "http://local/status".to_string(),
         settings_file: folder.path().join("miner_config.json"),
         east_of_utc: script["east_of_utc"].as_i64().unwrap_or(0),
+        asked_again: &asked_again,
     };
 
     // The calls, in order, on the one wallet.
     let calls = script["calls"].as_array().unwrap();
+    let mut asked_after = Vec::new();
     for (number, call) in calls.iter().enumerate() {
         let method = call["method"].as_str().unwrap();
         let a = strings_of(&call["args"]);
@@ -271,20 +281,28 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
                 );
             }
         }
+        asked_after.push((number, method, asked_so_far));
+    }
+
+    // What was asked of the nodes.
+    let requests = std::mem::take(&mut *nodes.log.lock().unwrap());
+    let asked_here: Vec<Value> = requests.iter().map(request_value).collect();
+    let (asked_go, left_out) = without_second_asks(script, &asked_here);
+    let second_asks = left_out.len();
+
+    // How many requests the nodes had been sent after each call: Go's
+    // count, less the asks it made a second time up to there.
+    for (number, method, asked_so_far) in asked_after {
         compared += 1;
-        let want = call["requests_after"].as_u64().unwrap();
-        if want != asked_so_far as u64 {
+        let want = usize::try_from(calls[number]["requests_after"].as_u64().unwrap()).unwrap();
+        let want = want - left_out.iter().filter(|&&at| at < want).count();
+        if want != asked_so_far {
             differ(
                 &format!("call {number} ({method}) requests so far"),
                 format!("Go {want}, Rust {asked_so_far}"),
             );
         }
     }
-
-    // What was asked of the nodes.
-    let requests = std::mem::take(&mut *nodes.log.lock().unwrap());
-    let asked_go = script["requests"].as_array().unwrap();
-    let asked_here: Vec<Value> = requests.iter().map(request_value).collect();
     compared += asked_go.len().max(asked_here.len());
     if asked_go.len() != asked_here.len() {
         differ(
@@ -293,13 +311,16 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
                 "Go asked {} times, Rust {}.\n    Go:   {:?}\n    Rust: {:?}",
                 asked_go.len(),
                 asked_here.len(),
-                asked_go.iter().map(Value::to_string).collect::<Vec<_>>(),
+                asked_go
+                    .iter()
+                    .map(|ask| ask.to_string())
+                    .collect::<Vec<_>>(),
                 asked_here.iter().map(Value::to_string).collect::<Vec<_>>(),
             ),
         );
     }
     for (at, (go, here)) in asked_go.iter().zip(&asked_here).enumerate() {
-        if go != here {
+        if *go != here {
             differ(
                 "request",
                 format!("number {at}\n    Go:   {go}\n    Rust: {here}"),
@@ -384,8 +405,54 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 3]) {
         differences,
         compared,
         calls.len(),
-        [could_not_sign, no_note, read_as_the_node],
+        [could_not_sign, no_note, read_as_the_node, second_asks],
     )
+}
+
+/// What Go asked of the nodes, without the coins it asked for a second
+/// time when the owner said yes to sending a renewal again (see the top of
+/// this file), and where in Go's list each ask left out stood. An ask is
+/// left out only where it is the first ask of a call that says "again", it
+/// asks for the coins of an address, Go had made it already, word for
+/// word, and Rust did not make it in its place.
+fn without_second_asks<'a>(
+    script: &'a Value,
+    asked_here: &[Value],
+) -> (Vec<&'a Value>, Vec<usize>) {
+    let asked_go = script["requests"].as_array().unwrap();
+    let first_of_an_again: Vec<usize> = script["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .scan(0, |before, call| {
+            let from = *before;
+            *before = usize::try_from(call["requests_after"].as_u64().unwrap()).unwrap();
+            Some((call, from))
+        })
+        .filter(|(call, _)| {
+            call["method"] == "RenewCoinsSubmit"
+                && call["args"][2]
+                    .as_str()
+                    .is_some_and(|mode| mode.trim() == "again")
+        })
+        .map(|(_, from)| from)
+        .collect();
+    let (mut kept, mut left_out): (Vec<&Value>, Vec<usize>) = (Vec::new(), Vec::new());
+    for (at, ask) in asked_go.iter().enumerate() {
+        let second = first_of_an_again.contains(&at)
+            && ask["method"] == "GET"
+            && ask["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with("/utxos?address="))
+            && kept.contains(&ask)
+            && asked_here.get(kept.len()) != Some(ask);
+        if second {
+            left_out.push(at);
+        } else {
+            kept.push(ask);
+        }
+    }
+    (kept, left_out)
 }
 
 #[test]
@@ -395,15 +462,15 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
     let scripts = answers["scripts"].as_array().unwrap();
     assert_eq!(scripts.len(), 232, "how many scripts the file holds");
     let mut differences = Vec::new();
-    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0, 0]);
+    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0, 0, 0]);
     for script in scripts {
         let (found, count, made, words) = compare(script);
         differences.extend(found);
         compared += count;
         calls += made;
-        passed_over[0] += words[0];
-        passed_over[1] += words[1];
-        passed_over[2] += words[2];
+        for (sum, one) in passed_over.iter_mut().zip(words) {
+            *sum += one;
+        }
     }
     println!(
         "window answers: {} scripts played, {calls} calls made, {compared} answers compared, {} differ",
@@ -417,10 +484,13 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
         differences.join("\n")
     );
     assert_eq!(calls, 426, "how many calls the file holds");
-    assert_eq!(compared, 2529, "how many answers were compared");
+    // 3 fewer asks are compared than Go made: the coins it asked for a
+    // second time after a yes to sending a renewal again (part 4, F-01).
+    assert_eq!(compared, 2526, "how many answers were compared");
     // The words of the signing library are passed over once, and no more.
     // And the words of the system about a file that would not move, once.
     // And one answer tells the address of a settings file that holds a
     // setting that is no text, where Go's tells none (number 111, mended).
-    assert_eq!(passed_over, [1, 1, 1]);
+    // And Go asks for the coins a second time in three calls.
+    assert_eq!(passed_over, [1, 1, 1, 3]);
 }

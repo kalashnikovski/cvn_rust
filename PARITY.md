@@ -2432,6 +2432,23 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     outside review, part 2, F-01, F-02 and F-06. Each needs a program
     that is not the CVN edition of XMRig where the owner's own files
     are.)
+120. The wallet shows what combining, renewing or a second try of a
+    renewal would do, asks, and after the yes asks the node for the
+    coins again (when renewing, for the newest block again too) and
+    signs by the second answers. A node that says something else the
+    second time has the owner sign transfers that were never shown: more
+    of them, each with the fee that was agreed for one. The text wallet
+    does so in all three; the window does so when the owner says yes to
+    sending a renewal again. And where a node said what the newest block
+    is when the renewal was shown and none says it after the yes, the Go
+    program renews nothing.
+121. A node's list of an address's coins is believed whatever it holds:
+    coins that together are more than a sum of 64 bits holds (the
+    balance is then shown below nought), a coin with more set aside than
+    the coin, an amount or a date below nought. (Numbers 120 and 121:
+    the second outside review, part 4, F-01 and F-06. Each needs a node
+    that lies to the wallet that asks it. No coin can be taken by it:
+    what is lost is fees, to whoever mines the block.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2560,6 +2577,8 @@ number and holds the new answer beside the old.
 | 117 | mended | The first 64 KiB are kept and the rest is read and dropped (`kept_of_what_it_printed`). The CVN edition prints a few hundred bytes. |
 | 118 | mended | A line is read without the sequences that steer a terminal and without other control characters, and its first 512 bytes are shown; a speed must be a number with an end (`fast_miner_message`, `parse_fast_miner_speed`). |
 | 119 | mended | Only a miner on this machine counts (`own_machine_miners`). Another miner on this same machine still would; that is the owner's own. |
+| 120 | mended | The coins, the node and (when renewing) the newest block are asked for once, and what is signed after the yes is of that one answer (`combine_coins_of`, `renew_coins_of`, `renew_again_of` in `actions.rs`). The window keeps what it asked about sending again from the question to the next call (`AskedAgainKept`); a yes with no question before it asks the node then, as Go does. Where no node says the newest block after the yes, what was shown is renewed. The node is asked 100 times fewer over the menu's scripts and 3 times fewer over the window's, and the replays count them. |
+| 121 | mended | Such a list is not believed and the next node is asked; where no node gives a list a chain could hold, the wallet says so and sends nothing (`a_chain_could_hold` in `nodes.rs`). A figure that could be true and is not (a nearer date, a part set aside that is not) cannot be told by a wallet, and is still believed. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
