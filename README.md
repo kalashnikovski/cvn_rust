@@ -16,9 +16,9 @@ window, which is a program of its own (`wallet-window`). Each part has the
 tests that hold it to the Go program. It starts the fast miner (the CVN
 edition of XMRig) by itself when that is unpacked beside it. The pool and
 mining at a pool are not ported, and the program refuses each in one
-sentence. On Windows four launcher files start it by double-clicking:
+sentence. On Windows five launcher files start it by double-clicking:
 `LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
-development network) and `LaunchWallet.bat`.
+development network), `LaunchWallet.bat` and `LaunchWalletDevnet.bat`.
 
 ## Why it can be trusted to match
 

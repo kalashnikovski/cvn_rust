@@ -145,4 +145,4 @@ Use the Go program for each of these.
 
 ## 5. Where a mined coin shows up
 
-The address you mine to is in `miner_config.json`, and the window shows its balance. A block pays its reward to that address. To look at your balance, or to send coins, use the wallet: `.\cvn_miner.exe --wallet` (`./cvn_miner --wallet` on Linux), or the wallet in a window (`LaunchWallet.bat`) ([Installation_Guide.md](Installation_Guide.md), section 8). The pages a node answers over HTTP are in [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md).
+The address you mine to is in `miner_config.json`, and the window shows its balance. A block pays its reward to that address. To look at your balance, or to send coins, use the wallet: `.\cvn_miner.exe --wallet` (`./cvn_miner --wallet` on Linux), or the wallet in a window (`LaunchWallet.bat`, or `LaunchWalletDevnet.bat` on the development network) ([Installation_Guide.md](Installation_Guide.md), section 8). The pages a node answers over HTTP are in [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md).

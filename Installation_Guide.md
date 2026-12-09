@@ -24,7 +24,7 @@ This joins the development network and mines on it, with nothing built and nothi
 6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
 7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
 
-To see your coins, open a terminal in that folder and type `LaunchWallet.bat --network devnet` for the wallet in a window, or `.\cvn_miner.exe --network devnet --wallet` for the text wallet. (Double-clicking `LaunchWallet.bat` opens the wallet on the CVN Testnet, which has not started.) The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+To see your coins, double-click `LaunchWalletDevnet.bat`: it opens the wallet in a window on the development network. (`LaunchWallet.bat` opens it on the CVN Testnet, which has not started.) In a package made before that file was added, open a terminal in the folder and type `LaunchWallet.bat --network devnet`. The text wallet is `.\cvn_miner.exe --network devnet --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
 
 ### Windows Defender and the fast miner
 
@@ -52,7 +52,7 @@ If you were asked and chose **Allow on device** only after one of these, close t
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**What is not in this program yet:** the pool and mining at a pool. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does both: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows four launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
+**What is not in this program yet:** the pool and mining at a pool. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does both: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows five launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 
@@ -112,7 +112,7 @@ The first build takes a few minutes. It makes one program, named `cvn_miner`:
 
 To run the project's tests as well, `cargo test` in the source folder. They take a while, and you do not need them to run the program.
 
-**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the four launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`), if you want to start by double-clicking.
+**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the five launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking.
 
 PowerShell, on Windows, from inside the source folder:
 
@@ -183,12 +183,13 @@ With no options it starts a **private** node on the **CVN Testnet** and mines to
 
 ### On Windows, by double-clicking
 
-Four files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
+Five files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
 
 - `LaunchMiner.bat` starts a private node that mines. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours.
 - `LaunchMinerPublic.bat` does the same for a public node ("Private or public", below).
 - `LaunchMinerDevnet.bat` joins the development network. It asks once for the Bitcoin block the network started from, keeps it in `devnet_height.txt`, and names the six seeds itself. To start from another height later, delete `devnet_height.txt` and start it again: it then offers to set the old chain aside under another name. It starts `LaunchMiner.bat`, so that file must be in the same folder.
-- `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet. For the development network: `LaunchWallet.bat --network devnet`.
+- `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet.
+- `LaunchWalletDevnet.bat` opens the wallet in a window on the development network. It names the six seeds itself, so the wallet works with no node running on this machine. It starts `LaunchWallet.bat`, so that file must be in the same folder.
 
 The node keeps its files in the folder the launcher is in ("Where the program keeps its files"). To use the fast miner with a launcher, put the folder `xmrig-cvn` beside `cvn_miner.exe`, wherever that is.
 
@@ -344,7 +345,7 @@ The program is then `wallet-window\src-tauri\target\release\cvn_wallet.exe` (Win
 .\cvn_wallet.exe --network devnet
 ```
 
-or double-click `LaunchWallet.bat` (`LaunchWallet.bat --network devnet` for the development network). Without `--network` it opens on the CVN Testnet.
+or double-click `LaunchWallet.bat`, or `LaunchWalletDevnet.bat` for the development network. Without `--network` it opens on the CVN Testnet.
 
 It takes the same `--network` and `--seeds` as the node, and reads `miner_config.json`, `wallet_key.json` and `wallet_renewals.json` from the folder you start it in. If it cannot open (a network it does not know, a settings file with a mistake in it), a small window says why.
 

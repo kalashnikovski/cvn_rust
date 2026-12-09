@@ -65,7 +65,7 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
           Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe -Destination .
           # The fast miner: fetched, held to its SHA-256, and unpacked as
           # the folder xmrig-cvn beside the program, where the program
