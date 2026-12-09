@@ -117,7 +117,14 @@ fn main() {
         )),
         clock,
         engine: Arc::new(Engine(verifier)),
-        make_ready: Arc::new(move |key| warmer.make_ready(key)),
+        make_ready: Arc::new(move |key, published| {
+            let maker = if published {
+                Maker::Published
+            } else {
+                Maker::AsGo
+            };
+            warmer.make_ready_as(maker, key)
+        }),
         cores: machine::cores(),
         on_screen: machine::a_person_is_watching(&std::io::stdout()),
         // Not known: Rust's own library does not say how many lines the

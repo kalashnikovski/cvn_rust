@@ -95,7 +95,7 @@ fn stage_with(
     on_screen: bool,
     engine: Arc<dyn cvn_core::pow::RandomX + Send + Sync>,
 ) -> Stage {
-    stage_made(args, on_screen, engine, Arc::new(|_| false))
+    stage_made(args, on_screen, engine, Arc::new(|_, _| false))
 }
 
 /// The same, with what stands in for making a key's memory ready ahead.
@@ -136,7 +136,7 @@ fn stage_changed(args: &[&str], on_screen: bool, change: impl FnOnce(&mut Progra
         )),
         clock,
         engine: Arc::new(NoRandomX),
-        make_ready: Arc::new(|_| false),
+        make_ready: Arc::new(|_, _| false),
         cores: 1,
         on_screen,
         terminal_rows: Arc::new(|| 0),
@@ -2088,41 +2088,55 @@ fn the_key_made_ready_ahead_is_that_of_the_block_a_keys_lag_above_the_newest() {
     const KEY_LAG: i64 = 5;
     // A node that does not mine, on a network mined with RandomX from one
     // height on, and the keys it asked to have made ready.
+    let node_with =
+        |host: &str, randomx_from: i64, published_from: Option<i64>, there_was_one: bool| {
+            let asked: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+            let asked_published: Arc<Mutex<Vec<bool>>> = Arc::default();
+            let noted_published = Arc::clone(&asked_published);
+            let noted = Arc::clone(&asked);
+            let stage = stage_made(
+                &["--network", "devnet", "--no-mining"],
+                false,
+                Arc::new(NeverHasTheWork),
+                Arc::new(move |key: &[u8], published: bool| {
+                    noted.lock().unwrap().push(key.to_vec());
+                    noted_published.lock().unwrap().push(published);
+                    there_was_one
+                }),
+            );
+            let mut plan = plan_for(&stage, host, &[]);
+            plan.chosen.network = test_network("devnet", |network| {
+                network.pow_schedule = vec![PowEra {
+                    from_height: randomx_from,
+                    algorithm: PowAlgorithm::RandomX,
+                    min_difficulty: 32,
+                    start_difficulty: 0,
+                }];
+                network.initial_difficulty = 32;
+                network.key_lag_blocks = KEY_LAG;
+                network.published_randomx_from = published_from;
+            });
+            let first_block = plan.chosen.network.genesis_block().hash;
+            let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+                panic!(
+                    "the node was not started (the program's answer is {answer}):\n{}\n{}",
+                    stage.screen.text(),
+                    stage.log.text()
+                )
+            });
+            assert_eq!(running.node.keeper.height(), 0);
+            let made = warm_next_key(&stage.program, &running);
+            let asked = asked.lock().unwrap().clone();
+            let key = cvn_core::hash::decode_hex(&first_block).expect("the first block's hash");
+            let published = asked_published.lock().unwrap().clone();
+            (made, asked, key, published)
+        };
     let node_on = |host: &str, randomx_from: i64, there_was_one: bool| {
-        let asked: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
-        let noted = Arc::clone(&asked);
-        let stage = stage_made(
-            &["--network", "devnet", "--no-mining"],
-            false,
-            Arc::new(NeverHasTheWork),
-            Arc::new(move |key: &[u8]| {
-                noted.lock().unwrap().push(key.to_vec());
-                there_was_one
-            }),
+        let (made, asked, key, published) = node_with(host, randomx_from, None, there_was_one);
+        assert!(
+            published.iter().all(|published| !published),
+            "a network that names no height has its keys made ready the Go way"
         );
-        let mut plan = plan_for(&stage, host, &[]);
-        plan.chosen.network = test_network("devnet", |network| {
-            network.pow_schedule = vec![PowEra {
-                from_height: randomx_from,
-                algorithm: PowAlgorithm::RandomX,
-                min_difficulty: 32,
-                start_difficulty: 0,
-            }];
-            network.initial_difficulty = 32;
-            network.key_lag_blocks = KEY_LAG;
-        });
-        let first_block = plan.chosen.network.genesis_block().hash;
-        let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
-            panic!(
-                "the node was not started (the program's answer is {answer}):\n{}\n{}",
-                stage.screen.text(),
-                stage.log.text()
-            )
-        });
-        assert_eq!(running.node.keeper.height(), 0);
-        let made = warm_next_key(&stage.program, &running);
-        let asked = asked.lock().unwrap().clone();
-        let key = cvn_core::hash::decode_hex(&first_block).expect("the first block's hash");
         (made, asked, key)
     };
 
@@ -2144,6 +2158,17 @@ fn the_key_made_ready_ahead_is_that_of_the_block_a_keys_lag_above_the_newest() {
     let (made, asked, _) = node_on("127.77.9.54", KEY_LAG + 1, true);
     assert!(!made);
     assert!(asked.is_empty(), "asked for {asked:?}");
+
+    // Not in the Go program, which has no such height: where the block
+    // looked at is one whose proof is checked as published RandomX makes
+    // a key's programs, the key is made ready that way, and one block
+    // below that height it is made ready the Go way (the second outside
+    // review, part 1, F-07).
+    let (made, asked, key, published) = node_with("127.77.9.70", KEY_LAG, Some(KEY_LAG), true);
+    assert!(made);
+    assert_eq!((asked, published), (vec![key], vec![true]));
+    let (_, asked, key, published) = node_with("127.77.9.71", KEY_LAG, Some(KEY_LAG + 1), true);
+    assert_eq!((asked, published), (vec![key], vec![false]));
 }
 
 // Go: `minerStatus` reads what the last look at whether to mine left

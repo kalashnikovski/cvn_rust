@@ -689,3 +689,39 @@ fn a_fast_miner_that_keeps_stopping_is_given_up_on() {
         "what was announced: {announced:?}"
     );
 }
+
+/// Not in the Go program, which has no switch to end a node inside a
+/// running program: a fast miner that has connected is ended with its node
+/// too. It used to be waited on until it ended by itself (the second
+/// outside review, part 2, F-06).
+#[test]
+fn a_fast_miner_that_has_connected_is_ended_with_its_node() {
+    let switches = Arc::new(MinerSwitches::default());
+    // A miner is connected from the start, so the stand-in, which only
+    // sleeps for a minute, is taken to have connected at the first look.
+    switches.external_miners.store(1, Ordering::SeqCst);
+    let miner = stand_in(
+        "idle",
+        "",
+        Arc::clone(&switches),
+        Times::default(),
+        always(),
+    );
+    let (told, ended) = std::sync::mpsc::channel();
+    let started = Instant::now();
+    std::thread::spawn(move || {
+        let _ = told.send(run_fast_miner_once(
+            &miner.program,
+            &miner.arguments,
+            &miner.around,
+        ));
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    switches.stop.store(true, Ordering::SeqCst);
+    let ended = ended.recv_timeout(Duration::from_secs(15));
+    assert!(
+        ended.is_ok(),
+        "the fast miner was still waited on {:?} after its node was ended",
+        started.elapsed()
+    );
+}

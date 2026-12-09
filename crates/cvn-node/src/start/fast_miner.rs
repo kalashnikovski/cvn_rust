@@ -549,21 +549,23 @@ pub fn run_fast_miner_once(
     let mut connected = false;
     let mut waited = Duration::ZERO;
     let status = loop {
-        if connected {
-            break child.wait();
-        }
         match child.try_wait() {
             Ok(None) => {}
             Ok(Some(status)) => break Ok(status),
             Err(fault) => break Err(fault),
         }
-        // Not in the Go program: a node that is being ended (in a test)
-        // ends its fast miner too.
-        if waited >= deadline || switches.stop.load(Ordering::SeqCst) {
+        // Not in the Go program: a node that is being ended (in a test, or
+        // inside a program that goes on running) ends its fast miner too,
+        // whether or not it has connected. The Go program waits on a
+        // connected miner until it ends by itself.
+        if (!connected && waited >= deadline) || switches.stop.load(Ordering::SeqCst) {
             let _ = child.kill();
             break child.wait();
         }
         std::thread::sleep(LOOK_EVERY);
+        if connected {
+            continue;
+        }
         if any_connected() {
             connected = true;
         } else if (around.lets_miners_in)() {

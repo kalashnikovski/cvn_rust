@@ -98,7 +98,7 @@ pub const STANDING_FILES_SAVED_EVERY: Duration = Duration::from_secs(5);
 pub const ROUTER_ASKED_AFTER: Duration = Duration::from_millis(500);
 
 /// Makes the RandomX engine ready for a key.
-pub type MakeReady = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
+pub type MakeReady = Arc<dyn Fn(&[u8], bool) -> bool + Send + Sync>;
 
 /// What a program is handed of the machine it runs on. A test stands in
 /// for any of it.
@@ -117,7 +117,8 @@ pub struct Program {
     /// The RandomX engine, shared by checking and mining.
     pub engine: Arc<dyn RandomX + Send + Sync>,
     /// Makes the engine ready for a key, and says whether there was
-    /// anything to make.
+    /// anything to make. The second value says whether the key's programs
+    /// are to be made as published RandomX makes them.
     pub make_ready: MakeReady,
     /// How many processor threads the machine has.
     pub cores: usize,
@@ -1353,7 +1354,12 @@ pub fn warm_next_key(program: &Program, running: &Running) -> bool {
     }
     let key_block = keeper.hash_at(network.pow_key_height(ahead));
     match cvn_core::hash::decode_hex(&key_block) {
-        Some(key) if !key.is_empty() => (program.make_ready)(&key),
+        // Not in the Go program, which makes a key's programs one way: the
+        // key is made ready the way the proof of the block looked at will
+        // be checked (`Network::published_randomx_from`).
+        Some(key) if !key.is_empty() => {
+            (program.make_ready)(&key, network.randomx_is_published_at(ahead))
+        }
         _ => false,
     }
 }

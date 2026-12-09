@@ -163,6 +163,16 @@ impl Verifier {
         self.kept().holds(key)
     }
 
+    /// Whose way the programs of a key's kept memory were made, or nothing
+    /// if no memory is kept for the key.
+    pub fn programs_made_for(&self, key: &[u8]) -> Option<Maker> {
+        self.kept()
+            .caches
+            .iter()
+            .find(|(held, _)| held == key)
+            .map(|(_, cache)| cache.maker())
+    }
+
     /// Makes the memory for a key that is not kept, behind the key in use,
     /// and says whether there was one to make. A node does this for the
     /// key that is about to come into use, so that the first block after
@@ -174,6 +184,15 @@ impl Verifier {
     /// a third key asked for in that second cannot bring the node to three
     /// either.
     pub fn make_ready(&self, key: &[u8]) -> bool {
+        self.make_ready_as(Maker::AsGo, key)
+    }
+
+    /// The same, with the key's programs made the way of one maker: the
+    /// way the hashes under that key will be asked for. Made the other
+    /// way, the programs are made again at the first hash, while every
+    /// other hash waits, and a key whose programs the Go program cannot
+    /// make is not made ready at all.
+    pub fn make_ready_as(&self, maker: Maker, key: &[u8]) -> bool {
         if !self.kept().begin_making(key) {
             return false;
         }
@@ -181,7 +200,9 @@ impl Verifier {
             verifier: self,
             counted: true,
         };
-        let made = Cache::new(key, &self.settings).ok().map(Arc::new);
+        let made = Cache::made_by(maker, key, &self.settings)
+            .ok()
+            .map(Arc::new);
         let mut kept = self.kept();
         being_made.counted = false;
         kept.done_making(key, made)

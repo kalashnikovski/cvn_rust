@@ -638,7 +638,7 @@ fn program_in(
         )),
         clock,
         engine: Arc::new(NoRandomX),
-        make_ready: Arc::new(|_| false),
+        make_ready: Arc::new(|_, _| false),
         cores: 2,
         on_screen: false,
         terminal_rows: Arc::new(|| 0),

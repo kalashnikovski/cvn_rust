@@ -5,7 +5,7 @@
 //! into use has its memory yet, and makes it if not, so that the first
 //! block after the change does not wait for it (Go: `warmNextVerifyKey`).
 
-use cvn_randomx::{Settings, Verifier};
+use cvn_randomx::{Maker, Settings, Verifier};
 
 #[test]
 fn the_next_key_is_made_ready_behind_the_one_in_use_and_no_more_than_two_are_kept() {
@@ -52,4 +52,30 @@ fn the_next_key_is_made_ready_behind_the_one_in_use_and_no_more_than_two_are_kep
     assert!(!verifier.holds(first));
     // The first key still gives its hash: its memory is made again.
     assert_eq!(verifier.hash(first, b"a block"), Some(under_first));
+}
+
+// Not in the Go program, which makes a key's programs one way only: a key
+// made ready ahead has its programs made the way they will be asked for
+// (the second outside review, part 1, F-07).
+#[test]
+fn a_key_is_made_ready_with_its_programs_made_the_way_asked() {
+    let verifier = Verifier::new(Settings::cvn());
+    let (in_use, next) = (b"the key in use".as_slice(), b"the next key".as_slice());
+    verifier.hash(in_use, b"a block").expect("a hash");
+    assert_eq!(verifier.programs_made_for(next), None);
+
+    assert!(verifier.make_ready_as(Maker::Published, next));
+    assert_eq!(verifier.programs_made_for(next), Some(Maker::Published));
+    // A hash asked for that way uses them as they are, and the answer is
+    // the one a verifier that made nothing ahead gives.
+    let ahead = verifier.hash_published(next, b"a block").expect("a hash");
+    assert_eq!(verifier.programs_made_for(next), Some(Maker::Published));
+    let fresh = Verifier::new(Settings::cvn());
+    assert_eq!(fresh.hash_published(next, b"a block"), Some(ahead));
+
+    // Made ready the plain way, they are made as the Go program makes
+    // them, as before.
+    let third = b"a third key".as_slice();
+    assert!(verifier.make_ready(third));
+    assert_eq!(verifier.programs_made_for(third), Some(Maker::AsGo));
 }
