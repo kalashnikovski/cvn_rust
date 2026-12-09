@@ -2,7 +2,7 @@
 
 A rule of the chain decides which blocks and transfers are valid. How a change to one is announced, how much warning miners, pools, exchanges and seed hosts get, and what each should do is the same whichever program a node runs. It is in the Go repository's [UPGRADES.md](https://github.com/kalashnikovski/cvn_node/blob/main/UPGRADES.md), and that page is the one that counts. This page adds only what is particular to the Rust program.
 
-**Status.** The Rust program is not released, and CVN has not launched. No rule has been changed on a public CVN network.
+**Status.** The Rust program has had test releases only, and CVN has not launched. No rule has been changed on a public CVN network.
 
 ## 1. Two programs, one set of rules
 

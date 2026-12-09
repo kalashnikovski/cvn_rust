@@ -1,16 +1,24 @@
 # Covenant Standard (CVN) in Rust
 
+<img src="wallet-window/src-tauri/icons/icon.png" alt="Covenant Standard" width="96">
+
 This is a second writing of [Covenant Standard](https://github.com/kalashnikovski/cvn_node),
 a proof-of-work chain, in Rust. The program people run today is the Go one in
 that repository. This one is being made to do exactly what that one does,
 part by part, and is not finished.
 
-**It is not released.** The program people run is still the Go one. What is
-here builds and has run on the development network: a node that mines
+**Release candidate 14 is its first package**, a test release:
+https://github.com/kalashnikovski/cvn_rust/releases. Most people
+still run the Go one, and the seeds do. What is here builds and has run on
+the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
 window, which is a program of its own (`wallet-window`). Each part has the
-tests that hold it to the Go program. The pool, mining at a pool and the fast
-miner are not ported, and the program refuses each in one sentence.
+tests that hold it to the Go program. It starts the fast miner (the CVN
+edition of XMRig) by itself when that is unpacked beside it. The pool and
+mining at a pool are not ported, and the program refuses each in one
+sentence. On Windows four launcher files start it by double-clicking:
+`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
+development network) and `LaunchWallet.bat`.
 
 ## Why it can be trusted to match
 
@@ -32,8 +40,9 @@ checks do not show. Read those two before relying on anything here.
 
 | Page | What it is for |
 |---|---|
-| [Installation_Guide.md](Installation_Guide.md) | Building the program from source and starting a node, the text wallet and the wallet window |
-| [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program |
+| [Installation_Guide.md](Installation_Guide.md) | Getting the program, from a package or from source, and starting a node, the text wallet and the wallet window |
+| [RELEASE_NOTES.md](RELEASE_NOTES.md) | What the newest release holds, and what is known and not done |
+| [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program: the built-in miner, the fast miner, and the work server |
 | [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) | What a node answers over HTTP, for exchanges and other programs |
 | [ROADMAP.md](ROADMAP.md) | What is ported, what is not, and what stands before this program takes the Go program's place |
 | [UPGRADES.md](UPGRADES.md) | How a change to the rules reaches this program |

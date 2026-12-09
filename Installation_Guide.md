@@ -1,8 +1,8 @@
 # Installation guide
 
-How to build and run the Rust writing of Covenant Standard (CVN) from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
+How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
 
-> **This program is not released.** There are no downloads, no installers and no install scripts. You build it yourself from the source. It is a second writing of the Go program, made to do what the Go program does, and it is not finished. **For anything that matters, run the Go program.** Its guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+> **This is a test release.** Release candidate 14 is the first package of this program: https://github.com/kalashnikovski/cvn_rust/releases. It is a second writing of the Go program, made to do what the Go program does, and it is not finished: it cannot run a pool or mine at one. For those, run the Go program, release candidate 13. Its guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers and no install scripts: a package is unpacked, and that is all. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
 Coins on a test network have no value and carry over to nothing.
 
@@ -14,13 +14,13 @@ Coins on a test network have no value and carry over to nothing.
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**What is not in this program yet:** the pool and mining at a pool. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does both: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). There are also no launcher files here (`LaunchMiner.bat` and the like): you type the commands below.
+**What is not in this program yet:** the pool and mining at a pool. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does both: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows four launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 
 ## 1. Before you start
 
-- A 64-bit computer running Windows 10 or 11, or Linux. The program has been built and started on Windows only. Nothing here has been run on Linux by the project ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
+- A 64-bit computer running Windows 10 or 11, or Linux. The project has started a node on Windows only. On Linux the tests are run and the program is built on every change, on GitHub's machines, but nobody on the project has run a node there ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
 - Rust 1.100 or later (the README names this version).
 - A few gigabytes of free disk space for the build, and about 1 GB for a chain. A running node held about 550 MB of memory in the project's one real run ([PORTING.md](PORTING.md), "A real run on the development network").
 - An internet connection, for the build (it fetches the libraries named in `Cargo.lock`) and for the node.
@@ -28,7 +28,13 @@ Coins on a test network have no value and carry over to nothing.
 
 ---
 
-## 2. Get Rust
+## 2. Get the program
+
+**From a release package (the short way).** Download the package for your system from https://github.com/kalashnikovski/cvn_rust/releases and unpack it. The folder you get holds the program, and on Windows the launcher files and the fast miner too. Use that folder as your own folder: skip to section 4, or on Windows double-click a launcher (section 5).
+
+**From the source.** The rest of this section and section 3.
+
+### Get Rust
 
 Go to https://rustup.rs and follow what it says for your system. That installs `rustup`, which installs Rust and `cargo`, the program that builds it. On Windows the page also tells you which build tools Windows needs; do what it says.
 
@@ -68,32 +74,41 @@ The first build takes a few minutes. It makes one program, named `cvn_miner`:
 
 To run the project's tests as well, `cargo test` in the source folder. They take a while, and you do not need them to run the program.
 
-**Run it from a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make an empty folder, for example `cvn_run`, go into it, and give the program's full path each time. In the examples below, `PROGRAM` stands for that full path: for example `C:\cvn_rust\target\release\cvn_miner.exe` on Windows, or `/home/you/cvn_rust/target/release/cvn_miner` on Linux. Where the Go guide says to double-click a launcher, here you type a command.
+**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the four launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`), if you want to start by double-clicking.
 
-PowerShell, on Windows:
+PowerShell, on Windows, from inside the source folder:
 
 ```powershell
-mkdir cvn_run
-cd cvn_run
-& "C:\cvn_rust\target\release\cvn_miner.exe" --generate-wallet
+mkdir C:\cvn_run
+copy target\release\cvn_miner.exe C:\cvn_run
+copy Launch*.bat C:\cvn_run
+cd C:\cvn_run
 ```
 
-sh, on Linux:
+sh, on Linux, from inside the source folder:
 
 ```sh
-mkdir cvn_run
-cd cvn_run
-/home/you/cvn_rust/target/release/cvn_miner --generate-wallet
+mkdir ~/cvn_run
+cp target/release/cvn_miner ~/cvn_run
+cd ~/cvn_run
 ```
 
-(Use your own path to the program in both.)
+**How the commands below are written.** Each is typed in that folder, and each is written twice where the two systems differ: `.\cvn_miner.exe` for Windows (PowerShell or Command Prompt) and `./cvn_miner` for Linux. Where only the Windows line is shown, on Linux write `./cvn_miner` in place of `.\cvn_miner.exe`; what follows the name is the same.
 
 ---
 
 ## 4. Make a wallet
 
+Windows:
+
+```powershell
+.\cvn_miner.exe --generate-wallet
 ```
-PROGRAM --generate-wallet
+
+Linux:
+
+```sh
+./cvn_miner --generate-wallet
 ```
 
 It prints your address, your public key, your private key and the 24 recovery words, and saves the address in `miner_config.json` in the folder you are in, as this machine's mining address. **Write the 24 words down on paper.** They are shown this once and saved nowhere. If `miner_config.json` already holds a mistake, the program keeps a copy of it beside the new one, with the date in its name, and tells you where.
@@ -106,19 +121,38 @@ The text wallet (section 8) can also make a wallet.
 
 ## 5. Start a node
 
+Windows:
+
+```powershell
+.\cvn_miner.exe
 ```
-PROGRAM
+
+Linux:
+
+```sh
+./cvn_miner
 ```
 
 With no options it starts a **private** node on the **CVN Testnet** and mines to the address saved in `miner_config.json`. If there is no address it stops and says so; give one with `--miner-address CVN_your_address`, or make a wallet first.
 
-**Mining.** The miner inside this program checks and mines with the slow form of RandomX, which is thousands of times too slow to earn anything ([PORTING.md](PORTING.md), "The miner: what was ported"). To mine at a useful speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in its own window ([MINING_GUIDE.md](MINING_GUIDE.md), "Choosing a miner"). To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
+**Mining.** The miner inside this program is slow beside mining software made for speed: on the project's machine of 32 threads it made about 590 hashes a second, where the fast miner made about 18,000 ([MINING_GUIDE.md](MINING_GUIDE.md), section 2). To mine at a useful speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in its own window ([MINING_GUIDE.md](MINING_GUIDE.md), "Choosing a miner"). To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
 
-```
-PROGRAM --no-mining
+```powershell
+.\cvn_miner.exe --no-mining
 ```
 
 [MINING_GUIDE.md](MINING_GUIDE.md) says what mining there is.
+
+### On Windows, by double-clicking
+
+Four files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
+
+- `LaunchMiner.bat` starts a private node that mines. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours.
+- `LaunchMinerPublic.bat` does the same for a public node ("Private or public", below).
+- `LaunchMinerDevnet.bat` joins the development network. It asks once for the Bitcoin block the network started from, keeps it in `devnet_height.txt`, and names the six seeds itself. To start from another height later, delete `devnet_height.txt` and start it again: it then offers to set the old chain aside under another name. It starts `LaunchMiner.bat`, so that file must be in the same folder.
+- `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet. For the development network: `LaunchWallet.bat --network devnet`.
+
+The node keeps its files in the folder the launcher is in ("Where the program keeps its files"). To use the fast miner with a launcher, put the folder `xmrig-cvn` beside `cvn_miner.exe`, wherever that is.
 
 ### Which network
 
@@ -138,24 +172,28 @@ The development network is run by invitation. Whoever runs it gives you two thin
 - **the Bitcoin block it started from**, a number of six digits. Below it is written `HEIGHT`;
 - **the addresses of its seeds**, the machines a new node asks for the chain. Below they are written `SEEDS`. Give them as numbers and dots with commas between them and nothing else: no spaces, no port numbers, no `http://`. For example `203.0.113.5,203.0.113.9`.
 
+**On Windows the short way is `LaunchMinerDevnet.bat`.** Double-click it, type the height when it asks, and it does the rest: it holds the six seeds' addresses already, and it remembers the height in `devnet_height.txt`, so it asks only once.
+
+To type it yourself, with the six seeds of the development network as they stood on 10 December 2026 (put the height you were given in place of `HEIGHT`):
+
 PowerShell, on Windows:
 
 ```powershell
 $env:CVN_DEVNET_ANCHOR_HEIGHT="HEIGHT"
-& "C:\cvn_rust\target\release\cvn_miner.exe" --network devnet --seeds SEEDS
+.\cvn_miner.exe --network devnet --seeds 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
 Command Prompt, on Windows:
 
 ```
 set CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
-C:\cvn_rust\target\release\cvn_miner.exe --network devnet --seeds SEEDS
+.\cvn_miner.exe --network devnet --seeds 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
 sh, on Linux:
 
 ```sh
-CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT /home/you/cvn_rust/target/release/cvn_miner --network devnet --seeds SEEDS
+CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT ./cvn_miner --network devnet --seeds 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
 Use the same lines every time you start. The height is forgotten when the window is closed. `--seeds` can also be given as `CVN_SEEDS`. A network that has seeds of its own ignores `--seeds`, and says so.
@@ -170,7 +208,7 @@ A node is one of two things, chosen each time it starts.
 
 | | Private | Public |
 |---|---|---|
-| How you start it | `PROGRAM` (nothing added) | `PROGRAM --public` |
+| How you start it | `.\cvn_miner.exe` (nothing added), or `LaunchMiner.bat` | `.\cvn_miner.exe --public`, or `LaunchMinerPublic.bat` |
 | Who is told your internet address | The seed nodes you connect to | The seeds, and every node that asks one of them for other nodes |
 | Your router | Is not asked to open anything | Is asked to open the network's two node ports |
 | Other nodes connecting to you | No | Yes |
@@ -235,8 +273,16 @@ Your wallet is not in the chain file. Deleting a chain file does not touch your 
 
 ### The text wallet
 
+Windows:
+
+```powershell
+.\cvn_miner.exe --wallet
 ```
-PROGRAM --wallet
+
+Linux:
+
+```sh
+./cvn_miner --wallet
 ```
 
 Add `--network devnet` for the development network. It opens in the terminal and never starts a node, so it can run beside one. It asks the node on this machine first (at the usual HTTP port, then at the second one) and then the seeds. The transfer is signed on your own computer, and the key is used for that one transfer. It does what the Go program's text wallet does, question for question ([PORTING.md](PORTING.md), "The text wallet"): show a balance, send (with an optional gift to a second address), combine coins, renew coins, make a wallet, show recovery words, and save or remove a key locked with a password. One thing the Go wallet does not do: you may save more than one key, for instance when you have mined to more than one address. Choose 6 and then c once for each key, and give each a different password. From then on, where the wallet asks for a key, the password you type picks the address; typing a private key or its 24 words works as it always did. Up to sixteen keys can be saved. The Go wallet reads only the first key of such a file, and if you save or remove a key with the Go wallet the others are taken out of the file, so keep the words of every key on paper. The Go guide's section 4, "Using the wallet", explains each of the others in plain words, and holds here: [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md).
@@ -254,11 +300,13 @@ cd wallet-window/src-tauri
 cargo build --release
 ```
 
-The program is then `wallet-window\src-tauri\target\release\cvn_wallet.exe` (Windows). Start it, from your own folder, as you start the node:
+The program is then `wallet-window\src-tauri\target\release\cvn_wallet.exe` (Windows). Copy it into your own folder, beside `cvn_miner.exe`, and start it there:
 
+```powershell
+.\cvn_wallet.exe --network devnet
 ```
-PATH_TO\cvn_wallet.exe --network devnet
-```
+
+or double-click `LaunchWallet.bat` (`LaunchWallet.bat --network devnet` for the development network). Without `--network` it opens on the CVN Testnet.
 
 It takes the same `--network` and `--seeds` as the node, and reads `miner_config.json`, `wallet_key.json` and `wallet_renewals.json` from the folder you start it in. If it cannot open (a network it does not know, a settings file with a mistake in it), a small window says why.
 
@@ -285,13 +333,25 @@ Do not back up by copying the chain file while the node runs: copy the files in 
 
 These three commands read or change a chain file and then stop. Stop the node before `--restore-backup`. Give `--network` if the network is not the CVN Testnet, and on a development network set `CVN_DEVNET_ANCHOR_HEIGHT` as you do for the node.
 
-```
-PROGRAM --network devnet --check-backup backups/FILE.db
-PROGRAM --network devnet --check-backup-fully backups/FILE.db
-PROGRAM --network devnet --restore-backup backups/FILE.db
+Windows (the name of a backup is like `cvn_devnet_block00015622_20261210-052000.db`; put yours in place of `FILE.db`):
+
+```powershell
+$env:CVN_DEVNET_ANCHOR_HEIGHT="HEIGHT"
+.\cvn_miner.exe --network devnet --check-backup backups\FILE.db
+.\cvn_miner.exe --network devnet --check-backup-fully backups\FILE.db
+.\cvn_miner.exe --network devnet --restore-backup backups\FILE.db
 ```
 
-`--check-backup` reads the file and adds it up. `--check-backup-fully` works every block out again from the first, which takes as long as the chain is long. `--restore-backup` does the full check first and, only if it passes, puts the backup in place of the chain file; the file it replaces is kept beside it with `.replaced-` and the time in its name.
+Linux:
+
+```sh
+export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
+./cvn_miner --network devnet --check-backup backups/FILE.db
+./cvn_miner --network devnet --check-backup-fully backups/FILE.db
+./cvn_miner --network devnet --restore-backup backups/FILE.db
+```
+
+`--check-backup` reads the file and adds it up. `--check-backup-fully` works every block out again from the first, which takes as long as the chain is long. `--restore-backup` does the full check first and, only if it passes, puts the backup in place of the chain file; the file it replaces is kept beside it with `.replaced-` and the time in its name. Do not give it a backup that is itself named `.restoring` or is the chain file: it refuses those.
 
 ---
 

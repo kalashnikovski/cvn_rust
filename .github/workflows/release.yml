@@ -1,0 +1,169 @@
+name: Release
+
+# Builds the Windows and Linux packages and attaches them to a GitHub release
+# whenever a version tag (v1.2.3) is pushed.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# id-token and attestations let GitHub sign a statement, for each file
+# published, that it was built by this workflow from this repository at this
+# tag. Anyone can check a download against it:
+#     gh attestation verify FILE --repo kalashnikovski/cvn_rust
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: '0'
+  # The fast miner, the CVN edition of XMRig, is put in the Windows package
+  # and in the Linux package for Intel and AMD, as it was published: this
+  # release of it, and no file but one with this SHA-256. It is another
+  # program under another licence (GPL-3.0), which travels in its folder,
+  # and its source is at the address below. There is no ARM build of it.
+  XMRIG_RELEASE: https://github.com/kalashnikovski/cvn-xmrig/releases/download/cvn-6.26.0-2
+  XMRIG_WINDOWS_SHA256: 60c081d09fdeb3628995d5ce28a13c000372cf93b26dbf55922f2081d5f72a4b
+  XMRIG_LINUX_SHA256: 7782052f46500678aa06d5e798ea8e9b0e9ff0febc51a1048559cb280b67fd8d
+
+jobs:
+  # A package is published only from code whose form, lints and tests pass
+  # on the system it is built for.
+  windows:
+    name: Windows package
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      # Git on Windows rewrites the line endings of text files as it fetches
+      # them, and some of those files are built into the programs or held to
+      # a fingerprint by a test. Switched off, so that the programs are
+      # built from the same bytes everywhere.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          rustc --version
+      - name: The form of the code
+        run: cargo fmt --all -- --check
+      - name: Lints, with every warning an error
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Every test
+        run: cargo test --workspace --locked
+      - name: Build the node, miner and text wallet
+        run: cargo build --release --locked -p cvn-miner
+      - name: Test and build the wallet window
+        working-directory: wallet-window/src-tauri
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
+          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe -Destination .
+          # The fast miner: fetched, held to its SHA-256, and unpacked as
+          # the folder xmrig-cvn beside the program, where the program
+          # looks for it.
+          Invoke-WebRequest -Uri "$env:XMRIG_RELEASE/xmrig-cvn-windows-x64.zip" -OutFile xmrig-cvn-windows-x64.zip
+          $sum = (Get-FileHash -Algorithm SHA256 xmrig-cvn-windows-x64.zip).Hash.ToLower()
+          if ($sum -ne $env:XMRIG_WINDOWS_SHA256) { throw "the fast miner's file is not the one expected: $sum" }
+          Expand-Archive -Path xmrig-cvn-windows-x64.zip -DestinationPath package/cvn_rust
+          if (-not (Test-Path package/cvn_rust/xmrig-cvn/xmrig.exe)) { throw "the fast miner is not where the program looks for it" }
+          Compress-Archive -Path package/cvn_rust -DestinationPath cvn_rust_windows.zip
+          # The SHA-256 of the package and of each program in it, so that
+          # anyone can check a download against it.
+          Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_miner.exe, cvn_wallet.exe |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Encoding ascii SHA256SUMS_windows.txt
+
+      # A tag with "-rc" in it is a release candidate and is published as a
+      # pre-release, so that it is never shown as the latest version. The
+      # release's text is RELEASE_NOTES.md as it stands at the tag.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            cvn_rust_windows.zip
+            SHA256SUMS_windows.txt
+
+      # After publishing, so that a fault in signing never holds a release
+      # back: the files are out, and this job shows the fault.
+      - name: Sign what was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            cvn_rust_windows.zip
+            cvn_miner.exe
+            cvn_wallet.exe
+
+  # The node, miner and text wallet for Linux, built on a machine of each
+  # kind. The wallet window is not built for Linux yet: the project has run
+  # it on no Linux machine.
+  linux:
+    name: Linux package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      # Every test on Intel and AMD. On ARM, the known hashes, as the test
+      # workflow does: a runner there is too slow for the whole suite.
+      - name: Every test
+        if: matrix.arch == 'amd64'
+        run: cargo test --workspace --locked
+      - name: Known hashes
+        if: matrix.arch == 'arm64'
+        run: cargo test --locked -p cvn-randomx
+      - name: Build the node, miner and text wallet
+        run: cargo build --release --locked -p cvn-miner
+
+      - name: Package
+        run: |
+          name=cvn_rust_linux_${{ matrix.arch }}
+          mkdir -p package/$name
+          cp target/release/cvn_miner README.md RELEASE_NOTES.md Installation_Guide.md MINING_GUIDE.md EXCHANGE_GUIDE.md WHITEPAPER.md LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md package/$name/
+          # The fast miner, on Intel and AMD: fetched, held to its SHA-256,
+          # and unpacked as the folder xmrig-cvn beside the program.
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            curl -sSfL -o xmrig-cvn-linux-static-x64.tar.gz "$XMRIG_RELEASE/xmrig-cvn-linux-static-x64.tar.gz"
+            echo "$XMRIG_LINUX_SHA256  xmrig-cvn-linux-static-x64.tar.gz" | sha256sum -c -
+            tar -C package/$name -xzf xmrig-cvn-linux-static-x64.tar.gz
+            test -x package/$name/xmrig-cvn/xmrig
+          fi
+          tar -C package -czf $name.tar.gz $name
+          sha256sum $name.tar.gz > SHA256SUMS_linux_${{ matrix.arch }}.txt
+          (cd package && sha256sum $name/cvn_miner) >> SHA256SUMS_linux_${{ matrix.arch }}.txt
+
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          prerelease: ${{ contains(github.ref_name, '-rc') }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            cvn_rust_linux_${{ matrix.arch }}.tar.gz
+            SHA256SUMS_linux_${{ matrix.arch }}.txt
+
+      - name: Sign what was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            cvn_rust_linux_${{ matrix.arch }}.tar.gz
+            package/cvn_rust_linux_${{ matrix.arch }}/cvn_miner

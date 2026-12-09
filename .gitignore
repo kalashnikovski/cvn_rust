@@ -9,3 +9,13 @@
 /wallet-window/src-tauri/gen/
 # A miner's own settings, with its owner's address
 /miner_config.json
+# What a node started from this folder leaves here (the launchers start it
+# here): its chain, its backups, and what it remembers
+/cvn_*.db
+/cvn_*.db.*
+/backups/
+/genesis_anchor_*.txt
+/peers_*.json
+/devnet_height.txt
+/miner_address_confirmed.txt
+/wallet_key.json

@@ -2,7 +2,7 @@
 
 This guide is for the engineers of an exchange, or of any service that takes CVN in and pays it out for other people, and who want to know what the Rust node answers.
 
-> **This program is not released, and no exchange should rely on it yet.** The program people run is the Go one. Its guide is [EXCHANGE_GUIDE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/EXCHANGE_GUIDE.md), and it is the one to follow. This guide says which of the Go guide's calls the Rust node answers, how it answers them, and what is different. It describes the code as it stands. Coins on a test network have no value: do not list or sell them.
+> **This program has had test releases only, and no exchange should rely on it yet.** The program most people run is the Go one. Its guide is [EXCHANGE_GUIDE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/EXCHANGE_GUIDE.md), and it is the one to follow. This guide says which of the Go guide's calls the Rust node answers, how it answers them, and what is different. It describes the code as it stands. Coins on a test network have no value: do not list or sell them.
 
 The Rust node is built to give the same answers as the Go node. The rules of the chain (addresses, amounts, the identifier and signature of a transfer, fees, the seven-year rule) are the Go program's, and a test holds each of them to answers the Go program gave ([PARITY.md](PARITY.md) says what must match). So the **Go guide's sections 3 (addresses), 6.1 to 6.4 (the coins, the transfer, its identifier and signature), 7 (the seven-year rule) and 8 (amounts)** apply here word for word, and are not copied here. The Go repository also holds `exchange_example.py`, a working example of building and signing a transfer: https://github.com/kalashnikovski/cvn_node/blob/main/exchange_example.py. It is not copied into this repository.
 
@@ -10,10 +10,10 @@ The Rust node is built to give the same answers as the Go node. The rules of the
 
 ## 1. Running the node
 
-How to build it is in [Installation_Guide.md](Installation_Guide.md). To run a node that does not mine and is not announced to other nodes (`PROGRAM` is the full path of `cvn_miner`):
+How to build it is in [Installation_Guide.md](Installation_Guide.md). To run a node that does not mine and is not announced to other nodes (typed in the folder that holds the program; on Windows write `.\cvn_miner.exe` in place of `./cvn_miner`, here and below):
 
-```
-PROGRAM --network cvn_testnet --no-mining --private
+```sh
+./cvn_miner --network cvn_testnet --no-mining --private
 ```
 
 A private node takes its chain from the network's seeds and from any node you name with `--connect HOST`. Use `--network devnet` and the lines of "Joining the development network" in the Installation guide for the development network.
@@ -27,7 +27,7 @@ A private node takes its chain from the network's seeds and from any node you na
 
 **Keep the HTTP ports to yourself.** They need no password, because everything they give out is public and a node signs nothing. But some answers are costly to make. The Rust node opens these ports on **every address of the machine**, and has no option to open them on one address only, so close them in the machine's firewall to everything but your own machines.
 
-Not in the Rust program: `deploy/install_seed.sh` and `deploy/update_seed.sh`, which set a node up as a service on a server in the Go repository. Nothing here sets up a service for you. `--show-genesis` is there: `PROGRAM --network NAME --show-genesis` prints the Bitcoin block the network started from and the identifier of its first block, to compare with `GET /blockhash?height=0`.
+Not in the Rust program: `deploy/install_seed.sh` and `deploy/update_seed.sh`, which set a node up as a service on a server in the Go repository. Nothing here sets up a service for you. `--show-genesis` is there: `./cvn_miner --network NAME --show-genesis` prints the Bitcoin block the network started from and the identifier of its first block, to compare with `GET /blockhash?height=0`.
 
 **Is your node in step?** As in the Go guide's section 2: ask `GET /tip` on your node and on two nodes you do not run, compare the heights, then ask each `GET /blockhash?height=H` for a height a few blocks below the lowest, and stop crediting deposits if the identifiers differ. A node that has been left on a dead branch says so in a line that starts `[REORG LIMIT]` and keeps its chain: stop it, delete its chain file and start it again.
 
@@ -69,7 +69,7 @@ The Go guide's section 5 holds. The Rust node does what the Go node does:
 - It will not replace more than 100 of its own most recent blocks, however much work a competing chain shows ([PARITY.md](PARITY.md), "How much of its own chain a node may replace").
 - The blocks it downloads when it starts are not counted until the download is settled, and it says when: a line that ends "the same chain as this one, up to block #N".
 
-So the project's advice is the Go guide's: credit a deposit when 100 blocks stand on top of its block, and, after every start of your node, wait for that line first. The Rust node has not run beside a real exchange, and this program is not released, so treat this as advice for trying it and not as a promise.
+So the project's advice is the Go guide's: credit a deposit when 100 blocks stand on top of its block, and, after every start of your node, wait for that line first. The Rust node has not run beside a real exchange, and this program has had test releases only, so treat this as advice for trying it and not as a promise.
 
 ---
 
@@ -81,7 +81,7 @@ Build and sign it yourself as the Go guide's section 6 says, and hand it in:
 curl -X POST -H "Content-Type: application/json" --data @transfer.json http://127.0.0.1:18081/transaction
 ```
 
-(28081 on the development network.) The Rust node never signs for you. There is no program here that signs unattended: the text wallet (`PROGRAM --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8). The Go guide's `exchange_example.py` is the example to read.
+(28081 on the development network.) The Rust node never signs for you. There is no program here that signs unattended: the text wallet (`./cvn_miner --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8). The Go guide's `exchange_example.py` is the example to read.
 
 | The node answers | Meaning |
 |---|---|
@@ -116,7 +116,7 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 | `exchange_example.py` | Not copied; use the Go repository's |
 | `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
 | The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried, and `explorer.html` is not in this repository |
-| Checking a download against published sums, and rebuilding it to the same bytes | There are no downloads. You build from source. Nothing in this repository says that two builds give the same bytes |
+| Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. Nothing in this repository says that two builds give the same bytes |
 | The pool's page and its payments | The pool is not ported |
 | `/supply` and `/network` on the node | The Go node does not answer them either. [PORTING.md](PORTING.md) lists them as wanted |
 

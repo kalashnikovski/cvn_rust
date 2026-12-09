@@ -2,7 +2,7 @@
 
 Mining with the Rust writing of Covenant Standard (CVN): what the program mines with, the work server that miners of other makes connect to, and what is not ported.
 
-> **This program is not released, and its own miner is too slow to earn anything.** The miner inside it checks and mines with the slow form of RandomX, which [PORTING.md](PORTING.md) puts at thousands of times too slow. The fast form is not ported. **To mine for real, use the Go program**: its guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
+> **To mine at a useful speed, use the fast miner.** The miner inside this program is about thirty times slower than the CVN edition of XMRig on the same machine. The program starts that fast miner by itself when it is unpacked beside it ("Choosing a miner", below). Mining at a pool is not in this program: for that use the Go program, whose guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
 
 Coins on a test network have no value.
 
@@ -10,11 +10,11 @@ Coins on a test network have no value.
 
 | | In this program | Not in this program |
 |---|---|---|
-| Mining by yourself, with the miner built into the node | Yes (slow) | |
+| Mining by yourself, with the miner built into the node | Yes (about 590 hashes a second on a machine of 32 threads) | Large pages, and programs turned into machine code |
 | A work server, for mining software of another make to connect to | Yes | |
-| The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | The program does not come with it: you download it and unpack it beside the program |
+| The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | A release package holds it already, in the folder `xmrig-cvn`. A build from the source does not: download it from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it beside the program |
 | Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | The Go guide says how to set them up |
-| The speed test, `--randomx-bench` | Yes | It measures the engine built into the program, which is the slow, low-memory one |
+| The speed test, `--randomx-bench` | Yes. It measures the miner built into the program and says which mode it ran in | |
 | Mining at a pool, `--pool-mine` | | Not ported |
 | Running a pool, `--pool`, `--pool-pay` | | Not ported |
 
@@ -26,25 +26,37 @@ Each of the "not ported" options is refused in one sentence, for example "Mining
 
 It starts with the node. There is nothing to install.
 
-```
-PROGRAM --miner-address CVN_your_address
+Windows:
+
+```powershell
+.\cvn_miner.exe --miner-address CVN_your_address
 ```
 
-(`PROGRAM` is the full path of `cvn_miner`: [Installation_Guide.md](Installation_Guide.md), section 3.) With no `--miner-address`, the address saved in `miner_config.json` is used. The program refuses an address that is not a CVN address, because coins mined to an address nobody holds a key for could never be spent. It also refuses an address written the older way, without the 8 check characters, unless the program wrote it itself. Make a wallet with `PROGRAM --generate-wallet` first if you have none.
+Linux:
+
+```sh
+./cvn_miner --miner-address CVN_your_address
+```
+
+Both are typed in the folder that holds the program ([Installation_Guide.md](Installation_Guide.md), section 3). Below, where only the Windows line is shown, on Linux write `./cvn_miner` in place of `.\cvn_miner.exe`.
+
+**On Windows, by double-clicking.** `LaunchMiner.bat` starts the same node and offers to make a wallet the first time. `LaunchMinerPublic.bat` starts it as a public node. `LaunchMinerDevnet.bat` starts it on the development network: it asks once for the Bitcoin block that network started from and names the six seeds itself. Options go after the launcher's name, for example `LaunchMinerDevnet.bat --threads 8` or `LaunchMiner.bat --miner-address CVN_your_address`. [Installation_Guide.md](Installation_Guide.md), section 5, says more about each.
+
+With no `--miner-address`, the address saved in `miner_config.json` is used. The program refuses an address that is not a CVN address, because coins mined to an address nobody holds a key for could never be spent. It also refuses an address written the older way, without the 8 check characters, unless the program wrote it itself. Make a wallet with `.\cvn_miner.exe --generate-wallet` first if you have none.
 
 What to know:
 
-- **It is slow.** A hash takes about a third of a second, and the memory for one RandomX key is 256 MiB ([PORTING.md](PORTING.md), "What exists"). Do not expect it to find a block. It is there so that the program does what the Go program does, and for tests. For speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in this same window (see "Choosing a miner" below).
+- **It is slow beside the fast miner.** Since 10 December 2026 it hashes over the whole RandomX dataset, as the Go program's built-in miner does, where the machine has about 2.3 GB of memory free; the speed test calls that `full-memory`. On the project's machine of 32 threads that made 587 hashes a second, and the fast miner made about 18,000 on the same machine. With less memory free, or with the environment variable `CVN_RANDOMX_LIGHT` set, it uses 256 MiB and is about six times slower again (89 hashes a second on that machine). To measure yours: `.\cvn_miner.exe --randomx-bench --seconds 20`. For speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in this same window (see "Choosing a miner" below).
 - **It uses all your processor threads** unless you add `--threads N`. `N` must be at least 1 and less than the number your machine has, or all are used.
 - **It waits while the node catches up.** A node checks every five seconds whether it is level with the network, and holds back while it is not, or while other nodes say they are ahead. The window shows `WAITING` and the reason.
 - **A machine with little memory should not mine.** Run it as a node that does not mine:
 
-  ```
-  PROGRAM --no-mining
+  ```powershell
+  .\cvn_miner.exe --no-mining
   ```
 
   That needs no wallet. (`CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same.) A node that does not mine does not start the work server in section 3.
-- **Large pages are not used.** The Rust RandomX engine is not given large memory pages, so there is no setting to make, and nothing in this program for it.
+- **Large pages are not used by the built-in miner.** There is no setting to make for it. The fast miner uses them where the system gives them, and says so.
 - **Mining stops when you close the program.** Press `Ctrl+C` or close the window.
 
 ### Choosing a miner
@@ -84,8 +96,8 @@ By default it listens on **this machine only** (`127.0.0.1`), for a miner runnin
 
 To let miners on other machines connect, name the address to listen on:
 
-```
-PROGRAM --mining-listen 0.0.0.0
+```powershell
+.\cvn_miner.exe --mining-listen 0.0.0.0
 ```
 
 Given an empty address it opens on every address of the machine, as Go's library reads it. Only the form with a space is read, not `--mining-listen=ADDRESS`. Open that port to others only on a machine you can protect. The conversation is plain text on an ordinary connection. It is not encrypted.
@@ -133,4 +145,4 @@ Use the Go program for each of these.
 
 ## 5. Where a mined coin shows up
 
-The address you mine to is in `miner_config.json`, and the window shows its balance. A block pays its reward to that address. To look at your balance, or to send coins, use the wallet: `PROGRAM --wallet`, or the wallet in a window ([Installation_Guide.md](Installation_Guide.md), section 8). The pages a node answers over HTTP are in [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md).
+The address you mine to is in `miner_config.json`, and the window shows its balance. A block pays its reward to that address. To look at your balance, or to send coins, use the wallet: `.\cvn_miner.exe --wallet` (`./cvn_miner --wallet` on Linux), or the wallet in a window (`LaunchWallet.bat`) ([Installation_Guide.md](Installation_Guide.md), section 8). The pages a node answers over HTTP are in [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md).

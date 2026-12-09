@@ -1,0 +1,4 @@
+# Windows batch files must keep Windows line endings on every machine and in
+# every download: the command interpreter can lose its place in a batch file
+# that has Unix line endings.
+*.bat text eol=crlf
