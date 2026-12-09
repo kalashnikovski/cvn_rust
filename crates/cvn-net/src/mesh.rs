@@ -917,21 +917,36 @@ impl<N: Node> Mesh<N> {
                 });
                 ask_for_block(line, announced);
             }
-            Follow::AskLater => {
-                let (mesh, announced) = (self.clone(), announced.clone());
-                std::thread::spawn(move || {
-                    mesh.relay.ask_the_next_in_turn(
-                        &announced,
-                        |announced| mesh.relay.have_block(announced, mesh.node.as_ref()),
-                        |from| {
-                            mesh.say(Said::AskedFor {
-                                height: announced.height,
-                                from: from.to_string(),
-                            });
-                        },
-                    );
-                });
-            }
+            Follow::AskLater => self.ask_the_next_in_turn(announced),
+        }
+    }
+
+    /// Starts the wait for whoever was asked last for a block, on a thread
+    /// of its own, and asks the next node that announced it when that wait
+    /// is over (see [`Relay::ask_the_next_in_turn`]).
+    fn ask_the_next_in_turn(self: &Arc<Self>, announced: &Announcement) {
+        let (mesh, announced) = (self.clone(), announced.clone());
+        std::thread::spawn(move || {
+            mesh.relay.ask_the_next_in_turn(
+                &announced,
+                |announced| mesh.relay.have_block(announced, mesh.node.as_ref()),
+                |from| {
+                    mesh.say(Said::AskedFor {
+                        height: announced.height,
+                        from: from.to_string(),
+                    });
+                },
+            );
+        });
+    }
+
+    /// Takes back the note that a copy of a block has come in, for a copy
+    /// that could be neither placed nor kept, and goes on asking those
+    /// that announced the block before the copy came (see
+    /// [`Relay::forget_announced_block_arrived`]).
+    pub fn forget_announced_block_arrived(self: &Arc<Self>, announced: &Announcement) {
+        if self.relay.forget_announced_block_arrived(&announced.hash) {
+            self.ask_the_next_in_turn(announced);
         }
     }
 

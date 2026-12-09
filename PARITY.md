@@ -2487,7 +2487,7 @@ number and holds the new answer beside the old.
 | 87 | mended | A block placed on the newest block is asked to be passed on once. |
 | 88 | mended | What is left for a block that fits nowhere is mended (`process_incoming_network_block`). |
 | 89 | mended | A block whose newest block changed meanwhile asks for a pass, unless the chain already holds it. |
-| 90 | mended | An announced block is unmarked when it could not be placed, except where it is left to a pass: while a pass changes the chain, or when a pass was asked for because the block does not stand on the newest block. A kept block that was asked for says how it ended. |
+| 90 | mended | An announced block is unmarked when it could not be placed, except where it is left to a pass: while a pass changes the chain, or when a pass was asked for because the block does not stand on the newest block. A kept block that was asked for says how it ended. Those that announced the block and were not asked yet are kept when a copy comes, where the Go program drops them, and are asked in their turn when the copy is unmarked: they will not announce the block a second time (found by the second outside review). |
 | 91 | mended | "Checking and storing it took" is said only of a block this arrival placed. |
 | 92 | mended | A parent counts as held only if the chain holds it at the height below. |
 | 93 | mended | A transfer that is refused is judged once, and the answer is handed on. |

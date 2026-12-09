@@ -1181,8 +1181,8 @@ impl Networking for CountsWhatItIsAsked {
     fn note_announced_block_arrived(&self, hash: &str) -> Option<Duration> {
         self.inner.note_announced_block_arrived(hash)
     }
-    fn forget_announced_block_arrived(&self, hash: &str) {
-        self.inner.forget_announced_block_arrived(hash);
+    fn forget_announced_block_arrived(&self, height: i64, hash: &str) {
+        self.inner.forget_announced_block_arrived(height, hash);
     }
     fn keep_until_parent(
         &self,

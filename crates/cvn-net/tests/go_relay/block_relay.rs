@@ -324,3 +324,55 @@ fn nobody_else_is_asked_once_a_copy_has_arrived() {
         "with a copy already here, a later announcer was asked: {got:?}"
     );
 }
+
+/// Not from the Go program, which has no such step (number 90 in
+/// `PARITY.md`). When the copy that came could be neither placed nor kept,
+/// the node that announced the block second is asked for it after all: it
+/// will not announce the block again, so it would otherwise never be asked.
+/// Both orders are tried: the copy proves no good while the wait to ask the
+/// next one is still on, and after that wait has ended.
+#[test]
+fn the_next_to_announce_is_asked_when_the_copy_that_came_proves_no_good() {
+    for checked_for in [
+        Duration::from_millis(300),
+        BLOCK_FETCH_PATIENCE + Duration::from_secs(1),
+    ] {
+        let mesh = mesh_of(TestNode::with_chain(1), &[]);
+        let (first_near, first_far) = open_line(&mesh);
+        let (second_near, second_far) = open_line(&mesh);
+        let hash = test_hash("d");
+        let announcement = announcement_text(7, &hash);
+        let request = format!("BLOCK_REQUEST:{announcement}");
+
+        handle_block_announcement(&mesh, &first_near, "10.0.0.1", &announcement);
+        let got = read_relay_frame(&first_far, Duration::from_secs(2));
+        assert_eq!(got.as_deref(), Some(request.as_str()));
+        handle_block_announcement(&mesh, &second_near, "10.0.0.2", &announcement);
+
+        // A copy comes, and is checked for a while.
+        assert!(
+            mesh.relay
+                .note_announced_block_arrived(&hash, Instant::now())
+                .is_some()
+        );
+        let got = read_relay_frame(&second_far, checked_for);
+        assert!(
+            got.is_none(),
+            "with a copy being checked, a second node was asked: {got:?}"
+        );
+
+        // It is no good.
+        mesh.forget_announced_block_arrived(&cvn_net::talk::Announcement {
+            height: 7,
+            hash: hash.clone(),
+        });
+        let got = read_relay_frame(&second_far, BLOCK_FETCH_PATIENCE + Duration::from_secs(2));
+        assert_eq!(
+            got.as_deref(),
+            Some(request.as_str()),
+            "after a copy checked for {checked_for:?} proved no good, the second node was sent {got:?}"
+        );
+        let got = read_relay_frame(&second_far, Duration::from_millis(300));
+        assert!(got.is_none(), "it was asked a second time: {got:?}");
+    }
+}

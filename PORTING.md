@@ -4552,6 +4552,22 @@ Seven findings:
 
 What was mended after this pass has itself been read by nobody else. On the finished code 316 tests pass in both builds and 3 more run only when asked for; `cargo clippy --all-targets` has nothing to say and `cargo fmt --check` is clean.
 
+## The second round of outside review
+
+In December 2026 `ca7412a` was read in five parts by an outside reviewer
+(Gemini; the prompts R4 to R8 and the five reports are kept outside this
+repository). These are reviews by an AI. None is an audit by an
+independent person or firm. Each part's main result was a pass on parity
+with the Go program; the findings are mended one commit at a time, each
+with a test that failed before the mend, in an order agreed with Nikola
+on 8 to 10 December 2026. A finding is checked against the code before
+anything is changed, and one that cannot be shown is written down as
+such. What has been done so far:
+
+| Finding | What it said | What was done |
+|---|---|---|
+| Part 1 F-01, the relay part | When a copy of an announced block comes, those still waiting to be asked for it are dropped (`fetch.waiting.clear()` in `relay.rs`). If the copy then cannot be placed, nobody is left to ask: each of them announced the block once and will not announce it again | True, shown by a test (`those_who_announced_a_block_are_still_asked_when_the_copy_that_came_was_no_good`). The Go program does the same and more: it never unmarks the block at all (number 90 in `PARITY.md`), so this is a mend to the Rust program alone and no Go file is changed. Those waiting are now kept when a copy comes; when the copy is unmarked they are asked in their turn, and if the wait to ask the next one had ended meanwhile it is started again (`Mesh::forget_announced_block_arrived`). A copy that is being checked still stops anybody else being asked. The answer file `relay.json` records the Go program's emptied list at six steps; the test that reads it now expects the kept list there and counts the six |
+
 ## What the checks do not show
 
 - **No real router was asked for anything.** Every router in the tests is a

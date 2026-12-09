@@ -484,7 +484,14 @@ impl Relay {
 
     /// Records that a copy of a block has come in. If the block is one this
     /// node asked for after an announcement, it returns how long ago it was
-    /// first asked for. From then on nobody else is asked for it.
+    /// first asked for. From then on nobody else is asked for it, unless
+    /// the note is taken back.
+    ///
+    /// Go: those still waiting to be asked are dropped here
+    /// (`fetch.waiting = nil`). They are kept here, for
+    /// [`Relay::forget_announced_block_arrived`]: each announced the block
+    /// once and will not announce it again, so if this copy proves no
+    /// good they are the only ones left to ask (number 90 in `PARITY.md`).
     pub fn note_announced_block_arrived(&self, hash: &str, now: Instant) -> Option<Duration> {
         let mut tables = self.tables();
         let fetch = tables.fetching.get_mut(hash)?;
@@ -492,7 +499,6 @@ impl Relay {
             return None;
         }
         fetch.arrived = Some(now);
-        fetch.waiting.clear();
         Some(now.saturating_duration_since(fetch.began))
     }
 
@@ -505,10 +511,23 @@ impl Relay {
     /// is known whether it can be placed, and nobody else is asked for it
     /// whatever became of the copy. That is mended here, by whoever placed
     /// the block calling this (number 90 in `PARITY.md`).
-    pub fn forget_announced_block_arrived(&self, hash: &str) {
-        if let Some(fetch) = self.tables().fetching.get_mut(hash) {
-            fetch.arrived = None;
+    ///
+    /// Those that announced the block before the copy came are still
+    /// waiting to be asked. If nobody is waiting out the time to ask the
+    /// next of them, this returns true, and the caller starts that wait
+    /// ([`Relay::ask_the_next_in_turn`]), as for [`Follow::AskLater`].
+    #[must_use]
+    pub fn forget_announced_block_arrived(&self, hash: &str) -> bool {
+        let mut tables = self.tables();
+        let Some(fetch) = tables.fetching.get_mut(hash) else {
+            return false;
+        };
+        fetch.arrived = None;
+        if fetch.waiting.is_empty() || fetch.following {
+            return false;
         }
+        fetch.following = true;
+        true
     }
 
     /// How much of its time whoever was asked last for a block still has.
@@ -526,11 +545,16 @@ impl Relay {
         let Some(fetch) = tables.fetching.get_mut(hash) else {
             return Next::Gone;
         };
-        // A copy that has come in and is being checked is enough: asking
-        // another node now would only bring a second copy of the same block.
-        if held || fetch.arrived.is_some() || fetch.waiting.is_empty() {
+        if held || fetch.waiting.is_empty() {
             fetch.following = false;
             fetch.waiting.clear();
+            return Next::Done;
+        }
+        // A copy that has come in and is being checked is enough: asking
+        // another node now would only bring a second copy of the same block.
+        // Those waiting stay on the list, in case the copy proves no good.
+        if fetch.arrived.is_some() {
+            fetch.following = false;
             return Next::Done;
         }
         if now.saturating_duration_since(fetch.last_asked) < BLOCK_FETCH_PATIENCE {

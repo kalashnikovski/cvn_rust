@@ -481,6 +481,7 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
     let mut compared = 0;
     let mut events_in_all = 0;
     let mut mended_lists = 0;
+    let mut kept_lists = 0;
 
     for (at, script) in list(&answers, "announced_scripts").iter().enumerate() {
         let name = text(script, "name");
@@ -494,6 +495,9 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
         let mut passed = Duration::ZERO;
         let mut requests: BTreeMap<String, i64> = BTreeMap::new();
         let mut waiter: Option<Waiter> = None;
+        // Who waited to be asked for each block when it was last looked at
+        // with no copy of it here.
+        let mut waited_before: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         for (step, event) in list(script, "events").iter().enumerate() {
             events_in_all += 1;
@@ -659,12 +663,28 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
             if held.first != text_or_none(event, "first") {
                 noted(format!("first: Rust {}", held.first));
             }
-            if on(&held.waiting) != texts(event, "waiting") {
-                noted(format!(
-                    "waiting: Rust {:?} Go {:?}",
-                    on(&held.waiting),
-                    texts(event, "waiting")
-                ));
+            // The Go program drops those waiting to be asked when a copy
+            // comes. Here they are kept as they were, for a copy that
+            // proves no good (number 90). Everything else is as recorded.
+            let waiting = on(&held.waiting);
+            let their_waiting = if held.arrived && flag(event, "arrived") {
+                assert!(
+                    texts(event, "waiting").is_empty(),
+                    "{name}, step {step}: the Go program is recorded as keeping those waiting"
+                );
+                if !waiting.is_empty() {
+                    kept_lists += 1;
+                }
+                waited_before
+                    .get(&announced.hash)
+                    .cloned()
+                    .unwrap_or_default()
+            } else {
+                waited_before.insert(announced.hash.clone(), waiting.clone());
+                texts(event, "waiting")
+            };
+            if waiting != their_waiting {
+                noted(format!("waiting: Rust {waiting:?} Go {their_waiting:?}"));
             }
             // The Go program's list, without those that have given way by
             // this step (number 49). Everything else is as recorded.
@@ -702,6 +722,10 @@ fn what_is_held_of_announced_blocks_is_the_same_after_every_event() {
         mended_lists,
         8 + 5,
         "the first that gives way is noted in eight later lists of the Go program, the second in five"
+    );
+    assert_eq!(
+        kept_lists, 6,
+        "those waiting are kept, at six steps where the Go program has dropped them"
     );
     assert_eq!(list(&answers, "announced_scripts").len(), 9);
     assert_eq!(

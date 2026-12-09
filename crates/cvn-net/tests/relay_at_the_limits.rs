@@ -1655,3 +1655,105 @@ fn of_an_answer_with_513_blocks_the_first_512_are_taken() {
         "the 513th block of one answer was taken"
     );
 }
+
+// Not from the Go program, which never takes the note of an arrival back
+// (number 90 in `PARITY.md`). A copy that came and could not be placed must
+// not cost the block its other announcers: they announced it once and will
+// not announce it again, so they are the only ones left to ask. (A reviewer
+// found that they were dropped the moment the copy came.)
+#[test]
+fn those_who_announced_a_block_are_still_asked_when_the_copy_that_came_was_no_good() {
+    let (line, _far) = one_line();
+    let (other, _other_far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    begin(&relay, &line, "a", 1, base);
+    assert_eq!(follow(&relay, &other, "b", 1, base), Follow::AskLater);
+    let block = hash(1);
+
+    // A copy comes, and cannot be placed, all within the four seconds.
+    assert!(
+        relay
+            .note_announced_block_arrived(&block, base + secs(1))
+            .is_some()
+    );
+    assert!(
+        !relay.forget_announced_block_arrived(&block),
+        "the wait to ask the next one is still on, and a second was asked for"
+    );
+
+    match relay.next_to_ask(&block, false, base + secs(4)) {
+        Next::Ask(asked, from) => {
+            assert_eq!(from, "b", "the next in turn is asked");
+            assert_eq!(asked.id(), other.id());
+        }
+        _ => panic!("the copy was no good, and the other node that announced it was not asked"),
+    }
+}
+
+// The same, when the copy was still being checked as the four seconds ran
+// out: the wait ends without anybody being asked, and whoever takes the
+// note back is told to start it again.
+#[test]
+fn the_wait_is_started_again_when_a_copy_proves_no_good_after_the_wait_has_ended() {
+    let (line, _far) = one_line();
+    let (other, _other_far) = one_line();
+    let (third, _third_far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    begin(&relay, &line, "a", 1, base);
+    assert_eq!(follow(&relay, &other, "b", 1, base), Follow::AskLater);
+    assert_eq!(follow(&relay, &third, "c", 1, base), Follow::Nothing);
+    let block = hash(1);
+
+    assert!(
+        relay
+            .note_announced_block_arrived(&block, base + secs(1))
+            .is_some()
+    );
+    assert!(
+        matches!(relay.next_to_ask(&block, false, base + secs(4)), Next::Done),
+        "a second copy was asked for while the first was being checked"
+    );
+    let checked = relay.followed(&block).expect("followed");
+    assert!(!checked.following, "the wait is over");
+    assert_eq!(checked.waiting.len(), 2, "those waiting stay on the list");
+    // Announced again meanwhile, it is not asked for: a copy is here.
+    assert_eq!(
+        follow(&relay, &other, "b", 1, base + secs(5)),
+        Follow::Nothing
+    );
+
+    assert!(
+        relay.forget_announced_block_arrived(&block),
+        "nobody was told to start asking again"
+    );
+    assert!(relay.followed(&block).expect("followed").following);
+    assert!(
+        !relay.forget_announced_block_arrived(&block),
+        "a second wait was asked for beside the first"
+    );
+    match relay.next_to_ask(&block, false, base + secs(6)) {
+        Next::Ask(_, from) => assert_eq!(from, "b", "the next in turn is asked, at once"),
+        _ => panic!("the next in turn was not asked"),
+    }
+    assert!(
+        matches!(
+            relay.next_to_ask(&block, false, base + secs(9)),
+            Next::NotYet
+        ),
+        "the one asked has its four seconds"
+    );
+    match relay.next_to_ask(&block, false, base + secs(10)) {
+        Next::Ask(_, from) => assert_eq!(from, "c"),
+        _ => panic!("the last in turn was not asked"),
+    }
+
+    // A block nobody else announced has nobody to ask, and one that is
+    // not followed has nothing to take back.
+    let alone = Relay::new();
+    begin(&alone, &line, "a", 2, base);
+    assert!(alone.note_announced_block_arrived(&hash(2), base).is_some());
+    assert!(!alone.forget_announced_block_arrived(&hash(2)));
+    assert!(!alone.forget_announced_block_arrived(&hash(3)));
+}

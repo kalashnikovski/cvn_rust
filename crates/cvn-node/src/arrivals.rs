@@ -25,6 +25,7 @@ use cvn_core::difficulty::is_heartbeat_height;
 use cvn_core::wire::{Block, Transaction};
 use cvn_net::chain::Node;
 use cvn_net::mesh::Mesh;
+use cvn_net::talk::Announcement;
 
 use crate::keeper::Keeper;
 use crate::races::Races;
@@ -66,10 +67,11 @@ pub trait Networking: Send + Sync {
     /// `noteAnnouncedBlockArrived`).
     fn note_announced_block_arrived(&self, hash: &str) -> Option<Duration>;
     /// Takes that note back, for a copy that could be neither placed nor
-    /// kept and is not left to a pass: a node that announces the block
-    /// from now on may be asked for it (see
+    /// kept and is not left to a pass: the nodes that announced the block
+    /// and were not asked yet are asked in their turn, and one that
+    /// announces it from now on may be asked for it (see
     /// `cvn_net::relay::Relay::forget_announced_block_arrived`).
-    fn forget_announced_block_arrived(&self, hash: &str);
+    fn forget_announced_block_arrived(&self, height: i64, hash: &str);
     /// Whether a block that has overtaken its parent is kept until the
     /// parent is in place, and if so, the moment the wait runs out (see
     /// `cvn_net::relay::Relay::keep_until_parent`).
@@ -106,9 +108,12 @@ impl<N: Node> Networking for MeshSide<N> {
             .note_announced_block_arrived(hash, Instant::now())
     }
 
-    fn forget_announced_block_arrived(&self, hash: &str) {
+    fn forget_announced_block_arrived(&self, height: i64, hash: &str) {
         if let Some(mesh) = self.0.upgrade() {
-            mesh.relay.forget_announced_block_arrived(hash);
+            mesh.forget_announced_block_arrived(&Announcement {
+                height,
+                hash: hash.to_string(),
+            });
         }
     }
 
@@ -306,7 +311,8 @@ impl Arrivals {
         // asked of every address that announces it meanwhile, a whole copy
         // each time, and each copy dropped again.
         if placing == Placing::NotPlaced && self.keeper.hash_at(block.height) != block.hash {
-            self.neighbours.forget_announced_block_arrived(&block.hash);
+            self.neighbours
+                .forget_announced_block_arrived(block.height, &block.hash);
         }
     }
 

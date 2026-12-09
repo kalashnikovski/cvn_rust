@@ -200,8 +200,9 @@ impl Networking for Neighbourhood {
             .note_announced_block_arrived(hash, Instant::now())
     }
 
-    fn forget_announced_block_arrived(&self, hash: &str) {
-        self.relay.forget_announced_block_arrived(hash);
+    fn forget_announced_block_arrived(&self, _height: i64, hash: &str) {
+        // These tests have no thread that asks the next node in its turn.
+        let _ = self.relay.forget_announced_block_arrived(hash);
     }
 
     fn keep_until_parent(
