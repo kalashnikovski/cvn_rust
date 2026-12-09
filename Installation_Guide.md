@@ -6,6 +6,44 @@ How to get and run the Rust writing of Covenant Standard (CVN), from a release p
 
 Coins on a test network have no value and carry over to nothing.
 
+## The quick way, on Windows (recommended)
+
+This joins the development network and mines on it, with nothing built and nothing typed but one number. Most of the time it takes is waiting for the chain to download.
+
+1. **Download** `cvn_rust_windows.zip` from https://github.com/kalashnikovski/cvn_rust/releases (the newest release, at the top; open "Assets").
+2. **Check the download**, so that you know it is the file the project published. In PowerShell, in the folder you downloaded to:
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip
+   ```
+
+   The long number it prints must be the one beside `cvn_rust_windows.zip` in `SHA256SUMS_windows.txt`, on the same page. If it is not, delete the file and do not go on.
+3. **Make a folder for it**, for example `C:\cvn`, and **tell Windows Defender to leave that one folder alone** before you unpack anything into it ("Windows Defender and the fast miner", just below, says why and what you give up). Open **Windows Security**, then **Virus & threat protection**, **Manage settings**, **Add or remove exclusions**, **Add an exclusion**, **Folder**, and choose the folder you made.
+4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files, the guides and the fast miner (the folder `xmrig-cvn`).
+5. **Double-click `LaunchMinerDevnet.bat`.** It asks once for the Bitcoin block height the development network started from: type the number the people who run the network gave you, and press Enter. It remembers it.
+6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
+7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
+
+To see your coins, open a terminal in that folder and type `LaunchWallet.bat --network devnet` for the wallet in a window, or `.\cvn_miner.exe --network devnet --wallet` for the text wallet. (Double-clicking `LaunchWallet.bat` opens the wallet on the CVN Testnet, which has not started.) The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+
+### Windows Defender and the fast miner
+
+Windows Defender, and most antivirus programs, object to mining software wherever they meet it, because malware abuses the same software. With this package it happens at two moments if the folder is not excluded:
+
+- **When you unpack the zip.** Defender may remove `xmrig.exe` or `WinRing0x64.sys` from the folder `xmrig-cvn`, or ask you about them.
+- **When the node has caught up and starts the fast miner.** The fast miner loads `WinRing0x64.sys`, a driver it uses to change a few processor settings that make RandomX faster. Defender may stop that. The window then says the fast miner could not apply its tuning (a line about `msr`), and it mines more slowly.
+
+If you were asked and chose **Allow on device** only after one of these, close the window and start `LaunchMinerDevnet.bat` again: the fast miner applies its tuning when it starts, and says so in the window under `[FAST MINER]`. The tuning also needs the launcher to be run as an administrator (right-click, **Run as administrator**); without that the fast miner still mines, a little slower.
+
+**What excluding the folder means.** Defender no longer looks at anything in that one folder. So exclude only a folder you made for this, put nothing else in it, and unpack into it only a download whose SHA-256 you checked in step 2. `WinRing0x64.sys` is an old driver that lets a program with administrator rights reach the processor directly; that is what the tuning needs, and it is also why Defender distrusts it.
+
+**If you would rather not exclude anything**, you have two other ways, both slower:
+
+- Delete `WinRing0x64.sys` from `xmrig-cvn`. The fast miner runs without its processor tuning. Defender may still object to `xmrig.exe`.
+- Delete the whole folder `xmrig-cvn`, or start with `LaunchMinerDevnet.bat --miner builtin`. The miner built into the program is used. Nothing in it is of the kind Defender objects to, and it is about thirty times slower.
+
+---
+
 **What you can run today**
 
 | What | How you get it |
@@ -368,6 +406,8 @@ export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
 | "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
 | "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
 | "... is not in the Rust program yet. Use the Go program for it." | You asked for the pool or mining at a pool. They are not ported |
+| Windows Defender removes a file from `xmrig-cvn`, or the window says the fast miner could not apply its `msr` tuning | See "Windows Defender and the fast miner" near the top: exclude the folder, or allow the file, then close the window and start the launcher again |
+| "Mining with the built-in miner." after a line about the fast miner | The fast miner was not found, was removed by an antivirus program, or is not the CVN edition. Unpack the package again into an excluded folder |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |
 
 To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, do not describe it in a public issue: report it privately on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.
