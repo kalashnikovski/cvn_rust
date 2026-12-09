@@ -4,7 +4,7 @@
 
 November 2026. This paper describes the rules Covenant Standard is intended to launch with.
 
-**Status.** These rules are built and run on a development network. They have been reviewed in several rounds by AI models, whose findings and what was done about each are recorded in the repository's `audit` folder. They have not been audited by an independent firm or person, and have not yet run as a public network. The first test network (`testnet-1`) used an earlier, simpler rule set; it has been retired and this software no longer follows it. Nothing here is an offer or a promise of value. [ROADMAP.md](ROADMAP.md) records what is finished and what is not.
+**Status.** These rules are built and run on a development network. They have been reviewed in several rounds by AI models, whose findings and what was done about each are recorded: for the Go program in the `audit` folder of its repository (`cvn_node`), and for this Rust program in `PORTING.md` and `PARITY.md`. They have not been audited by an independent firm or person, and have not yet run as a public network. The first test network (`testnet-1`) used an earlier, simpler rule set; it has been retired and this software no longer follows it. Nothing here is an offer or a promise of value. [ROADMAP.md](ROADMAP.md) records what is finished and what is not.
 
 ---
 
@@ -133,7 +133,7 @@ Covenant Standard uses RandomX with two of its settings changed, so that softwar
 
 Everything that makes RandomX resistant to specialised hardware, and everything its security reviews covered, is unchanged: the memory size, the program size and the instruction mix.
 
-The engine is kept inside the project's repository. It is a published Go implementation of RandomX with those two settings changed and with two additions that do not affect what it computes: it can place its memory in large pages on Windows as well as Linux, and it does the same for each mining thread's working memory. Built with the standard settings it reproduces RandomX's published test values, and the project's automatic tests check that on every change.
+The engine is kept inside the project's repository, in the crate `cvn-randomx`. It is ported from the Go program's engine, which is a copy of the published Go implementation of RandomX, with those two settings changed. It is the form a node checks blocks with: right, but slower than mining software, so fast mining is left to the CVN edition of XMRig, which the node can start itself. Built with the standard settings it reproduces RandomX's published test values, and the project's automatic tests check that on every change, along with thousands of answers worked out by the Go engine.
 
 **The key.** RandomX is seeded by a key that changes once a day. For a block at height *h*, the key is the identifier of the block at height ⌊(h − 101) ÷ 1,920⌋ × 1,920. That is the genesis block for every block up to height 2,020, the first day or so; the key first changes at block 2,021. The key block is always more than 100 blocks deep, beyond the reach of any reorganisation (section 10).
 
