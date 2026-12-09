@@ -330,6 +330,9 @@ fn their_branch_of_three() -> (TestChain, Vec<Block>, Block) {
     (chain, theirs, shared)
 }
 
+/// What is changed in a copy of a block, in words, and the changing of it.
+type Change = (&'static str, fn(&mut Block));
+
 #[test]
 fn a_copy_changed_where_its_identifier_does_not_look_adds_nothing_to_a_branch() {
     let (chain, theirs, shared) = their_branch_of_three();
@@ -343,7 +346,7 @@ fn a_copy_changed_where_its_identifier_does_not_look_adds_nothing_to_a_branch() 
     // Each of these is block 5 with something changed that its identifier
     // does not cover. The identifier and the proof of work are still those
     // of the block as it was mined, and no node stores the copy.
-    let changes: [(&str, fn(&mut Block)); 4] = [
+    let changes: [Change; 4] = [
         ("the reward carries extra bytes", |block| {
             block.transactions.as_mut_slice()[0].extra = vec![b'A'; 16].into();
         }),
