@@ -49,6 +49,17 @@ pub trait RandomX {
         self.hash(key, input)
     }
 
+    /// Whether a key's programs are the same made the Go way and made as
+    /// published RandomX makes them, so that the two hashes above are one.
+    /// A miner of another make works out the published hash alone.
+    ///
+    /// An engine that stands in for RandomX in a test, and makes no
+    /// programs, says they are. An engine that hands the work to another
+    /// must hand this on too.
+    fn makers_agree(&self, _key: &[u8]) -> bool {
+        true
+    }
+
     /// The hashes of several inputs under one key, in their order: for
     /// each, what [`RandomX::hash`] gives, or [`RandomX::hash_published`]
     /// when `published` is set. Nothing if any of them could not be worked

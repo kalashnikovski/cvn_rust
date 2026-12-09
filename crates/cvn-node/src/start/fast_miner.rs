@@ -47,6 +47,13 @@ pub const VERSION_ASKED_FOR: Duration = Duration::from_secs(15);
 /// The longest line of the fast miner's output that is read. After a
 /// longer one nothing more is read, as in the Go program.
 pub const LINE_LIMIT: usize = 1024 * 1024;
+/// How much of what a program prints for `--version` is kept. The CVN
+/// edition prints a few hundred bytes. Not in the Go program, which keeps
+/// all of it.
+pub const VERSION_KEPT: usize = 64 * 1024;
+/// How many bytes of one of the fast miner's lines are shown. Not in the
+/// Go program, which shows a line whole.
+pub const LINE_SHOWN: usize = 512;
 /// How often a started fast miner is looked at until it has connected. (Go
 /// looks every 250 milliseconds; a miner that has ended is noticed at once
 /// there, and within this time here.)
@@ -145,6 +152,18 @@ fn exit_text(status: ExitStatus) -> String {
     }
 }
 
+/// What is kept of what a program printed for `--version`: its first
+/// [`VERSION_KEPT`] bytes. The rest is read and dropped, so that the
+/// program is not left waiting to be read (Go: `Output()` keeps it all).
+pub fn kept_of_what_it_printed(mut printed: impl Read) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let _ = (&mut printed)
+        .take(VERSION_KEPT as u64)
+        .read_to_end(&mut kept);
+    let _ = std::io::copy(&mut printed, &mut std::io::sink());
+    kept
+}
+
 /// Runs a program with `--version` and gives what it prints, or why that
 /// could not be had. A program that says nothing for fifteen seconds is
 /// stopped (Go: the `exec.CommandContext` in `usableFastMiner`).
@@ -156,13 +175,10 @@ pub fn asked_for_its_version(program: &Path) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|fault| fault.to_string())?;
-    let printed = child.stdout.take().map(|mut printed| {
-        std::thread::spawn(move || {
-            let mut all = Vec::new();
-            let _ = printed.read_to_end(&mut all);
-            all
-        })
-    });
+    let printed = child
+        .stdout
+        .take()
+        .map(|printed| std::thread::spawn(move || kept_of_what_it_printed(printed)));
     let asked = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -338,7 +354,11 @@ pub fn parse_fast_miner_speed(line: &str) -> Option<f64> {
         if let Some(figures) = line.get(lead_at + LEAD.len()..).and_then(three_figures) {
             return figures
                 .iter()
-                .find_map(|text| go_float(text).filter(|speed| *speed >= 0.0));
+                // Go: `speed >= 0` alone, which takes a speed written
+                // `inf`. A speed without end is no speed.
+                .find_map(|text| {
+                    go_float(text).filter(|speed| speed.is_finite() && *speed >= 0.0)
+                });
         }
         from = lead_at + 1;
     }
@@ -349,6 +369,66 @@ pub fn parse_fast_miner_speed(line: &str) -> Option<f64> {
 /// in the window, and tidies them. Everything else it prints stays out of
 /// the way (Go: `fastMinerMessage`).
 pub fn fast_miner_message(line: &str) -> Option<String> {
+    // Not in the Go program, which shows a line as it came: the line is
+    // read without its control characters, and only its beginning is
+    // shown. The CVN edition is started with `--no-color` and writes
+    // neither; a program that is not the CVN edition might.
+    let mut shown = message_of(&without_control_characters(line))?;
+    if shown.len() > LINE_SHOWN {
+        let mut end = LINE_SHOWN;
+        while !shown.is_char_boundary(end) {
+            end -= 1;
+        }
+        shown.truncate(end);
+    }
+    Some(shown)
+}
+
+/// A line without the sequences that steer a terminal (colours, the
+/// cursor, the window's title) and without any other control character
+/// but blank space.
+fn without_control_characters(line: &str) -> String {
+    const ESCAPE: char = '\u{1b}';
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line.chars();
+    while let Some(character) = rest.next() {
+        if character != ESCAPE {
+            if !character.is_control() || character.is_whitespace() {
+                out.push(character);
+            }
+            continue;
+        }
+        match rest.next() {
+            // To the letter that ends it.
+            Some('[') => {
+                for inside in rest.by_ref() {
+                    if ('\u{40}'..='\u{7e}').contains(&inside) {
+                        break;
+                    }
+                }
+            }
+            // To the bell, or to an escape and the stroke after it.
+            Some(']') => {
+                while let Some(inside) = rest.next() {
+                    if inside == '\u{7}' {
+                        break;
+                    }
+                    if inside == ESCAPE {
+                        rest.next();
+                        break;
+                    }
+                }
+            }
+            // An escape and one character, or an escape at the very end.
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The line as it is shown, if it is worth showing (Go: the whole of
+/// `fastMinerMessage`).
+fn message_of(line: &str) -> Option<String> {
     let mut text = line.trim();
     if text.starts_with('[')
         && let Some(end) = text.find(']')
@@ -544,7 +624,10 @@ pub fn run_fast_miner_once(
     }
 
     let switches = &around.switches;
-    let any_connected = || switches.external_miners.load(Ordering::SeqCst) > 0;
+    // Go: any miner connected to the work server counts, so a miner on
+    // another machine stood for a fast miner that never connected. Here
+    // only a miner on this machine does.
+    let any_connected = || switches.own_machine_miners.load(Ordering::SeqCst) > 0;
     let deadline = around.machine.times.connect_deadline;
     let mut connected = false;
     let mut waited = Duration::ZERO;

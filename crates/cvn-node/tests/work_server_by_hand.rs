@@ -1699,3 +1699,71 @@ fn work_asked_for_before_a_login_is_refused_and_the_connection_closed() {
         Some(login.job_id().as_str())
     );
 }
+
+// ---------------------------------------------------------------------------
+// The second outside review, part 1, F-02. Miners of other makes work out
+// published RandomX. Below the height a network names, a block's proof is
+// checked with the key's programs made the Go way, and on about one key in
+// 530,000 the two are not the same programs: every answer such a miner
+// found under that key was refused. The Go program hands the work out all
+// the same; mended here on Nikola's word.
+// ---------------------------------------------------------------------------
+
+/// An engine that is no RandomX: every hash has the work, and under every
+/// key the two ways of making the programs part.
+struct Parted;
+
+impl RandomX for Parted {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0u8; 32])
+    }
+
+    fn makers_agree(&self, _key: &[u8]) -> bool {
+        false
+    }
+}
+
+#[test]
+fn no_work_goes_to_other_miners_under_a_key_whose_programs_are_not_the_published_ones() {
+    let address = address_of("a miner");
+    let told = |said: &Said| {
+        said.lock()
+            .unwrap()
+            .iter()
+            .filter(|what| matches!(what, WorkSaid::Announced(line) if line.contains("published RandomX")))
+            .count()
+    };
+
+    let node = node_with(Box::new(Parted));
+    let (server, switches, said) = server_on(&node, WorkSettings::default());
+    // A fast miner is expected to do the mining, and a miner is connected.
+    switches.fast_miner.store(true, Ordering::SeqCst);
+    switches.external_miners.store(1, Ordering::SeqCst);
+    assert!(switches.outside_miners_do_the_mining());
+    assert!(server.build_job(&address).is_none(), "work was handed out");
+    assert!(server.build_job(&address).is_none());
+    // The built-in miner, which makes the programs the Go way, mines.
+    assert!(!switches.outside_miners_do_the_mining());
+    assert_eq!(told(&said), 1, "the owner is told once for a key");
+
+    // Under a key whose programs are the same both ways, work goes out.
+    let node = node_with(Box::new(Always));
+    let (server, switches, said) = server_on(&node, WorkSettings::default());
+    switches.fast_miner.store(true, Ordering::SeqCst);
+    assert!(server.build_job(&address).is_some());
+    assert!(switches.outside_miners_do_the_mining());
+    assert_eq!(told(&said), 0);
+
+    // From the height a network names, the proof is checked the published
+    // way, and such a key is no trouble to anyone.
+    let network = test_network("devnet", |network| {
+        randomx_from_the_first_block(network);
+        network.published_randomx_from = Some(1);
+    });
+    let node = start_node_with(network, "cvn_devnet.db", Box::new(Parted), 1);
+    let (server, switches, said) = server_on(&node, WorkSettings::default());
+    switches.fast_miner.store(true, Ordering::SeqCst);
+    assert!(server.build_job(&address).is_some());
+    assert!(switches.outside_miners_do_the_mining());
+    assert_eq!(told(&said), 0);
+}

@@ -511,6 +511,10 @@ impl RandomX for SharedEngine {
         self.0.hash_published(key, input)
     }
 
+    fn makers_agree(&self, key: &[u8]) -> bool {
+        self.0.makers_agree(key)
+    }
+
     fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
         self.0.hash_each(published, key, inputs)
     }
@@ -1429,6 +1433,7 @@ fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
                             Box::new(move || {
                                 !server.keeper.is_changing()
                                     && !switches.hold.load(Ordering::SeqCst)
+                                    && !switches.outside_work_refused.load(Ordering::SeqCst)
                                     && !server.work_waits_for_clock()
                             })
                         },

@@ -2416,6 +2416,22 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     aside for ten minutes. Nothing is lost by it but the work of taking
     off and putting back. (The second outside review, part 1, F-01, F-04
     and F-05.)
+116. The work server hands work to a miner of another make under any
+    key. Such a miner works out published RandomX. Under about one key
+    in 530,000 the Go program's programs are not the published ones
+    (number 25), and every answer the miner finds under that key is
+    refused as "low difficulty share", for as long as the key is in use.
+    (The second outside review, part 1, F-02.)
+117. All that a program prints for `--version` is kept while its edition
+    is found out, however much that is.
+118. A line the fast miner prints is shown with whatever control
+    characters it holds, and whole, up to a mebibyte. A speed written
+    `inf` is taken as its speed.
+119. Any miner connected to the work server, from any machine, counts as
+    the fast miner having connected. (Numbers 117 to 119: the second
+    outside review, part 2, F-01, F-02 and F-06. Each needs a program
+    that is not the CVN edition of XMRig where the owner's own files
+    are.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2540,6 +2556,10 @@ number and holds the new answer beside the old.
 | 113 | mended | When the wallet cannot open, the Rust program shows the lines it said in a small window of the system's own, on Windows, the one system the wallet in a window is published for. That window needs no web view, so it is shown too when the wallet's own window could not be opened. The line that names the network of a wallet that did open is still read by nobody in a build for release. Mended on Nikola's word of 6 December 2026. |
 | 114 | kept: harmless or never reached | The screen is the Go program's file. Seventeen digits is a hundred million CVN written to the last of its eight decimal places. |
 | 115 | mended | A block that breaks a rule which looks at nothing but the block itself ends the measuring of a branch, like a block that proves no work (`no_chain_could_hold` in `chain.rs`): its shape, that it has a reward, the count of its transactions, the form of its reward and of its transfers, its size, and the way a size was written from the height a network names. Each is a check every block gets when it is judged, so no block a node would store is turned away. The node's own blocks are then never taken off for such a copy. The source is not set aside for it, as it is not for a block that proves no work. |
+| 116 | mended | No work is handed out under a key whose programs are not the same both ways, while the network checks proofs the Go way at that height (`build_job`, `makers_agree`). The built-in miner, which makes the programs the Go way, mines until the key changes, and the owner is told once. From the height a network names (`published_randomx_from`) work goes out under every key. No rule of validity changes. |
+| 117 | mended | The first 64 KiB are kept and the rest is read and dropped (`kept_of_what_it_printed`). The CVN edition prints a few hundred bytes. |
+| 118 | mended | A line is read without the sequences that steer a terminal and without other control characters, and its first 512 bytes are shown; a speed must be a number with an end (`fast_miner_message`, `parse_fast_miner_speed`). |
+| 119 | mended | Only a miner on this machine counts (`own_machine_miners`). Another miner on this same machine still would; that is the owner's own. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

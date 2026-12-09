@@ -23,9 +23,9 @@ use cvn_core::network::{PowAlgorithm, PowEra};
 use cvn_node::built_in_miner::{MinerSwitches, mining_threads};
 use cvn_node::start::chosen::{SettingsFile, fast_miner_file_name};
 use cvn_node::start::fast_miner::{
-    Around, OfTheMachine, ReportedSpeed, Times, VersionOf, fast_miner_arguments,
-    fast_miner_message, is_cvn_edition_banner, locate_fast_miner, parse_fast_miner_speed,
-    run_fast_miner_once, supervise_fast_miner,
+    Around, LINE_SHOWN, OfTheMachine, ReportedSpeed, Times, VERSION_KEPT, VersionOf,
+    fast_miner_arguments, fast_miner_message, is_cvn_edition_banner, kept_of_what_it_printed,
+    locate_fast_miner, parse_fast_miner_speed, run_fast_miner_once, supervise_fast_miner,
 };
 use cvn_node::work_server::{WorkServer, WorkSettings};
 
@@ -697,9 +697,11 @@ fn a_fast_miner_that_keeps_stopping_is_given_up_on() {
 #[test]
 fn a_fast_miner_that_has_connected_is_ended_with_its_node() {
     let switches = Arc::new(MinerSwitches::default());
-    // A miner is connected from the start, so the stand-in, which only
-    // sleeps for a minute, is taken to have connected at the first look.
+    // A miner on this machine is connected from the start, so the
+    // stand-in, which only sleeps for a minute, is taken to have connected
+    // at the first look.
     switches.external_miners.store(1, Ordering::SeqCst);
+    switches.own_machine_miners.store(1, Ordering::SeqCst);
     let miner = stand_in(
         "idle",
         "",
@@ -724,4 +726,89 @@ fn a_fast_miner_that_has_connected_is_ended_with_its_node() {
         "the fast miner was still waited on {:?} after its node was ended",
         started.elapsed()
     );
+}
+
+// ---------------------------------------------------------------------------
+// The second outside review, part 2, F-01, F-02 and F-06: what is taken
+// from a program that is not the fast miner it is taken for. The Go
+// program does none of this; mended here on Nikola's word.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn only_so_much_of_what_a_program_prints_for_its_version_is_kept() {
+    use std::io::Read;
+    // Ten mebibytes, as a broken or false program might print.
+    let mut flood = std::io::repeat(b'A').take(10 << 20);
+    let kept = kept_of_what_it_printed(&mut flood);
+    assert_eq!(kept.len(), VERSION_KEPT);
+    assert_eq!(flood.limit(), 0, "the rest was not read to its end");
+    // What the CVN edition prints is far shorter, and is kept whole.
+    let banner = b"XMRig-CVN 6.22.2\n built on Nov 14 2026 with MSVC\n";
+    assert_eq!(kept_of_what_it_printed(&banner[..]), banner);
+}
+
+#[test]
+fn a_speed_that_is_no_number_of_hashes_is_not_taken() {
+    let line = |figures: &str| format!("miner    speed 10s/60s/15m {figures} H/s max 17500.0 H/s");
+    for endless in ["inf", "+Inf", "Infinity", "nan"] {
+        assert_eq!(
+            parse_fast_miner_speed(&line(&format!("{endless} n/a n/a"))),
+            None,
+            "{endless}"
+        );
+        // The next figure that is a speed is taken in its place.
+        assert_eq!(
+            parse_fast_miner_speed(&line(&format!("{endless} 12.5 n/a"))),
+            Some(12.5),
+            "{endless}"
+        );
+    }
+    assert_eq!(
+        parse_fast_miner_speed(&line("17500.0 n/a n/a")),
+        Some(17500.0)
+    );
+}
+
+#[test]
+fn a_line_is_shown_without_its_control_characters_and_only_so_long() {
+    // Colours, a title for the window, a bell and a backspace.
+    assert_eq!(
+        fast_miner_message("\u{1b}[1;31merror\u{1b}[0m: \u{1b}]0;a title\u{7}no \u{8}work\u{7}"),
+        Some("error: no work".to_string())
+    );
+    // A title that ends the other way, and an escape with nothing after.
+    assert_eq!(
+        fast_miner_message("fail\u{1b}]2;x\u{1b}\\ed\u{1b}"),
+        Some("failed".to_string())
+    );
+    // A line a mebibyte long is shown to its first 512 bytes, and never
+    // cut inside a character.
+    let long = format!("error {}", "\u{e9}".repeat(1 << 19));
+    let shown = fast_miner_message(&long).expect("a line worth showing");
+    assert!(shown.len() <= LINE_SHOWN, "{} bytes are shown", shown.len());
+    assert!(shown.len() > LINE_SHOWN - 4 && shown.starts_with("error \u{e9}"));
+    // A line with none of this is shown as it was.
+    assert_eq!(
+        fast_miner_message(" * HUGE PAGES   permission granted"),
+        Some("HUGE PAGES permission granted".to_string())
+    );
+}
+
+#[test]
+fn a_miner_on_another_machine_does_not_stand_for_the_fast_miner_having_connected() {
+    let times = Times {
+        connect_deadline: Duration::from_secs(2),
+        ..Times::default()
+    };
+    let switches = Arc::new(MinerSwitches::default());
+    // A miner of somebody else's is connected, from another machine.
+    switches.external_miners.store(1, Ordering::SeqCst);
+    let miner = stand_in("idle", "", switches, times, always());
+    let started = Instant::now();
+    let ended = run_fast_miner_once(&miner.program, &miner.arguments, &miner.around);
+    let took = started.elapsed();
+    // It is stopped as one that never connected: without the mend it was
+    // waited on for the minute it sleeps, and then taken to have been fine.
+    assert!(ended.is_err(), "it was taken to have connected");
+    assert!(took <= Duration::from_secs(20), "it took {took:?}");
 }

@@ -79,6 +79,27 @@ pub struct MinerSwitches {
     pub claimed: AtomicU64,
     /// Tells every worker to end. Not in the Go program.
     pub stop: AtomicBool,
+    /// How many of the miners connected to the work server are on this
+    /// machine. A fast miner the node started is one of them, and a miner
+    /// on another machine is not. Not in the Go program, which takes any
+    /// miner at all for the fast miner having connected.
+    pub own_machine_miners: AtomicI32,
+    /// The work server hands out no work now, because the key in use is
+    /// one whose programs the network does not make as published RandomX
+    /// does, and a miner of another make would work in vain. The workers
+    /// here then mine, whoever is connected. Not in the Go program.
+    pub outside_work_refused: AtomicBool,
+}
+
+impl MinerSwitches {
+    /// Whether the mining is left to miners of other makes, and the
+    /// workers here stand by: one is connected or the fast miner is
+    /// expected, and the work server has work for them.
+    pub fn outside_miners_do_the_mining(&self) -> bool {
+        !self.outside_work_refused.load(Ordering::SeqCst)
+            && (self.external_miners.load(Ordering::SeqCst) > 0
+                || self.fast_miner.load(Ordering::SeqCst))
+    }
 }
 
 /// What a worker tells the owner.
@@ -154,8 +175,7 @@ pub fn mining_worker(
     while !switches.stop.load(Ordering::SeqCst) {
         if keeper.is_changing()
             || switches.hold.load(Ordering::SeqCst)
-            || switches.external_miners.load(Ordering::SeqCst) > 0
-            || switches.fast_miner.load(Ordering::SeqCst)
+            || switches.outside_miners_do_the_mining()
         {
             std::thread::sleep(STAND_BY);
             continue;

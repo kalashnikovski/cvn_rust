@@ -32,6 +32,10 @@ impl RandomX for Engine {
         self.0.hash_published(key, input)
     }
 
+    fn makers_agree(&self, key: &[u8]) -> bool {
+        cvn_randomx::makers_agree(key)
+    }
+
     fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
         let maker = if published {
             Maker::Published

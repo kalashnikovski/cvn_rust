@@ -302,6 +302,9 @@ pub struct WorkServer {
     pub own_address: String,
     serial: AtomicI64,
     say: Box<dyn Fn(WorkSaid) + Send + Sync>,
+    /// The key last asked about, and whether its programs are the same
+    /// made the Go way and the published way.
+    key_asked_about: Mutex<Option<(Vec<u8>, bool)>>,
 }
 
 /// Whether a network mines with RandomX at any height (Go:
@@ -335,6 +338,7 @@ impl WorkServer {
             own_address: own_address.trim().to_string(),
             serial: AtomicI64::new(0),
             say,
+            key_asked_about: Mutex::new(None),
         })
     }
 
@@ -388,6 +392,21 @@ impl WorkServer {
         }
         let key = decode_hex(&keeper.hash_at(network.pow_key_height(next_height)))
             .filter(|key| !key.is_empty())?;
+        // Go: `buildJob` hands the work out whatever the key. A miner of
+        // another make works out published RandomX. Where this network
+        // still checks a proof with the key's programs made the Go way,
+        // and the key is one of the few whose programs are not the same
+        // both ways, every answer such a miner finds is refused: no work
+        // is handed out under that key, and the built-in miner, which
+        // makes the programs the Go way, mines until the key changes (the
+        // second outside review, part 1, F-02).
+        let in_vain = !network.randomx_is_published_at(next_height) && !self.makers_agree_on(&key);
+        self.switches
+            .outside_work_refused
+            .store(in_vain, Ordering::SeqCst);
+        if in_vain {
+            return None;
+        }
         let serial = self.next_serial();
         let difficulty = keeper.with_chain(|chain| chain.next_difficulty_after(&tip, timestamp))?;
         let (transfers, fee_units) = keeper.transfers_for_block_on(&tip.hash, TX_MAX_PER_BLOCK - 1);
@@ -426,6 +445,27 @@ impl WorkServer {
             key,
             tip_hash: tip.hash,
         })
+    }
+
+    /// Whether a key's programs are the same made the Go way and the
+    /// published way. A key is asked about once, and the owner is told
+    /// once of a key on which they part.
+    fn makers_agree_on(&self, key: &[u8]) -> bool {
+        let mut asked = locked(&self.key_asked_about);
+        if let Some((about, agree)) = asked.as_ref()
+            && about == key
+        {
+            return *agree;
+        }
+        let agree = cvn_core::pow::RandomX::makers_agree(&self.keeper.proofs, key);
+        *asked = Some((key.to_vec(), agree));
+        drop(asked);
+        if !agree {
+            (self.say)(WorkSaid::Announced(format!(
+                "{WARNING}{AS_PICTURE} [WORK SERVER] The key now in use is one of the few (about 1 in 530,000) whose programs this network does not make as published RandomX does. A fast miner or a miner on another machine would work in vain under it, so they are handed no work until the key changes. The built-in miner mines meanwhile."
+            )));
+        }
+        agree
     }
 
     /// Checks a nonce a miner found and, if it makes a valid block, adds
@@ -521,6 +561,11 @@ impl WorkServer {
         let logged_in = self.converse(&client, limited);
         client.done.store(true, Ordering::SeqCst);
         if logged_in {
+            if !limited {
+                self.switches
+                    .own_machine_miners
+                    .fetch_sub(1, Ordering::SeqCst);
+            }
             let remaining = self.switches.external_miners.fetch_sub(1, Ordering::SeqCst) - 1;
             (self.say)(WorkSaid::Noted(format!(
                 "{PICK}{AS_PICTURE} [WORK SERVER] External miner disconnected: {remote}"
@@ -629,6 +674,13 @@ impl WorkServer {
                         // about each.
                         let connected =
                             self.switches.external_miners.fetch_add(1, Ordering::SeqCst) + 1;
+                        // A connection that is held to no limits is one
+                        // from this machine itself.
+                        if !limited {
+                            self.switches
+                                .own_machine_miners
+                                .fetch_add(1, Ordering::SeqCst);
+                        }
                         let line = format!(
                             "{PICK}{AS_PICTURE} [WORK SERVER] External miner connected from {}, paying {login}.",
                             client.remote

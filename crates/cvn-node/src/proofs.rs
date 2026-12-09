@@ -400,6 +400,10 @@ impl RandomX for Proofs {
     fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.kept_or_worked_out(true, key, input)
     }
+
+    fn makers_agree(&self, key: &[u8]) -> bool {
+        self.engine.makers_agree(key)
+    }
 }
 
 /// The full check of a chain file has its proofs worked out ahead as a

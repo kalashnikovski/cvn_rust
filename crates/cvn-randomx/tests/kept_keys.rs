@@ -79,3 +79,13 @@ fn a_key_is_made_ready_with_its_programs_made_the_way_asked() {
     assert!(verifier.make_ready(third));
     assert_eq!(verifier.programs_made_for(third), Some(Maker::AsGo));
 }
+
+// For all but about one key in 530,000 the two ways of making a key's
+// programs give the same programs. (A key on which they part is not known
+// here; that case is played with a stand-in in the node's tests.)
+#[test]
+fn the_two_ways_of_making_programs_agree_on_ordinary_keys() {
+    for key in [b"the key in use".as_slice(), b"the next key", b""] {
+        assert!(cvn_randomx::makers_agree(key), "{key:?}");
+    }
+}

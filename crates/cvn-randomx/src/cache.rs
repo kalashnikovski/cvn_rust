@@ -68,6 +68,19 @@ pub fn programs_of(maker: Maker, key: &[u8]) -> Result<Vec<Program>, ProgramErro
         .collect()
 }
 
+/// Whether a key's programs come out the same whichever maker makes them,
+/// as they do for all but about one key in 530,000. Where the Go program's
+/// way cannot make them at all, they do not agree.
+pub fn makers_agree(key: &[u8]) -> bool {
+    match (
+        programs_of(Maker::AsGo, key),
+        programs_of(Maker::Published, key),
+    ) {
+        (Ok(as_go), Ok(published)) => as_go == published,
+        _ => false,
+    }
+}
+
 impl Cache {
     /// Makes the memory and the programs for a key, the programs as the Go
     /// program makes them. This takes a second or so and 256 MiB.
