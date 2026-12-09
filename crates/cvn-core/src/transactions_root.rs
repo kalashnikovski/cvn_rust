@@ -49,6 +49,11 @@ const DIGEST_MARK: &str = "CVN_BLOCK_TXS_V3|";
 
 /// The leaf a transaction stands as, given the digest of its contents
 /// (`transfer::content_digest`).
+///
+/// This, [`root_of`] and [`digest_of`] take what this program made itself
+/// and do not look at it: a list of one leaf is its own root, whatever the
+/// text. What a stranger sends goes through [`root_from_path`] and
+/// [`holds`], which take nothing but 64 lower-case hex digits.
 pub fn leaf(content_digest: &str) -> String {
     sha256_hex(format!("{LEAF_MARK}{content_digest}").as_bytes())
 }

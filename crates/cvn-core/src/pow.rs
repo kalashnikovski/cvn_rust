@@ -202,6 +202,11 @@ pub fn job_target_hex(difficulty: i64) -> String {
 
 /// The work value of an input under a key, as a node checks one. An empty
 /// key or an empty input is given no answer at all.
+///
+/// The key's programs are always made the Go program's way here, whatever
+/// the height: this is that program's `randomXVerify`, kept for comparing
+/// with it. The rules ask [`checked_work_value_at`], which makes them the
+/// way the network makes them at the block's height.
 pub fn checked_work_value(engine: &dyn RandomX, key: &[u8], input: &[u8]) -> Option<String> {
     if key.is_empty() || input.is_empty() {
         return None;

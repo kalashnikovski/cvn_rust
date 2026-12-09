@@ -693,16 +693,19 @@ impl RandomX for SplitEngine {
     }
 }
 
-/// `randomXVerify`: "rxVerifier.results[string(key)+string(blob)]". An
-/// answer is kept under the key and then the blob, run together. For the keys
-/// and blobs of real blocks, which are always of the same lengths, that can
-/// never be told from keeping them under the blob and then the key. Only a
-/// key and a blob that are made to run together alike show it: one key and
-/// blob that run together as "abc" find the answer kept for another that do.
-/// (This is the Go program's way, kept as it is.)
+/// `randomXVerify`: "rxVerifier.results[string(key)+string(blob)]". The Go
+/// program keeps an answer under the key and then the blob, run together,
+/// so a key and a blob that run together as another pair does find that
+/// pair's answer. The keys and blobs of real blocks are always of the same
+/// lengths and never do. Here an answer is kept under its own key and its
+/// own blob, whatever their lengths (the second outside review, part 1,
+/// F-03; number 127 in `PARITY.md`).
 #[test]
-fn an_answer_is_kept_under_the_key_and_then_the_blob_run_together() {
+fn an_answer_is_kept_under_its_own_key_and_its_own_blob() {
     let asked = Arc::new(AtomicUsize::new(0));
+    let engine = SplitEngine {
+        asked: Arc::clone(&asked),
+    };
     let proofs = Proofs::new(
         Box::new(SplitEngine {
             asked: Arc::clone(&asked),
@@ -712,14 +715,126 @@ fn an_answer_is_kept_under_the_key_and_then_the_blob_run_together() {
     let first = proofs.hash(b"ab", b"c").expect("an answer");
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     // Key "a" and blob "bc" run together as "abc", as "ab" and "c" do.
-    assert_eq!(proofs.hash(b"a", b"bc"), Some(first));
-    assert_eq!(asked.load(Ordering::SeqCst), 1, "found under the same name");
+    // They are another proof, and have another answer.
+    let second = proofs.hash(b"a", b"bc").expect("an answer");
+    assert_eq!(
+        asked.load(Ordering::SeqCst),
+        2,
+        "found under another's name"
+    );
+    assert_ne!(second, first);
+    assert_eq!(Some(second), engine.hash(b"a", b"bc"));
+    // Each is found again under its own.
+    assert_eq!(proofs.hash(b"ab", b"c"), Some(first));
+    assert_eq!(proofs.hash(b"a", b"bc"), Some(second));
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+}
 
-    // Key "bc" and blob "a" run together as "bca"; blob and then key would
-    // give "abc". They are not found under "abc".
-    let other = proofs.hash(b"bc", b"a").expect("an answer");
-    assert_ne!(other, first);
-    assert_eq!(asked.load(Ordering::SeqCst), 2, "not found under \"abc\"");
+/// An engine whose answer depends on where the key ends, and on which way
+/// the key's programs are made.
+struct MarkedEngine;
+
+impl MarkedEngine {
+    fn answer(published: bool, key: &[u8], input: &[u8]) -> [u8; 32] {
+        sha256(&[&[u8::from(published), key.len() as u8][..], key, input].concat())
+    }
+}
+
+impl RandomX for MarkedEngine {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        Some(MarkedEngine::answer(false, key, input))
+    }
+
+    fn hash_published(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        Some(MarkedEngine::answer(true, key, input))
+    }
+}
+
+fn wanted_of(published: bool, key: &[u8], blob: &[u8]) -> Wanted {
+    Wanted {
+        key: key.to_vec(),
+        blob: blob.to_vec(),
+        target: "f".repeat(64),
+        published,
+    }
+}
+
+// Part 1, F-03 (and part 2, F-03): the mark for the published way was
+// written after the blob, so a blob that ends with the mark's own letters
+// was taken for the other way's proof.
+#[test]
+fn a_blob_that_ends_as_the_mark_does_is_not_taken_for_the_published_way() {
+    let longer = [&b"blob"[..], b"|published"].concat();
+    // Asked one after the other.
+    let proofs = Proofs::new(Box::new(MarkedEngine), 1);
+    assert_eq!(
+        proofs.hash_published(b"key", b"blob"),
+        Some(MarkedEngine::answer(true, b"key", b"blob"))
+    );
+    assert_eq!(
+        proofs.hash(b"key", &longer),
+        Some(MarkedEngine::answer(false, b"key", &longer))
+    );
+    // Worked out ahead, both in one go.
+    let proofs = Proofs::new(Box::new(MarkedEngine), 2);
+    let both = [
+        wanted_of(true, b"key", b"blob"),
+        wanted_of(false, b"key", &longer),
+    ];
+    assert_eq!(proofs.work_out(&both), 2);
+    assert_eq!(
+        proofs.hash_published(b"key", b"blob"),
+        Some(MarkedEngine::answer(true, b"key", b"blob"))
+    );
+    assert_eq!(
+        proofs.hash(b"key", &longer),
+        Some(MarkedEngine::answer(false, b"key", &longer))
+    );
+    assert_eq!(proofs.found_ready(), 2);
+}
+
+// Part 1, F-03: two groups under two keys were kept in one table under the
+// key and the blob run together.
+#[test]
+fn proofs_worked_out_ahead_under_two_keys_are_each_kept_under_their_own() {
+    let proofs = Proofs::new(Box::new(MarkedEngine), 2);
+    let two = [
+        wanted_of(false, b"key_prefix", b"_and_blob"),
+        wanted_of(false, b"key_prefix_and", b"_blob"),
+    ];
+    assert_eq!(proofs.work_out(&two), 2);
+    assert_eq!(
+        proofs.hash(b"key_prefix", b"_and_blob"),
+        Some(MarkedEngine::answer(false, b"key_prefix", b"_and_blob"))
+    );
+    assert_eq!(
+        proofs.hash(b"key_prefix_and", b"_blob"),
+        Some(MarkedEngine::answer(false, b"key_prefix_and", b"_blob"))
+    );
+}
+
+// Part 1, F-08: a number of cores no machine has, and a name no thread can
+// bear, end nothing.
+#[test]
+fn any_number_of_cores_and_any_name_for_the_workers_are_taken() {
+    let mut network = Network::named("devnet").expect("the network");
+    all_random_x(&mut network);
+    let proofs = Proofs::new(Box::new(MarkedEngine), usize::MAX);
+    assert_eq!(proofs.at_once(&network), usize::MAX);
+    assert_eq!(proofs.work_out(&[wanted_of(false, b"key", b"blob")]), 1);
+
+    let named = Proofs::new(Box::new(MarkedEngine), 2).with_workers_named("a\0name");
+    let three = [
+        wanted_of(false, b"key", b"one"),
+        wanted_of(false, b"key", b"two"),
+        wanted_of(false, b"key", b"three"),
+    ];
+    assert_eq!(named.work_out(&three), 3);
+    assert_eq!(
+        named.hash(b"key", b"three"),
+        Some(MarkedEngine::answer(false, b"key", b"three"))
+    );
+    assert_eq!(named.found_ready(), 1);
 }
 
 // ---------------------------------------------------------------------------

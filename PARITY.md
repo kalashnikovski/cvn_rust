@@ -2497,6 +2497,13 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     listed, and nothing is said: a file saved half-written while it is
     edited takes the owner's own nodes away from a running node. (The
     second outside review, part 2, F-04.)
+127. A proof of work that has been checked is kept under its key and its
+    blob run together as one text (`rxVerifier.results[string(key)+
+    string(blob)]`, and `prepared` the same). A key and a blob that run
+    together as another pair does would find that pair's answer. The
+    keys and blobs of real blocks are always 32 and 43 bytes, so no
+    block can do it. (The second outside review, part 1, F-03, and part
+    2, F-03.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2632,6 +2639,7 @@ number and holds the new answer beside the old.
 | 124 | mended | A terminal that takes codes is cleared by codes this program writes itself: to the top, and wipe to the end (`clearing`, `clear_screen` in `main.rs` of `cvn-miner`). The lines printed before the window stay above it, where the system's command threw them away. A console that takes no codes is cleared by the command as before. |
 | 125 | mended | No more than 64 KiB of the file is read, and a larger file is no file of keys (`SAVED_KEY_FILE_MAX_SIZE`, `read_file` in `keys.rs` of `cvn-wallet`). On saving, a file that is there and cannot be read is moved to `wallet_key.json.unreadable`, or `.unreadable.1`, `.2` and so on, the first no file bears, and only then is the new file written; if it cannot be moved nothing is written and the error says so. Nothing is moved when the save is refused for another reason. The file is written as `wallet_key.json.writing` and then put in place (`write_private_whole` in `record.rs`). The menu says nothing of a file set aside: its lines stay the Go program's. |
 | 126 | mended | No more than 1 MiB of the file is read (`SETTINGS_FILE_MAX_SIZE` in `go_json.rs`, `read_settings_file` in `chosen.rs` of `cvn-node`). A larger file is no settings file: at the start it is refused like one with a mistake in it, with a sentence that says it is too large, and the wallet reads no address from it. While the node runs, a file that has changed and cannot be read (a mistake in it, too large, or held by another program) changes nothing: the nodes listed stay as they were, and the owner is told in the window's list and the log, once for each change (`SettingsWatch::round` in `run.rs`). When the file is written whole again it is read. A file taken away, or left empty, lists no nodes, as in the Go program. |
+| 127 | mended | An answer is kept under three things, each by itself: whether the key's programs were made the published way, the key, and the blob (`Name` in `proofs.rs` of `cvn-node`). Before, this program too ran the key and the blob together, and marked the published way by letters written after the blob, so a blob ending in those letters was taken for the other way's proof. Nothing a block can hold shows the difference. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
