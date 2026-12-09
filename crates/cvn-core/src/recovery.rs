@@ -57,6 +57,13 @@ pub const WHOLE_KEY_AT_LEAST: usize = 56;
 /// one of them may be tried with a password that was typed, so the number
 /// is kept small.
 pub const SAVED_KEYS_MOST: usize = 16;
+/// The most rounds a saved key may ask for (Go: `openSavedKey`). The number
+/// is read from the file, which anyone who can write to the folder can
+/// edit, and it is how long one try of a password takes.
+pub const SAVED_KEY_ROUNDS_MOST: i64 = 50_000_000;
+/// The largest file that is read as a file of saved keys. Sixteen keys as
+/// the program writes them take a tenth of it.
+pub const SAVED_KEY_FILE_MAX_SIZE: usize = 64 * 1024;
 /// The field of the file that holds the keys after the first.
 const MORE_KEYS: &str = "more_keys";
 
@@ -282,7 +289,12 @@ impl SavedKey {
                         if reader.kind() == Kind::Object {
                             let mut another = SavedKey::default();
                             SavedKey::read_one(reader, &mut another, None)?;
-                            more.push(another);
+                            // A key that holds no locked key is left out,
+                            // and so is one more than the file may hold:
+                            // nothing is kept of a list that goes on.
+                            if !another.locked_key.is_empty() && more.len() + 1 < SAVED_KEYS_MOST {
+                                more.push(another);
+                            }
                         }
                         Ok(())
                     })
@@ -300,6 +312,17 @@ impl SavedKey {
     /// after the first that holds none is left out, and no more than
     /// [`SAVED_KEYS_MOST`] are given.
     pub fn read_all(data: &[u8]) -> Vec<SavedKey> {
+        SavedKey::read_whole(data).unwrap_or_default()
+    }
+
+    /// [`SavedKey::read_all`], telling a file that is no file of saved keys
+    /// from one that holds none: nothing for what is larger than
+    /// [`SAVED_KEY_FILE_MAX_SIZE`], cannot be read as a file of keys, or
+    /// whose first key holds no locked key.
+    pub fn read_whole(data: &[u8]) -> Option<Vec<SavedKey>> {
+        if data.len() > SAVED_KEY_FILE_MAX_SIZE {
+            return None;
+        }
         let mut first = SavedKey::default();
         let mut more = Vec::new();
         let read = (|| -> Result<(), JsonError> {
@@ -307,12 +330,31 @@ impl SavedKey {
             SavedKey::read_one(&mut reader, &mut first, Some(&mut more))
         })();
         if read.is_err() || first.locked_key.is_empty() {
-            return Vec::new();
+            return None;
         }
         let mut all = vec![first];
-        all.extend(more.into_iter().filter(|key| !key.locked_key.is_empty()));
-        all.truncate(SAVED_KEYS_MOST);
-        all
+        all.extend(more);
+        Some(all)
+    }
+
+    /// The keys a password is tried on: those of the file, in its order,
+    /// for as long as the rounds they ask for come to no more in all than
+    /// one key may ask for ([`SAVED_KEY_ROUNDS_MOST`]). A file of many keys
+    /// then keeps the wallet no busier than a file of one can, which is the
+    /// Go program's limit. Sixteen keys as the program saves them ask for
+    /// less than a fifth of it.
+    pub fn tried(saved: &[SavedKey]) -> &[SavedKey] {
+        let mut rounds: i64 = 0;
+        let within = saved
+            .iter()
+            .take_while(|key| {
+                if (1..=SAVED_KEY_ROUNDS_MOST).contains(&key.rounds) {
+                    rounds += key.rounds;
+                }
+                rounds <= SAVED_KEY_ROUNDS_MOST
+            })
+            .count();
+        &saved[..within]
     }
 
     /// The file for these keys. For one key it is the file as the Go
@@ -424,7 +466,8 @@ impl SavedKey {
         lock: &dyn KeyLock,
     ) -> Result<String, RecoveryError> {
         let password = password.as_ref();
-        if self.method != SAVED_KEY_METHOD || self.rounds < 1 || self.rounds > 50_000_000 {
+        if self.method != SAVED_KEY_METHOD || self.rounds < 1 || self.rounds > SAVED_KEY_ROUNDS_MOST
+        {
             return Err(RecoveryError::NotOpenable);
         }
         let (Some(salt), Some(nonce), Some(locked)) = (
@@ -524,6 +567,7 @@ fn signing_key_among(
     saved: &[SavedKey],
     lock: &dyn KeyLock,
 ) -> Result<(String, String), RecoveryError> {
+    let saved = SavedKey::tried(saved);
     let as_typed = trimmed_as_go(typed);
     let typed = String::from_utf8_lossy(as_typed);
     let typed = typed.as_ref();

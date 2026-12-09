@@ -23,7 +23,7 @@ pub struct RenewalRecord {
 }
 
 /// A file's name with more written after it.
-fn with_ending(path: &Path, ending: &str) -> PathBuf {
+pub(crate) fn with_ending(path: &Path, ending: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(ending);
     PathBuf::from(name)
@@ -40,6 +40,18 @@ pub(crate) fn write_private(path: &Path, text: &[u8]) -> std::io::Result<()> {
         options.mode(0o600);
     }
     options.open(path)?.write_all(text)
+}
+
+/// Writes a private file whole: under another name first, and then put in
+/// place, so that a failure half-way leaves the file that was there as it
+/// was (Go: `saveRenewalNotes`).
+pub(crate) fn write_private_whole(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    let partial = with_ending(path, ".writing");
+    let written = write_private(&partial, text).and_then(|()| std::fs::rename(&partial, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
 }
 
 impl RenewalRecord {
@@ -95,13 +107,7 @@ impl RenewalRecord {
                 _ => Ok(()),
             };
         };
-        let partial = with_ending(&self.path, ".writing");
-        write_private(&partial, text.as_bytes())?;
-        if let Err(why) = std::fs::rename(&partial, &self.path) {
-            let _ = std::fs::remove_file(&partial);
-            return Err(why);
-        }
-        Ok(())
+        write_private_whole(&self.path, text.as_bytes())
     }
 
     /// Writes down that these transfers, each paying `fee_units`, were sent

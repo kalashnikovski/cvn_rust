@@ -119,12 +119,25 @@ impl Terminal<'_> {
     fn ask_unseen(&mut self, prompt: &str) -> Vec<u8> {
         self.show(prompt);
         let (restore, hidden) = (self.hide_typing)();
+        // The terminal is put back however the reading ends.
+        let restore = PutBack(Some(restore));
         let line = self.line_as_typed();
-        restore();
+        drop(restore);
         if hidden {
             self.say("");
         }
         line
+    }
+}
+
+/// What puts the terminal back as it was, done when this is let go of.
+struct PutBack(Option<Box<dyn FnOnce()>>);
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        if let Some(put_back) = self.0.take() {
+            put_back();
+        }
     }
 }
 

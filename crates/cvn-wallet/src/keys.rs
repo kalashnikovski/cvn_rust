@@ -5,16 +5,17 @@
 //! kept in, beside the program (the Go program's `recovery_words.go`, where
 //! it reads and writes the file), and the making of a new key.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use cvn_core::address::address_of_public_key;
 use cvn_core::recovery::{
-    KeyLock, RecoveryError, SAVED_KEY_FILE, SAVED_KEY_ROUNDS, SAVED_KEYS_MOST, SavedKey,
-    signing_key_from_saved_keys,
+    KeyLock, RecoveryError, SAVED_KEY_FILE, SAVED_KEY_FILE_MAX_SIZE, SAVED_KEY_ROUNDS,
+    SAVED_KEYS_MOST, SavedKey, signing_key_from_saved_keys, trimmed_as_go,
 };
 use cvn_core::signature::public_key_of;
 
-use crate::record::write_private;
+use crate::record::{with_ending, write_private_whole};
 
 /// Thirty-two bytes nobody could guess, or nothing if the machine gives
 /// none.
@@ -49,9 +50,46 @@ impl<'a> KeyFile<'a> {
     /// keeps one key in the file; this one keeps as many as its owner
     /// saves, each under a password of its own (see `PARITY.md`).
     pub fn read_all(&self) -> Vec<SavedKey> {
-        std::fs::read(&self.path)
-            .map(|data| SavedKey::read_all(&data))
-            .unwrap_or_default()
+        self.read_file().0
+    }
+
+    /// Reads the file. The second answer is true when a file is there and
+    /// is not one this program can read keys from: damaged, too large, or
+    /// held by another program. No more of it is read than a file of keys
+    /// can hold.
+    fn read_file(&self) -> (Vec<SavedKey>, bool) {
+        let file = match std::fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(why) => return (Vec::new(), why.kind() != std::io::ErrorKind::NotFound),
+        };
+        let mut raw = Vec::new();
+        let read = file
+            .take(SAVED_KEY_FILE_MAX_SIZE as u64 + 1)
+            .read_to_end(&mut raw);
+        match (read, SavedKey::read_whole(&raw)) {
+            (Ok(_), Some(keys)) => (keys, false),
+            _ => (Vec::new(), true),
+        }
+    }
+
+    /// Sets a file that cannot be read aside under a name that is free, so
+    /// that nothing which may hold a key is written over.
+    fn set_aside(&self) -> Result<(), String> {
+        let aside = (0..1000)
+            .map(|number| match number {
+                0 => with_ending(&self.path, ".unreadable"),
+                _ => with_ending(&self.path, &format!(".unreadable.{number}")),
+            })
+            .find(|name| !name.exists());
+        let moved = match &aside {
+            Some(aside) => std::fs::rename(&self.path, aside).map_err(|why| why.to_string()),
+            None => Err("too many are set aside already".to_string()),
+        };
+        moved.map_err(|why| {
+            format!(
+                "{SAVED_KEY_FILE} is there and cannot be read, and could not be set aside: {why}"
+            )
+        })
     }
 
     /// The address of the first key saved on this computer, if any (Go:
@@ -89,6 +127,11 @@ impl<'a> KeyFile<'a> {
     /// an address that has one takes that one's place. A password that
     /// already opens the key of another address is refused, so that a
     /// password typed where a wallet asks for a key stands for one key.
+    ///
+    /// The password is taken without the blank space at its ends, as it
+    /// will be tried where it is typed. A file that is there and cannot be
+    /// read is set aside and not written over, and the file is written
+    /// whole or not at all.
     pub fn save(
         &self,
         private_key_hex: &str,
@@ -96,6 +139,7 @@ impl<'a> KeyFile<'a> {
         random_bytes: RandomBytes,
     ) -> Result<String, String> {
         const NO_DICE: &str = "this machine gave no random numbers";
+        let password = trimmed_as_go(password);
         let salt = random_bytes().ok_or(NO_DICE)?;
         let nonce = random_bytes().ok_or(NO_DICE)?;
         let saved = SavedKey::lock(
@@ -107,8 +151,8 @@ impl<'a> KeyFile<'a> {
             self.lock,
         )
         .map_err(|why| why.to_string())?;
-        let mut all = self.read_all();
-        if let Some(other) = all
+        let (mut all, unreadable) = self.read_file();
+        if let Some(other) = SavedKey::tried(&all)
             .iter()
             .find(|other| other.address != saved.address && other.open(password, self.lock).is_ok())
         {
@@ -119,7 +163,17 @@ impl<'a> KeyFile<'a> {
         }
         let address = saved.address.clone();
         match all.iter().position(|other| other.address == address) {
-            Some(place) => all[place] = saved,
+            Some(place) => {
+                // The key takes the place of every one saved for its
+                // address: a file written by hand may hold the address
+                // twice, and the older password must not go on opening it.
+                all[place] = saved;
+                let mut seen = 0;
+                all.retain(|other| {
+                    seen += usize::from(other.address == address);
+                    other.address != address || seen == 1
+                });
+            }
             None if all.len() >= SAVED_KEYS_MOST => {
                 return Err(format!(
                     "{SAVED_KEYS_MOST} keys are saved on this computer already, and the file holds no more"
@@ -127,7 +181,10 @@ impl<'a> KeyFile<'a> {
             }
             None => all.push(saved),
         }
-        write_private(&self.path, SavedKey::written_all(&all).as_bytes())
+        if unreadable {
+            self.set_aside()?;
+        }
+        write_private_whole(&self.path, SavedKey::written_all(&all).as_bytes())
             .map_err(|why| why.to_string())?;
         Ok(address)
     }
@@ -150,7 +207,7 @@ impl<'a> KeyFile<'a> {
         if all.is_empty() {
             self.remove()?;
         } else {
-            write_private(&self.path, SavedKey::written_all(&all).as_bytes())?;
+            write_private_whole(&self.path, SavedKey::written_all(&all).as_bytes())?;
         }
         Ok(true)
     }

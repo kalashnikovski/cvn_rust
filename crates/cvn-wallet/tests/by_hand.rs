@@ -1304,6 +1304,282 @@ fn the_file_holds_sixteen_keys_and_not_one_more() {
     assert_eq!(keys.addresses().len(), 16);
 }
 
+// ---------------------------------------------------------------------------
+// The outside review, round 2, part 4, F-03 and F-08: a key file that
+// somebody else wrote, or that is damaged.
+// ---------------------------------------------------------------------------
+
+/// A lock that opens nothing and counts the rounds it was asked to work
+/// through.
+struct CountingLock(std::cell::Cell<i64>);
+
+impl cvn_core::recovery::KeyLock for CountingLock {
+    fn seal(
+        &self,
+        password: &[u8],
+        salt: &[u8],
+        rounds: i64,
+        nonce: &[u8],
+        key: &[u8],
+        address: &str,
+    ) -> Option<Vec<u8>> {
+        PasswordLock.seal(password, salt, rounds, nonce, key, address)
+    }
+
+    fn open(
+        &self,
+        _password: &[u8],
+        _salt: &[u8],
+        rounds: i64,
+        _nonce: &[u8],
+        _locked: &[u8],
+        _address: &str,
+    ) -> Option<Vec<u8>> {
+        self.0.set(self.0.get() + rounds);
+        None
+    }
+}
+
+/// Sixteen keys in a folder's file, each said to need `rounds` rounds.
+fn sixteen_keys_of(folder: &std::path::Path, rounds: i64) {
+    let keys = quick_keys(folder);
+    for number in 1..=16u8 {
+        let key = format!("{:064x}", u32::from(number) + 100);
+        keys.save(&key, format!("password {number}").as_bytes(), &dice)
+            .unwrap();
+    }
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    file["rounds"] = rounds.into();
+    for another in file["more_keys"].as_array_mut().unwrap() {
+        another["rounds"] = rounds.into();
+    }
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+}
+
+// Go: one key, and `openSavedKey` refuses more than 50,000,000 rounds, so a
+// file can keep the wallet busy for that many and no more. Sixteen keys of
+// that many each would be sixteen times that.
+#[test]
+fn a_file_of_many_keys_keeps_the_wallet_no_busier_than_a_file_of_one_can() {
+    let folder = tempfile::tempdir().unwrap();
+    sixteen_keys_of(folder.path(), 50_000_000);
+    let lock = CountingLock(std::cell::Cell::new(0));
+    let keys = KeyFile {
+        lock: &lock,
+        ..quick_keys(folder.path())
+    };
+
+    assert!(keys.signing_key_from(b"some password").is_err());
+    assert!(
+        lock.0.get() <= 50_000_000,
+        "a wrong password cost {} rounds",
+        lock.0.get()
+    );
+
+    lock.0.set(0);
+    let _ = keys.save(SECOND_KEY, b"another password", &dice);
+    assert!(
+        lock.0.get() <= 50_000_000,
+        "saving a key cost {} rounds",
+        lock.0.get()
+    );
+
+    // Sixteen keys as the program saves them are all tried.
+    let folder = tempfile::tempdir().unwrap();
+    sixteen_keys_of(folder.path(), 600_000);
+    let keys = KeyFile {
+        lock: &lock,
+        ..quick_keys(folder.path())
+    };
+    lock.0.set(0);
+    assert!(keys.signing_key_from(b"some password").is_err());
+    assert_eq!(lock.0.get(), 16 * 600_000);
+}
+
+#[test]
+fn a_file_too_large_to_be_a_key_file_is_not_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+
+    // Just within the size, it is read.
+    file["about"] = "a".repeat(60 * 1024).into();
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+    assert_eq!(keys.addresses(), [ADDRESS.to_string()]);
+
+    file["about"] = "a".repeat(70 * 1024).into();
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+    assert!(keys.addresses().is_empty());
+    assert!(keys.signing_key_from(b"first password").is_err());
+}
+
+#[test]
+fn a_key_saved_again_leaves_no_other_entry_for_its_address() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let second = address_of(SECOND_KEY);
+    keys.save(KEY, b"the old password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    // Somebody writes the first key into the list a second time.
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut again = file.clone();
+    again.as_object_mut().unwrap().remove("more_keys");
+    file["more_keys"].as_array_mut().unwrap().push(again);
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+    assert_eq!(keys.addresses().len(), 3);
+
+    keys.save(KEY, b"the new password", &dice).unwrap();
+    assert_eq!(keys.addresses(), [ADDRESS.to_string(), second]);
+    assert_eq!(keys.signing_key_from(b"the new password").unwrap().0, KEY);
+    assert_eq!(
+        keys.signing_key_from(b"the old password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+}
+
+#[test]
+fn a_damaged_file_is_set_aside_and_not_written_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let aside = |ending: &str| folder.path().join(format!("wallet_key.json{ending}"));
+
+    std::fs::write(&keys.path, b"{ \"address\": \"CVN_once_a_key\", \"locked").unwrap();
+    assert_eq!(keys.save(KEY, b"first password", &dice).unwrap(), ADDRESS);
+    assert_eq!(keys.addresses(), [ADDRESS.to_string()]);
+    assert_eq!(
+        std::fs::read(aside(".unreadable")).unwrap(),
+        b"{ \"address\": \"CVN_once_a_key\", \"locked"
+    );
+
+    // A second damaged file does not take the place of the first set aside.
+    std::fs::write(&keys.path, b"damaged again").unwrap();
+    keys.save(KEY, b"first password", &dice).unwrap();
+    assert_eq!(
+        std::fs::read(aside(".unreadable")).unwrap(),
+        b"{ \"address\": \"CVN_once_a_key\", \"locked"
+    );
+    assert_eq!(
+        std::fs::read(aside(".unreadable.1")).unwrap(),
+        b"damaged again"
+    );
+
+    // What is refused sets nothing aside: the file stays as it was found.
+    std::fs::write(&keys.path, b"damaged a third time").unwrap();
+    assert!(keys.save(KEY, b"short", &dice).is_err());
+    assert_eq!(std::fs::read(&keys.path).unwrap(), b"damaged a third time");
+    assert!(!aside(".unreadable.2").exists());
+}
+
+// Go: `readSecretLine` and `signingKeyFrom` both take what was typed
+// without the blank space at its ends, so the menu never saves a password
+// with any. Saved from elsewhere with some, a key would not open again.
+#[test]
+fn a_password_is_saved_as_it_will_be_tried() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"  a spaced password \n", &dice).unwrap();
+    assert_eq!(
+        keys.signing_key_from(b"  a spaced password \n").unwrap().0,
+        KEY
+    );
+    assert_eq!(keys.signing_key_from(b"a spaced password").unwrap().0, KEY);
+    // Eight characters are counted without the blank space as well.
+    assert!(keys.save(SECOND_KEY, b"    seven77    ", &dice).is_err());
+    assert_eq!(keys.addresses(), [ADDRESS.to_string()]);
+}
+
+// The file is written under another name and then put in place, so that a
+// failure half-way leaves the keys already saved whole.
+#[test]
+fn a_write_that_fails_leaves_the_saved_keys_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    let before = std::fs::read(&keys.path).unwrap();
+    // The name the file is written under first cannot be written to.
+    let writing = folder.path().join("wallet_key.json.writing");
+    std::fs::create_dir(&writing).unwrap();
+
+    assert!(keys.save(SECOND_KEY, b"second password", &dice).is_err());
+    assert_eq!(std::fs::read(&keys.path).unwrap(), before);
+    assert!(keys.remove_one(ADDRESS).is_ok());
+
+    std::fs::remove_dir(&writing).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    assert!(!writing.exists());
+}
+
+/// What is typed, and then a terminal that breaks.
+struct BreaksAfter(Cursor<Vec<u8>>);
+
+impl std::io::Read for BreaksAfter {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(into)
+    }
+}
+
+impl std::io::BufRead for BreaksAfter {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.0.position() as usize >= self.0.get_ref().len() {
+            panic!("the terminal broke");
+        }
+        self.0.fill_buf()
+    }
+
+    fn consume(&mut self, read: usize) {
+        self.0.consume(read)
+    }
+}
+
+// Part 4, F-08: the terminal is put back however the reading ends.
+#[test]
+fn the_terminal_is_put_back_when_the_reading_breaks() {
+    let folder = tempfile::tempdir().unwrap();
+    let web = FakeWeb::new(healthy_node);
+    let put_back = Rc::new(std::cell::Cell::new(0));
+    let hide_typing = {
+        let put_back = Rc::clone(&put_back);
+        move || -> (Box<dyn FnOnce()>, bool) {
+            let put_back = Rc::clone(&put_back);
+            (Box::new(move || put_back.set(put_back.get() + 1)), true)
+        }
+    };
+    let network = Network::named("devnet").unwrap();
+    let now = || NOW;
+    let args: Vec<String> = Vec::new();
+    let save_miner_address = |_: &str| Ok(());
+    let random_bytes = || Some([9u8; 32]);
+    let wallet = TextWallet {
+        wallet: Wallet {
+            network: &network,
+            nodes: nodes(&web, &["local"]),
+            record: RenewalRecord::in_folder(folder.path()),
+            now: &now,
+        },
+        keys: KeyFile::in_folder(folder.path(), &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.path().join("miner_config.json"),
+        save_miner_address: &save_miner_address,
+        random_bytes: &random_bytes,
+        east_of_utc: 0,
+        hide_typing: &hide_typing,
+    };
+    // The keys menu, then its words: the key is asked for unseen, and the
+    // terminal breaks there.
+    let mut input = BreaksAfter(Cursor::new(b"6\na\n".to_vec()));
+    let mut screen: Vec<u8> = Vec::new();
+    let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wallet.run(&mut input, &mut screen);
+    }));
+    assert!(broke.is_err());
+    assert_eq!(put_back.get(), 1);
+}
+
 #[test]
 fn a_file_with_a_list_that_is_no_list_of_keys_is_read_for_its_first_key() {
     let folder = tempfile::tempdir().unwrap();

@@ -1293,7 +1293,22 @@ Not the same, and why:
     already opens the key of another address is refused when a key is
     saved under it.
   - The file is read for sixteen keys at most and written with no more,
-    since a wrong password is tried on every one of them.
+    since a wrong password is tried on every one of them. Of a list
+    that goes on, nothing past the sixteenth is kept while it is read.
+  - A password is tried on the keys in the order of the file for as
+    long as the rounds they ask for come to no more in all than one key
+    may ask for, 50,000,000 (`SavedKey::tried`). A file of many keys
+    then keeps the wallet no busier than a file of one can, in the Go
+    program as here. Sixteen keys as the program saves them ask for
+    9,600,000. A key past that sum is not tried and does not open, and
+    stays in the file.
+  - A key saved for an address takes the place of every entry the file
+    holds for it. The program writes one; a file written by hand may
+    hold two, and the older password then no longer opens the key.
+  - `KeyFile::save` takes the password without the blank space at its
+    ends, as it is tried where it is typed. The menu always gave it so
+    (Go: `readSecretLine`); a caller that did not would have saved a
+    key its own password could not open.
   - With several saved, the menu lists their addresses, and removing
     asks which, by its number, or `all`. With none or one saved every
     line of the menu is the Go program's: of the 351 scripts of the Go
@@ -1305,10 +1320,11 @@ Not the same, and why:
   Go's reader is written, and was not run), and when the Go wallet saves
   or removes a key it writes the file with one key or deletes it, so the
   others are gone from the computer. They are not lost: the file is no
-  backup, and the words on paper bring each back. Kept as it was: the
-  file is written in place, not through a second file, so a write that
-  is cut short can leave it unreadable; and a key is not checked against
-  the address written beside it when it is opened, in either program.
+  backup, and the words on paper bring each back. Kept as it was: a key
+  is not checked against the address written beside it when it is
+  opened, in either program; and nothing stops two wallets in one folder
+  saving at the same moment, when the later write stands. (How the file
+  is written, and a file that cannot be read, are number 125.)
   The window has no screen for saving or removing a key, as before; its
   box for a key takes the password of any saved key.
 
@@ -2467,6 +2483,13 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     takes long enough to see: the window stands empty for about half a
     second every four seconds. (Nikola saw it with the built-in miner on
     10 December 2026.)
+125. The file of a saved key (`wallet_key.json`) is read whatever its
+    size. Saving a key writes over a file that is there and cannot be
+    read, with no word of it, and writes the file in place, so a write
+    cut short leaves a file that is no key. (The second outside review,
+    part 4, F-03. In the Go program the file holds one key and saving
+    another replaces it, so less is at stake there than in a file of
+    several.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2600,6 +2623,7 @@ number and holds the new answer beside the old.
 | 122 | mended | The backup is copied beside the chain file and the copy held to the fingerprint while the chain file still bears its name; then the two files are moved, one after the other (`restore_backup` in `backup.rs` of `cvn-store`). A restore ended between those two moves still leaves no chain file; that is an instant and no longer the whole copy. A node that finds no chain file still begins a new chain and does not look for a `.replaced-` file. |
 | 123 | mended | The old file is kept under `.replaced-<time>`, or `.replaced-<time>-2`, `-3` and so on, the first that no file bears (`free_suffix`). A backup that is the chain file itself, or lies where the working copy is written, is refused before anything is touched (`same_file`). Two names of one file made as a hard link are not found out. |
 | 124 | mended | A terminal that takes codes is cleared by codes this program writes itself: to the top, and wipe to the end (`clearing`, `clear_screen` in `main.rs` of `cvn-miner`). The lines printed before the window stay above it, where the system's command threw them away. A console that takes no codes is cleared by the command as before. |
+| 125 | mended | No more than 64 KiB of the file is read, and a larger file is no file of keys (`SAVED_KEY_FILE_MAX_SIZE`, `read_file` in `keys.rs` of `cvn-wallet`). On saving, a file that is there and cannot be read is moved to `wallet_key.json.unreadable`, or `.unreadable.1`, `.2` and so on, the first no file bears, and only then is the new file written; if it cannot be moved nothing is written and the error says so. Nothing is moved when the save is refused for another reason. The file is written as `wallet_key.json.writing` and then put in place (`write_private_whole` in `record.rs`). The menu says nothing of a file set aside: its lines stay the Go program's. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
