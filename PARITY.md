@@ -2449,6 +2449,18 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     the second outside review, part 4, F-01 and F-06. Each needs a node
     that lies to the wallet that asks it. No coin can be taken by it:
     what is lost is fees, to whoever mines the block.)
+122. Putting a backup back (`restoreBackup`) moves the chain file away
+    first and copies the backup after. On a long chain the copy takes
+    minutes, and a restore ended in that time leaves no chain file under
+    its own name: a node started then begins a new chain, with the old
+    file lying beside it as `.replaced-<time>`.
+123. The old chain file is moved to `.replaced-<time>` whatever bears
+    that name already: a second restore in the same second moves its old
+    file onto the first's, and a backup that is itself called so is
+    written over and lost. A backup called `<chain file>.restoring` is
+    emptied by the copy that was to be made from it, and where there was
+    no chain file neither is left. (Numbers 122 and 123: the second
+    outside review, part 3, F-02 and F-01.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2579,6 +2591,8 @@ number and holds the new answer beside the old.
 | 119 | mended | Only a miner on this machine counts (`own_machine_miners`). Another miner on this same machine still would; that is the owner's own. |
 | 120 | mended | The coins, the node and (when renewing) the newest block are asked for once, and what is signed after the yes is of that one answer (`combine_coins_of`, `renew_coins_of`, `renew_again_of` in `actions.rs`). The window keeps what it asked about sending again from the question to the next call (`AskedAgainKept`); a yes with no question before it asks the node then, as Go does. Where no node says the newest block after the yes, what was shown is renewed. The node is asked 100 times fewer over the menu's scripts and 3 times fewer over the window's, and the replays count them. |
 | 121 | mended | Such a list is not believed and the next node is asked; where no node gives a list a chain could hold, the wallet says so and sends nothing (`a_chain_could_hold` in `nodes.rs`). A figure that could be true and is not (a nearer date, a part set aside that is not) cannot be told by a wallet, and is still believed. |
+| 122 | mended | The backup is copied beside the chain file and the copy held to the fingerprint while the chain file still bears its name; then the two files are moved, one after the other (`restore_backup` in `backup.rs` of `cvn-store`). A restore ended between those two moves still leaves no chain file; that is an instant and no longer the whole copy. A node that finds no chain file still begins a new chain and does not look for a `.replaced-` file. |
+| 123 | mended | The old file is kept under `.replaced-<time>`, or `.replaced-<time>-2`, `-3` and so on, the first that no file bears (`free_suffix`). A backup that is the chain file itself, or lies where the working copy is written, is refused before anything is touched (`same_file`). Two names of one file made as a hard link are not found out. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

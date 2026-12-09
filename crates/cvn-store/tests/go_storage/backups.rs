@@ -1144,3 +1144,189 @@ fn a_backup_changed_after_its_check_is_not_put_in_place() {
         "a .replaced or .restoring file, or another, was left beside the chain file"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A backup that is named as a restore's own files are, and a restore that
+// is cut short (the second outside review, part 3, F-01 and F-02). The Go
+// program's `restoreBackup` does each of the things these tests refuse.
+// ---------------------------------------------------------------------------
+
+/// Restores `backup` over `chain_file` at `MADE_AT`.
+fn restore_at_made_at(
+    backup: &Path,
+    chain_file: &Path,
+    network: &cvn_core::network::Network,
+) -> Result<(FileReport, Option<String>), String> {
+    let genesis = network.genesis_block().hash;
+    restore_backup(
+        backup,
+        chain_file,
+        "chain.db",
+        network,
+        Some(&genesis),
+        &NoRandomX,
+        None,
+        &|| MADE_AT,
+        &mut |_| {},
+    )
+}
+
+/// A backup that lies where a restore writes its working copy
+/// (`<chain file>.restoring`) is not emptied by the restore. In Go, and
+/// here before the mend, the copy opens that very file to write and
+/// empties it, and where there was no chain file neither the old chain nor
+/// the backup is left.
+#[test]
+fn a_backup_named_as_the_working_copy_is_refused_and_left_whole() {
+    let node = build_chain_for_backup();
+    let network = node.network().clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (made, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+    drop(node);
+    let target = folder.path().join("chain.db");
+    let backup = beside(&target, ".restoring");
+    std::fs::rename(&made, &backup).expect("the backup is renamed");
+    let before = file_digest(&backup);
+
+    let refused = restore_at_made_at(&backup, &target, &network)
+        .expect_err("restoring from the working copy's own name");
+    assert!(
+        refused.contains("nothing was changed") && refused.contains(".restoring"),
+        "the answer is not the one wanted: {refused}"
+    );
+    assert!(backup.exists(), "the backup is gone");
+    assert_eq!(file_digest(&backup), before, "the backup is not as it was");
+    assert!(!target.exists(), "a chain file was made");
+}
+
+/// The chain file given as its own backup is refused, and is as it was.
+#[test]
+fn the_chain_file_is_not_its_own_backup() {
+    let mut node = build_chain_for_backup();
+    let network = node.network().clone();
+    node.stop();
+    let before = file_digest(&node.path);
+    let refused = restore_at_made_at(&node.path, &node.path, &network)
+        .expect_err("restoring the chain file from itself");
+    assert!(
+        refused.contains("nothing was changed") && refused.contains("own chain file"),
+        "the answer is not the one wanted: {refused}"
+    );
+    assert_eq!(file_digest(&node.path), before);
+    assert_eq!(
+        names_in(node.path.parent().expect("a folder")),
+        vec!["chain.db".to_string()]
+    );
+}
+
+/// A backup that bears the very name the old chain file would be kept
+/// under is not written over by it: the old file is kept under a name that
+/// is free. In Go, and here before the mend, the old file is moved onto
+/// the backup, the copy then fails, and the backup is gone for good.
+#[test]
+fn a_backup_named_as_the_file_set_aside_is_not_written_over() {
+    let mut node = build_chain_for_backup();
+    let network = node.network().clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (made, saved) = backup_of(&node, folder.path(), 7).expect("a backup");
+    let timestamp = node.tip().timestamp + 45;
+    node.extend_test_chain(timestamp, &test_address("later"), &[]);
+    node.stop();
+    let backup = beside(&node.path, &format!(".replaced-{}", utc_stamp(MADE_AT)));
+    std::fs::rename(&made, &backup).expect("the backup is renamed");
+    let before = file_digest(&backup);
+    let old = file_digest(&node.path);
+
+    let (report, kept) = restore_at_made_at(&backup, &node.path, &network)
+        .unwrap_or_else(|error| panic!("the restore: {error}"));
+    assert_eq!(report, saved);
+    assert_eq!(file_digest(&backup), before, "the backup is not as it was");
+    assert_eq!(
+        file_digest(&node.path),
+        before,
+        "the backup is not in place"
+    );
+    let kept = kept.expect("the old file is kept");
+    assert_eq!(
+        kept,
+        format!("chain.db.replaced-{}-2", utc_stamp(MADE_AT)),
+        "the old file is kept under the next free name"
+    );
+    let kept_file = beside(&node.path, &format!(".replaced-{}-2", utc_stamp(MADE_AT)));
+    assert_eq!(
+        file_digest(&kept_file),
+        old,
+        "the old file is not kept whole"
+    );
+}
+
+/// Two restores in the same second each keep the file they replaced. In
+/// Go, and here before the mend, the second moves its old file onto the
+/// first's.
+#[test]
+fn two_restores_in_one_second_each_keep_the_file_they_replaced() {
+    let mut node = build_chain_for_backup();
+    let network = node.network().clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+    let timestamp = node.tip().timestamp + 45;
+    node.extend_test_chain(timestamp, &test_address("later"), &[]);
+    node.stop();
+    let first_old = file_digest(&node.path);
+    let backup_is = file_digest(&backup);
+
+    let (_, first) = restore_at_made_at(&backup, &node.path, &network).expect("the first");
+    let (_, second) = restore_at_made_at(&backup, &node.path, &network).expect("the second");
+    let stamp = utc_stamp(MADE_AT);
+    assert_eq!(first, Some(format!("chain.db.replaced-{stamp}")));
+    assert_eq!(second, Some(format!("chain.db.replaced-{stamp}-2")));
+    assert_eq!(
+        file_digest(&beside(&node.path, &format!(".replaced-{stamp}"))),
+        first_old,
+        "the file the first restore kept was written over"
+    );
+    assert_eq!(
+        file_digest(&beside(&node.path, &format!(".replaced-{stamp}-2"))),
+        backup_is
+    );
+}
+
+/// The chain file keeps its own name until the backup's copy lies whole
+/// beside it. In Go, and here before the mend, the chain file is moved
+/// away first and the copy, which takes minutes on a long chain, is made
+/// after: a restore ended in that time leaves no chain file, and a node
+/// started then begins a new chain.
+///
+/// What is beside the chain file is looked at just before it is moved.
+#[test]
+fn the_chain_file_keeps_its_name_until_the_copy_is_whole() {
+    let mut node = build_chain_for_backup();
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+    node.stop();
+    let partial = beside(&node.path, ".restoring");
+    let backup_is = file_sha256(&backup).expect("the backup");
+
+    let mut found = None;
+    cvn_store::backup::restore_backup_watched(
+        &backup,
+        &node.path,
+        "chain.db",
+        &network,
+        Some(&genesis),
+        &NoRandomX,
+        None,
+        &|| MADE_AT,
+        &mut |_| {},
+        &mut || found = Some((node.path.exists(), file_sha256(&partial).ok())),
+    )
+    .unwrap_or_else(|error| panic!("the restore: {error}"));
+    assert_eq!(
+        found,
+        Some((true, Some(backup_is))),
+        "just before the chain file was moved, it was there and the copy was whole"
+    );
+    assert!(!partial.exists(), "the working copy was left behind");
+}

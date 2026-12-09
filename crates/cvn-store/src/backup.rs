@@ -299,6 +299,30 @@ pub(crate) fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Whether two paths lead to one file. Two names of one file made as a
+/// hard link are not found out.
+fn same_file(one: &Path, other: &Path) -> bool {
+    match (std::fs::canonicalize(one), std::fs::canonicalize(other)) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => false,
+    }
+}
+
+/// `suffix` if no file is called that beside the chain file, or else the
+/// first of `suffix-2`, `suffix-3` and so on that none is called. The Go
+/// program takes `suffix` whatever is there, and moves the chain file onto
+/// it (part 3, F-01).
+fn free_suffix(chain_file: &Path, suffix: &str) -> String {
+    let taken = |suffix: &str| std::fs::symlink_metadata(beside(chain_file, suffix)).is_ok();
+    if !taken(suffix) {
+        return suffix.to_string();
+    }
+    (2u32..)
+        .map(|number| format!("{suffix}-{number}"))
+        .find(|suffix| !taken(suffix))
+        .unwrap_or_else(|| suffix.to_string())
+}
+
 /// Puts a backup in place of this network's chain file. The node must be
 /// stopped. The backup is first checked in full: the chain is worked out
 /// again from its blocks and the file is held to the result
@@ -311,6 +335,12 @@ pub(crate) fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
 /// names it as it was started, by its name alone. `now` gives the time to
 /// write in the name the old file is kept under, in seconds since 1970; it is
 /// asked once the check is done, as the Go program asks its clock then.
+///
+/// Not as the Go program does (the second outside review, part 3, F-01 and
+/// F-02): the copy is made and held to its fingerprint before the chain
+/// file is moved; the old file is kept under a name no file bears; and a
+/// backup that is the chain file itself, or lies where the working copy is
+/// written, is refused.
 #[allow(clippy::too_many_arguments)]
 pub fn restore_backup(
     backup_path: &Path,
@@ -323,7 +353,51 @@ pub fn restore_backup(
     now: &dyn Fn() -> i64,
     say: &mut dyn FnMut(&str),
 ) -> Result<(FileReport, Option<String>), String> {
+    restore_backup_watched(
+        backup_path,
+        chain_file,
+        called,
+        network,
+        want_first_block,
+        engine,
+        ahead,
+        now,
+        say,
+        &mut || {},
+    )
+}
+
+/// [`restore_backup`], telling `before_the_move` when the backup's copy
+/// lies beside the chain file and nothing has been moved yet. A test looks
+/// at the folder then.
+#[allow(clippy::too_many_arguments)]
+pub fn restore_backup_watched(
+    backup_path: &Path,
+    chain_file: &Path,
+    called: &str,
+    network: &Network,
+    want_first_block: Option<&str>,
+    engine: &dyn RandomX,
+    ahead: Option<&dyn ProofsAhead>,
+    now: &dyn Fn() -> i64,
+    say: &mut dyn FnMut(&str),
+    before_the_move: &mut dyn FnMut(),
+) -> Result<(FileReport, Option<String>), String> {
     let held = || format!("a node is running on {called}. Stop it first; nothing was changed");
+    // A backup that is one of the files a restore itself writes or moves
+    // is refused before anything is touched. The Go program empties a
+    // backup named as the working copy (part 3, F-01).
+    let partial = beside(chain_file, ".restoring");
+    if same_file(backup_path, chain_file) {
+        return Err(format!(
+            "the backup named is this network's own chain file, {called}, so there is nothing to put back; nothing was changed"
+        ));
+    }
+    if same_file(backup_path, &partial) {
+        return Err(format!(
+            "the backup is named {called}.restoring, the name a restore writes its working copy under, and restoring from it would empty it. Give the backup another name first; nothing was changed"
+        ));
+    }
     // Asked before the full check, which can take a long time, and again
     // after it.
     if chain_file_is_held(chain_file) {
@@ -348,22 +422,14 @@ pub fn restore_backup(
     .map_err(|error| {
         format!("the backup did not pass its check, so nothing was changed. {error}")
     })?;
-    let mut kept: Option<(String, PathBuf)> = None;
-    if std::fs::metadata(chain_file).is_ok() {
-        if chain_file_is_held(chain_file) {
-            return Err(held());
-        }
-        let suffix = format!(".replaced-{}", utc_stamp(now()));
-        let (shown, real) = (format!("{called}{suffix}"), beside(chain_file, &suffix));
-        std::fs::rename(chain_file, &real).map_err(|error| {
-            format!(
-                "the present chain file could not be set aside, so nothing was changed: {error}"
-            )
-        })?;
-        kept = Some((shown, real));
-    }
-    let partial = beside(chain_file, ".restoring");
-    let put_in_place = copy_file(backup_path, &partial)
+    // The clock is asked now, as the Go program asks its own.
+    let stamp = utc_stamp(now());
+    // The backup is copied beside the chain file and the copy held to the
+    // fingerprint first, while the chain file still bears its own name.
+    // The Go program moves the chain file away before it copies, and a
+    // restore ended during the copy leaves no chain file (the second
+    // outside review, part 3, F-02).
+    let copied = copy_file(backup_path, &partial)
         .and_then(|()| file_sha256(&partial))
         .and_then(|copied| {
             if copied == checked {
@@ -373,9 +439,31 @@ pub fn restore_backup(
                     "the backup file changed while it was being checked",
                 ))
             }
-        })
-        .and_then(|()| std::fs::rename(&partial, chain_file));
-    if let Err(error) = put_in_place {
+        });
+    if let Err(error) = copied {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!(
+            "the backup could not be copied into place; the chain file is as it was: {error}"
+        ));
+    }
+    before_the_move();
+    let mut kept: Option<(String, PathBuf)> = None;
+    if std::fs::metadata(chain_file).is_ok() {
+        if chain_file_is_held(chain_file) {
+            let _ = std::fs::remove_file(&partial);
+            return Err(held());
+        }
+        let suffix = free_suffix(chain_file, &format!(".replaced-{stamp}"));
+        let (shown, real) = (format!("{called}{suffix}"), beside(chain_file, &suffix));
+        if let Err(error) = std::fs::rename(chain_file, &real) {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!(
+                "the present chain file could not be set aside, so nothing was changed: {error}"
+            ));
+        }
+        kept = Some((shown, real));
+    }
+    if let Err(error) = std::fs::rename(&partial, chain_file) {
         let _ = std::fs::remove_file(&partial);
         if let Some((shown, real)) = &kept
             && let Err(back) = std::fs::rename(real, chain_file)
