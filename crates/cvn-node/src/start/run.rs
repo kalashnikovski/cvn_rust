@@ -180,7 +180,9 @@ impl Program {
     }
 
     fn settings_raw(&self) -> Option<Vec<u8>> {
-        std::fs::read(self.folder.join(chosen::SETTINGS_FILE)).ok()
+        chosen::read_settings_file(&self.folder.join(chosen::SETTINGS_FILE))
+            .ok()
+            .flatten()
     }
 }
 
@@ -1260,6 +1262,7 @@ type FileStamp = Option<(Option<std::time::SystemTime>, u64)>;
 pub struct SettingsWatch {
     path: PathBuf,
     stamp: FileStamp,
+    voice: Arc<Voice>,
     /// When the names among the nodes the owner named were last handed
     /// over to be looked up.
     names_looked_up: Instant,
@@ -1274,6 +1277,7 @@ impl SettingsWatch {
         SettingsWatch {
             path,
             stamp,
+            voice: Arc::clone(&program.voice),
             names_looked_up: now,
         }
     }
@@ -1295,19 +1299,37 @@ impl SettingsWatch {
     /// number while the node runs (number 37 in `PARITY.md`). Nothing
     /// waits for an answer, and a name that cannot be looked up keeps the
     /// numbers it had.
+    ///
+    /// Go: a file that has changed and cannot be read gives the seeds, as
+    /// if no node were listed, and nothing is said. A file is easily saved
+    /// half-written while it is edited. Here such a file, or one too large
+    /// to be a settings file, changes nothing: the nodes listed stay as
+    /// they were and the owner is told, once for each change (number 126
+    /// in `PARITY.md`). A file taken away lists no nodes, as before.
     pub fn round(&mut self, running: &Running, now: Instant) -> bool {
         let joined = &running.node.joined;
         let stamp = Self::stamp_of(&self.path);
         if stamp != self.stamp {
             self.stamp = stamp;
-            let settings = read_settings(std::fs::read(&self.path).ok().as_deref());
-            joined.near.set_owner_lists(
-                settings.listed_nodes,
-                &Others::operator_sources(&**joined),
-                &running.plan.chosen.places.extra_sync_urls,
-            );
-            self.names_looked_up = now;
-            return true;
+            let raw = chosen::read_settings_file(&self.path).map_err(|why| why.to_string());
+            let problem = match &raw {
+                Ok(raw) => settings_problem(raw.as_deref()),
+                Err(why) => Some(why.clone()),
+            };
+            let Some(problem) = problem else {
+                let settings = read_settings(raw.ok().flatten().as_deref());
+                joined.near.set_owner_lists(
+                    settings.listed_nodes,
+                    &Others::operator_sources(&**joined),
+                    &running.plan.chosen.places.extra_sync_urls,
+                );
+                self.names_looked_up = now;
+                return true;
+            };
+            self.voice.announce(&format!(
+                "{WARNING}{AS_PICTURE} miner_config.json was changed and cannot be read; the settings stay as they were until it can. {}",
+                problem.lines().next().unwrap_or_default()
+            ));
         }
         if now.saturating_duration_since(self.names_looked_up) < NAMES_LOOKED_UP_EVERY {
             return false;

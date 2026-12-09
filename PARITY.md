@@ -2490,6 +2490,13 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     part 4, F-03. In the Go program the file holds one key and saving
     another replaces it, so less is at stake there than in a file of
     several.)
+126. The settings file (`miner_config.json`) is read whatever its size,
+    at the start and each time it has changed while the node runs
+    (`loadStaticMeshSeeds`, through `staticMeshSeeds`). A file that has
+    changed and cannot be read then gives the seeds, as if no node were
+    listed, and nothing is said: a file saved half-written while it is
+    edited takes the owner's own nodes away from a running node. (The
+    second outside review, part 2, F-04.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2624,6 +2631,7 @@ number and holds the new answer beside the old.
 | 123 | mended | The old file is kept under `.replaced-<time>`, or `.replaced-<time>-2`, `-3` and so on, the first that no file bears (`free_suffix`). A backup that is the chain file itself, or lies where the working copy is written, is refused before anything is touched (`same_file`). Two names of one file made as a hard link are not found out. |
 | 124 | mended | A terminal that takes codes is cleared by codes this program writes itself: to the top, and wipe to the end (`clearing`, `clear_screen` in `main.rs` of `cvn-miner`). The lines printed before the window stay above it, where the system's command threw them away. A console that takes no codes is cleared by the command as before. |
 | 125 | mended | No more than 64 KiB of the file is read, and a larger file is no file of keys (`SAVED_KEY_FILE_MAX_SIZE`, `read_file` in `keys.rs` of `cvn-wallet`). On saving, a file that is there and cannot be read is moved to `wallet_key.json.unreadable`, or `.unreadable.1`, `.2` and so on, the first no file bears, and only then is the new file written; if it cannot be moved nothing is written and the error says so. Nothing is moved when the save is refused for another reason. The file is written as `wallet_key.json.writing` and then put in place (`write_private_whole` in `record.rs`). The menu says nothing of a file set aside: its lines stay the Go program's. |
+| 126 | mended | No more than 1 MiB of the file is read (`SETTINGS_FILE_MAX_SIZE` in `go_json.rs`, `read_settings_file` in `chosen.rs` of `cvn-node`). A larger file is no settings file: at the start it is refused like one with a mistake in it, with a sentence that says it is too large, and the wallet reads no address from it. While the node runs, a file that has changed and cannot be read (a mistake in it, too large, or held by another program) changes nothing: the nodes listed stay as they were, and the owner is told in the window's list and the log, once for each change (`SettingsWatch::round` in `run.rs`). When the file is written whole again it is read. A file taken away, or left empty, lists no nodes, as in the Go program. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

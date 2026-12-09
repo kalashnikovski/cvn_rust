@@ -12,8 +12,8 @@ use std::sync::Arc;
 use cvn_core::recovery::PasswordLock;
 use cvn_node::Clock;
 use cvn_node::start::chosen::{
-    Getenv, SETTINGS_FILE, network_named_twice, requested_network_name, seeds_given,
-    seeds_not_used_line, settings_problem, unreadable_seeds_lines,
+    Getenv, SETTINGS_FILE, network_named_twice, read_settings_file, requested_network_name,
+    seeds_given, seeds_not_used_line, settings_problem, unreadable_seeds_lines,
 };
 use cvn_node::start::places::{Chosen, select_network};
 use cvn_node::start::wallet::{local_status_url, wallet_gateways};
@@ -68,7 +68,9 @@ pub fn start(args: &[String], getenv: Getenv, folder: &Path) -> (Vec<String>, Op
     }
     // A settings file that cannot be read is refused, not passed over: its
     // owner wrote it to be used.
-    let raw = std::fs::read(folder.join(SETTINGS_FILE)).ok();
+    let raw = read_settings_file(&folder.join(SETTINGS_FILE))
+        .ok()
+        .flatten();
     if let Some(problem) = settings_problem(raw.as_deref()) {
         return refused(said, problem);
     }

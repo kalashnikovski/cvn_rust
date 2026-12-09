@@ -984,6 +984,98 @@ fn an_address_shut_out_while_the_node_runs_is_written_to_its_file() {
     assert!(read_back.is_refused("203.0.113.77", Moment::now()));
 }
 
+// The outside review, round 2, part 2, F-04. Go: `loadStaticMeshSeeds`
+// reads the file again when it has changed, and a file it cannot read then
+// gives the seeds, without a word. A file saved half-written while it is
+// being edited so takes the owner's own nodes away from a running node.
+// Here such a file changes nothing, and its owner is told.
+#[test]
+fn a_settings_file_damaged_while_the_node_runs_keeps_the_nodes_listed() {
+    use cvn_node::start::chosen::SETTINGS_FILE_MAX_SIZE;
+    const LISTED: &str = "127.77.9.73:39490";
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(
+        &settings,
+        format!(r#"{{"mining": "off", "static_mesh_seeds": ["{LISTED}"]}}"#),
+    )
+    .unwrap();
+    let running = started(&stage, "127.77.9.72", &[]);
+    let near = &running.node.joined.near;
+    let mut watch = SettingsWatch::begin(&stage.program, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+
+    // Saved half-written.
+    std::fs::write(&settings, r#"{"mining": "off", "static_mesh_se"#).unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    assert!(
+        stage.log.text().contains(
+            "miner_config.json was changed and cannot be read; the settings stay as they were"
+        ),
+        "{}",
+        stage.log.text()
+    );
+
+    // Larger than a settings file is read for.
+    let large = format!(
+        r#"{{"mining": "off", "static_mesh_seeds": ["127.77.9.74:39490"], "note": "{}"}}"#,
+        "a".repeat(SETTINGS_FILE_MAX_SIZE)
+    );
+    std::fs::write(&settings, large).unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    assert!(
+        stage.log.text().contains("is larger than"),
+        "{}",
+        stage.log.text()
+    );
+
+    // Written whole again, it is read.
+    std::fs::write(
+        &settings,
+        r#"{"mining": "off", "static_mesh_seeds": ["127.77.9.75:39490"]}"#,
+    )
+    .unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec!["127.77.9.75:39490"]);
+
+    // Taken away, it lists no nodes, as before: the seeds stand.
+    std::fs::remove_file(&settings).unwrap();
+    watch.round(&running, Instant::now());
+    assert!(near.privacy.owner_named().is_empty());
+}
+
+#[test]
+fn a_settings_file_is_read_for_no_more_than_its_largest_size() {
+    use cvn_node::start::chosen::{
+        SETTINGS_FILE_MAX_SIZE, read_settings, read_settings_file, read_settings_in,
+        settings_problem,
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("miner_config.json");
+    assert_eq!(read_settings_file(&file).unwrap(), None);
+
+    let whole =
+        |padding: usize| format!(r#"{{"miner": "xmrig", "note": "{}"}}"#, "a".repeat(padding));
+    // Within the size: read as before.
+    std::fs::write(&file, whole(SETTINGS_FILE_MAX_SIZE - 100)).unwrap();
+    let raw = read_settings_file(&file).unwrap().unwrap();
+    assert_eq!(settings_problem(Some(&raw)), None);
+    assert_eq!(read_settings_in(folder.path()).text("miner"), "xmrig");
+
+    // Larger: no more of it is taken in than shows that it is larger, none
+    // of it is used, and its owner is told why.
+    std::fs::write(&file, whole(3 * SETTINGS_FILE_MAX_SIZE)).unwrap();
+    let raw = read_settings_file(&file).unwrap().unwrap();
+    assert_eq!(raw.len(), SETTINGS_FILE_MAX_SIZE + 1);
+    assert_eq!(read_settings(Some(&raw)).text("miner"), "");
+    assert_eq!(read_settings_in(folder.path()).text("miner"), "");
+    let problem = settings_problem(Some(&raw)).expect("a problem is reported");
+    assert!(problem.contains("is larger than"), "{problem}");
+    assert!(!problem.contains("missing comma"), "{problem}");
+}
+
 #[test]
 fn the_nodes_listed_in_the_settings_file_are_read_again_when_it_changes() {
     let stage = stage(&["--network", "devnet", "--no-mining"], false);

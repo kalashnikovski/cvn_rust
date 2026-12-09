@@ -22,6 +22,11 @@ use crate::amount::quoted;
 /// How deep lists and objects may be nested (Go: `maxNestingDepth`).
 pub const MAX_NESTING_DEPTH: usize = 10_000;
 
+/// The largest `miner_config.json` that is read. One as the program writes
+/// it, with a long list of nodes, is a few thousand bytes. (Go: the file is
+/// read whatever its size.)
+pub const SETTINGS_FILE_MAX_SIZE: usize = 1024 * 1024;
+
 /// Anything a JSON text can hold.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {

@@ -175,9 +175,17 @@ pub fn machine_address_from(
     if let Some(address) = nodes.miner_address_of_running_node(status_url) {
         return address;
     }
-    let Ok(raw) = std::fs::read(settings_file) else {
+    // No more of the file is taken in than a settings file can be: a
+    // larger one is no settings file, and the node refuses it.
+    use std::io::Read;
+    let mut raw = Vec::new();
+    let read = std::fs::File::open(settings_file).and_then(|file| {
+        file.take(go_json::SETTINGS_FILE_MAX_SIZE as u64 + 1)
+            .read_to_end(&mut raw)
+    });
+    if read.is_err() || raw.len() > go_json::SETTINGS_FILE_MAX_SIZE {
         return String::new();
-    };
+    }
     // Go: the file is read as a list of texts, so one setting in it that
     // is no text (a number, `true`, the list of nodes) and none of it is
     // read: the wallet says the machine has no address, though the node

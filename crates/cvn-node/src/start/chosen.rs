@@ -172,12 +172,16 @@ impl SettingsFile {
 
 /// Reads the settings file. `raw` is what the file holds, or nothing if
 /// there is no such file. A file that cannot be read as JSON gives no
-/// settings at all.
+/// settings at all, and so does one larger than
+/// [`SETTINGS_FILE_MAX_SIZE`].
 pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
     let mut settings = SettingsFile::default();
     let Some(raw) = raw else {
         return settings;
     };
+    if raw.len() > SETTINGS_FILE_MAX_SIZE {
+        return settings;
+    }
     let Ok(anything) = go_json::read_map(raw) else {
         return settings;
     };
@@ -235,9 +239,29 @@ pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
         .collect()
 }
 
+pub use cvn_core::go_json::SETTINGS_FILE_MAX_SIZE;
+
+/// What the settings file holds, or nothing if there is no such file. No
+/// more of it is taken in than shows it to be larger than
+/// [`SETTINGS_FILE_MAX_SIZE`]; what is that long is no settings file, and
+/// [`settings_problem`] says so.
+pub fn read_settings_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(why) => return Err(why),
+    };
+    let mut raw = Vec::new();
+    file.take(SETTINGS_FILE_MAX_SIZE as u64 + 1)
+        .read_to_end(&mut raw)?;
+    Ok(Some(raw))
+}
+
 /// Reads the settings file from a folder.
 pub fn read_settings_in(folder: &Path) -> SettingsFile {
-    read_settings(std::fs::read(folder.join(SETTINGS_FILE)).ok().as_deref())
+    let raw = read_settings_file(&folder.join(SETTINGS_FILE));
+    read_settings(raw.ok().flatten().as_deref())
 }
 
 /// What is wrong with the settings file when it is there and cannot be
@@ -246,6 +270,12 @@ pub fn read_settings_in(folder: &Path) -> SettingsFile {
 /// a word, leaves them wondering why their settings do nothing.
 pub fn settings_problem(raw: Option<&[u8]>) -> Option<String> {
     let raw = raw?;
+    if raw.len() > SETTINGS_FILE_MAX_SIZE {
+        return Some(format!(
+            "miner_config.json is larger than {} KiB, so none of it is read. A settings file is a few lines.",
+            SETTINGS_FILE_MAX_SIZE / 1024
+        ));
+    }
     if String::from_utf8_lossy(raw).trim().is_empty() {
         return None;
     }
