@@ -6,15 +6,15 @@
 //!   --threads N    threads to use (default: every processor thread)
 //!   --seconds N    how long to measure (default 30)
 //!
-//! The Go program measures its fast engine with the full dataset unless
-//! `CVN_RANDOMX_LIGHT` is set. The Rust program has only the low-memory
-//! engine, so that is what is measured and what the result says; see
-//! `PORTING.md` for the lines that differ.
+//! What is measured is the engine a miner hashes with (`RandomX::mine`):
+//! over the full dataset, unless `CVN_RANDOMX_LIGHT` is set or the machine
+//! has not the memory, as in the Go program. See `PORTING.md` for the
+//! lines that differ.
 
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
-use cvn_core::pow::RandomX;
+use cvn_core::pow::{MiningMode, RandomX};
 
 use super::voice::Voice;
 use crate::built_in_miner::atoi_as_go;
@@ -86,12 +86,14 @@ pub fn speed_test_input(count: u32, thread: u32) -> [u8; 32] {
     input
 }
 
-/// Runs the speed test and prints the result.
+/// Runs the speed test and prints the result. `low_memory_asked` is
+/// whether `CVN_RANDOMX_LIGHT` is set.
 pub fn run_speed_test(
     args: &[String],
     cores: usize,
     engine: &(dyn RandomX + Send + Sync),
     voice: &Voice,
+    low_memory_asked: bool,
 ) {
     let threads = bench_argument(args, "--threads", cores.max(1) as i64);
     let seconds = bench_argument(args, "--seconds", SPEED_TEST_SECONDS);
@@ -101,17 +103,29 @@ pub fn run_speed_test(
     voice.print(line);
     voice.print(&format!(" Threads: {threads}   Duration: {seconds} s"));
 
-    // The first hash makes the memory for the key, which is the set-up.
+    // The first hash makes the engine ready for the key, which is the
+    // set-up.
     let started = Instant::now();
     if engine
-        .hash(SPEED_TEST_KEY, &speed_test_input(0, 0))
+        .mine(false, SPEED_TEST_KEY, &speed_test_input(0, 0))
         .is_none()
     {
         voice.print("🚨 Could not prepare RandomX: no memory could be made for the key");
         return;
     }
+    // An engine that mines as it checks does so in the low-memory way.
+    let mode = match engine.mining_mode() {
+        Some(MiningMode::FullMemory) => "full-memory",
+        Some(MiningMode::LowMemory) => {
+            if !low_memory_asked {
+                voice.print(" Not enough memory for the full dataset; measuring low-memory mode.");
+            }
+            "low-memory"
+        }
+        None => "low-memory",
+    };
     voice.print(&format!(
-        " Mode: low-memory   Set-up time: {}",
+        " Mode: {mode}   Set-up time: {}",
         go_duration_in_tenths(started.elapsed())
     ));
     voice.print(" Measuring...");
@@ -129,7 +143,7 @@ pub fn run_speed_test(
                     let mut count: u32 = 0;
                     while measured_from.elapsed() < length {
                         let input = speed_test_input(count, thread as u32);
-                        if engine.hash(SPEED_TEST_KEY, &input).is_none() {
+                        if engine.mine(false, SPEED_TEST_KEY, &input).is_none() {
                             failed.store(true, Ordering::SeqCst);
                             return;
                         }

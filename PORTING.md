@@ -113,7 +113,7 @@ in one sentence (see "The start of a node").
 | `chain_work.go` | `block.rs`, `chain.rs` | A block's work and the total; which of two blocks for one place wins; whether another node's chain is to be preferred; measuring another node's branch; taking blocks off and putting them back. Asking other nodes for their blocks, and the transfers of removed blocks going back to waiting, are in `cvn-node` (below) |
 | `vault.go`, `sweep.go` | `economics.rs`, `chain.rs` | The figures, what a stored block does to the coins and the vault, and undoing a block's sweep |
 | `chain_params.go` | `network.rs`, `economics.rs` | The settings the rules read, and choosing a network by name. The ports, seeds and message keys are in `cvn-net` (below); the rest is in the row for `main.go` |
-| `pow.go` | `pow.rs` | The key height, the mining blob and the check around a RandomX hash. Not RandomX itself, and not mining |
+| `pow.go` | `pow.rs` | The key height, the mining blob and the check around a RandomX hash. Not RandomX itself; the engine a miner hashes with has its own row below |
 | `genesis.go` | `genesis.rs`, `bitcoin.rs` | The first block and the check of an anchor header. Settling the anchor before a node starts (`resolveGenesisAnchor`) is in `anchor_wait.rs` of `cvn-node` |
 | `bitcoin_peers.go` | `bitcoin_peers.rs` of `cvn-net` | All of it: a message as Bitcoin writes one, a connection to a computer on the Bitcoin network, and the follower. The look-up of computers, the explorers and the fetch from one are behind a trait |
 | `anchor_wait.go` | `bitcoin_peers.rs` of `cvn-net`, `anchor_wait.rs` of `cvn-node` | All of it. Asking explorers for one block is in `cvn-net`; the anchor file and the wait are in `cvn-node`. What the Go program prints is handed to the caller. Explorers are asked over `https://`, and through a proxy by Go's rule (`proxy.rs`) |
@@ -164,6 +164,7 @@ in one sentence (see "The start of a node").
 | `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address. Mining at the pool is not ported |
 | `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. The speed of a pool is not: the pool is not ported |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
+| `rxMiner`, `prepareRxMiner`, `newMiningDataset`, `enoughMemoryForFullMining`, `randomXMine`, `randomXMiningMode` of `pow.go`, `memory_windows.go`, `memory_linux.go`, `memory_other.go` | `miner.rs` and `dataset.rs` of `cvn-randomx`, `RandomX::mine` in `pow.rs`, `machine.rs` and `main.rs` of `cvn-miner` | The engine a miner hashes with: the whole dataset for the key in use where the machine has the memory, and the low-memory form where it has not. Not large pages, not `pinMiningThread`, and not programs turned into machine code (see "The built-in miner hashes over the whole dataset", 10 December 2026) |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
 | Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `go_json.rs` | Written by hand from the library of Go 1.27, which the Go program is built with. It was `start\go_json.rs` of `cvn-node` until the wallet needed it too |
 | `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
@@ -313,10 +314,14 @@ one node says to another.
   options read the same way (`--threads` and `--seconds`, the first that
   is a whole number above nought, more threads than the machine has
   taken as asked), the same key and the same 32 bytes hashed, the same
-  two lines of result, and nought as its answer. What differs, since the
-  Rust program has only the low-memory engine: the mode is always
-  "low-memory", with `CVN_RANDOMX_LIGHT` set or not; the line about too
-  little memory for the full dataset is never said; the line "Threads
+  two lines of result, and nought as its answer. Since 10 December 2026
+  it measures the engine a miner hashes with (`RandomX::mine`), as the
+  Go program does: the mode is "full-memory" over the whole dataset, and
+  "low-memory" with `CVN_RANDOMX_LIGHT` set or where the dataset could
+  not be made, which is then said in the Go program's line. What
+  differs: the dataset is worked out on every thread the machine has,
+  not on the threads asked for with `--threads`, so the set-up time is
+  not the Go program's; the line "Threads
   pinned to processor threads: yes" is not said, since the Rust program
   pins none; and where the Go program gives the library's reason for an
   engine that cannot be made, the Rust program says no memory could be
@@ -330,6 +335,65 @@ one node says to another.
   that fails part way. Not held by a test: the 30 seconds and the
   count of the machine's threads used when no option is given, since a
   test of them would measure for 30 seconds.
+- **The built-in miner hashes over the whole dataset.** Ported on 10
+  December 2026 (`miner.rs` and `dataset.rs` of `cvn-randomx`), after
+  Nikola measured about 90 hashes a second from the built-in miner
+  beside 18,000 from the fast miner. Until then the built-in miner
+  hashed as a block is checked: every one of the 16,384 items of the
+  dataset a hash reads was worked out when it was read, and that was
+  nearly all of a hash's time. Now, as in the Go program
+  (`prepareRxMiner`), the first hash a worker asks for under a key has
+  every item worked out once, about 2.1 GiB of them, on every thread
+  the machine has, and the workers read their items from that table.
+  The rules are the Go program's: the table is made only where the
+  system says 2,300 MB or more are free (Windows: `GlobalMemoryStatusEx`;
+  Linux: `MemAvailable`; elsewhere it is not known and is tried);
+  `CVN_RANDOMX_LIGHT` keeps the miner to the low-memory form and
+  `CVN_RANDOMX_FULL` has the table tried whatever is free; too little
+  memory is said in the Go program's line, and "Mining engine ready
+  (full memory mode)." or "(low memory mode)" after it, in the log and
+  the window's list; what was ready for the key before is let go before
+  the next is made; every worker waits while it is made; and no input
+  gives no hash. No hash changes: the table holds what the checking
+  engine works out for each number, and a block found is checked with
+  the checking engine before it is stored, as any other block is. What
+  differs:
+  - Large pages of memory are never asked for (`CVN_NO_LARGE_PAGES` is
+    not read), and a worker is not tied to a processor thread
+    (`CVN_NO_PINNING` is not read). Both need calls the engine does not
+    make: it has no `unsafe` code.
+  - Programs are not turned into machine code, and the processor's own
+    AES is not used. These are where the rest of the distance to the
+    fast miner lies.
+  - A table that was made is tried once against the low-memory form
+    before it is used, and let go, with a line saying so, if the two do
+    not give one hash. The Go program trusts its library.
+  - The 256 MiB of the low-memory form are let go once the table
+    stands. The Go program keeps them.
+  - The engine is made ready for a key and for the way its programs are
+    made (number 25 in `PARITY.md`). At the one height where a network
+    changes that way, the table is made again.
+  - A worker has no machine of its own kept; each thread keeps the
+    2 MiB a hash works in from one hash to the next.
+  - The speed test announces nothing in the log: it says its mode
+    itself.
+
+  Measured on Nikola's machine (32 threads, a node mining the
+  development network on the same machine throughout, `--randomx-bench
+  --seconds 20`): 89 hashes a second in low memory, 587 and 588 over
+  the table, which took 5 to 7 seconds to make. Held by
+  `mining_table.rs` and a test in `vm.rs` of `cvn-randomx` (a machine
+  over a table gives the hash it gives from the key's memory; a stretch
+  of the table holds the checking engine's items; the rule for memory;
+  the lines said; both ways of making a key's programs), by
+  `a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_agrees`
+  (`miner_randomx_by_hand.rs`), by
+  `the_speed_test_measures_the_way_a_miner_hashes_and_names_it`
+  (`start_by_hand.rs`), and by two tests of the reading of free memory
+  (`machine.rs` of `cvn-miner`). One test makes the whole table and
+  compares its hashes with the checking engine's; it takes 2.1 GiB and
+  is run by hand (`cargo test -p cvn-randomx --test mining_table --
+  --ignored`). It passed on 10 December 2026.
 - **What is not ported is refused in one sentence.** A pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
   and putting back a pool's record, and the tools of test builds each end

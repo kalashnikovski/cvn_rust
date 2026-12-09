@@ -56,7 +56,7 @@ which this program cannot do yet.
 | Folder | What it holds |
 |---|---|
 | `crates/cvn-core` | The rules: what a valid block and a valid transfer are, difficulty, rewards, the vault, the sweep, replacing blocks |
-| `crates/cvn-randomx` | RandomX in the form a node checks blocks with. It is right and slow |
+| `crates/cvn-randomx` | RandomX in the form a node checks blocks with, right and slow, and the whole dataset a miner hashes over |
 | `crates/cvn-store` | A node's chain kept in one file, and what a node does when that file is damaged |
 | `crates/cvn-net` | How a node reaches the network: asking the home router to open ports, a message on the wire and the limits on what a stranger may send, what a node remembers of the addresses it deals with, what nodes say to each other, private and public nodes, whom a node catches up from, and where Bitcoin's headers come from |
 | `crates/cvn-node` | The chain a node keeps and how it catches up, the transfers kept waiting, what a node answers over HTTP, the miner and the work server, backups, and the start of a node |

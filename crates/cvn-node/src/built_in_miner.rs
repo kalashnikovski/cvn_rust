@@ -14,10 +14,12 @@
 //! - A worker can be told to stop. The Go program's workers run until the
 //!   program ends.
 //! - A worker is not tied to one processor thread (`pinMiningThread`).
-//! - The RandomX engine is handed in. The Go program keeps one fast engine
-//!   for all workers, with a machine for each; whether the engine handed in
-//!   here is fast is its own affair. The checking engine of `cvn-randomx`
-//!   is right and slow.
+//! - The RandomX engine is handed in, and asked for a miner's hash
+//!   (`RandomX::mine`). The Go program keeps one engine for all workers,
+//!   over the whole dataset where the machine has the memory; the engine
+//!   of the program `cvn_miner` does the same (`Miner` of `cvn-randomx`).
+//!   A block found is checked with the checking engine before it is
+//!   stored, as any other block is.
 //! - What the Go program prints and writes into its window's list of
 //!   events is handed to the caller. The line for the window also names
 //!   the speed of mining, which is the window's to add.
@@ -286,7 +288,7 @@ pub fn mining_worker(
             let mut identifier = String::new();
             let solved = if uses_randomx {
                 let work = pow_blob(&commitment, candidate.nonce as u32)
-                    .and_then(|blob| network.randomx_hash(&*engine, next_height, &key, &blob));
+                    .and_then(|blob| network.randomx_mine(&*engine, next_height, &key, &blob));
                 match work {
                     Some(work) => {
                         let solved = work_value(&work) <= target;

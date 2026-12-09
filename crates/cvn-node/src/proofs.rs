@@ -404,6 +404,16 @@ impl RandomX for Proofs {
     fn makers_agree(&self, key: &[u8]) -> bool {
         self.engine.makers_agree(key)
     }
+
+    /// A miner's hash is handed on and not kept: a miner never asks for
+    /// one twice.
+    fn mine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.engine.mine(published, key, input)
+    }
+
+    fn mining_mode(&self) -> Option<cvn_core::pow::MiningMode> {
+        self.engine.mining_mode()
+    }
 }
 
 /// The full check of a chain file has its proofs worked out ahead as a

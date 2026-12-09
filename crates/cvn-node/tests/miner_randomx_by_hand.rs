@@ -469,3 +469,76 @@ fn the_height_the_network_was_heard_at_is_one_figure_for_the_node_and_the_miner(
     assert!(looked.resync);
     assert_eq!(keeper.height_heard(), 700);
 }
+
+/// An engine that mines another way than it checks, as the program's own
+/// does (over the whole dataset): every hash it gives a miner has the
+/// work, and a hash it gives the checking has the work only once
+/// `checks_agree` is set.
+struct MiningEngine {
+    mined: Arc<AtomicUsize>,
+    checks_agree: Arc<AtomicBool>,
+}
+
+impl RandomX for MiningEngine {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        if self.checks_agree.load(Ordering::SeqCst) {
+            Some([0u8; 32])
+        } else {
+            Some([0xff; 32])
+        }
+    }
+
+    fn mine(&self, _published: bool, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.mined.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1));
+        Some([0u8; 32])
+    }
+}
+
+// Go: `randomXMine(workerID, powKey, blob)` in `miningWorker`, and the
+// block found is then checked as any other is (`randomXVerify`). A worker
+// asks its engine for a miner's hash, and what the engine says there puts
+// no block on the chain by itself: the block is checked with the checking
+// hash before it is stored.
+#[test]
+fn a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_agrees() {
+    let (mined, checks_agree) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let engine = || MiningEngine {
+        mined: Arc::clone(&mined),
+        checks_agree: Arc::clone(&checks_agree),
+    };
+    let node = start_node_with(randomx_network(), "cvn_devnet.db", Box::new(engine()), 1);
+    let keeper = Arc::clone(&node.keeper);
+    let switches = Arc::new(MinerSwitches::default());
+    let worker = {
+        let (keeper, switches, engine) = (Arc::clone(&keeper), Arc::clone(&switches), engine());
+        std::thread::spawn(move || {
+            mining_worker(&keeper, &engine, &switches, &address(), 0, &|_| {});
+        })
+    };
+    // Every nonce "has the work" by the miner's hash, and none by the
+    // checking: nothing is stored.
+    assert!(
+        until(
+            || mined.load(Ordering::SeqCst) >= 20,
+            Duration::from_secs(5)
+        ),
+        "the worker asked for no miner's hash"
+    );
+    assert_eq!(
+        keeper.height(),
+        0,
+        "a block the checking refuses was stored"
+    );
+    // Once the checking agrees, the next block found is stored.
+    checks_agree.store(true, Ordering::SeqCst);
+    assert!(
+        until(|| keeper.height() >= 1, Duration::from_secs(5)),
+        "no block was stored"
+    );
+    switches.stop.store(true, Ordering::SeqCst);
+    worker.join().expect("the worker");
+}

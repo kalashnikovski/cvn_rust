@@ -168,6 +168,51 @@ pub fn cores() -> usize {
 }
 
 // ---------------------------------------------------------------------------
+// How much memory is free
+// ---------------------------------------------------------------------------
+
+/// How much of the machine's memory is free for programs to use now, where
+/// the system says (Go: `availableMemoryBytes`). A miner makes its table
+/// of the whole dataset only where there is room for it.
+#[cfg(windows)]
+pub fn free_memory() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..MEMORYSTATUSEX::default()
+    };
+    // SAFETY: what is written to is this function's own, and its true size
+    // is in it, as the system asks.
+    let learned = unsafe { GlobalMemoryStatusEx(&mut status) };
+    (learned != 0).then_some(status.ullAvailPhys)
+}
+
+/// On Linux, what the system itself reckons programs can still use
+/// without it resorting to its disk.
+#[cfg(target_os = "linux")]
+pub fn free_memory() -> Option<u64> {
+    memory_available(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+/// Elsewhere it is not known.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn free_memory() -> Option<u64> {
+    None
+}
+
+/// The memory available by Linux's own account of its memory
+/// (`/proc/meminfo`), in bytes: the line `MemAvailable:`, which is in
+/// units of 1,024 bytes.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+fn memory_available(meminfo: &str) -> Option<u64> {
+    let line = meminfo
+        .lines()
+        .find(|line| line.starts_with("MemAvailable:"))?;
+    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kilobytes.wrapping_mul(1024))
+}
+
+// ---------------------------------------------------------------------------
 // The fast miner must never outlive this program
 // ---------------------------------------------------------------------------
 
@@ -252,6 +297,25 @@ pub fn bind_to_this_program(_child: &std::process::Child) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Go: `availableMemoryBytes` of `memory_linux.go`.
+    #[test]
+    fn the_memory_free_is_read_from_linuxs_own_account() {
+        let meminfo = "MemTotal:       32780012 kB\nMemFree:          812344 kB\nMemAvailable:   20480000 kB\nBuffers:           1024 kB\n";
+        assert_eq!(memory_available(meminfo), Some(20_480_000 * 1024));
+        assert_eq!(memory_available("MemTotal: 5 kB\n"), None);
+        assert_eq!(memory_available("MemAvailable:\n"), None);
+        assert_eq!(memory_available("MemAvailable: much kB\n"), None);
+        assert_eq!(memory_available(""), None);
+    }
+
+    // The system this is built for says how much is free, and it is not
+    // nothing.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn this_machine_says_how_much_memory_is_free() {
+        assert!(free_memory().is_some_and(|free| free > 0));
+    }
 
     /// One end of a pipe as a file, which is what can be asked whether it
     /// is a terminal.

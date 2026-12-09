@@ -10,18 +10,28 @@ mod machine;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use cvn_core::pow::RandomX;
+use cvn_core::pow::{MiningMode, RandomX};
 use cvn_net::bitcoin_peers::{BitcoinSetting, BitcoinSources, TheInternet};
 use cvn_node::keeper::{Clock, MachineClock};
 use cvn_node::start::join_check::JOIN_RETRY_EVERY;
 use cvn_node::start::run::{Program, run};
 use cvn_node::start::voice::Voice;
 use cvn_node::start::wallet::{OverHttp, WalletWorld};
-use cvn_randomx::{Maker, Settings, Verifier};
+use cvn_randomx::miner::{Machine, Mode};
+use cvn_randomx::{Maker, Miner, Settings, Verifier};
 
-/// The engine blocks are checked with, and mined with until the fast form
-/// is ported.
-struct Engine(Arc<Verifier>);
+/// The engine blocks are checked with, and the engine a miner hashes
+/// with: the same hashes, over the whole dataset where the machine has
+/// the memory for it.
+struct Engine(Arc<Verifier>, Miner);
+
+fn maker_of(published: bool) -> Maker {
+    if published {
+        Maker::Published
+    } else {
+        Maker::AsGo
+    }
+}
 
 impl RandomX for Engine {
     fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
@@ -32,18 +42,45 @@ impl RandomX for Engine {
         self.0.hash_published(key, input)
     }
 
+    fn mine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.1.hash_as(maker_of(published), key, input)
+    }
+
+    fn mining_mode(&self) -> Option<MiningMode> {
+        self.1.mode().map(|mode| match mode {
+            Mode::FullMemory => MiningMode::FullMemory,
+            Mode::LowMemory => MiningMode::LowMemory,
+        })
+    }
+
     fn makers_agree(&self, key: &[u8]) -> bool {
         cvn_randomx::makers_agree(key)
     }
 
     fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
-        let maker = if published {
-            Maker::Published
-        } else {
-            Maker::AsGo
-        };
-        self.0.hash_each_as(maker, key, inputs)
+        self.0.hash_each_as(maker_of(published), key, inputs)
     }
+}
+
+/// A setting of the environment by its name, empty when it is not set.
+fn setting(name: &str) -> String {
+    std::env::var_os(name)
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// A miner that never makes the whole dataset, for a test.
+#[cfg(test)]
+fn miner_with_little_memory() -> Miner {
+    Miner::new(
+        Settings::cvn(),
+        Machine {
+            setting: Box::new(|_| String::new()),
+            free_memory: Box::new(|| Some(0)),
+            threads: 1,
+            announce: Box::new(|_| {}),
+        },
+    )
 }
 
 /// Clears the terminal, as the Go program does: by the system's own
@@ -100,35 +137,41 @@ fn main() {
     let clock: Arc<dyn Clock> = Arc::new(MachineClock);
     let verifier = Arc::new(Verifier::new(Settings::cvn()));
     let warmer = Arc::clone(&verifier);
+    // The time shown is UTC: Rust's own library does not say how far the
+    // machine's time is from it (`PORTING.md`, follow-up 18).
+    let voice = Arc::new(Voice::new(
+        Arc::clone(&clock),
+        0,
+        Box::new(std::io::stdout()),
+        Box::new(std::io::stderr()),
+    ));
+    // The speed test says how the engine mines itself, and writes no log.
+    let measuring_only = args.iter().any(|arg| arg == "--randomx-bench");
+    let announcer = Arc::clone(&voice);
+    let miner = Miner::new(
+        Settings::cvn(),
+        Machine {
+            setting: Box::new(setting),
+            free_memory: Box::new(machine::free_memory),
+            threads: machine::cores(),
+            announce: Box::new(move |line| {
+                if !measuring_only {
+                    announcer.announce(line);
+                }
+            }),
+        },
+    );
     let program = Program {
         args,
-        getenv: Arc::new(|name| {
-            std::env::var_os(name)
-                .map(|value| value.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        }),
+        getenv: Arc::new(setting),
         folder: std::env::current_dir().unwrap_or_default(),
         program_folder: std::env::current_exe()
             .ok()
             .and_then(|program| program.parent().map(|folder| folder.to_path_buf())),
-        // The time shown is UTC: Rust's own library does not say how far
-        // the machine's time is from it (`PORTING.md`, follow-up 18).
-        voice: Arc::new(Voice::new(
-            Arc::clone(&clock),
-            0,
-            Box::new(std::io::stdout()),
-            Box::new(std::io::stderr()),
-        )),
+        voice,
         clock,
-        engine: Arc::new(Engine(verifier)),
-        make_ready: Arc::new(move |key, published| {
-            let maker = if published {
-                Maker::Published
-            } else {
-                Maker::AsGo
-            };
-            warmer.make_ready_as(maker, key)
-        }),
+        engine: Arc::new(Engine(verifier, miner)),
+        make_ready: Arc::new(move |key, published| warmer.make_ready_as(maker_of(published), key)),
         cores: machine::cores(),
         on_screen: machine::a_person_is_watching(&std::io::stdout()),
         // Not known: Rust's own library does not say how many lines the
@@ -179,7 +222,10 @@ mod tests {
     // the key number 25 in `PARITY.md` names, the two ways give two hashes.
     #[test]
     fn the_engine_hands_on_both_ways_of_making_a_keys_programs() {
-        let engine = Engine(Arc::new(Verifier::new(Settings::cvn())));
+        let engine = Engine(
+            Arc::new(Verifier::new(Settings::cvn())),
+            miner_with_little_memory(),
+        );
         let key = b"CVN search for a key, number 2380390";
         let as_go = engine.hash(key, b"a block").expect("a hash");
         let published = engine.hash_published(key, b"a block").expect("a hash");
@@ -199,5 +245,11 @@ mod tests {
             engine.hash_each(true, key, &two),
             Some(vec![published, another])
         );
+        // A miner's hash goes the same two ways, and is the checking
+        // engine's hash.
+        assert_eq!(engine.mining_mode(), None);
+        assert_eq!(engine.mine(false, key, b"a block"), Some(as_go));
+        assert_eq!(engine.mine(true, key, b"a block"), Some(published));
+        assert_eq!(engine.mining_mode(), Some(MiningMode::LowMemory));
     }
 }

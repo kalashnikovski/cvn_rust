@@ -29,6 +29,16 @@ pub const POW_BLOB_NONCE_OFFSET: usize = 39;
 /// A nonce must be below this to fit the mining blob.
 pub const POW_NONCE_LIMIT: i64 = 1 << 32;
 
+/// How an engine works out the hashes of a miner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MiningMode {
+    /// Over the whole dataset, about 2.1 GiB of it made ready for a key.
+    FullMemory,
+    /// With each item of the dataset worked out as it is asked for, as a
+    /// block is checked: many times slower.
+    LowMemory,
+}
+
 /// Something that can work out RandomX hashes under CVN's settings.
 pub trait RandomX {
     /// The RandomX hash of `input` under `key`: 32 bytes in the order
@@ -80,6 +90,30 @@ pub trait RandomX {
             })
             .collect()
     }
+
+    /// The hash a miner tries a nonce with: what [`RandomX::hash`] gives,
+    /// or [`RandomX::hash_published`] when `published` is set. An engine
+    /// may keep more ready for the key a miner is on than for a key a
+    /// block is checked under, and give the same answer in less time (Go:
+    /// `randomXMine`). Nothing where the engine is not ready and could not
+    /// be made ready; a miner waits and tries again.
+    ///
+    /// An engine that hands the work to another must hand this on too, or
+    /// the time is not saved.
+    fn mine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if published {
+            self.hash_published(key, input)
+        } else {
+            self.hash(key, input)
+        }
+    }
+
+    /// How the engine is mining, where it mines another way than it
+    /// checks and has been asked for a miner's hash (Go:
+    /// `randomXMiningMode`).
+    fn mining_mode(&self) -> Option<MiningMode> {
+        None
+    }
 }
 
 /// What a node can say of a block's proof of work.
@@ -107,6 +141,17 @@ impl Network {
         } else {
             engine.hash(key, input)
         }
+    }
+
+    /// The same hash, for a miner trying a nonce (see [`RandomX::mine`]).
+    pub fn randomx_mine(
+        &self,
+        engine: &dyn RandomX,
+        height: i64,
+        key: &[u8],
+        input: &[u8],
+    ) -> Option<[u8; 32]> {
+        engine.mine(self.randomx_is_published_at(height), key, input)
     }
 
     /// The height of the block whose identifier is the RandomX key for

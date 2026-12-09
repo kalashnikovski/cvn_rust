@@ -1829,6 +1829,110 @@ fn the_speed_test_measures_the_engine_and_starts_no_node() {
     }
 }
 
+/// An engine that mines another way than it checks, and says which.
+struct MiningEngine {
+    mode: cvn_core::pow::MiningMode,
+    checked: std::sync::atomic::AtomicUsize,
+}
+
+impl cvn_core::pow::RandomX for MiningEngine {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.checked
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some([1; 32])
+    }
+
+    fn mine(&self, _published: bool, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        Some([1; 32])
+    }
+
+    fn mining_mode(&self) -> Option<cvn_core::pow::MiningMode> {
+        Some(self.mode)
+    }
+}
+
+/// What the speed test says of its mode with an engine mining in one, and
+/// the lines before that one from the count of threads on.
+fn speed_test_mode_lines(mode: cvn_core::pow::MiningMode, light: bool) -> Vec<String> {
+    let engine = Arc::new(MiningEngine {
+        mode,
+        checked: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let handed = engine.clone();
+    let stage = stage_changed(
+        &[
+            "--network",
+            "devnet",
+            "--randomx-bench",
+            "--threads",
+            "1",
+            "--seconds",
+            "1",
+        ],
+        false,
+        move |program| {
+            program.engine = handed;
+            if light {
+                program.getenv = Arc::new(|name| {
+                    if name == "CVN_RANDOMX_LIGHT" {
+                        "1".to_string()
+                    } else {
+                        String::new()
+                    }
+                });
+            }
+        },
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    assert_eq!(answer, 0);
+    // The engine a miner hashes with is what is measured: the checking
+    // hash is never asked for.
+    assert_eq!(engine.checked.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let text = stage.screen.text();
+    let lines: Vec<&str> = text.lines().collect();
+    let from = lines
+        .iter()
+        .position(|line| line.starts_with(" Threads: "))
+        .expect("the threads");
+    let to = lines
+        .iter()
+        .position(|line| *line == " Measuring...")
+        .expect("the measuring");
+    lines[from + 1..to]
+        .iter()
+        .map(|line| match line.split_once("Set-up time: ") {
+            Some((before, _)) => before.to_string(),
+            None => line.to_string(),
+        })
+        .collect()
+}
+
+// Go: `mode := "low-memory"`, `"full-memory"` once the dataset is made, and
+// " Not enough memory for the full dataset; measuring low-memory mode."
+// where it could not be made and `CVN_RANDOMX_LIGHT` did not ask for that.
+#[test]
+fn the_speed_test_measures_the_way_a_miner_hashes_and_names_it() {
+    use cvn_core::pow::MiningMode;
+    assert_eq!(
+        speed_test_mode_lines(MiningMode::FullMemory, false),
+        [" Mode: full-memory   "]
+    );
+    assert_eq!(
+        speed_test_mode_lines(MiningMode::LowMemory, false),
+        [
+            " Not enough memory for the full dataset; measuring low-memory mode.",
+            " Mode: low-memory   "
+        ]
+    );
+    assert_eq!(
+        speed_test_mode_lines(MiningMode::LowMemory, true),
+        [" Mode: low-memory   "]
+    );
+}
+
 #[test]
 fn the_speed_test_reads_its_numbers_as_the_go_program_does() {
     use cvn_node::start::speed_test::{

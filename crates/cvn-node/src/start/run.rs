@@ -307,7 +307,13 @@ pub fn decide(program: &Program) -> Decided {
     }
     if has_argument(args, "--randomx-bench") {
         // The speed test measures the engine and never starts a node.
-        speed_test::run_speed_test(args, program.cores, &*program.engine, &program.voice);
+        speed_test::run_speed_test(
+            args,
+            program.cores,
+            &*program.engine,
+            &program.voice,
+            !program.env("CVN_RANDOMX_LIGHT").is_empty(),
+        );
         return Decided::Ends(0);
     }
     if has_argument(args, "--wallet") {
@@ -517,6 +523,14 @@ impl RandomX for SharedEngine {
 
     fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
         self.0.hash_each(published, key, inputs)
+    }
+
+    fn mine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.mine(published, key, input)
+    }
+
+    fn mining_mode(&self) -> Option<cvn_core::pow::MiningMode> {
+        self.0.mining_mode()
     }
 }
 

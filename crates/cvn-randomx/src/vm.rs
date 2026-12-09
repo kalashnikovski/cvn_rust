@@ -12,6 +12,7 @@
 use crate::aes;
 use crate::blake::{blake2b_256, blake2b_512};
 use crate::cache::Cache;
+use crate::dataset::Dataset;
 use crate::float::{self, Rounding};
 use crate::superscalar::reciprocal;
 
@@ -416,9 +417,20 @@ pub(crate) fn hash_side_by_side(cache: &Cache, inputs: &[&[u8]], hashes: &mut Ve
     hashes.extend(machines.iter_mut().map(Vm::finish));
 }
 
+/// Where a machine has its items of the dataset from.
+#[derive(Clone, Copy)]
+enum Items<'a> {
+    /// Each is worked out from a key's memory when it is asked for.
+    WorkedOut(&'a Cache),
+    /// All of them were worked out before, and are read.
+    Kept(&'a Dataset),
+}
+
 /// A machine for working out hashes under one key.
 pub struct Vm<'a> {
-    cache: &'a Cache,
+    items: Items<'a>,
+    /// How many items the extra part of the dataset holds.
+    extra_items: u64,
     scratchpad: Vec<u8>,
     /// The 64 bytes the next program is made from.
     seed: [u8; 64],
@@ -431,9 +443,44 @@ pub struct Vm<'a> {
 
 impl<'a> Vm<'a> {
     pub fn new(cache: &'a Cache) -> Self {
+        Vm::with(
+            Items::WorkedOut(cache),
+            cache.settings().dataset_extra_items(),
+        )
+    }
+
+    /// A machine that reads its items from a table of them all. Its
+    /// hashes are those of a machine made from the key's memory.
+    pub fn over(dataset: &'a Dataset) -> Self {
+        Vm::with(Items::Kept(dataset), dataset.extra_items())
+    }
+
+    /// The same, working in memory a machine worked in before (see
+    /// [`Vm::into_scratchpad`]) where there is some. A hash fills all of
+    /// it before it reads any, so what it held does not matter.
+    pub fn over_with(dataset: &'a Dataset, scratchpad: Option<Vec<u8>>) -> Self {
+        Vm::with_scratchpad(
+            Items::Kept(dataset),
+            dataset.extra_items(),
+            scratchpad.filter(|kept| kept.len() == SCRATCHPAD_SIZE),
+        )
+    }
+
+    /// The memory the machine worked in, for the next machine of the
+    /// thread to work in.
+    pub fn into_scratchpad(self) -> Vec<u8> {
+        self.scratchpad
+    }
+
+    fn with(items: Items<'a>, extra_items: u64) -> Self {
+        Vm::with_scratchpad(items, extra_items, None)
+    }
+
+    fn with_scratchpad(items: Items<'a>, extra_items: u64, scratchpad: Option<Vec<u8>>) -> Self {
         Vm {
-            cache,
-            scratchpad: vec![0u8; SCRATCHPAD_SIZE],
+            items,
+            extra_items,
+            scratchpad: scratchpad.unwrap_or_else(|| vec![0u8; SCRATCHPAD_SIZE]),
             seed: [0u8; 64],
             registers: Registers::cleared(),
             rounding: Rounding::Nearest,
@@ -467,8 +514,15 @@ impl<'a> Vm<'a> {
         let mut running = self.start_program();
         for _ in 0..PROGRAM_ITERATIONS {
             let number = self.run_to_the_item(&mut running);
-            let item = self.cache.dataset_item(number);
-            self.run_on_from_the_item(&mut running, &item);
+            match self.items {
+                Items::WorkedOut(cache) => {
+                    let item = cache.dataset_item(number);
+                    self.run_on_from_the_item(&mut running, &item);
+                }
+                Items::Kept(dataset) => {
+                    self.run_on_from_the_item(&mut running, dataset.item(number));
+                }
+            }
         }
         self.end_program();
     }
@@ -548,7 +602,7 @@ impl<'a> Vm<'a> {
         // Which registers say where to read: one of each pair.
         let read_reg: [usize; 4] =
             std::array::from_fn(|i| 2 * i + ((entropy[12] >> i) & 1) as usize);
-        let extra_items = self.cache.settings().dataset_extra_items();
+        let extra_items = self.extra_items;
         let dataset_offset = (entropy[13] % (extra_items + 1)) * 64;
         let e_mask = [exponent_mask(entropy[14]), exponent_mask(entropy[15])];
         let program = compile(&self.program_bytes[128..]);
@@ -783,4 +837,59 @@ fn high_unsigned(a: u64, b: u64) -> u64 {
 
 fn high_signed(a: u64, b: u64) -> u64 {
     ((i128::from(a as i64) * i128::from(b as i64)) >> 64) as u64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Settings;
+
+    /// The hash of an input worked out from a key's memory, and the
+    /// numbers of the items it read, in their order.
+    fn hash_and_items_read(cache: &Cache, input: &[u8]) -> ([u8; 32], Vec<u64>) {
+        let mut machine = Vm::new(cache);
+        let mut numbers = Vec::new();
+        machine.begin(input);
+        for _ in 0..PROGRAM_COUNT {
+            let mut running = machine.start_program();
+            for _ in 0..PROGRAM_ITERATIONS {
+                let number = machine.run_to_the_item(&mut running);
+                numbers.push(number);
+                let item = cache.dataset_item(number);
+                machine.run_on_from_the_item(&mut running, &item);
+            }
+            machine.end_program();
+        }
+        (machine.finish(), numbers)
+    }
+
+    // A miner reads its items from a table of them all. Over a table that
+    // holds what the key's memory gives, a machine gives the hash it gives
+    // from the memory. The table here holds only the items the hashes
+    // read, which takes a second, where the whole of one takes minutes.
+    #[test]
+    fn a_machine_over_a_table_gives_the_hash_it_gives_from_the_keys_memory() {
+        let cache = Cache::new(b"a key for the table", &Settings::cvn()).expect("a cache");
+        let inputs: [&[u8]; 3] = [b"", b"a block", &[7u8; 43]];
+        let mut hashes = Vec::new();
+        let mut read = Vec::new();
+        for input in inputs {
+            let (hash, numbers) = hash_and_items_read(&cache, input);
+            assert_eq!(hash, cache.hash(input), "the items were noted rightly");
+            assert_eq!(numbers.len(), PROGRAM_COUNT * PROGRAM_ITERATIONS);
+            hashes.push(hash);
+            read.extend(numbers);
+        }
+        let count = cache.settings().dataset_item_count();
+        assert!(read.iter().all(|number| *number < count));
+        let table = Dataset::with_only(&cache, &read);
+        assert_eq!(table.len() as u64, count);
+        for (input, hash) in inputs.iter().zip(&hashes) {
+            assert_eq!(table.hash(input), *hash);
+        }
+        // A table that does not hold what the memory gives does not give
+        // the hash: the items are read from it, not worked out.
+        let wrong = Dataset::with_only(&cache, &read[1..]);
+        assert_ne!(wrong.hash(inputs[0]), hashes[0]);
+    }
 }

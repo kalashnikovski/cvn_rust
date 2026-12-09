@@ -1,10 +1,12 @@
 //! RandomX, the proof-of-work hash, in the form a node checks blocks with.
 //!
-//! This is the low-memory form: 256 MiB of memory is made from a key, and
-//! each item of the dataset is worked out from it when a hash asks for it.
-//! It is slow, tens of milliseconds a hash, and it is all a node needs to
-//! check a block. The fast form a miner uses, with 2 GiB of prepared memory
-//! and programs turned into machine code, is not here.
+//! A node checks with the low-memory form: 256 MiB of memory is made from a
+//! key, and each item of the dataset is worked out from it when a hash asks
+//! for it. It is slow, a third of a second a hash, and it is all a node
+//! needs to check a block. A miner keeps the whole dataset, 2 GiB of
+//! prepared memory ([`Dataset`], [`Miner`]), and reads its items from that.
+//! Programs turned into machine code, as the fastest miners have them, are
+//! not here.
 //!
 //! It is a port of the engine inside the Go program (`internal/randomx`,
 //! itself a copy of `go-randomx` 4.7.0), followed step by step. Nothing in
@@ -20,12 +22,16 @@ pub mod aes;
 pub mod argon2;
 pub mod blake;
 pub mod cache;
+pub mod dataset;
 pub mod float;
+pub mod miner;
 pub mod superscalar;
 pub mod verifier;
 pub mod vm;
 
 pub use cache::{Cache, CacheError, makers_agree};
+pub use dataset::Dataset;
+pub use miner::Miner;
 pub use superscalar::Maker;
 pub use verifier::Verifier;
 pub use vm::Vm;
