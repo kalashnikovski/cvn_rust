@@ -91,8 +91,9 @@ pub enum NotAdmitted {
     Full,
     /// The coins could not be looked at at all.
     CoinDatabaseMissing,
-    /// Its size is written in a form no node writes, and the network has
-    /// named a height from which no block may carry such a transfer. The
+    /// Its size is one this node cannot write plainly (minus nought), and
+    /// the network has named a height from which no block may carry a
+    /// transfer whose size is written in a form no node writes. The
     /// next block is at or above that height
     /// (`Network::plain_sizes_from`). The Go program has no such rule, and
     /// no network names a height yet.
@@ -308,12 +309,6 @@ impl Waiting {
         coins: &dyn CoinView,
         now: Instant,
     ) -> Result<(), NotAdmitted> {
-        // A transfer the next block could not carry for the way its size
-        // is written is not kept for it. The Go program has no such rule;
-        // on a network that names no height for it nothing is refused here.
-        if size_is_refused_at(network, next_height, &tx) {
-            return Err(NotAdmitted::SizeOddlyWritten);
-        }
         // From here the transfer is this node's copy, and what counts is
         // how this node writes it. A size that came as `0.0`, say, is
         // written back and passed on as `0`: the neighbours hold it plain,
@@ -322,8 +317,20 @@ impl Waiting {
         // network names, having refused the plain copy as already known.
         // A size of minus nought is written back as `-0`, and keeps its
         // note.
+        //
+        // The note is looked at before the height is, so that a node sent
+        // such a transfer at the height takes it as a node that had it a
+        // block earlier holds it (the second outside review, part 1,
+        // F-06: the one mined it and the other refused it).
         if tx.size_is_written_plain() {
             tx.size_oddly_written = false;
+        }
+        // A transfer the next block could not carry for the way this node
+        // writes its size is not kept for it. The Go program has no such
+        // rule; on a network that names no height for it nothing is
+        // refused here.
+        if size_is_refused_at(network, next_height, &tx) {
+            return Err(NotAdmitted::SizeOddlyWritten);
         }
         let mut held = locked(&self.held);
         if held.contains_key(&tx.id) {

@@ -1113,6 +1113,63 @@ fn with_its_size_written(tx: &Transaction, size: &str) -> Transaction {
     read
 }
 
+/// The outside review, round 2, part 1, F-06. A node that had a transfer
+/// with its size written `0.0` a block below the height held it plain and
+/// put it in the block at the height, while a node that was sent the very
+/// same message a block later refused it. Now both take it, and both hold
+/// it as they write it. Only what a node cannot write plainly is refused.
+#[test]
+fn two_nodes_treat_a_size_oddly_written_alike_whichever_side_of_the_height_it_came() {
+    let mut early = beside_on(4, 5000, |network| network.plain_sizes_from = Some(6));
+    let odd = with_its_size_written(&early.spend(0, cvn("1")), "0.0");
+    // One node has it while the next block is block 5.
+    assert_eq!(early.admit(odd.clone()), Ok(()));
+    early.one_more_block();
+    assert_eq!(early.chain.tip().height, 5, "set-up");
+    // Another is sent the same message when the next block is block 6.
+    let late = Waiting::new();
+    let lookup = |key: &str| early.chain.chain.coin(key).cloned();
+    assert_eq!(
+        late.admit(early.chain.network(), odd.clone(), 6, &lookup, early.now),
+        Ok(())
+    );
+    for waiting in [&early.waiting, &late] {
+        let held = waiting.transactions();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].id, odd.id);
+        assert!(!held[0].size_oddly_written);
+        assert!(held[0].to_json().contains("\"data_size_kb\":0,"));
+    }
+    // The first puts it in block 6.
+    assert_eq!(early.select(10), vec![odd.id.clone()]);
+
+    // Every form this node writes back as `0` is taken at the height, and
+    // every form it writes back otherwise is refused there and taken a
+    // block lower.
+    let other = early.spend(1, cvn("1"));
+    for plain_here in ["0.0", "0.00", "1e-400"] {
+        let read = with_its_size_written(&other, plain_here);
+        assert_eq!(
+            Waiting::new().admit(early.chain.network(), read, 6, &lookup, early.now),
+            Ok(()),
+            "{plain_here}"
+        );
+    }
+    for odd_here in ["-0", "-0.0"] {
+        let read = with_its_size_written(&other, odd_here);
+        assert_eq!(
+            Waiting::new().admit(early.chain.network(), read.clone(), 6, &lookup, early.now),
+            Err(NotAdmitted::SizeOddlyWritten),
+            "{odd_here}"
+        );
+        assert_eq!(
+            Waiting::new().admit(early.chain.network(), read, 5, &lookup, early.now),
+            Ok(()),
+            "{odd_here}"
+        );
+    }
+}
+
 /// A rule the Go program does not have yet: from the height a network
 /// names (`Network::plain_sizes_from`) no block may carry a transfer whose
 /// size was written in a form no node writes. A transfer that arrives is
@@ -1124,19 +1181,22 @@ fn with_its_size_written(tx: &Transaction, size: &str) -> Transaction {
 /// refused, with words of its own, and is not at fault for it. A transfer
 /// with its size plainly written is let in either way.
 ///
-/// What becomes of one that was let in below the height and still waits at
-/// it goes by how this node writes it. A size that came as `0.0` is written
-/// back and passed on as `0`: the copy that waits is a plain one, it is
-/// put in block 6, and the same transfer sent again plainly written is
-/// already known. A size that came as `-0` is written back as `-0`: no
-/// block can carry it from block 6 on, and it is dropped when a miner
-/// chooses.
+/// What counts is how this node writes the transfer, at any height. A size
+/// that came as `0.0` is written back and passed on as `0`: the copy that
+/// waits is a plain one, it is let in below the height and at it, it is put
+/// in block 6, and the same transfer sent again plainly written is already
+/// known. A size that came as `-0` is written back as `-0`: no block can
+/// carry it from block 6 on, so it is refused when the next block is block
+/// 6, and one let in earlier is dropped when a miner chooses.
 #[test]
 fn a_transfer_with_its_size_oddly_written_is_let_in_only_below_the_height_a_network_names() {
     let mut table = beside_on(4, 5000, |network| network.plain_sizes_from = Some(6));
     assert_eq!(table.chain.tip().height, 4, "set-up");
     let odd_early = with_its_size_written(&table.spend(0, cvn("1")), "0.0");
     let odd_late = with_its_size_written(&table.spend(1, cvn("1")), "0.0");
+    // The same transfer as `odd_late`, written with minus nought.
+    let minus_late = with_its_size_written(&table.spend(1, cvn("1")), "-0");
+    assert_eq!(minus_late.id, odd_late.id, "set-up");
     let minus_early = with_its_size_written(&table.spend(3, cvn("1")), "-0");
     let plain_early = table.spend(2, cvn("1"));
     assert!(!plain_early.size_oddly_written, "set-up");
@@ -1168,24 +1228,33 @@ fn a_transfer_with_its_size_oddly_written_is_let_in_only_below_the_height_a_netw
     // The next block is block 6.
     table.one_more_block();
     assert_eq!(table.chain.tip().height, 5, "set-up");
-    let refused = table.admit(odd_late.clone()).unwrap_err();
+    let refused = table.admit(minus_late.clone()).unwrap_err();
     assert_eq!(refused, NotAdmitted::SizeOddlyWritten);
     assert_eq!(
         refused.to_string(),
         "transfer gives its size in a form no node writes, and the next block may not carry such a transfer"
     );
     assert!(!table.waiting.holds(&odd_late.id));
-    // The same transfer with its size plainly written is let in.
+    // The same transfer with its size written `0.0` is let in, and waits
+    // as this node writes it: plain. Sent again plainly written, it is
+    // the one that waits here.
+    assert_eq!(table.admit(odd_late.clone()), Ok(()));
+    let waits = table.waiting.transactions();
+    let waits = waits.iter().find(|tx| tx.id == odd_late.id).unwrap();
+    assert!(!waits.size_oddly_written);
     let mut plain_late = odd_late.clone();
     plain_late.size_oddly_written = false;
-    assert_eq!(table.admit(plain_late.clone()), Ok(()));
+    assert_eq!(
+        table.admit(plain_late.clone()),
+        Err(NotAdmitted::AlreadyKnown)
+    );
     // It is refused though it is sound in itself: its sender is held to
     // nothing.
     let lookup = |key: &str| table.chain.chain.coin(key).cloned();
     assert_eq!(
         Waiting::new().admit_judged(
             table.chain.network(),
-            odd_late.clone(),
+            minus_late.clone(),
             6,
             &lookup,
             table.now
@@ -1199,7 +1268,7 @@ fn a_transfer_with_its_size_oddly_written_is_let_in_only_below_the_height_a_netw
     assert_eq!(
         Waiting::new().admit(
             table.chain.network(),
-            odd_late.clone(),
+            minus_late.clone(),
             5,
             &lookup,
             table.now
