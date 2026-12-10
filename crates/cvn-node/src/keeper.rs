@@ -422,20 +422,25 @@ impl Keeper {
                     // waiting. Their senders were told they were sent, and
                     // unless the blocks that replace these carry them too
                     // they would otherwise be lost without a word. It is
-                    // done on a thread of its own, so that whoever holds
-                    // the chain still does not wait for it.
-                    let (chain, waiting) = (Arc::clone(&self.chain), Arc::clone(&self.waiting));
-                    let (network, clock) = (self.network.clone(), Arc::clone(&self.clock));
-                    let (others, blocks) = (Arc::clone(&self.others), removed.clone());
-                    self.in_background(move || {
-                        for block in &blocks {
-                            for transfer in block.transactions.iter().skip(1) {
-                                let _ =
-                                    admit_to(&waiting, &network, &chain, &*clock, transfer.clone());
-                            }
+                    // done here, before the chain is let go of: the Go
+                    // program does it on a thread of its own, and until
+                    // that thread had run the page of coins showed the
+                    // coins these transfers spend as free (the second
+                    // outside review, part 5, F-07). Only the telling of
+                    // others is left to a thread of its own.
+                    for block in &removed {
+                        for transfer in block.transactions.iter().skip(1) {
+                            let _ = admit_to(
+                                &self.waiting,
+                                &self.network,
+                                &self.chain,
+                                &*self.clock,
+                                transfer.clone(),
+                            );
                         }
-                        others.blocks_removed(&blocks);
-                    });
+                    }
+                    let (others, blocks) = (Arc::clone(&self.others), removed.clone());
+                    self.in_background(move || others.blocks_removed(&blocks));
                 }
                 removed
             }

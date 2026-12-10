@@ -2535,6 +2535,30 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     after it has been used: the bytes lie on in memory the program has
     let go of until something else is written there. (The second
     outside review, part 4, F-02.)
+131. The pages `/tip`, `/block` and `/blocks/batch` read the chain in
+    several pieces and do not hold it still between them (`/blocks/batch`
+    lets go after reading the newest block). A block taken off or a rival
+    block stored between two pieces gives an answer of two chains: a
+    newest block with a `total_work` of "0" or of the other chain, or a
+    page of blocks that do not follow one another. (The second outside
+    review, part 5, F-06.)
+132. `/audit` may tell the balance of the block before the newest for a
+    moment after a block is stored. After blocks are taken off, their
+    transfers go back to waiting on a thread of its own, and until it has
+    run `/utxos` shows the coins they spend as free. Neither page says
+    which block it read. (The second outside review, part 5, F-07.)
+133. Counting the balances afresh empties them first and holds them
+    locked for the whole count (`RebuildStateBalanceCacheInternal`), so
+    every page that reads a balance waits for it; anyone may ask for a
+    count every ten seconds by asking for `/addresses`. (The second
+    outside review, part 5, F-05.)
+134. Anyone may hand in transfers to `/transaction` without end: each is
+    read and its signatures checked, and one that is refused costs its
+    sender nothing. (The second outside review, part 5, F-04.)
+135. The window's screen takes an answer for a success if it holds
+    `SUCCESS` anywhere, in combining and renewing (`includes`), where
+    sending looks at how it begins; and the key typed stays in its field
+    after a refusal. (The second outside review, part 4, F-04 and F-09.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2674,6 +2698,11 @@ number and holds the new answer beside the old.
 | 128 | mended | On Windows the answer is looked at (`bind_to_this_program` in `machine.rs` of `cvn-miner` says whether the fast miner is in the job), and where it is not, or no job could be made, the node says so in its window's list and its log, once for each start: ended by force, the node may leave the fast miner running. The fast miner is run all the same, as in the Go program. On Linux the fast miner looks, after the asking and before it starts, whether its parent is still the node, and does not start if it is not (`end_with_this_program`). The Linux half was written on Windows and has been neither built nor run there; the GitHub run builds it. |
 | 129 | mended | The window says "what was typed as the recipient" where the Go window shows it back, and the rest of the sentence is the Go program's (`refusal_in_words` in `window.rs` of `cvn-wallet`). Nine answers of the answer file differ by this alone, and the replays hold them to it. A word of the 24 that is not in the list is still shown back, in both programs and both wallets: it is one word of a set that failed, and the sentence is the Go program's. |
 | 130 | mended in part | The bytes of a key, every copy of them made while words are told or read, the key a password is turned into, the key as it comes out of the lock, and what is typed unseen in the text wallet are held in what wipes them when it is let go of (`Zeroizing`, in `recovery.rs` of `cvn-core` and `text.rs` of `cvn-wallet`; the cipher wipes its own). Not wiped: the key as hex text, which is what the wallet's parts hand each other and what the window is given by its screen; the screen's own copy; and the number worked out of the key for its public key. Nothing a person sees is changed by it. |
+| 131 | mended | Each of the three pages reads all it tells while nothing adds or removes a block (`read_still` in `newest_in_short`, `newest_in_full` and `blocks_in_a_batch` of `pages.rs`). Whoever changes the chain holds it still for the whole change, so a page waits for a change to end and is then of one chain. The answers are the same bytes. `/blockhash` is one reading and was not changed. |
+| 132 | mended | `/audit`, `/addresses` and `/utxos` read while nothing changes the chain, and whoever changes it has counted the balances and put the transfers of blocks taken off back to waiting before letting go (`roll_back_to` in `keeper.rs` does that itself now; only the telling of others is left to a thread). `/utxos` and `/audit` say which block was the newest when they read, in the headers `X-CVN-Height` and `X-CVN-Block-Hash`, which a page in a browser may read too (`Access-Control-Expose-Headers`). The bodies are the Go program's. Still as in Go: `/audit` says `VALIDATED_ON_CHAIN` of an address nothing is counted for, and takes off nothing for transfers that wait. |
+| 133 | mended | The coins are gone through with nothing locked, and the balances counted before are told meanwhile; the new ones are put in their place in one step. A count that cannot be finished changes nothing, where before every address then read nought. A count made for a caller is let go of if the chain changed the balances while it was made (`count_from`, `changes` in `balances.rs`). |
+| 134 | mended | An address from outside may hand in twenty transfers at once and then one a second, taken or not, and is told 429 with a sentence beyond that (`transfers_in`, `TRANSFERS_IN_AT_ONCE` in `pages.rs`); the allowance is forgotten with the others after half an hour unused. A program on this machine has no limit, so neither has any caller of a node that stands behind another program on its own machine. A refused transfer still costs its sender's standing nothing. |
+| 135 | mended | In the Rust window's screen all three read the answer's first word (`startsWith`), and the key is taken out of its field whenever it has been handed to the wallet, whatever came of it (`finally` in the three handlers of `wallet-window\src\App.svelte`). It stays where the person said no before anything was handed over. The screen is from now on not the Go program's file: Nikola's word of 10 December 2026, the Go program being frozen. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

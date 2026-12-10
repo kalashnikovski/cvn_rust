@@ -1674,3 +1674,247 @@ fn a_long_answer_arrives_whole_however_it_is_framed() {
     let (came, _) = until_hung_up(&mut stream);
     assert!(came.ends_with("\r\n\r\n") && !came.contains("xx"), "{came}");
 }
+
+// ---------------------------------------------------------------------------
+// The second outside review, part 5: F-06, F-07, F-05 and F-04. None of
+// these is held to the Go program, which reads its chain in pieces on the
+// same pages, counts its balances under the one lock, and takes transfers
+// without an allowance.
+// ---------------------------------------------------------------------------
+
+/// Whether a page is answered while the chain is held still by another.
+fn answered_while_held(mined: &Mined, pages: &Pages, target: &str) -> (bool, u16) {
+    let keeper = Arc::clone(&mined.node.keeper);
+    std::thread::scope(|scope| {
+        let still = keeper.hold_still();
+        let asked = scope.spawn(|| get(pages, "203.0.113.9:1", target).status);
+        std::thread::sleep(Duration::from_millis(150));
+        let meanwhile = asked.is_finished();
+        drop(still);
+        (meanwhile, asked.join().expect("an answer"))
+    })
+}
+
+/// Part 5, F-06 and F-07: a page that tells of the chain reads all it
+/// tells while nothing adds or removes a block, so that no answer is of
+/// two chains. Whoever changes the chain holds it still, and brings the
+/// balances and the waiting transfers up to it before letting go; a page
+/// that waits for that sees one chain, with its balances.
+#[test]
+fn a_page_that_tells_of_the_chain_waits_while_the_chain_is_being_changed() {
+    let mut mined = start_test_node("devnet");
+    mined.build_test_chain(3);
+    let pages = pages_of(&mined);
+    for target in [
+        "/tip",
+        "/block",
+        "/blocks/batch?start=1",
+        "/utxos?address=x",
+        "/audit?address=x",
+        "/addresses",
+    ] {
+        let (meanwhile, status) = answered_while_held(&mined, &pages, target);
+        assert!(
+            !meanwhile,
+            "{target} was answered while the chain was being changed"
+        );
+        assert_eq!(status, 200, "{target}");
+    }
+}
+
+/// Part 5, F-07: the page of an address's coins and the page of its
+/// balance say which block they read, in two headers, so that whoever asks
+/// can tell a block that came between two of its questions. The bodies are
+/// the Go program's and are not changed.
+#[test]
+fn the_pages_of_coins_and_of_a_balance_say_which_block_they_read() {
+    let mut mined = start_test_node("devnet");
+    mined.build_test_chain(3);
+    let pages = pages_of(&mined);
+    let tip = mined.node.keeper.tip();
+    assert_eq!(tip.height, 3, "set-up");
+    for target in ["/utxos?address=x", "/audit?address=x"] {
+        let response = get(&pages, "203.0.113.9:1", target);
+        assert_eq!(response.status, 200, "{target}");
+        assert_eq!(header(&response, "X-CVN-Height"), "3", "{target}");
+        assert_eq!(header(&response, "X-CVN-Block-Hash"), tip.hash, "{target}");
+        assert_eq!(
+            header(&response, "Access-Control-Expose-Headers"),
+            "X-CVN-Height, X-CVN-Block-Hash",
+            "{target}"
+        );
+    }
+}
+
+/// Part 5, F-07: the transfers of blocks taken off the chain are waiting
+/// again before the chain is let go of. Until then the coins they spend
+/// were shown as free on the page of coins, to a wallet that asked in that
+/// moment, though the node was about to hold them as spent again.
+#[test]
+fn the_transfers_of_blocks_taken_off_wait_again_before_the_chain_is_let_go_of() {
+    let mut mined = start_test_node("devnet");
+    let ben = generate_key_pair();
+    let at = mined.network().genesis_timestamp + 145;
+    let bens = mined.extend_test_chain(at, &ben.address, &[]).transactions[0]
+        .id
+        .clone();
+    let transfer = signed_test_transfer(mined.network(), &ben, &bens, cvn("49"));
+    mined.extend_test_chain(
+        at + 45,
+        &test_address("miner"),
+        std::slice::from_ref(&transfer),
+    );
+    let keeper = Arc::clone(&mined.node.keeper);
+    assert!(!keeper.waiting.holds(&transfer.id), "set-up");
+    {
+        let _still = keeper.hold_still();
+        assert_eq!(keeper.roll_back_to(1).len(), 1);
+        assert!(
+            keeper.waiting.holds(&transfer.id),
+            "the transfer taken off with its block is not waiting yet"
+        );
+        assert!(
+            keeper
+                .waiting
+                .pending_spends()
+                .contains(&coin_key(&bens, 0)),
+            "its coin is not held as being spent"
+        );
+    }
+    keeper.wait_for_background();
+}
+
+fn a_coin(units: i64, recipient: &str) -> cvn_core::transfer::Coin {
+    cvn_core::transfer::Coin {
+        amount: cvn_core::amount::Amount::from_units(units),
+        recipient: recipient.to_string(),
+        age: 0,
+        held_units: 0,
+    }
+}
+
+/// Part 5, F-05: while the balances are counted afresh the ones counted
+/// before are still told, and a count that cannot be finished changes
+/// nothing. Before, the balances were emptied first and locked for the
+/// whole count, and after a count that failed every address read nought.
+#[test]
+fn the_balances_counted_before_are_told_while_they_are_counted_afresh() {
+    let balances = Arc::new(cvn_node::balances::Balances::new());
+    balances.recount_from(|visit| {
+        visit("a:0", &a_coin(7, "ada"));
+        Ok::<_, ()>(Some(4))
+    });
+    assert_eq!(
+        (balances.of("ada"), balances.counted_through()),
+        (Some(7), 4)
+    );
+
+    // Asked for in the middle of a count, on another thread.
+    let (tell, told) = std::sync::mpsc::channel();
+    balances.recount_from(|visit| {
+        visit("a:0", &a_coin(9, "ada"));
+        let asking = Arc::clone(&balances);
+        std::thread::spawn(move || {
+            let _ = tell.send((asking.of("ada"), asking.set_aside()));
+        });
+        let meanwhile = told.recv_timeout(Duration::from_secs(2));
+        assert_eq!(
+            meanwhile,
+            Ok((Some(7), 0)),
+            "what was told in the middle of a count"
+        );
+        Ok::<_, ()>(Some(5))
+    });
+    assert_eq!(
+        (balances.of("ada"), balances.counted_through()),
+        (Some(9), 5)
+    );
+
+    // A count that cannot be finished.
+    balances.recount_from(|visit| {
+        visit("a:0", &a_coin(1, "ada"));
+        Err::<Option<i64>, ()>(())
+    });
+    assert_eq!(
+        (balances.of("ada"), balances.counted_through()),
+        (Some(9), 5)
+    );
+}
+
+/// Part 5, F-05: a block added while the balances were being counted is
+/// not lost. The count looked at the file before the block was there, so
+/// what it counted is let go of, and the balances with the block stand.
+#[test]
+fn a_count_begun_before_a_block_was_added_does_not_take_the_block_away() {
+    let mut mined = start_test_node("devnet");
+    let miner = test_address("miner");
+    let at = mined.network().genesis_timestamp + 145;
+    let first = mined.extend_test_chain(at, &miner, &[]);
+    let mut second = first.clone();
+    second.height = 2;
+    let balances = Arc::new(cvn_node::balances::Balances::new());
+    let adding = Arc::clone(&balances);
+    let (done, was_done) = std::sync::mpsc::channel();
+    balances.recount_from(|visit| {
+        visit("a:0", &a_coin(cvn("50"), &miner));
+        std::thread::spawn(move || {
+            adding.add_reward_block(&second);
+            let _ = done.send(());
+        });
+        assert_eq!(
+            was_done.recv_timeout(Duration::from_secs(2)),
+            Ok(()),
+            "a block could not be added while the balances were counted"
+        );
+        Ok::<_, ()>(Some(1))
+    });
+    assert_eq!(balances.counted_through(), 2);
+    assert_eq!(balances.of(&miner), Some(cvn("50")));
+}
+
+const TRANSFERS_TOO_OFTEN: &str =
+    "{\"error\":\"too many transfers handed in from this address; try again in a few seconds\"}\n";
+
+/// Part 5, F-04: an address from outside may hand in twenty transfers at
+/// once and then one a second, whether they are taken or not; a program on
+/// this machine may hand in as many as it likes, as the wallet beside the
+/// node does. Before, anyone could have the node read and check transfers
+/// without end.
+#[test]
+fn an_address_hands_in_twenty_transfers_at_once_and_then_one_a_second() {
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    let caller = "198.51.100.30:4000";
+    for n in 1..=20 {
+        let response = ask(&pages, caller, "POST", "/transaction");
+        assert_eq!(response.status, 400, "transfer {n}");
+    }
+    let refused = ask(&pages, caller, "POST", "/transaction");
+    assert_eq!(refused.status, 429);
+    assert_eq!(body(&refused), TRANSFERS_TOO_OFTEN);
+    assert_eq!(header(&refused, "Content-Type"), "application/json");
+    // Asking what may be asked costs nothing, and reading is no handing in.
+    assert_eq!(ask(&pages, caller, "OPTIONS", "/transaction").status, 200);
+    assert_eq!(ask(&pages, caller, "GET", "/transaction").status, 405);
+    // Another address has its own allowance, and this machine has no limit.
+    assert_eq!(
+        ask(&pages, "198.51.100.31:4000", "POST", "/transaction").status,
+        400
+    );
+    for n in 1..=40 {
+        assert_eq!(
+            ask(&pages, "127.0.0.1:4000", "POST", "/transaction").status,
+            400,
+            "from this machine, transfer {n}"
+        );
+    }
+    // A second later one more is read.
+    mined.node.clock.move_on(Duration::from_millis(1000));
+    assert_eq!(ask(&pages, caller, "POST", "/transaction").status, 400);
+    assert_eq!(ask(&pages, caller, "POST", "/transaction").status, 429);
+    // The allowance is forgotten with the others, half an hour unused.
+    let kept = pages.allowances_kept();
+    mined.node.clock.move_on(Duration::from_secs(31 * 60));
+    pages.forget_idle_allowances();
+    assert!(pages.allowances_kept() < kept);
+}

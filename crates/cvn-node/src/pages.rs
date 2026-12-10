@@ -56,6 +56,12 @@ pub const BLOCK_PAGES_PER_ADDRESS: usize = 4;
 /// address's coins reads every coin there is (Go: `coinListsInProgress`).
 pub const COIN_LISTS_AT_ONCE: usize = 4;
 
+/// How many transfers an address from outside may hand in at once, and
+/// how many more each second after that. The Go program has no such
+/// allowance.
+pub const TRANSFERS_IN_AT_ONCE: f64 = 20.0;
+pub const TRANSFERS_IN_A_SECOND: f64 = 1.0;
+
 const UNITS_PER_CVN: f64 = 100_000_000.0;
 
 /// The pages of the first set, by the parts of their paths. Any other path
@@ -243,6 +249,9 @@ pub struct Pages {
     /// Each caller's allowance of coin lists: ten at once, then one every
     /// two seconds (Go: `coinListAllowance`).
     coin_lists: Mutex<RateLimiters>,
+    /// Each caller's allowance of transfers handed in: twenty at once,
+    /// then one a second. The Go program has none.
+    transfers_in: Mutex<RateLimiters>,
     lists_in_progress: Arc<AtomicUsize>,
     /// The places for pages of blocks that are being sent.
     block_pages: Arc<Places>,
@@ -278,6 +287,11 @@ impl Pages {
             races,
             seed_addresses,
             coin_lists: Mutex::new(RateLimiters::new(10.0, 0.5, now)),
+            transfers_in: Mutex::new(RateLimiters::new(
+                TRANSFERS_IN_AT_ONCE,
+                TRANSFERS_IN_A_SECOND,
+                now,
+            )),
             lists_in_progress: Arc::new(AtomicUsize::new(0)),
             block_pages: Places::new(BLOCK_PAGES_AT_ONCE, BLOCK_PAGES_PER_ADDRESS, 0),
             miner_address: RwLock::new(String::new()),
@@ -303,14 +317,22 @@ impl Pages {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .forget_idle(now);
-    }
-
-    /// How many callers have an allowance of coin lists kept.
-    pub fn allowances_kept(&self) -> usize {
-        self.coin_lists
+        self.transfers_in
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .kept()
+            .forget_idle(now);
+    }
+
+    /// How many allowances are kept for callers: of coin lists, and of
+    /// transfers handed in.
+    pub fn allowances_kept(&self) -> usize {
+        let kept = |allowances: &Mutex<RateLimiters>| {
+            allowances
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .kept()
+        };
+        kept(&self.coin_lists) + kept(&self.transfers_in)
     }
 
     /// Gives every caller its whole allowance of coin lists back. For
@@ -321,6 +343,26 @@ impl Pages {
             .coin_lists
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = RateLimiters::new(10.0, 0.5, now);
+        *self
+            .transfers_in
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) =
+            RateLimiters::new(TRANSFERS_IN_AT_ONCE, TRANSFERS_IN_A_SECOND, now);
+    }
+
+    /// Writes on an answer which block was the newest when it was read,
+    /// in two headers a page in a browser may read too. Whoever calls
+    /// this holds the chain still, and has read what it answers under the
+    /// same hold. The Go program says nothing of it (the second outside
+    /// review, part 5, F-07).
+    fn says_which_block(&self, response: &mut Response) {
+        let (height, hash) = self.keeper.tip_id();
+        response.set("X-CVN-Height", height.to_string());
+        response.set("X-CVN-Block-Hash", &hash);
+        response.set(
+            "Access-Control-Expose-Headers",
+            "X-CVN-Height, X-CVN-Block-Hash",
+        );
     }
 
     /// Takes one of the places for a list of coins that is being made, if
@@ -421,7 +463,10 @@ impl Pages {
                 // A full recount reads every coin. Anyone can ask for this
                 // page, as often as they like, so it is recounted at most
                 // every few seconds; the running totals are kept up to
-                // date between recounts as blocks arrive.
+                // date between recounts as blocks arrive. They are read
+                // while nothing changes the chain, so that they are the
+                // balances of one chain.
+                let _still = self.keeper.read_still();
                 self.keeper.with_chain(|chain| {
                     self.keeper
                         .balances
@@ -497,7 +542,12 @@ impl Pages {
             }
         };
         response.until_sent = Some(UntilSent(Arc::new(place)));
-        let tip = self.keeper.tip_while_still().height;
+        // The newest block and every block of the page are read while
+        // nothing adds or removes one, so that the page is of one chain.
+        // The Go program lets go between the two, and so did this one
+        // (the second outside review, part 5, F-06).
+        let _still = self.keeper.read_still();
+        let tip = self.keeper.tip().height;
         let network = self.keeper.network();
         let blocks = blocks_for_batch(
             start,
@@ -515,6 +565,12 @@ impl Pages {
     /// the size of the newest block in full.
     fn newest_in_short(&self) -> Response {
         let mut response = self.json(200, "*");
+        // The block and the work are two readings of the file. Nothing
+        // changes the chain between them: without that a block taken off
+        // in between gave a work of "0", and a rival block the work of
+        // the other chain (the second outside review, part 5, F-06; the
+        // Go program reads them the same way and does not wait).
+        let _still = self.keeper.read_still();
         let latest = self.keeper.tip();
         response.body = object(&[
             ("block_hash", quoted(&latest.hash)),
@@ -552,6 +608,8 @@ impl Pages {
 
     fn newest_in_full(&self) -> Response {
         let mut response = self.json(200, "*");
+        // Four readings, of one chain: see `newest_in_short`.
+        let _still = self.keeper.read_still();
         let latest = self.keeper.tip();
         let (races, raced_over, since) = self.races.count(latest.height);
         response.body = object(&[
@@ -611,6 +669,29 @@ impl Pages {
                 &mut response,
                 403,
                 "this node takes nothing from this address for a few minutes",
+            );
+            return response;
+        }
+        // Reading a transfer and checking its signatures is work, so an
+        // address from outside has an allowance of them, whether they
+        // are taken or not. Not in the Go program, where anyone may hand
+        // in without end (the second outside review, part 5, F-04). A
+        // program on this machine has no limit: the wallet beside the
+        // node hands in here. So has every caller of a node that stands
+        // behind another program on its own machine, which this node
+        // cannot tell apart.
+        let host = split_host_port(&request.remote).map_or("", |(host, _)| host);
+        if !parse_ip(host).is_some_and(is_loopback)
+            && !self
+                .transfers_in
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .allow(&address_key(host), self.keeper.clock.instant())
+        {
+            said(
+                &mut response,
+                429,
+                "too many transfers handed in from this address; try again in a few seconds",
             );
             return response;
         }
@@ -678,6 +759,12 @@ impl Pages {
         let asked = request.address.query_value(b"address");
         let address = std::str::from_utf8(&asked).unwrap_or("").trim();
         let mut coins = Vec::new();
+        // The transfers that wait, the coins and the newest block are
+        // read while nothing changes the chain, and whoever changes it
+        // has the waiting transfers right before letting go (the second
+        // outside review, part 5, F-07).
+        let _still = self.keeper.read_still();
+        self.says_which_block(&mut response);
         if !address.is_empty() {
             let pending: HashSet<String> = self.keeper.waiting.pending_spends();
             let network = self.keeper.network();
@@ -706,6 +793,13 @@ impl Pages {
         // here: the spaces are taken off before it is looked up, so the
         // three agree (number 71 in `PARITY.md`). The answer still names
         // the address as it was asked.
+        // Whoever changes the chain counts the balances before letting
+        // go, so a balance read while nothing changes it is the balance
+        // at the block the answer names. Before, this page could tell the
+        // balance of the block before (the second outside review, part 5,
+        // F-07).
+        let _still = self.keeper.read_still();
+        self.says_which_block(&mut response);
         let balance = std::str::from_utf8(&address)
             .ok()
             .and_then(|address| self.keeper.balances.of(address.trim()));

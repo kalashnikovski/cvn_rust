@@ -107,6 +107,8 @@
 
 		txStatusMessage = "⏳ Signing and sending...";
 
+		// The key is taken out of its field once it has been handed to the
+		// wallet, whatever came of it: after a refusal it used to stay.
 		try {
 			const resultMessage = giftTo === ""
 				? await BroadcastLocalTransactionSubmit(
@@ -132,13 +134,14 @@
 				txAmount = "";
 				txGiftTo = "";
 				txGiftAmount = "";
-				txPrivateKey = "";
 				updateNodeTelemetry();
 			} else {
 				txStatusMessage = `🚨 ${resultMessage}`;
 			}
 		} catch (error) {
 			txStatusMessage = `❌ The wallet could not send the transfer: ${error?.message ?? error}`;
+		} finally {
+			txPrivateKey = "";
 		}
 	}
 
@@ -168,15 +171,17 @@
 		txStatusMessage = "⏳ Combining coins...";
 		try {
 			const resultMessage = await CombineCoinsSubmit(feeOnOwnCoins(), String(txPrivateKey).trim());
-			if (resultMessage.includes("SUCCESS")) {
+			// Only an answer that begins with the word is a success.
+			if (resultMessage.startsWith("SUCCESS")) {
 				txStatusMessage = `✅ ${resultMessage}`;
-				txPrivateKey = "";
 				updateNodeTelemetry();
 			} else {
 				txStatusMessage = `🚨 ${resultMessage}`;
 			}
 		} catch (error) {
 			txStatusMessage = `❌ The wallet could not combine the coins: ${error?.message ?? error}`;
+		} finally {
+			txPrivateKey = "";
 		}
 	}
 
@@ -216,15 +221,17 @@
 				}
 				resultMessage = await RenewCoinsSubmit(feeOnOwnCoins(), String(txPrivateKey).trim(), "all");
 			}
-			if (resultMessage.includes("SUCCESS")) {
+			// Only an answer that begins with the word is a success.
+			if (resultMessage.startsWith("SUCCESS")) {
 				txStatusMessage = `✅ ${resultMessage}`;
-				txPrivateKey = "";
 				updateNodeTelemetry();
 			} else {
 				txStatusMessage = `🚨 ${resultMessage}`;
 			}
 		} catch (error) {
 			txStatusMessage = `❌ The wallet could not renew the coins: ${error?.message ?? error}`;
+		} finally {
+			txPrivateKey = "";
 		}
 	}
 

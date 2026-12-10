@@ -345,6 +345,19 @@ const MENDED_WIRES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// What came down a connection without the header lines that say which
+/// block a page read (number 132 in `PARITY.md`).
+fn without_which_block(came: &str) -> String {
+    came.split_inclusive('\n')
+        .filter(|line| {
+            !(line.starts_with("X-CVN-Height: ")
+                || line.starts_with("X-CVN-Block-Hash: ")
+                || line
+                    .starts_with("Access-Control-Expose-Headers: X-CVN-Height, X-CVN-Block-Hash"))
+        })
+        .collect()
+}
+
 #[test]
 fn a_node_answers_over_http_as_the_go_program_does() {
     let answers = answers();
@@ -484,6 +497,34 @@ fn a_node_answers_over_http_as_the_go_program_does() {
                         response.status,
                     ));
                 }
+                // The pages of an address's coins and of its balance say
+                // which block they read, in headers the Go program does
+                // not send (the second outside review, part 5, F-07;
+                // number 132 in `PARITY.md`). They are held to the newest
+                // block here and then left out of the comparison.
+                let of_one_address =
+                    first_line.starts_with("GET /utxos") || first_line.starts_with("GET /audit");
+                let says_which = headers.iter().any(|(name, _)| name == "X-CVN-Height");
+                if says_which || (of_one_address && response.status == 200) {
+                    let (height, hash) = keeper.tip_id();
+                    for told in [
+                        ("X-CVN-Height", height.to_string()),
+                        ("X-CVN-Block-Hash", hash),
+                        (
+                            "Access-Control-Expose-Headers",
+                            "X-CVN-Height, X-CVN-Block-Hash".to_string(),
+                        ),
+                    ] {
+                        let told = (told.0.to_string(), told.1);
+                        let before = headers.len();
+                        headers.retain(|header| *header != told);
+                        if !of_one_address || headers.len() + 1 != before {
+                            differing.push(format!(
+                                "event {number} ({note}) {first_line:?}: {told:?} is not said once, on a page of one address"
+                            ));
+                        }
+                    }
+                }
                 if headers != want {
                     differing.push(format!(
                         "event {number} ({note}) {first_line:?}: headers {headers:?} where Go gives {want:?}"
@@ -504,6 +545,9 @@ fn a_node_answers_over_http_as_the_go_program_does() {
             "wire" => {
                 wired += 1;
                 let came = down_a_connection(serving.address(), text(event, "raw").as_bytes());
+                // What says which block was read is left out, as above;
+                // the asks of pages above hold it to the newest block.
+                let came = without_which_block(&came);
                 keeper.wait_for_background();
                 let mut want = text(event, "came").to_string();
                 if let Some(mend) = MENDED_WIRES.iter().position(|(of, _, _)| *of == note) {

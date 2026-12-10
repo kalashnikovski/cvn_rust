@@ -1754,6 +1754,12 @@ fn a_pass_for_a_missed_block_waits_out_the_spacing_asleep() {
         0,
     );
     keeper.requests.note_missed();
+    // The three seconds are counted from the moment this first pass is
+    // asked for, by a clock that goes with the machine's. So the wait is
+    // measured from here: measured from the second asking it came out
+    // short by however long the first pass took, and on a busy machine
+    // that was sometimes more than the test allowed.
+    let first_asked = Instant::now();
     keeper.catch_up_after_missed_block();
     keeper.wait_for_background();
     assert!(!keeper.requests.has_missed(), "the first follows at once");
@@ -1762,7 +1768,6 @@ fn a_pass_for_a_missed_block_waits_out_the_spacing_asleep() {
     clock.move_on(Duration::from_millis(2700));
     keeper.requests.note_missed();
     let asked_before = clock.times_asked();
-    let began = Instant::now();
     keeper.catch_up_after_missed_block();
     keeper.wait_for_background();
     assert!(
@@ -1770,9 +1775,9 @@ fn a_pass_for_a_missed_block_waits_out_the_spacing_asleep() {
         "the pass for the missed block was started when the wait was over"
     );
     assert!(
-        began.elapsed() >= Duration::from_millis(200),
-        "the wait of 0.3 seconds was over after {:?}",
-        began.elapsed()
+        first_asked.elapsed() >= Duration::from_millis(290),
+        "the 0.3 seconds left of the three were over {:?} after the first pass was asked for",
+        first_asked.elapsed()
     );
     let asked = clock.times_asked() - asked_before;
     assert!(

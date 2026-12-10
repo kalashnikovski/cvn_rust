@@ -4,8 +4,12 @@
 //! everything it shows comes from a node over HTTP, the node on this
 //! machine first and then the public seeds, so it can run beside the miner.
 //!
-//! The screen is the Go program's (`frontend/src/App.svelte` there), and it
-//! makes the same seven calls. What answers them is `cvn_wallet::window`,
+//! The screen came from the Go program (`frontend/src/App.svelte` there)
+//! and makes the same seven calls. Since 10 December 2026 it differs from
+//! that file in more than where the calls come from: it reads a success
+//! by the answer's first word in all three places, and clears the key
+//! typed once it has been used (number 135 in `PARITY.md`). What answers
+//! the calls is `cvn_wallet::window`,
 //! the Go program's `app.go` call for call. This file only hands each call
 //! on and opens the window, as `wails_desktop.go` does in the Go program.
 

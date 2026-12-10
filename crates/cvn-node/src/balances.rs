@@ -10,11 +10,20 @@
 //! A fresh count notes which block it reaches, from the same look at the
 //! file it counted in, and a block it has already counted is not added a
 //! second time.
+//!
+//! While a count is made the balances counted before are still told, and
+//! a count that cannot be finished changes nothing (the second outside
+//! review, part 5, F-05; the Go program empties them first and holds them
+//! locked for the whole count). A count made for a caller looks at the
+//! file while blocks may still be added, so it is let go of if the
+//! balances were changed by the chain since it began: what it counted is
+//! older than what stands.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{PoisonError, RwLock};
 
+use cvn_core::transfer::Coin;
 use cvn_core::wire::Block;
 use cvn_store::StoredChain;
 
@@ -31,6 +40,9 @@ struct Counted {
     /// Every fifth that sweeps have set aside on coins and that is still
     /// there: part of the balances, shown apart.
     set_aside: i64,
+    /// How often the chain has changed the balances: a block added, or a
+    /// count made by whoever changed the chain.
+    changes: u64,
 }
 
 /// The running balances (Go: `StateBalanceCache`, `setAsideTotalUnits`).
@@ -67,6 +79,7 @@ impl Balances {
             return;
         }
         counted.through = block.height;
+        counted.changes = counted.changes.wrapping_add(1);
         for transaction in block.transactions.iter() {
             for output in transaction.outputs.iter() {
                 let recipient = output.recipient.trim();
@@ -80,18 +93,42 @@ impl Balances {
 
     /// Counts every balance afresh from the coins (Go:
     /// `RebuildStateBalanceCacheInternal`). A coin that cannot be read is
-    /// left out. If the file cannot be looked at, nothing is counted.
+    /// left out. If the file cannot be looked at, the balances stay as
+    /// they were. This is the count of whoever has just changed the
+    /// chain, and holds it still: it always stands.
     pub fn recount(&self, chain: &StoredChain) {
-        let mut counted = self.counted.write().unwrap_or_else(PoisonError::into_inner);
-        *counted = Counted {
-            through: -1,
-            ..Counted::default()
-        };
+        self.count_from(|visit| chain.visit_readable_coins(visit), false);
+    }
+
+    /// Counts every balance afresh from what `look` shows of the coins:
+    /// each coin that can be read, and then the height of the newest
+    /// block, all from one look at the file. A node looks at its file
+    /// (see [`Balances::recount`]); a test may show coins of its own.
+    /// This is the count made for a caller: it is let go of if the chain
+    /// changed the balances while it was made.
+    pub fn recount_from<E>(
+        &self,
+        look: impl FnOnce(&mut dyn FnMut(&str, &Coin)) -> Result<Option<i64>, E>,
+    ) {
+        self.count_from(look, true);
+    }
+
+    fn count_from<E>(
+        &self,
+        look: impl FnOnce(&mut dyn FnMut(&str, &Coin)) -> Result<Option<i64>, E>,
+        for_a_caller: bool,
+    ) {
+        // Nothing is locked while the coins are gone through.
+        let began_at = self
+            .counted
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .changes;
         let mut fresh = Counted {
             through: -1,
             ..Counted::default()
         };
-        let newest = chain.visit_readable_coins(&mut |_, coin| {
+        let newest = look(&mut |_, coin| {
             // Go: a coin whose amount is not written as a node writes one
             // (below nought, with a fraction, in quotes, past the most
             // there can be) is counted as a coin of nought, and its address
@@ -122,6 +159,15 @@ impl Balances {
         if let Some(newest) = newest {
             fresh.through = newest;
         }
+        let mut counted = self.counted.write().unwrap_or_else(PoisonError::into_inner);
+        if for_a_caller {
+            if counted.changes != began_at {
+                return;
+            }
+            fresh.changes = counted.changes;
+        } else {
+            fresh.changes = counted.changes.wrapping_add(1);
+        }
         *counted = fresh;
     }
 
@@ -138,7 +184,7 @@ impl Balances {
         {
             return false;
         }
-        self.recount(chain);
+        self.recount_from(|visit| chain.visit_readable_coins(visit));
         true
     }
 

@@ -177,6 +177,49 @@ fn the_screens_names_are_those_of_the_table() {
     assert_eq!(named, table, "what App.svelte imports from calls.js");
 }
 
+/// The screen is no longer the Go program's file to the letter (Nikola's
+/// word of 10 December 2026, the Go program being frozen): two things the
+/// second outside review found in it are mended here (part 4, F-04 and
+/// F-09).
+///
+/// An answer is a success only where it begins with the word. Combining
+/// and renewing took any answer that held it, so a refusal that repeated
+/// a node's words with "SUCCESS" among them was shown as done. And the
+/// key typed is taken out of its field whenever it has been handed to the
+/// wallet, however that ended; it used to stay after a refusal.
+#[test]
+fn the_screen_reads_a_success_by_its_first_word_and_keeps_no_key_it_has_used() {
+    let screen = read_beside("../src/App.svelte");
+    assert_eq!(
+        screen.matches("includes(\"SUCCESS\")").count(),
+        0,
+        "an answer that only holds the word is taken for a success"
+    );
+    assert_eq!(
+        screen
+            .matches("resultMessage.startsWith(\"SUCCESS\")")
+            .count(),
+        3,
+        "sending, combining and renewing each read the first word"
+    );
+    // Each of the three hands the key over inside a `try`, and whatever
+    // comes of it the key is cleared when the `try` is left.
+    let cleared: Vec<&str> = screen.split("} finally {").skip(1).collect();
+    assert_eq!(cleared.len(), 3, "sending, combining and renewing");
+    for after in cleared {
+        assert!(
+            after.trim_start().starts_with("txPrivateKey = \"\";"),
+            "the key is not cleared first: {}",
+            &after[..after.len().min(80)]
+        );
+    }
+    assert_eq!(
+        screen.matches("String(txPrivateKey).trim()").count(),
+        7,
+        "set-up: how often the key is handed over"
+    );
+}
+
 /// Every file under a folder of the screen (`wallet-window`), as
 /// `folder/name` with `/` between, whatever the system writes.
 fn files_under(folder: &str) -> Vec<String> {
