@@ -1017,6 +1017,20 @@ fn a_settings_file_damaged_while_the_node_runs_keeps_the_nodes_listed() {
         stage.log.text()
     );
 
+    // Emptied: a file is empty for a moment each time it is written
+    // again, and the watcher may look in that moment. It changes nothing,
+    // and nothing is said of it.
+    let said_before = stage.log.text().matches("cannot be read").count();
+    std::fs::write(&settings, "").unwrap();
+    watch.round(&running, Instant::now());
+    std::fs::write(&settings, " \n").unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    assert_eq!(
+        stage.log.text().matches("cannot be read").count(),
+        said_before
+    );
+
     // Larger than a settings file is read for.
     let large = format!(
         r#"{{"mining": "off", "static_mesh_seeds": ["127.77.9.74:39490"], "note": "{}"}}"#,

@@ -1312,6 +1312,16 @@ impl SettingsWatch {
         if stamp != self.stamp {
             self.stamp = stamp;
             let raw = chosen::read_settings_file(&self.path).map_err(|why| why.to_string());
+            // A file is empty for a moment each time it is written again,
+            // and this look may fall in that moment. An empty file while
+            // the node runs therefore changes nothing, and nothing is said
+            // of it: the next look reads what was written. (At the start an
+            // empty file is a file of no settings, as in the Go program.)
+            if let Ok(Some(raw)) = &raw
+                && String::from_utf8_lossy(raw).trim().is_empty()
+            {
+                return false;
+            }
             let problem = match &raw {
                 Ok(raw) => settings_problem(raw.as_deref()),
                 Err(why) => Some(why.clone()),
