@@ -25,6 +25,24 @@ A crate that ships no licence file is looked up by hand, once for each
 version: BY_HAND below names the text that was found for it, kept in
 `tools/licences_by_hand/`, and where it was taken from. A crate without a
 file that is not in BY_HAND at its version is listed as not yet checked.
+
+A crate may carry the work of others in a folder of its own, with that work's
+licence file beside it (ring's `third_party/fiat`, say). So licence files are
+looked for at every depth of a crate's source, not in its top folder alone.
+NOT_BUILT names the folders that are passed over and why.
+
+The wallet window's screens are JavaScript, built with Vite, and the npm
+packages compiled into them are no crates: SCREEN names them, at the version
+that was looked at, with their licence texts kept in
+`tools/licences_by_hand/`. The script stops if `package-lock.json` names
+another version, or if a kept text differs from the one in
+`wallet-window/node_modules` (when that folder is there). Which packages are
+in the screens is found by building them with a source map
+(`npx vite build --sourcemap --outDir <a folder elsewhere>`) and reading the
+map's list of sources; do that again whenever `package-lock.json` changes.
+
+`tools/check_notices.py` looks for every text by itself and says which are
+not in THIRD_PARTY_LICENSES.md. Run it after this.
 """
 import json
 import re
@@ -50,7 +68,7 @@ SYSTEM_NAMES = {
 NODE_MANIFEST = TOP / "Cargo.toml"
 WINDOW_MANIFEST = TOP / "wallet-window" / "src-tauri" / "Cargo.toml"
 
-# A file in a crate's top folder is a licence file if its name starts like this.
+# A file in a crate's source is a licence file if its name starts like this.
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense|unicode-license)", re.IGNORECASE)
 # Licences whose standard text is well known, by SPDX name.
 STANDARD = {
@@ -59,7 +77,24 @@ STANDARD = {
     "Unicode-3.0", "Unicode-DFS-2016", "Unlicense", "Zlib",
 }
 
+# crate -> (a folder of its source, the feature that builds it). The folder's
+# licence files are passed over while the feature is off: nothing of it is
+# built. `libdbus-sys` carries the whole D-Bus library there, under licences
+# of its own, and uses the system's library instead unless told otherwise.
+NOT_BUILT = {"libdbus-sys": ("vendor", "vendored")}
+
 BY_HAND_FOLDER = TOP / "tools" / "licences_by_hand"
+# The npm packages compiled into the wallet window's screens:
+# (name, version looked at, licence declared, repository, [(file kept in BY_HAND_FOLDER, file in the package)]).
+SCREEN_ON = "10 December 2026"
+SCREEN = [
+    ("svelte", "5.57.2", "MIT", "https://github.com/sveltejs/svelte",
+     [("svelte.LICENSE.md", "LICENSE.md")]),
+    ("@tauri-apps/api", "2.13.0", "Apache-2.0 OR MIT", "https://github.com/tauri-apps/tauri",
+     [("tauri-apps-api.LICENSE-APACHE-2.0", "LICENSE-APACHE-2.0"),
+      ("tauri-apps-api.LICENSE-MIT", "LICENSE-MIT")]),
+]
+SCREEN_MARK = ", an npm package compiled into the wallet window's screens"
 BY_HAND_ON = "6 December 2026"
 # (name, version) -> ([(file in BY_HAND_FOLDER, where it was taken from)], what else was found).
 # The version is part of the key on purpose: a newer version is checked again.
@@ -106,6 +141,9 @@ BY_HAND = {
 }
 
 
+FEATURES = {}  # (name, version) -> the features it is built with, over every system asked
+
+
 def ask(manifest, system):
     """cargo metadata for one manifest and one system: (packages, error text)."""
     asked = subprocess.run(
@@ -115,7 +153,13 @@ def ask(manifest, system):
     )
     if asked.returncode != 0:
         return None, asked.stderr
-    return json.loads(asked.stdout)["packages"], ""
+    answer = json.loads(asked.stdout)
+    # The features each crate is built with, so that a folder a feature
+    # switches on can be told from one that is not built (NOT_BUILT).
+    switched_on = {node["id"]: node["features"] for node in answer["resolve"]["nodes"]}
+    for package in answer["packages"]:
+        FEATURES.setdefault((package["name"], package["version"]), set()).update(switched_on.get(package["id"], []))
+    return answer["packages"], ""
 
 
 def crates(packages):
@@ -151,14 +195,29 @@ def counted(found):
     return "\n".join(f"- {licence}: {number}" for licence, number in sorted(count.items()))
 
 
-def licence_files(folder, declared_file):
-    """The licence files of one crate: [(file name, text)], by file name.
-    Text is read as UTF-8 (bad bytes replaced) with line endings made LF."""
+def plain(file):
+    """A file's text, read as UTF-8 (bad bytes replaced) with line endings made LF."""
+    raw = file.read_bytes().decode("utf-8", errors="replace")
+    return raw.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def licence_files(folder, declared_file, key=("", "")):
+    """The licence files of one crate, at any depth of its source:
+    [(path within the crate, text)], by path. A folder whose name begins with
+    a dot is passed over (`.github/workflows/license.yml` is no licence), and
+    so is one NOT_BUILT names while its feature is off."""
     names = set()
     if folder.is_dir():
-        for entry in folder.iterdir():
-            if entry.is_file() and LICENCE_FILE.match(entry.name):
-                names.add(entry.name)
+        for entry in folder.rglob("*"):
+            inside = entry.relative_to(folder).parts
+            if not entry.is_file() or not LICENCE_FILE.match(entry.name):
+                continue
+            if any(part.startswith(".") for part in inside):
+                continue
+            not_built = NOT_BUILT.get(key[0])
+            if not_built and inside[0] == not_built[0] and not_built[1] not in FEATURES.get(key, ()):
+                continue
+            names.add("/".join(inside))
     if declared_file:
         declared = folder / declared_file
         if declared.is_file():
@@ -168,6 +227,23 @@ def licence_files(folder, declared_file):
         raw = (folder / name).read_bytes().decode("utf-8", errors="replace")
         files.append((name, raw.replace("\r\n", "\n").replace("\r", "\n")))
     return files
+
+
+def screen_packages():
+    """SCREEN, once it is seen to be what `package-lock.json` names and what
+    `node_modules` holds. The script stops otherwise: a text kept for one
+    version is not passed off as another's."""
+    locked = json.loads((TOP / "wallet-window" / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    for name, version, _, _, kept in SCREEN:
+        now = locked.get("node_modules/" + name, {}).get("version")
+        if now != version:
+            sys.exit(f"{name} is {now} in wallet-window/package-lock.json, and its licence was looked at for "
+                     f"{version}. Look again (see the top of this file), then change SCREEN.")
+        for file_name, shipped in kept:
+            in_modules = TOP / "wallet-window" / "node_modules" / name / shipped
+            if in_modules.is_file() and plain(in_modules) != plain(BY_HAND_FOLDER / file_name):
+                sys.exit(f"tools/licences_by_hand/{file_name} is not the {shipped} that {name} {version} ships.")
+    return SCREEN
 
 
 def standard_only(expression):
@@ -188,7 +264,7 @@ def licences_file(everything):
     without = []
     by_hand = []
     for (name, version), (licence, where, folder, declared) in sorted(everything.items()):
-        files = licence_files(folder, declared)
+        files = licence_files(folder, declared, (name, version))
         if not files and (name, version) in BY_HAND:
             taken, found = BY_HAND[(name, version)]
             by_hand.append((name, version, licence, where, taken, found))
@@ -199,14 +275,19 @@ def licences_file(everything):
             without.append((name, version, licence, where))
         for _, text in files:
             groups.setdefault(text, set()).add((name, version))
+    for name, version, _, _, kept in screen_packages():
+        for file_name, _ in kept:
+            groups.setdefault(plain(BY_HAND_FOLDER / file_name), set()).add((name, version + SCREEN_MARK))
     ordered = sorted(groups.items(), key=lambda item: (sorted(item[1]), item[0]))
 
     parts = [
         "# Third-party licences\n",
         "These are the licence texts of the crates named in `THIRD_PARTY_NOTICES.md`, as each crate's authors "
-        "ship them in its source. This file is written by `tools/make_notices.py`.\n",
+        "ship them in its source, and of the npm packages compiled into the wallet window's screens. "
+        "This file is written by `tools/make_notices.py`.\n",
         "Crates that ship the same text share one copy. Above each copy are the crates it belongs to. "
-        "A crate that ships more than one licence file appears under each. "
+        "A crate that ships more than one licence file appears under each; a file may lie in a folder of the "
+        "crate that holds another's work, and is here all the same. "
         f"There are {len(ordered)} distinct texts. "
         f"{len(by_hand) + len(without)} crates ship no licence file. "
         f"{len(by_hand)} of them were looked up by hand, and {len(without)} "
@@ -240,6 +321,21 @@ def licences_file(everything):
             parts.append("\n".join(lines) + "\n")
             if found:
                 parts.append(found + "\n")
+    parts.append("## npm packages compiled into the wallet window's screens\n")
+    parts.append(
+        "The window's screens (`wallet-window/dist`) are JavaScript built with Vite, and the code of these npm "
+        f"packages is compiled into them. Which packages those are was found on {SCREEN_ON} by building the "
+        "screens with a source map and reading its list of sources; no other package is in them. Their licence "
+        "texts are among the texts above, copied from each package as npm ships it into "
+        "`tools/licences_by_hand/`. `tools/make_notices.py` stops if `wallet-window/package-lock.json` names "
+        "another version than the one looked at.\n"
+    )
+    for name, version, licence, where, kept in screen_packages():
+        parts.append(f"### `{name}` {version}\n")
+        lines = [f"- Declared licence: {licence}", f"- Repository: {where}"]
+        for file_name, shipped in kept:
+            lines.append(f"- Text taken from: the package's file `{shipped}` (kept as `tools/licences_by_hand/{file_name}`)")
+        parts.append("\n".join(lines) + "\n")
     if without:
         parts.append("## Crates that ship no licence file, not yet checked\n")
         parts.append(
@@ -302,6 +398,10 @@ everything = dict(node)
 everything.update(only_window)
 licences_text, distinct, without, by_hand = licences_file(everything)
 
+screen_listed = " and ".join(
+    f"`{name}` {version} ({licence}, {where})" for name, version, licence, where, _ in screen_packages()
+)
+
 text = f"""# Third-party notices
 
 The Rust writing of Covenant Standard (CVN) is published under the MIT licence (see `LICENSE`). It contains, or is built with, the work of others listed here. Each is used under its own licence.
@@ -318,7 +418,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 
 **The recovery word list** (`crates/cvn-core/src/recovery_wordlist.rs`). The 2,048 English words of Bitcoin's BIP39, in their published order, unchanged.
 
-**The wallet window's built screens** (`wallet-window/dist`). Built from `wallet-window/src` with Svelte and Vite, and the Svelte runtime is compiled into them. Svelte is under the MIT licence. What the screens are built with is named in `wallet-window/package.json` and `wallet-window/package-lock.json`.
+**The wallet window's built screens** (`wallet-window/dist`). Built from `wallet-window/src` with Svelte and Vite. The code of two npm packages is compiled into them: {screen_listed}. Their licence texts are in `THIRD_PARTY_LICENSES.md`, with how they were found. What the screens are built with is named in `wallet-window/package.json` and `wallet-window/package-lock.json`.
 
 ## Separate programs
 

@@ -1,10 +1,249 @@
 # Third-party licences
 
-These are the licence texts of the crates named in `THIRD_PARTY_NOTICES.md`, as each crate's authors ship them in its source. This file is written by `tools/make_notices.py`.
+These are the licence texts of the crates named in `THIRD_PARTY_NOTICES.md`, as each crate's authors ship them in its source, and of the npm packages compiled into the wallet window's screens. This file is written by `tools/make_notices.py`.
 
-Crates that ship the same text share one copy. Above each copy are the crates it belongs to. A crate that ships more than one licence file appears under each. There are 243 distinct texts. 8 crates ship no licence file. 8 of them were looked up by hand, and 0 are not yet checked; both are listed after the texts.
+Crates that ship the same text share one copy. Above each copy are the crates it belongs to. A crate that ships more than one licence file appears under each; a file may lie in a folder of the crate that holds another's work, and is here all the same. There are 248 distinct texts. 8 crates ship no licence file. 8 of them were looked up by hand, and 0 are not yet checked; both are listed after the texts.
 
 ## Text 1
+
+Used by:
+
+- `@tauri-apps/api` 2.13.0, an npm package compiled into the wallet window's screens
+- `fdeflate` 0.3.7
+- `miniz_oxide` 0.8.9
+- `miniz_oxide` 0.9.1
+- `num-conv` 0.2.2
+- `pin-project-lite` 0.2.19
+- `raw-window-handle` 0.6.2
+- `tauri` 2.13.0
+- `tauri-build` 2.8.0
+- `tauri-codegen` 2.8.0
+- `tauri-macros` 2.8.0
+- `tauri-runtime` 2.13.0
+- `tauri-runtime-wry` 2.13.0
+- `tauri-utils` 2.11.0
+- `time` 0.3.55
+- `time-core` 0.1.9
+- `time-macros` 0.2.32
+
+~~~~~~~~
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+~~~~~~~~
+
+## Text 2
+
+Used by:
+
+- `@tauri-apps/api` 2.13.0, an npm package compiled into the wallet window's screens
+- `tauri` 2.13.0
+- `tauri-build` 2.8.0
+- `tauri-codegen` 2.8.0
+- `tauri-macros` 2.8.0
+- `tauri-runtime` 2.13.0
+- `tauri-runtime-wry` 2.13.0
+- `tauri-utils` 2.11.0
+
+~~~~~~~~
+MIT License
+
+Copyright (c) 2017 - Present Tauri Apps Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~~~~~
+
+## Text 3
 
 Used by:
 
@@ -25,7 +264,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ~~~~~~~~
 
-## Text 2
+## Text 4
 
 Used by:
 
@@ -103,7 +342,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 3
+## Text 5
 
 Used by:
 
@@ -315,7 +554,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 4
+## Text 6
 
 Used by:
 
@@ -525,7 +764,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 5
+## Text 7
 
 Used by:
 
@@ -560,7 +799,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 6
+## Text 8
 
 Used by:
 
@@ -595,7 +834,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 7
+## Text 9
 
 Used by:
 
@@ -833,7 +1072,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 8
+## Text 10
 
 Used by:
 
@@ -869,7 +1108,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 9
+## Text 11
 
 Used by:
 
@@ -915,7 +1154,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ~~~~~~~~
 
-## Text 10
+## Text 12
 
 Used by:
 
@@ -940,7 +1179,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ~~~~~~~~
 
-## Text 11
+## Text 13
 
 Used by:
 
@@ -981,7 +1220,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 12
+## Text 14
 
 Used by:
 
@@ -1005,7 +1244,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~~~~~~
 
-## Text 13
+## Text 15
 
 Used by:
 
@@ -1214,7 +1453,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ~~~~~~~~
 
-## Text 14
+## Text 16
 
 Used by:
 
@@ -1272,6 +1511,7 @@ Used by:
 - `regex` 1.13.2
 - `regex-automata` 0.4.19
 - `regex-syntax` 0.8.12
+- `ring` 0.17.14
 - `rustc_version` 0.4.1
 - `rustix` 1.1.6
 - `rustls` 0.23.46
@@ -1502,7 +1742,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 15
+## Text 17
 
 Used by:
 
@@ -1549,7 +1789,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 16
+## Text 18
 
 Used by:
 
@@ -1582,7 +1822,7 @@ LGPL or other licenses. For more information check the license of each GNOME
 library.
 ~~~~~~~~
 
-## Text 17
+## Text 19
 
 Used by:
 
@@ -1616,7 +1856,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 18
+## Text 20
 
 Used by:
 
@@ -1651,7 +1891,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 19
+## Text 21
 
 Used by:
 
@@ -1681,7 +1921,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 20
+## Text 22
 
 Used by:
 
@@ -1716,7 +1956,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 21
+## Text 23
 
 Used by:
 
@@ -1928,7 +2168,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 22
+## Text 24
 
 Used by:
 
@@ -1970,7 +2210,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 23
+## Text 25
 
 Used by:
 
@@ -2006,7 +2246,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 24
+## Text 26
 
 Used by:
 
@@ -2040,7 +2280,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 25
+## Text 27
 
 Used by:
 
@@ -2068,7 +2308,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 26
+## Text 28
 
 Used by:
 
@@ -2097,7 +2337,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 27
+## Text 29
 
 Used by:
 
@@ -2131,7 +2371,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 28
+## Text 30
 
 Used by:
 
@@ -2342,7 +2582,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 29
+## Text 31
 
 Used by:
 
@@ -2381,7 +2621,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 30
+## Text 32
 
 Used by:
 
@@ -2411,7 +2651,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 31
+## Text 33
 
 Used by:
 
@@ -2445,7 +2685,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 32
+## Text 34
 
 Used by:
 
@@ -2693,7 +2933,7 @@ limitations under the License.
 ~~~~
 ~~~~~~~~
 
-## Text 33
+## Text 35
 
 Used by:
 
@@ -2727,7 +2967,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 34
+## Text 36
 
 Used by:
 
@@ -2945,7 +3185,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 35
+## Text 37
 
 Used by:
 
@@ -2980,7 +3220,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 36
+## Text 38
 
 Used by:
 
@@ -3016,7 +3256,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 37
+## Text 39
 
 Used by:
 
@@ -3227,7 +3467,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 38
+## Text 40
 
 Used by:
 
@@ -3262,7 +3502,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 39
+## Text 41
 
 Used by:
 
@@ -3296,7 +3536,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 40
+## Text 42
 
 Used by:
 
@@ -3326,7 +3566,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 41
+## Text 43
 
 Used by:
 
@@ -3537,7 +3777,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 42
+## Text 44
 
 Used by:
 
@@ -4139,7 +4379,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 43
+## Text 45
 
 Used by:
 
@@ -4176,7 +4416,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 44
+## Text 46
 
 Used by:
 
@@ -4211,7 +4451,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 45
+## Text 47
 
 Used by:
 
@@ -4245,7 +4485,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 46
+## Text 48
 
 Used by:
 
@@ -4628,7 +4868,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ~~~~~~~~
 
-## Text 47
+## Text 49
 
 Used by:
 
@@ -4838,7 +5078,7 @@ Apache License
    limitations under the License.
 ~~~~~~~~
 
-## Text 48
+## Text 50
 
 Used by:
 
@@ -4852,7 +5092,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 49
+## Text 51
 
 Used by:
 
@@ -4887,7 +5127,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 50
+## Text 52
 
 Used by:
 
@@ -4921,7 +5161,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 51
+## Text 53
 
 Used by:
 
@@ -4953,7 +5193,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 52
+## Text 54
 
 Used by:
 
@@ -5164,7 +5404,7 @@ Apache License
    limitations under the License.
 ~~~~~~~~
 
-## Text 53
+## Text 55
 
 Used by:
 
@@ -5193,7 +5433,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 54
+## Text 56
 
 Used by:
 
@@ -5404,7 +5644,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 55
+## Text 57
 
 Used by:
 
@@ -5432,7 +5672,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 56
+## Text 58
 
 Used by:
 
@@ -5463,7 +5703,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 57
+## Text 59
 
 Used by:
 
@@ -5498,7 +5738,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 58
+## Text 60
 
 Used by:
 
@@ -5682,7 +5922,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 ~~~~~~~~
 
-## Text 59
+## Text 61
 
 Used by:
 
@@ -5711,7 +5951,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 60
+## Text 62
 
 Used by:
 
@@ -5744,7 +5984,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 61
+## Text 63
 
 Used by:
 
@@ -5780,7 +6020,7 @@ derived from the "nipper" project (https://github.com/importcjj/nipper),
 developed by Chen Jiaju, licensed under the MIT License and the Apache License 2.0 (dual licensed).
 ~~~~~~~~
 
-## Text 62
+## Text 64
 
 Used by:
 
@@ -5840,7 +6080,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ~~~~~~~~
 
-## Text 63
+## Text 65
 
 Used by:
 
@@ -6051,7 +6291,7 @@ Apache License
    limitations under the License.
 ~~~~~~~~
 
-## Text 64
+## Text 66
 
 Used by:
 
@@ -6433,7 +6673,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ~~~~~~~~
 
-## Text 65
+## Text 67
 
 Used by:
 
@@ -6563,7 +6803,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ~~~~~~~~
 
-## Text 66
+## Text 68
 
 Used by:
 
@@ -6774,7 +7014,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 67
+## Text 69
 
 Used by:
 
@@ -6810,7 +7050,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 68
+## Text 70
 
 Used by:
 
@@ -6845,7 +7085,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 69
+## Text 71
 
 Used by:
 
@@ -6875,7 +7115,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 70
+## Text 72
 
 Used by:
 
@@ -6909,7 +7149,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 71
+## Text 73
 
 Used by:
 
@@ -6943,7 +7183,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 72
+## Text 74
 
 Used by:
 
@@ -6977,208 +7217,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 73
-
-Used by:
-
-- `fdeflate` 0.3.7
-- `miniz_oxide` 0.8.9
-- `miniz_oxide` 0.9.1
-- `num-conv` 0.2.2
-- `pin-project-lite` 0.2.19
-- `raw-window-handle` 0.6.2
-- `tauri` 2.13.0
-- `tauri-build` 2.8.0
-- `tauri-codegen` 2.8.0
-- `tauri-macros` 2.8.0
-- `tauri-runtime` 2.13.0
-- `tauri-runtime-wry` 2.13.0
-- `tauri-utils` 2.11.0
-- `time` 0.3.55
-- `time-core` 0.1.9
-- `time-macros` 0.2.32
-
-~~~~~~~~
-
-                                 Apache License
-                           Version 2.0, January 2004
-                        http://www.apache.org/licenses/
-
-   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-   1. Definitions.
-
-      "License" shall mean the terms and conditions for use, reproduction,
-      and distribution as defined by Sections 1 through 9 of this document.
-
-      "Licensor" shall mean the copyright owner or entity authorized by
-      the copyright owner that is granting the License.
-
-      "Legal Entity" shall mean the union of the acting entity and all
-      other entities that control, are controlled by, or are under common
-      control with that entity. For the purposes of this definition,
-      "control" means (i) the power, direct or indirect, to cause the
-      direction or management of such entity, whether by contract or
-      otherwise, or (ii) ownership of fifty percent (50%) or more of the
-      outstanding shares, or (iii) beneficial ownership of such entity.
-
-      "You" (or "Your") shall mean an individual or Legal Entity
-      exercising permissions granted by this License.
-
-      "Source" form shall mean the preferred form for making modifications,
-      including but not limited to software source code, documentation
-      source, and configuration files.
-
-      "Object" form shall mean any form resulting from mechanical
-      transformation or translation of a Source form, including but
-      not limited to compiled object code, generated documentation,
-      and conversions to other media types.
-
-      "Work" shall mean the work of authorship, whether in Source or
-      Object form, made available under the License, as indicated by a
-      copyright notice that is included in or attached to the work
-      (an example is provided in the Appendix below).
-
-      "Derivative Works" shall mean any work, whether in Source or Object
-      form, that is based on (or derived from) the Work and for which the
-      editorial revisions, annotations, elaborations, or other modifications
-      represent, as a whole, an original work of authorship. For the purposes
-      of this License, Derivative Works shall not include works that remain
-      separable from, or merely link (or bind by name) to the interfaces of,
-      the Work and Derivative Works thereof.
-
-      "Contribution" shall mean any work of authorship, including
-      the original version of the Work and any modifications or additions
-      to that Work or Derivative Works thereof, that is intentionally
-      submitted to Licensor for inclusion in the Work by the copyright owner
-      or by an individual or Legal Entity authorized to submit on behalf of
-      the copyright owner. For the purposes of this definition, "submitted"
-      means any form of electronic, verbal, or written communication sent
-      to the Licensor or its representatives, including but not limited to
-      communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by, or on behalf of, the
-      Licensor for the purpose of discussing and improving the Work, but
-      excluding communication that is conspicuously marked or otherwise
-      designated in writing by the copyright owner as "Not a Contribution."
-
-      "Contributor" shall mean Licensor and any individual or Legal Entity
-      on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated within the Work.
-
-   2. Grant of Copyright License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      copyright license to reproduce, prepare Derivative Works of,
-      publicly display, publicly perform, sublicense, and distribute the
-      Work and such Derivative Works in Source or Object form.
-
-   3. Grant of Patent License. Subject to the terms and conditions of
-      this License, each Contributor hereby grants to You a perpetual,
-      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-      (except as stated in this section) patent license to make, have made,
-      use, offer to sell, sell, import, and otherwise transfer the Work,
-      where such license applies only to those patent claims licensable
-      by such Contributor that are necessarily infringed by their
-      Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) was submitted. If You
-      institute patent litigation against any entity (including a
-      cross-claim or counterclaim in a lawsuit) alleging that the Work
-      or a Contribution incorporated within the Work constitutes direct
-      or contributory patent infringement, then any patent licenses
-      granted to You under this License for that Work shall terminate
-      as of the date such litigation is filed.
-
-   4. Redistribution. You may reproduce and distribute copies of the
-      Work or Derivative Works thereof in any medium, with or without
-      modifications, and in Source or Object form, provided that You
-      meet the following conditions:
-
-      (a) You must give any other recipients of the Work or
-          Derivative Works a copy of this License; and
-
-      (b) You must cause any modified files to carry prominent notices
-          stating that You changed the files; and
-
-      (c) You must retain, in the Source form of any Derivative Works
-          that You distribute, all copyright, patent, trademark, and
-          attribution notices from the Source form of the Work,
-          excluding those notices that do not pertain to any part of
-          the Derivative Works; and
-
-      (d) If the Work includes a "NOTICE" text file as part of its
-          distribution, then any Derivative Works that You distribute must
-          include a readable copy of the attribution notices contained
-          within such NOTICE file, excluding those notices that do not
-          pertain to any part of the Derivative Works, in at least one
-          of the following places: within a NOTICE text file distributed
-          as part of the Derivative Works; within the Source form or
-          documentation, if provided along with the Derivative Works; or,
-          within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents
-          of the NOTICE file are for informational purposes only and
-          do not modify the License. You may add Your own attribution
-          notices within Derivative Works that You distribute, alongside
-          or as an addendum to the NOTICE text from the Work, provided
-          that such additional attribution notices cannot be construed
-          as modifying the License.
-
-      You may add Your own copyright statement to Your modifications and
-      may provide additional or different license terms and conditions
-      for use, reproduction, or distribution of Your modifications, or
-      for any such Derivative Works as a whole, provided Your use,
-      reproduction, and distribution of the Work otherwise complies with
-      the conditions stated in this License.
-
-   5. Submission of Contributions. Unless You explicitly state otherwise,
-      any Contribution intentionally submitted for inclusion in the Work
-      by You to the Licensor shall be under the terms and conditions of
-      this License, without any additional terms or conditions.
-      Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement you may have executed
-      with Licensor regarding such Contributions.
-
-   6. Trademarks. This License does not grant permission to use the trade
-      names, trademarks, service marks, or product names of the Licensor,
-      except as required for reasonable and customary use in describing the
-      origin of the Work and reproducing the content of the NOTICE file.
-
-   7. Disclaimer of Warranty. Unless required by applicable law or
-      agreed to in writing, Licensor provides the Work (and each
-      Contributor provides its Contributions) on an "AS IS" BASIS,
-      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-      implied, including, without limitation, any warranties or conditions
-      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-      PARTICULAR PURPOSE. You are solely responsible for determining the
-      appropriateness of using or redistributing the Work and assume any
-      risks associated with Your exercise of permissions under this License.
-
-   8. Limitation of Liability. In no event and under no legal theory,
-      whether in tort (including negligence), contract, or otherwise,
-      unless required by applicable law (such as deliberate and grossly
-      negligent acts) or agreed to in writing, shall any Contributor be
-      liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character arising as a
-      result of this License or out of the use or inability to use the
-      Work (including but not limited to damages for loss of goodwill,
-      work stoppage, computer failure or malfunction, or any and all
-      other commercial damages or losses), even if such Contributor
-      has been advised of the possibility of such damages.
-
-   9. Accepting Warranty or Additional Liability. While redistributing
-      the Work or Derivative Works thereof, You may choose to offer,
-      and charge a fee for, acceptance of support, warranty, indemnity,
-      or other liability obligations and/or rights consistent with this
-      License. However, in accepting such obligations, You may act only
-      on Your own behalf and on Your sole responsibility, not on behalf
-      of any other Contributor, and only if You agree to indemnify,
-      defend, and hold each Contributor harmless for any liability
-      incurred by, or claims asserted against, such Contributor by reason
-      of your accepting any such warranty or additional liability.
-
-   END OF TERMS AND CONDITIONS
-~~~~~~~~
-
-## Text 74
+## Text 75
 
 Used by:
 
@@ -7388,7 +7427,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 75
+## Text 76
 
 Used by:
 
@@ -7418,7 +7457,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 76
+## Text 77
 
 Used by:
 
@@ -7603,7 +7642,7 @@ Used by:
    END OF TERMS AND CONDITIONS
 ~~~~~~~~
 
-## Text 77
+## Text 78
 
 Used by:
 
@@ -7633,7 +7672,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 78
+## Text 79
 
 Used by:
 
@@ -7667,7 +7706,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 79
+## Text 80
 
 Used by:
 
@@ -7701,7 +7740,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 80
+## Text 81
 
 Used by:
 
@@ -7729,7 +7768,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ~~~~~~~~
 
-## Text 81
+## Text 82
 
 Used by:
 
@@ -7763,7 +7802,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 82
+## Text 83
 
 Used by:
 
@@ -7981,7 +8020,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 83
+## Text 84
 
 Used by:
 
@@ -8023,7 +8062,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 84
+## Text 85
 
 Used by:
 
@@ -8058,7 +8097,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 85
+## Text 86
 
 Used by:
 
@@ -8270,7 +8309,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 86
+## Text 87
 
 Used by:
 
@@ -8305,7 +8344,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 87
+## Text 88
 
 Used by:
 
@@ -8340,7 +8379,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 88
+## Text 89
 
 Used by:
 
@@ -8363,7 +8402,7 @@ license, shall be dual licensed as above, without any additional terms or
 conditions.
 ~~~~~~~~
 
-## Text 89
+## Text 90
 
 Used by:
 
@@ -8398,7 +8437,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 90
+## Text 91
 
 Used by:
 
@@ -8433,7 +8472,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 91
+## Text 92
 
 Used by:
 
@@ -8462,7 +8501,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 92
+## Text 93
 
 Used by:
 
@@ -8496,7 +8535,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 93
+## Text 94
 
 Used by:
 
@@ -8532,7 +8571,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 94
+## Text 95
 
 Used by:
 
@@ -8742,7 +8781,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 95
+## Text 96
 
 Used by:
 
@@ -8776,7 +8815,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 96
+## Text 97
 
 Used by:
 
@@ -8804,7 +8843,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 97
+## Text 98
 
 Used by:
 
@@ -9014,7 +9053,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 98
+## Text 99
 
 Used by:
 
@@ -9048,7 +9087,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 99
+## Text 100
 
 Used by:
 
@@ -9078,7 +9117,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 100
+## Text 101
 
 Used by:
 
@@ -9150,7 +9189,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ~~~~~~~~
 
-## Text 101
+## Text 102
 
 Used by:
 
@@ -9178,7 +9217,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 102
+## Text 103
 
 Used by:
 
@@ -9214,7 +9253,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 103
+## Text 104
 
 Used by:
 
@@ -9248,7 +9287,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 104
+## Text 105
 
 Used by:
 
@@ -9283,7 +9322,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 105
+## Text 106
 
 Used by:
 
@@ -9313,7 +9352,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 106
+## Text 107
 
 Used by:
 
@@ -9348,7 +9387,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 107
+## Text 108
 
 Used by:
 
@@ -9558,7 +9597,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 108
+## Text 109
 
 Used by:
 
@@ -9574,7 +9613,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 109
+## Text 110
 
 Used by:
 
@@ -9605,7 +9644,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 110
+## Text 111
 
 Used by:
 
@@ -9637,7 +9676,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 111
+## Text 112
 
 Used by:
 
@@ -9847,7 +9886,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 112
+## Text 113
 
 Used by:
 
@@ -9877,7 +9916,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 113
+## Text 114
 
 Used by:
 
@@ -10087,7 +10126,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 114
+## Text 115
 
 Used by:
 
@@ -10117,7 +10156,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 115
+## Text 116
 
 Used by:
 
@@ -10327,7 +10366,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 116
+## Text 117
 
 Used by:
 
@@ -10355,7 +10394,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 117
+## Text 118
 
 Used by:
 
@@ -10387,7 +10426,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 118
+## Text 119
 
 Used by:
 
@@ -10421,7 +10460,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 119
+## Text 120
 
 Used by:
 
@@ -10442,7 +10481,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ~~~~~~~~
 
-## Text 120
+## Text 121
 
 Used by:
 
@@ -10480,7 +10519,7 @@ is licensed under:
 at your option.
 ~~~~~~~~
 
-## Text 121
+## Text 122
 
 Used by:
 
@@ -10710,7 +10749,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ~~~~~~~~
 
-## Text 122
+## Text 123
 
 Used by:
 
@@ -10747,7 +10786,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 123
+## Text 124
 
 Used by:
 
@@ -10777,7 +10816,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 124
+## Text 125
 
 Used by:
 
@@ -10805,7 +10844,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 125
+## Text 126
 
 Used by:
 
@@ -10833,7 +10872,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 126
+## Text 127
 
 Used by:
 
@@ -10857,41 +10896,6 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ~~~~~~~~
 
-## Text 127
-
-Used by:
-
-- `miniz_oxide` 0.8.9
-- `miniz_oxide` 0.9.1
-
-~~~~~~~~
-MIT License
-
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-Copyright (c) 2017 Frommi
-Copyright (c) 2017-2024 oyvindln
-
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~~~~~
-
 ## Text 128
 
 Used by:
@@ -10906,6 +10910,7 @@ Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
 Copyright (c) 2017 Frommi
 Copyright (c) 2017-2024 oyvindln
+
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -10927,6 +10932,40 @@ SOFTWARE.
 ~~~~~~~~
 
 ## Text 129
+
+Used by:
+
+- `miniz_oxide` 0.8.9
+- `miniz_oxide` 0.9.1
+
+~~~~~~~~
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~~~~~
+
+## Text 130
 
 Used by:
 
@@ -10954,7 +10993,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 130
+## Text 131
 
 Used by:
 
@@ -10982,7 +11021,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ~~~~~~~~
 
-## Text 131
+## Text 132
 
 Used by:
 
@@ -11013,7 +11052,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 132
+## Text 133
 
 Used by:
 
@@ -11043,7 +11082,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 133
+## Text 134
 
 Used by:
 
@@ -11078,7 +11117,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 134
+## Text 135
 
 Used by:
 
@@ -11104,7 +11143,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 135
+## Text 136
 
 Used by:
 
@@ -11138,7 +11177,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 136
+## Text 137
 
 Used by:
 
@@ -11166,7 +11205,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 137
+## Text 138
 
 Used by:
 
@@ -11548,7 +11587,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ~~~~~~~~
 
-## Text 138
+## Text 139
 
 Used by:
 
@@ -11566,7 +11605,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ~~~~~~~~
 
-## Text 139
+## Text 140
 
 Used by:
 
@@ -11601,7 +11640,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 140
+## Text 141
 
 Used by:
 
@@ -11634,7 +11673,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 141
+## Text 142
 
 Used by:
 
@@ -11662,7 +11701,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 142
+## Text 143
 
 Used by:
 
@@ -11696,7 +11735,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 143
+## Text 144
 
 Used by:
 
@@ -11907,7 +11946,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 144
+## Text 145
 
 Used by:
 
@@ -11935,7 +11974,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 145
+## Text 146
 
 Used by:
 
@@ -11965,7 +12004,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 146
+## Text 147
 
 Used by:
 
@@ -11999,7 +12038,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 147
+## Text 148
 
 Used by:
 
@@ -12033,7 +12072,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 148
+## Text 149
 
 Used by:
 
@@ -12065,7 +12104,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 149
+## Text 150
 
 Used by:
 
@@ -12261,7 +12300,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ~~~~~~~~
 
-## Text 150
+## Text 151
 
 Used by:
 
@@ -12295,7 +12334,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 151
+## Text 152
 
 Used by:
 
@@ -12313,7 +12352,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ~~~~~~~~
 
-## Text 152
+## Text 153
 
 Used by:
 
@@ -12333,7 +12372,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ~~~~~~~~
 
-## Text 153
+## Text 154
 
 Used by:
 
@@ -12363,7 +12402,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 154
+## Text 155
 
 Used by:
 
@@ -12391,7 +12430,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 155
+## Text 156
 
 Used by:
 
@@ -12604,7 +12643,73 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 156
+## Text 157
+
+Used by:
+
+- `regex-syntax` 0.8.12
+
+~~~~~~~~
+UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
+
+Unicode Data Files include all data files under the directories
+http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+http://www.unicode.org/utility/trac/browser/.
+
+Unicode Data Files do not include PDF online code charts under the
+directory http://www.unicode.org/Public/.
+
+Software includes any source code published in the Unicode Standard
+or under the directories
+http://www.unicode.org/Public/, http://www.unicode.org/reports/,
+http://www.unicode.org/cldr/data/, http://source.icu-project.org/repos/icu/, and
+http://www.unicode.org/utility/trac/browser/.
+
+NOTICE TO USER: Carefully read the following legal agreement.
+BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING UNICODE INC.'S
+DATA FILES ("DATA FILES"), AND/OR SOFTWARE ("SOFTWARE"),
+YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT.
+IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE
+THE DATA FILES OR SOFTWARE.
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2018 Unicode, Inc. All rights reserved.
+Distributed under the Terms of Use in http://www.unicode.org/copyright.html.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Unicode data files and any associated documentation
+(the "Data Files") or Unicode software and any associated documentation
+(the "Software") to deal in the Data Files or Software
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files or Software, and to permit persons to whom the Data Files
+or Software are furnished to do so, provided that either
+(a) this copyright and permission notice appear with all copies
+of the Data Files or Software, or
+(b) this copyright and permission notice appear in associated
+Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files or Software without prior
+written authorization of the copyright holder.
+~~~~~~~~
+
+## Text 158
 
 Used by:
 
@@ -12885,7 +12990,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~~~~~~
 
-## Text 157
+## Text 159
 
 Used by:
 
@@ -12903,7 +13008,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ~~~~~~~~
 
-## Text 158
+## Text 160
 
 Used by:
 
@@ -12925,7 +13030,63 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ~~~~~~~~
 
-## Text 159
+## Text 161
+
+Used by:
+
+- `ring` 0.17.14
+
+~~~~~~~~
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+~~~~~~~~
+
+## Text 162
+
+Used by:
+
+- `ring` 0.17.14
+
+~~~~~~~~
+The Apache License, Version 2.0 (Apache-2.0)
+
+Copyright 2015-2020 the fiat-crypto authors (see the AUTHORS file)
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+~~~~~~~~
+
+## Text 163
 
 Used by:
 
@@ -13110,7 +13271,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ~~~~~~~~
 
-## Text 160
+## Text 164
 
 Used by:
 
@@ -13142,7 +13303,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 161
+## Text 165
 
 Used by:
 
@@ -13180,7 +13341,7 @@ is licensed under:
 at your option.
 ~~~~~~~~
 
-## Text 162
+## Text 166
 
 Used by:
 
@@ -13215,7 +13376,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 163
+## Text 167
 
 Used by:
 
@@ -13240,7 +13401,7 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ~~~~~~~~
 
-## Text 164
+## Text 168
 
 Used by:
 
@@ -13258,7 +13419,7 @@ respectively.  You may use this software under the terms of any
 of these licenses, at your option.
 ~~~~~~~~
 
-## Text 165
+## Text 169
 
 Used by:
 
@@ -13468,7 +13629,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 166
+## Text 170
 
 Used by:
 
@@ -13502,7 +13663,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 167
+## Text 171
 
 Used by:
 
@@ -13530,7 +13691,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ~~~~~~~~
 
-## Text 168
+## Text 172
 
 Used by:
 
@@ -13561,7 +13722,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 169
+## Text 173
 
 Used by:
 
@@ -13577,7 +13738,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 170
+## Text 174
 
 Used by:
 
@@ -13610,7 +13771,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 171
+## Text 175
 
 Used by:
 
@@ -13644,7 +13805,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 172
+## Text 176
 
 Used by:
 
@@ -13859,7 +14020,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 173
+## Text 177
 
 Used by:
 
@@ -13892,7 +14053,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 174
+## Text 178
 
 Used by:
 
@@ -13927,7 +14088,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 175
+## Text 179
 
 Used by:
 
@@ -13958,7 +14119,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 176
+## Text 180
 
 Used by:
 
@@ -13995,7 +14156,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 177
+## Text 181
 
 Used by:
 
@@ -14017,7 +14178,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 178
+## Text 182
 
 Used by:
 
@@ -14047,7 +14208,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 179
+## Text 183
 
 Used by:
 
@@ -14077,7 +14238,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 180
+## Text 184
 
 Used by:
 
@@ -14093,7 +14254,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ~~~~~~~~
 
-## Text 181
+## Text 185
 
 Used by:
 
@@ -14119,7 +14280,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 182
+## Text 186
 
 Used by:
 
@@ -14153,7 +14314,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 183
+## Text 187
 
 Used by:
 
@@ -14187,7 +14348,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 184
+## Text 188
 
 Used by:
 
@@ -14397,7 +14558,7 @@ Apache License
    limitations under the License.
 ~~~~~~~~
 
-## Text 185
+## Text 189
 
 Used by:
 
@@ -14425,7 +14586,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 186
+## Text 190
 
 Used by:
 
@@ -14459,7 +14620,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 187
+## Text 191
 
 Used by:
 
@@ -14529,7 +14690,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 188
+## Text 192
 
 Used by:
 
@@ -14549,7 +14710,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ~~~~~~~~
 
-## Text 189
+## Text 193
 
 Used by:
 
@@ -14567,7 +14728,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 190
+## Text 194
 
 Used by:
 
@@ -14577,7 +14738,7 @@ Used by:
 MIT OR Apache-2.0 OR Zlib
 ~~~~~~~~
 
-## Text 191
+## Text 195
 
 Used by:
 
@@ -14612,7 +14773,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 192
+## Text 196
 
 Used by:
 
@@ -14644,7 +14805,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 193
+## Text 197
 
 Used by:
 
@@ -14682,7 +14843,23 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
 ~~~~~~~~
 
-## Text 194
+## Text 198
+
+Used by:
+
+- `svelte` 5.57.2, an npm package compiled into the wallet window's screens
+
+~~~~~~~~
+Copyright (c) 2016-2025 [Svelte Contributors](https://github.com/sveltejs/svelte/graphs/contributors)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+~~~~~~~~
+
+## Text 199
 
 Used by:
 
@@ -14698,7 +14875,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 195
+## Text 200
 
 Used by:
 
@@ -14725,43 +14902,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ~~~~~~~~
 
-## Text 196
-
-Used by:
-
-- `tauri` 2.13.0
-- `tauri-build` 2.8.0
-- `tauri-codegen` 2.8.0
-- `tauri-macros` 2.8.0
-- `tauri-runtime` 2.13.0
-- `tauri-runtime-wry` 2.13.0
-- `tauri-utils` 2.11.0
-
-~~~~~~~~
-MIT License
-
-Copyright (c) 2017 - Present Tauri Apps Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~~~~~~
-
-## Text 197
+## Text 201
 
 Used by:
 
@@ -14798,7 +14939,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 198
+## Text 202
 
 Used by:
 
@@ -14832,7 +14973,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 199
+## Text 203
 
 Used by:
 
@@ -14866,7 +15007,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 200
+## Text 204
 
 Used by:
 
@@ -14896,7 +15037,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 201
+## Text 205
 
 Used by:
 
@@ -14916,7 +15057,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ~~~~~~~~
 
-## Text 202
+## Text 206
 
 Used by:
 
@@ -14930,7 +15071,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 203
+## Text 207
 
 Used by:
 
@@ -14960,7 +15101,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 204
+## Text 208
 
 Used by:
 
@@ -14995,7 +15136,37 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 205
+## Text 209
+
+Used by:
+
+- `tracing-core` 0.1.36
+
+~~~~~~~~
+The MIT License (MIT)
+
+Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~~~~~
+
+## Text 210
 
 Used by:
 
@@ -15023,7 +15194,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ~~~~~~~~
 
-## Text 206
+## Text 211
 
 Used by:
 
@@ -15233,7 +15404,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ~~~~~~~~
 
-## Text 207
+## Text 212
 
 Used by:
 
@@ -15243,7 +15414,7 @@ Used by:
 MIT OR Apache-2.0
 ~~~~~~~~
 
-## Text 208
+## Text 213
 
 Used by:
 
@@ -15273,7 +15444,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 209
+## Text 214
 
 Used by:
 
@@ -15321,7 +15492,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ~~~~~~~~
 
-## Text 210
+## Text 215
 
 Used by:
 
@@ -15337,7 +15508,7 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 ~~~~~~~~
 
-## Text 211
+## Text 216
 
 Used by:
 
@@ -15371,7 +15542,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 212
+## Text 217
 
 Used by:
 
@@ -15393,7 +15564,7 @@ Used by:
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ~~~~~~~~
 
-## Text 213
+## Text 218
 
 Used by:
 
@@ -15423,7 +15594,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 214
+## Text 219
 
 Used by:
 
@@ -15439,7 +15610,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 215
+## Text 220
 
 Used by:
 
@@ -15469,7 +15640,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 216
+## Text 221
 
 Used by:
 
@@ -15520,7 +15691,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ~~~~~~~~
 
-## Text 217
+## Text 222
 
 Used by:
 
@@ -15555,7 +15726,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 218
+## Text 223
 
 Used by:
 
@@ -15584,7 +15755,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ~~~~~~~~
 
-## Text 219
+## Text 224
 
 Used by:
 
@@ -15619,7 +15790,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 220
+## Text 225
 
 Used by:
 
@@ -15647,7 +15818,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 221
+## Text 226
 
 Used by:
 
@@ -15675,7 +15846,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 222
+## Text 227
 
 Used by:
 
@@ -15706,7 +15877,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 223
+## Text 228
 
 Used by:
 
@@ -15916,7 +16087,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 224
+## Text 229
 
 Used by:
 
@@ -15946,7 +16117,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 225
+## Text 230
 
 Used by:
 
@@ -15975,7 +16146,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 226
+## Text 231
 
 Used by:
 
@@ -16002,7 +16173,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 227
+## Text 232
 
 Used by:
 
@@ -16072,7 +16243,7 @@ of Data, including for example machine learning models and models'
 insights.
 ~~~~~~~~
 
-## Text 228
+## Text 233
 
 Used by:
 
@@ -16104,7 +16275,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 229
+## Text 234
 
 Used by:
 
@@ -16140,7 +16311,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~~~~~~
 
-## Text 230
+## Text 235
 
 Used by:
 
@@ -16170,7 +16341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 231
+## Text 236
 
 Used by:
 
@@ -16198,7 +16369,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ~~~~~~~~
 
-## Text 232
+## Text 237
 
 Used by:
 
@@ -16420,7 +16591,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 233
+## Text 238
 
 Used by:
 
@@ -16462,7 +16633,7 @@ Used by:
     SOFTWARE
 ~~~~~~~~
 
-## Text 234
+## Text 239
 
 Used by:
 
@@ -16489,7 +16660,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 235
+## Text 240
 
 Used by:
 
@@ -16517,7 +16688,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ~~~~~~~~
 
-## Text 236
+## Text 241
 
 Used by:
 
@@ -16552,7 +16723,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 237
+## Text 242
 
 Used by:
 
@@ -16582,7 +16753,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ~~~~~~~~
 
-## Text 238
+## Text 243
 
 Used by:
 
@@ -16611,7 +16782,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ~~~~~~~~
 
-## Text 239
+## Text 244
 
 Used by:
 
@@ -16822,7 +16993,7 @@ Used by:
    limitations under the License.
 ~~~~~~~~
 
-## Text 240
+## Text 245
 
 Used by:
 
@@ -16856,7 +17027,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ~~~~~~~~
 
-## Text 241
+## Text 246
 
 Used by:
 
@@ -16891,7 +17062,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 242
+## Text 247
 
 Used by:
 
@@ -16925,7 +17096,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~~~~~~
 
-## Text 243
+## Text 248
 
 Used by:
 
@@ -17017,3 +17188,20 @@ The repository (https://github.com/servo/stylo, branch `main`) has no licence fi
 - Text taken from: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58/License (kept as `tools/licences_by_hand/Microsoft.Web.WebView2.LICENSE.txt`)
 
 Used on Windows only. Besides its own code the crate carries Microsoft's WebView2 loader as built libraries (`WebView2Loader.dll`, `WebView2Loader.dll.lib` and `WebView2LoaderStatic.lib` for x64, x86 and arm64), taken from Microsoft's WebView2 SDK, and one of them is linked into the window on Windows. The crate says nothing of their licence. The second text is the SDK's own, as NuGet shows it for the version the crate's list of changes names; it asks that its notice travel with a program in built form.
+
+## npm packages compiled into the wallet window's screens
+
+The window's screens (`wallet-window/dist`) are JavaScript built with Vite, and the code of these npm packages is compiled into them. Which packages those are was found on 10 December 2026 by building the screens with a source map and reading its list of sources; no other package is in them. Their licence texts are among the texts above, copied from each package as npm ships it into `tools/licences_by_hand/`. `tools/make_notices.py` stops if `wallet-window/package-lock.json` names another version than the one looked at.
+
+### `svelte` 5.57.2
+
+- Declared licence: MIT
+- Repository: https://github.com/sveltejs/svelte
+- Text taken from: the package's file `LICENSE.md` (kept as `tools/licences_by_hand/svelte.LICENSE.md`)
+
+### `@tauri-apps/api` 2.13.0
+
+- Declared licence: Apache-2.0 OR MIT
+- Repository: https://github.com/tauri-apps/tauri
+- Text taken from: the package's file `LICENSE-APACHE-2.0` (kept as `tools/licences_by_hand/tauri-apps-api.LICENSE-APACHE-2.0`)
+- Text taken from: the package's file `LICENSE-MIT` (kept as `tools/licences_by_hand/tauri-apps-api.LICENSE-MIT`)

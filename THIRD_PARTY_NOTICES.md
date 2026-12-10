@@ -16,7 +16,7 @@ No system is left out.
 
 **The recovery word list** (`crates/cvn-core/src/recovery_wordlist.rs`). The 2,048 English words of Bitcoin's BIP39, in their published order, unchanged.
 
-**The wallet window's built screens** (`wallet-window/dist`). Built from `wallet-window/src` with Svelte and Vite, and the Svelte runtime is compiled into them. Svelte is under the MIT licence. What the screens are built with is named in `wallet-window/package.json` and `wallet-window/package-lock.json`.
+**The wallet window's built screens** (`wallet-window/dist`). Built from `wallet-window/src` with Svelte and Vite. The code of two npm packages is compiled into them: `svelte` 5.57.2 (MIT, https://github.com/sveltejs/svelte) and `@tauri-apps/api` 2.13.0 (Apache-2.0 OR MIT, https://github.com/tauri-apps/tauri). Their licence texts are in `THIRD_PARTY_LICENSES.md`, with how they were found. What the screens are built with is named in `wallet-window/package.json` and `wallet-window/package-lock.json`.
 
 ## Separate programs
 
