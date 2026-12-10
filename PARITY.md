@@ -2559,6 +2559,18 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     `SUCCESS` anywhere, in combining and renewing (`includes`), where
     sending looks at how it begins; and the key typed stays in its field
     after a refusal. (The second outside review, part 4, F-04 and F-09.)
+136. On Windows the key file and the record of renewals are written with
+    `os.WriteFile(name, data, 0600)`, and the `0600` does nothing there:
+    each may be opened by whoever may open its folder. (The second
+    outside review, part 4, F-08.)
+137. The key file is not held while it is changed. A program reads it,
+    changes what it read and writes it whole, so two programs that save
+    or take off a key at once (a node's text wallet and the window) can
+    each write over what the other wrote. (Part 4, F-08.)
+138. A program ended with Ctrl-C while it asks for a password or a
+    private key leaves the console showing nothing that is typed
+    (`hideTyping` puts the console back only when the line has been
+    read). (Part 4, F-08.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2703,6 +2715,9 @@ number and holds the new answer beside the old.
 | 133 | mended | The coins are gone through with nothing locked, and the balances counted before are told meanwhile; the new ones are put in their place in one step. A count that cannot be finished changes nothing, where before every address then read nought. A count made for a caller is let go of if the chain changed the balances while it was made (`count_from`, `changes` in `balances.rs`). |
 | 134 | mended | An address from outside may hand in twenty transfers at once and then one a second, taken or not, and is told 429 with a sentence beyond that (`transfers_in`, `TRANSFERS_IN_AT_ONCE` in `pages.rs`); the allowance is forgotten with the others after half an hour unused. A program on this machine has no limit, so neither has any caller of a node that stands behind another program on its own machine. A refused transfer still costs its sender's standing nothing. |
 | 135 | mended | In the Rust window's screen all three read the answer's first word (`startsWith`), and the key is taken out of its field whenever it has been handed to the wallet, whatever came of it (`finally` in the three handlers of `wallet-window\src\App.svelte`). It stays where the person said no before anything was handed over. The screen is from now on not the Go program's file: Nikola's word of 10 December 2026, the Go program being frozen. |
+| 136 | mended | On Windows a file that holds keys, or the record of renewals, is made so that it takes nothing from its folder and its owner alone may open it (`new_private_file` in `record.rs`: `D:P(A;;FA;;;OW)`). A file written before stays as it was until it is next written. On other systems nothing changes but this: a part-written file left behind under the name used while writing is taken away before the new one is made, so that the new one is made private and not opened as it was. |
+| 137 | mended | Whoever saves a key or takes one off holds a file beside the key file meanwhile, `wallet_key.json.lock`, and another program that would do the same waits (`held` in `keys.rs`). The file beside stays in the folder, empty; the Go program leaves none, and the replay of the menu passes it over. Reading the key file holds nothing: the file is put in place whole. The Go program does not look at the file beside, so a Go wallet and a Rust one on one folder can still write over each other. |
+| 138 | mended | At Ctrl-C, Ctrl-Break and the closing of the console on Windows, and at the word to end on Linux, the console is first put back to showing what is typed, and the program then ends as it would have (`show_typing_again` in `machine.rs` of `cvn-miner`). The Linux half was written on Windows and has been neither built nor run there; the GitHub run builds it, and no test on Linux sends the word. On other systems it is as in the Go program. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

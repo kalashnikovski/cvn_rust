@@ -72,6 +72,28 @@ impl<'a> KeyFile<'a> {
         }
     }
 
+    /// Holds the key file for this program alone until what is given is
+    /// let go of. Whoever changes the file reads it, changes what it read
+    /// and writes the file whole; two programs that did so at once (the
+    /// node's text wallet and the window, say) each wrote over the
+    /// other's key. What is held is a file beside the key file,
+    /// `wallet_key.json.lock`: the key file itself is put in place whole
+    /// each time, so it is never the same file twice. A program that
+    /// ends while it holds the file lets go of it. The file beside stays
+    /// there, empty.
+    ///
+    /// Go: the file is not held (the second outside review, part 4, F-08;
+    /// see `PARITY.md`).
+    fn held(&self) -> std::io::Result<std::fs::File> {
+        let beside = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(with_ending(&self.path, ".lock"))?;
+        beside.lock()?;
+        Ok(beside)
+    }
+
     /// Sets a file that cannot be read aside under a name that is free, so
     /// that nothing which may hold a key is written over.
     fn set_aside(&self) -> Result<(), String> {
@@ -151,6 +173,9 @@ impl<'a> KeyFile<'a> {
             self.lock,
         )
         .map_err(|why| why.to_string())?;
+        let _held = self.held().map_err(|why| {
+            format!("{SAVED_KEY_FILE} could not be held while it is changed: {why}")
+        })?;
         let (mut all, unreadable) = self.read_file();
         if let Some(other) = SavedKey::tried(&all)
             .iter()
@@ -191,6 +216,7 @@ impl<'a> KeyFile<'a> {
 
     /// Takes every saved key off this computer.
     pub fn remove(&self) -> std::io::Result<()> {
+        let _held = self.held()?;
         std::fs::remove_file(&self.path)
     }
 
@@ -198,6 +224,7 @@ impl<'a> KeyFile<'a> {
     /// others. The file goes with its last key. It reports whether a key
     /// was saved for the address.
     pub fn remove_one(&self, address: &str) -> std::io::Result<bool> {
+        let _held = self.held()?;
         let mut all = self.read_all();
         let before = all.len();
         all.retain(|saved| saved.address != address);
@@ -205,7 +232,7 @@ impl<'a> KeyFile<'a> {
             return Ok(false);
         }
         if all.is_empty() {
-            self.remove()?;
+            std::fs::remove_file(&self.path)?;
         } else {
             write_private_whole(&self.path, SavedKey::written_all(&all).as_bytes())?;
         }

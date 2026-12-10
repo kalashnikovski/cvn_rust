@@ -13,6 +13,16 @@ thiserror = "2.0.21"
 # What a person types unseen is wiped from memory once it has been used.
 zeroize = "1.9.2"
 
+# Windows is asked to let nobody but its owner open a file that holds keys:
+# see `record::write_private`.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+] }
+
 [dev-dependencies]
 tempfile = "3"
 # The node writes the mining address to the settings file; the replay of the

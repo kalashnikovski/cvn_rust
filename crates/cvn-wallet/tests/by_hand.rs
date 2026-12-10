@@ -2137,3 +2137,155 @@ fn passwords_that_are_no_text_are_told_apart_by_their_bytes() {
 fn nothing_is_written_for_no_keys() {
     assert_eq!(cvn_core::recovery::SavedKey::written_all(&[]), "");
 }
+
+// ---------------------------------------------------------------------------
+// The second outside review, part 4, F-08: who may open the key file, and
+// two programs that write it at once.
+// ---------------------------------------------------------------------------
+
+/// Who may open a file, as Windows writes it down.
+#[cfg(windows)]
+fn who_may_open(path: &std::path::Path) -> String {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut descriptor = std::ptr::null_mut();
+    let mut written: *mut u16 = std::ptr::null_mut();
+    let mut length = 0u32;
+    // SAFETY: the name ends in a nought, the places written to are this
+    // function's own, and what the system hands out is given back to it.
+    unsafe {
+        let asked = GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        );
+        assert_eq!(asked, 0, "the system would not say who may open the file");
+        let told = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut written,
+            &mut length,
+        );
+        assert_ne!(told, 0);
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(written, length as usize));
+        LocalFree(written.cast());
+        LocalFree(descriptor);
+        text.trim_end_matches(char::from(0)).to_string()
+    }
+}
+
+// Go: `os.WriteFile(name, data, 0600)`, which on Windows leaves the file
+// open to whoever may open the folder. Here the file takes nothing from
+// its folder (`D:P`) and has one line: its owner may do everything
+// (`OW` is the owner, `FA` everything).
+#[cfg(windows)]
+#[test]
+fn on_windows_the_key_file_may_be_opened_by_its_owner_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    assert_eq!(who_may_open(&keys.path), "D:P(A;;FA;;;OW)");
+    // The owner still reads it and writes it again, and it stays so.
+    assert_eq!(keys.addresses().len(), 1);
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    assert_eq!(keys.addresses().len(), 2);
+    assert_eq!(who_may_open(&keys.path), "D:P(A;;FA;;;OW)");
+    assert!(keys.remove_one(&address_of(KEY)).unwrap());
+    assert_eq!(who_may_open(&keys.path), "D:P(A;;FA;;;OW)");
+}
+
+/// The file beside the key file that a program holds while it changes the
+/// key file.
+fn held_beside(folder: &std::path::Path) -> std::fs::File {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("wallet_key.json.lock"))
+        .unwrap()
+}
+
+// Two programs may have the key file at once: the node's text wallet and
+// the window. Each reads the file, adds its key and writes the file whole,
+// so the later one wrote over the earlier one's key. Now whoever changes
+// the file holds the file beside it meanwhile, and the other waits.
+#[test]
+fn a_key_is_not_saved_while_another_program_is_changing_the_key_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_path_buf();
+    let another_program = held_beside(&path);
+    another_program.lock().unwrap();
+
+    let saving = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            quick_keys(&path)
+                .save(KEY, b"first password", &dice)
+                .map(|_| ())
+        }
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !path.join("wallet_key.json").exists(),
+        "the key file was written while another program held it"
+    );
+    assert!(!saving.is_finished());
+
+    another_program.unlock().unwrap();
+    saving.join().unwrap().unwrap();
+    assert_eq!(quick_keys(&path).addresses(), vec![address_of(KEY)]);
+
+    // Taking a key off waits the same way.
+    quick_keys(&path)
+        .save(SECOND_KEY, b"second password", &dice)
+        .unwrap();
+    another_program.lock().unwrap();
+    let removing = std::thread::spawn({
+        let path = path.clone();
+        move || quick_keys(&path).remove_one(&address_of(KEY)).unwrap()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(quick_keys(&path).addresses().len(), 2);
+    another_program.unlock().unwrap();
+    assert!(removing.join().unwrap());
+    assert_eq!(quick_keys(&path).addresses(), vec![address_of(SECOND_KEY)]);
+}
+
+#[test]
+fn keys_saved_by_several_at_once_are_all_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_path_buf();
+    let key_of = |number: u8| format!("{:064x}", u32::from(number) + 500);
+    let saving: Vec<_> = (1..=8u8)
+        .map(|number| {
+            let (path, key) = (path.clone(), key_of(number));
+            std::thread::spawn(move || {
+                quick_keys(&path)
+                    .save(&key, format!("password {number}").as_bytes(), &dice)
+                    .unwrap()
+            })
+        })
+        .collect();
+    let mut saved: Vec<String> = saving
+        .into_iter()
+        .map(|thread| thread.join().unwrap())
+        .collect();
+    let mut kept = quick_keys(&path).addresses();
+    saved.sort();
+    kept.sort();
+    assert_eq!(kept, saved);
+    assert_eq!(kept.len(), 8);
+}

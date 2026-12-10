@@ -46,14 +46,48 @@ pub fn switch_colours_on<T>(_printed_to: &T) -> bool {
     false
 }
 
+/// While typing is hidden on Windows: this mark, and with it the mode the
+/// console had before. Nought otherwise.
+#[cfg(windows)]
+static CONSOLE_TO_PUT_BACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(windows)]
+const TYPING_IS_HIDDEN: u64 = 1 << 32;
+
+/// What Windows has this program do at Ctrl-C, Ctrl-Break and when its
+/// console is closed: if typing is hidden, the console is put back as it
+/// was. The program then ends as it would have.
+#[cfg(windows)]
+unsafe extern "system" fn show_typing_again(_kind: u32) -> i32 {
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode};
+    let was = CONSOLE_TO_PUT_BACK.swap(0, Ordering::SeqCst);
+    if was & TYPING_IS_HIDDEN != 0 {
+        // SAFETY: the handle is the one the system gives this program for
+        // what is typed, and the mode is the one the console had.
+        unsafe { SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), was as u32) };
+    }
+    // Not dealt with: the system goes on to end the program.
+    0
+}
+
 /// Stops the console showing what is typed, for a private key or a
 /// password (Go: `hideTyping`). It gives what puts the console back as it
 /// was, and whether it could hide anything: input that is not a console (a
 /// pipe, a file) has nothing to switch off.
+///
+/// Go: a program ended with Ctrl-C at the prompt leaves the console
+/// showing nothing that is typed. Here the console is put back then too
+/// (the second outside review, part 4, F-08; see `PARITY.md`).
 #[cfg(windows)]
 pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, GetConsoleMode, SetConsoleMode};
+    use std::sync::Once;
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::System::Console::{
+        ENABLE_ECHO_INPUT, GetConsoleMode, SetConsoleCtrlHandler, SetConsoleMode,
+    };
+    static WATCHED: Once = Once::new();
     let console = std::io::stdin().as_raw_handle();
     let mut mode = 0;
     // SAFETY: the number written to is this function's own. The system
@@ -66,7 +100,14 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     if !hidden {
         return (Box::new(|| {}), false);
     }
+    CONSOLE_TO_PUT_BACK.store(TYPING_IS_HIDDEN | u64::from(mode), Ordering::SeqCst);
+    // SAFETY: the function named is this program's own and stays for as
+    // long as the program runs.
+    WATCHED.call_once(|| unsafe {
+        SetConsoleCtrlHandler(Some(show_typing_again), 1);
+    });
     let put_back = move || {
+        CONSOLE_TO_PUT_BACK.store(0, Ordering::SeqCst);
         // SAFETY: the handle is the one the system gave this program for
         // what is typed, and the mode is the one the console had.
         unsafe { SetConsoleMode(console, mode) };
@@ -74,9 +115,44 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     (Box::new(put_back), true)
 }
 
+/// On Linux: whether typing is hidden at this moment.
+#[cfg(target_os = "linux")]
+static TYPING_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What Linux has this program do when it is told to end (Ctrl-C, or
+/// another program's word): if typing is hidden, the terminal is told to
+/// show it again. The program then ends as it would have. Nothing is done
+/// here that may not be done in the middle of anything else.
+#[cfg(target_os = "linux")]
+extern "C" fn show_typing_again(told: libc::c_int) {
+    use std::sync::atomic::Ordering;
+    if TYPING_HIDDEN.swap(false, Ordering::SeqCst) {
+        // SAFETY: the settings are read into a place of this function's
+        // own and written back with one thing changed; the system refuses
+        // both calls where what is typed comes from no terminal.
+        unsafe {
+            let mut terminal: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut terminal) == 0 {
+                terminal.c_lflag |= libc::ECHO;
+                libc::tcsetattr(0, libc::TCSANOW, &terminal);
+            }
+        }
+    }
+    // SAFETY: the system is told to do what it does of itself, and the
+    // program is told the same again.
+    unsafe {
+        libc::signal(told, libc::SIG_DFL);
+        libc::raise(told);
+    }
+}
+
 /// Stops the terminal showing what is typed, for a private key or a
 /// password (Go: `hideTyping`). It gives what puts the terminal back as it
 /// was, and whether it could hide anything.
+///
+/// Go: a program ended with Ctrl-C at the prompt leaves the terminal
+/// showing nothing that is typed. On Linux the terminal is put back then
+/// too (the second outside review, part 4, F-08; see `PARITY.md`).
 #[cfg(not(windows))]
 pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     use std::process::{Command, Stdio};
@@ -92,7 +168,23 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     if !stty("-echo") {
         return (Box::new(|| {}), false);
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::Once;
+        use std::sync::atomic::Ordering;
+        static WATCHED: Once = Once::new();
+        TYPING_HIDDEN.store(true, Ordering::SeqCst);
+        let at_the_word = show_typing_again as extern "C" fn(libc::c_int) as libc::sighandler_t;
+        // SAFETY: the function named is this program's own and stays for
+        // as long as the program runs.
+        WATCHED.call_once(|| unsafe {
+            libc::signal(libc::SIGINT, at_the_word);
+            libc::signal(libc::SIGTERM, at_the_word);
+        });
+    }
     let put_back = move || {
+        #[cfg(target_os = "linux")]
+        TYPING_HIDDEN.store(false, std::sync::atomic::Ordering::SeqCst);
         stty("echo");
     };
     (Box::new(put_back), true)
@@ -415,5 +507,118 @@ mod tests {
         // A program may be allowed fewer than the machine has, never more.
         assert!(counted <= cores_as_rust_counts());
         assert!(counted <= cores_allowed());
+    }
+
+    // The second outside review, part 4, F-08: Ctrl-C at a prompt for a
+    // password left the console showing nothing that was typed after the
+    // program had ended. A console is needed to see it, and a test has
+    // none, so this test starts itself again in a console of its own.
+    // There it hides the typing as the wallet does at a password prompt,
+    // and sends itself Ctrl-C. Of the things a program is to do at Ctrl-C
+    // the system does the one named last first, so one named before the
+    // typing was hidden looks at the console after the program's own has
+    // run, and writes down what it found.
+    #[cfg(windows)]
+    const IN_A_CONSOLE_OF_ITS_OWN: &str = "CVN_TEST_TYPING_AFTER_CTRL_C";
+
+    #[cfg(windows)]
+    static FOUND_WRITTEN_TO: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+    #[cfg(windows)]
+    unsafe extern "system" fn write_down_whether_typing_shows(_kind: u32) -> i32 {
+        use windows_sys::Win32::System::Console::{
+            ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE,
+        };
+        let mut mode = 0;
+        // SAFETY: the number written to is this function's own.
+        let asked = unsafe { GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mut mode) } != 0;
+        let found = match (asked, mode & ENABLE_ECHO_INPUT != 0) {
+            (false, _) => "the console would not say",
+            (true, true) => "typing shows",
+            (true, false) => "typing is hidden",
+        };
+        if let Some(file) = FOUND_WRITTEN_TO.get() {
+            let _ = std::fs::write(file, found);
+        }
+        // Not dealt with: the program ends, as it does at Ctrl-C.
+        0
+    }
+
+    /// What the test below runs in a console of its own. Run as a test
+    /// among the others it does nothing.
+    #[cfg(windows)]
+    #[test]
+    fn at_a_prompt_in_a_console_of_its_own() {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{
+            CTRL_C_EVENT, GenerateConsoleCtrlEvent, STD_INPUT_HANDLE, SetConsoleCtrlHandler,
+            SetStdHandle,
+        };
+        let Some(file) = std::env::var_os(IN_A_CONSOLE_OF_ITS_OWN) else {
+            return;
+        };
+        let file = std::path::PathBuf::from(file);
+        let _ = FOUND_WRITTEN_TO.set(file.clone());
+        let Ok(console) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("CONIN$")
+        else {
+            let _ = std::fs::write(&file, "there is no console");
+            return;
+        };
+        // SAFETY: the handle is the console's own and is never closed, and
+        // the function named is one of this program's.
+        unsafe {
+            SetStdHandle(STD_INPUT_HANDLE, console.into_raw_handle());
+            // A program started by one that pays Ctrl-C no heed pays it
+            // none either, until it says otherwise.
+            SetConsoleCtrlHandler(None, 0);
+            SetConsoleCtrlHandler(Some(write_down_whether_typing_shows), 1);
+        }
+        let (put_back, hidden) = hide_typing();
+        if !hidden {
+            let _ = std::fs::write(&file, "the typing could not be hidden");
+            return;
+        }
+        // The program waits for a password, and never comes to put the
+        // console back itself.
+        std::mem::forget(put_back);
+        // SAFETY: nothing is handed over but two numbers.
+        unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) };
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let _ = std::fs::write(&file, "Ctrl-C did not end the program");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ctrl_c_at_a_password_prompt_leaves_the_console_showing_what_is_typed() {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        const CREATE_NEW_CONSOLE: u32 = 0x10;
+        let folder =
+            std::env::temp_dir().join(format!("cvn_typing_after_ctrl_c_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file = folder.join("found.txt");
+        let mut in_its_own_console = Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "machine::tests::at_a_prompt_in_a_console_of_its_own",
+                "--nocapture",
+            ])
+            .env(IN_A_CONSOLE_OF_ITS_OWN, &file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .show_window(0)
+            .spawn()
+            .expect("the test starts itself again");
+        let ended = in_its_own_console.wait().expect("it ends");
+        let found = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(found, "typing shows", "it ended with {ended}");
+        // And it ended as a program does at Ctrl-C, not of itself.
+        assert!(!ended.success(), "{ended}");
     }
 }

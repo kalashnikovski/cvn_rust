@@ -553,6 +553,17 @@ fn compare(script: &Value) -> (Vec<String>, usize) {
 
     // What was left in the folder.
     let mut files = file_texts(played.folder.path());
+    // The file a program holds while it changes the key file stays beside
+    // it, empty. The Go program holds nothing and leaves none (number 137
+    // in `PARITY.md`).
+    if let Some(held_beside) = files.remove("wallet_key.json.lock")
+        && !held_beside.is_empty()
+    {
+        differ(
+            "files left",
+            format!("the file held beside the key file is not empty: {held_beside:?}"),
+        );
+    }
     compared += 1;
     let names_here: Vec<&String> = files.keys().collect();
     let names_go: Vec<&str> = script["files_after"]
