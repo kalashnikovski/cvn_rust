@@ -606,6 +606,33 @@ fn the_full_check_refuses_a_file_named_like_its_own_scratch_file_and_leaves_it_a
     assert_eq!(file_digest(&named), before, "the file's bytes changed");
 }
 
+/// The same when the file is one of the scratch files under a second name (a
+/// hard link): it is told by the file itself, as Go tells it (`os.SameFile`).
+/// Before the mend the two names were made whole and compared, so the
+/// scratch name was cleared away (the second outside review, part 3, F-04).
+#[test]
+fn the_full_check_refuses_a_scratch_file_given_under_a_second_name() {
+    let mut chain = build_chain_for_full_check();
+    chain.node.stop();
+    let named = chain
+        .node
+        .path
+        .with_file_name("chain.db.fullcheck-old-backup");
+    std::fs::copy(&chain.node.path, &named).expect("a copy");
+    let folder = tempfile::tempdir_in(chain.node.path.parent().expect("a folder"))
+        .expect("a folder on the same disk");
+    let second_name = folder.path().join("backup.db");
+    std::fs::hard_link(&named, &second_name).expect("a second name");
+    match full_check(&chain.node, &second_name) {
+        Err(error) if error.contains("Nothing was done to it") => {}
+        other => panic!(
+            "the full check of a scratch file under a second name gave: {other:?}; want it refused, saying nothing was done"
+        ),
+    }
+    assert!(named.exists(), "the scratch name was cleared away");
+    assert!(second_name.exists());
+}
+
 /// A real leftover scratch file, with another name than the file checked, is
 /// still cleared away.
 ///

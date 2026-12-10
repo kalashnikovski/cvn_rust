@@ -20,7 +20,9 @@
 //! a long chain, and this is a check that a copy is whole, not that a
 //! stranger's chain is honest.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use cvn_core::amount::{add_units, format_units};
 use cvn_core::block::block_hash;
@@ -249,7 +251,9 @@ fn check_tables(
 pub const NOT_CLOSED_AND_NO_COPY: &str = "was not closed by the node that wrote it, so it is read from a copy, and the copy could not be made";
 
 /// What comes after a chain file's name in the name of the copy it is read
-/// from, before the number of the program that made the copy.
+/// from, before the number of the program that made the copy (and, where
+/// the program reads the file more than once at a time, `-2`, `-3` and so
+/// on after that).
 pub const MENDED_COPY: &str = ".checking-";
 
 /// A chain file opened to be read, which is not changed by it.
@@ -275,11 +279,81 @@ enum Opened {
 
 /// The copy a file that was never closed is read from. It goes when this
 /// does.
-struct MendedCopy(PathBuf);
+struct MendedCopy {
+    path: PathBuf,
+    /// What it is called in [`COPIES_IN_USE`].
+    in_use_as: PathBuf,
+}
 
 impl Drop for MendedCopy {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.path);
+        // After the file is gone: the name is not free while it lies there.
+        copies_in_use().remove(&self.in_use_as);
+    }
+}
+
+/// The copies this program reads from now, each by the whole path of its
+/// file. Two readings at once of one file must not take one name, and a
+/// reading that clears away the copies left by a check that was ended must
+/// not take one that is being read (part 3, F-03).
+static COPIES_IN_USE: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn copies_in_use() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    COPIES_IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The folder a chain file lies in and the name it has there, with the path
+/// made whole so that one file is one path however it was written.
+fn folder_and_name(path: &Path) -> (PathBuf, String) {
+    let whole = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let name = whole
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let folder = match whole.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    (folder, name)
+}
+
+/// Clears away the copies of `path` left by a check that was ended before
+/// it could remove its own (Ctrl+C, the power). A copy this program reads
+/// from now is left.
+fn clear_copies_left(path: &Path, in_use: &BTreeSet<PathBuf>) {
+    let (folder, name) = folder_and_name(path);
+    let stale_start = format!("{name}{MENDED_COPY}");
+    for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        if old.file_name().to_string_lossy().starts_with(&stale_start)
+            && !in_use.contains(&folder.join(old.file_name()))
+        {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+}
+
+/// Clears away the copies left of `path`, and gives the copy this reading
+/// is to make: `<path>.checking-<process id>`, or with `-2`, `-3` and so on
+/// after it while this program reads from the one before.
+fn new_mended_copy(path: &Path) -> MendedCopy {
+    let mut in_use = copies_in_use();
+    clear_copies_left(path, &in_use);
+    let (folder, name) = folder_and_name(path);
+    let mut number = 1u64;
+    loop {
+        let mut suffix = format!("{MENDED_COPY}{}", std::process::id());
+        if number > 1 {
+            suffix.push_str(&format!("-{number}"));
+        }
+        let in_use_as = folder.join(format!("{name}{suffix}"));
+        if in_use.insert(in_use_as.clone()) {
+            return MendedCopy {
+                path: crate::backup::beside(path, &suffix),
+                in_use_as,
+            };
+        }
+        number += 1;
     }
 }
 
@@ -345,37 +419,26 @@ pub fn open_chain_file(path: impl AsRef<Path>) -> Result<OpenedToRead, CheckErro
         unusable(format!("is not a chain file, or is damaged: {error}"))
     };
     match ReadOnlyDatabase::open(path) {
-        Ok(database) => Ok(OpenedToRead {
-            database: Opened::AsItIs(database),
-            _copy: None,
-        }),
+        Ok(database) => {
+            // A copy left by a check that was ended while the file was not
+            // closed is cleared away here too. A node has closed the file
+            // since, and no check of it would come by the other way again.
+            clear_copies_left(path, &copies_in_use());
+            Ok(OpenedToRead {
+                database: Opened::AsItIs(database),
+                _copy: None,
+            })
+        }
         Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(unusable(
             "is in use by a running node. Stop the node first".to_string(),
         )),
         // Nobody holds the file, and its node never closed it.
         Err(redb::DatabaseError::RepairAborted) => {
             // Copies left by a check that was cut off are cleared away.
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let folder = match path.parent() {
-                Some(folder) if !folder.as_os_str().is_empty() => folder,
-                _ => Path::new("."),
-            };
-            let stale_start = format!("{name}{MENDED_COPY}");
-            for old in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-                if old.file_name().to_string_lossy().starts_with(&stale_start) {
-                    let _ = std::fs::remove_file(old.path());
-                }
-            }
-            let copy = MendedCopy(crate::backup::beside(
-                path,
-                &format!("{MENDED_COPY}{}", std::process::id()),
-            ));
-            crate::backup::copy_file(path, &copy.0)
+            let copy = new_mended_copy(path);
+            crate::backup::copy_file(path, &copy.path)
                 .map_err(|error| unusable(format!("{NOT_CLOSED_AND_NO_COPY}: {error}")))?;
-            let database = redb::Database::open(&copy.0).map_err(damaged)?;
+            let database = redb::Database::open(&copy.path).map_err(damaged)?;
             Ok(OpenedToRead {
                 database: Opened::Mended(database),
                 _copy: Some(copy),

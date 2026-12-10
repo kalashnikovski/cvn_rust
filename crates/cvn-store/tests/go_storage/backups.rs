@@ -18,7 +18,9 @@ use cvn_store::backup::{
     BACKUP_FOLDER, backup_directory, backup_is_due, backup_name_prefix, chain_file_is_held,
     copy_file, file_sha256, list_backups, restore_backup, utc_stamp, write_backup,
 };
-use cvn_store::check::{FileReport, MENDED_COPY, NOT_CLOSED_AND_NO_COPY, check_chain_file};
+use cvn_store::check::{
+    FileReport, MENDED_COPY, NOT_CLOSED_AND_NO_COPY, check_chain_file, open_chain_file,
+};
 use cvn_store::{StoredChain, Table};
 
 use crate::common::{NoRandomX, cvn, generate_key_pair, start_test_chain, test_address};
@@ -1329,4 +1331,134 @@ fn the_chain_file_keeps_its_name_until_the_copy_is_whole() {
         "just before the chain file was moved, it was there and the copy was whole"
     );
     assert!(!partial.exists(), "the working copy was left behind");
+}
+
+// ---------------------------------------------------------------------------
+// The copies a check leaves behind, and files that are one file under two
+// names (the second outside review, part 3, F-03 and F-04).
+// ---------------------------------------------------------------------------
+
+/// A backup of the node's chain marked by hand as a file its node never
+/// closed (see `a_chain_file_that_was_never_closed_is_checked_from_a_mended_copy`).
+fn unclosed_backup_of(node: &TestNode, folder: &Path) -> (PathBuf, PathBuf, FileReport) {
+    let (backup, report) = backup_of(node, folder, 0).expect("a backup");
+    let mut bytes = std::fs::read(&backup).expect("the backup can be read");
+    bytes[9] |= 2;
+    let unclosed = folder.join("unclosed.db");
+    std::fs::write(&unclosed, &bytes).expect("the file is written");
+    assert!(
+        matches!(
+            redb::ReadOnlyDatabase::open(&unclosed),
+            Err(redb::DatabaseError::RepairAborted)
+        ),
+        "set-up: the file reads as one that was closed"
+    );
+    (backup, unclosed, report)
+}
+
+fn mended_copies_in(folder: &Path) -> usize {
+    names_in(folder)
+        .iter()
+        .filter(|name| name.contains(MENDED_COPY))
+        .count()
+}
+
+/// Two readings at once, in one program, of a file its node never closed
+/// each have a copy of their own. Before the mend both took the one name,
+/// `<file>.checking-<process id>`, and the second cleared away the copy the
+/// first was reading.
+#[test]
+fn two_readings_at_once_of_a_file_never_closed_each_have_a_copy_of_their_own() {
+    let node = build_chain_for_backup();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (_, unclosed, report) = unclosed_backup_of(&node, folder.path());
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
+
+    let first =
+        open_chain_file(&unclosed).unwrap_or_else(|error| panic!("the first reading: {error}"));
+    assert_eq!(mended_copies_in(folder.path()), 1);
+    let second = open_chain_file(&unclosed)
+        .unwrap_or_else(|error| panic!("the second reading, while the first goes on: {error}"));
+    assert_eq!(
+        mended_copies_in(folder.path()),
+        2,
+        "the two readings do not each have a copy: {:?}",
+        names_in(folder.path())
+    );
+    // A check made while both go on passes, and takes neither copy away.
+    assert_eq!(
+        check_chain_file(&unclosed, &network, Some(&genesis))
+            .unwrap_or_else(|error| panic!("a check while two readings go on: {error}")),
+        report
+    );
+    assert_eq!(mended_copies_in(folder.path()), 2);
+    drop(first);
+    assert_eq!(
+        mended_copies_in(folder.path()),
+        1,
+        "the end of one reading took the other's copy, or left its own"
+    );
+    drop(second);
+    assert_eq!(mended_copies_in(folder.path()), 0);
+}
+
+/// A copy left by a check that was ended (Ctrl+C, the power) is cleared
+/// away by the next check of the file, also when a node has closed the file
+/// since. Before the mend only a check of a file that was still not closed
+/// cleared it away, so the copy, as large as the chain, lay there for good.
+#[test]
+fn a_copy_left_by_a_check_that_was_ended_is_cleared_away_once_the_file_is_closed() {
+    let node = build_chain_for_backup();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, report) = backup_of(&node, folder.path(), 0).expect("a backup");
+    let network = node.network().clone();
+    let genesis = network.genesis_block().hash;
+    let name = backup
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let left = folder.path().join(format!("{name}{MENDED_COPY}4242"));
+    std::fs::write(&left, "left by a check that was ended").expect("a copy left over");
+    // A file whose name only begins alike is not one of them.
+    let other = folder.path().join(format!("{name}.notes"));
+    std::fs::write(&other, "the owner's own").expect("another file");
+
+    assert_eq!(
+        check_chain_file(&backup, &network, Some(&genesis))
+            .unwrap_or_else(|error| panic!("the check of a closed file: {error}")),
+        report
+    );
+    assert!(!left.exists(), "the copy left over is still there");
+    assert!(
+        other.exists(),
+        "a file that was not a copy was cleared away"
+    );
+}
+
+/// A backup that is the restore's working copy under a second name (a hard
+/// link) is not emptied by the restore. Before the mend two names were
+/// held to be one file only when they were written as one path.
+#[test]
+fn a_backup_that_is_the_working_copy_under_a_second_name_is_refused_and_left_whole() {
+    let node = build_chain_for_backup();
+    let network = node.network().clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (made, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+    drop(node);
+    let target = folder.path().join("chain.db");
+    let working = beside(&target, ".restoring");
+    std::fs::hard_link(&made, &working).expect("a second name for the backup");
+    let before = file_digest(&made);
+
+    let refused = restore_at_made_at(&made, &target, &network)
+        .expect_err("restoring from the working copy under a second name");
+    assert!(
+        refused.contains("nothing was changed") && refused.contains(".restoring"),
+        "the answer is not the one wanted: {refused}"
+    );
+    assert_eq!(file_digest(&made), before, "the backup is not as it was");
+    assert_eq!(file_digest(&working), before);
+    assert!(!target.exists(), "a chain file was made");
 }

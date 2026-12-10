@@ -57,8 +57,8 @@
 //!   carries the stack of where it happened and this does not.
 //! - The file being checked must not be one of the scratch files the check
 //!   clears away. Go asks the file system whether two names are one file
-//!   (`os.SameFile`); here the two names are made whole and compared, so a
-//!   second hard link to the same file is not told apart.
+//!   (`os.SameFile`), and so does this (`same_file` in `backup.rs`): a
+//!   scratch file given under a second name, a hard link, is refused too.
 
 use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -243,13 +243,9 @@ pub fn replay_chain_file(
     // The file to be checked must not be one of them: it would be cleared
     // away before it was read. Told by the file itself and not by how its
     // name is written.
-    let given = std::fs::metadata(path)
-        .and_then(|_| std::fs::canonicalize(path))
-        .map_err(|error| format!("{shown} cannot be read: {error}"))?;
+    std::fs::metadata(path).map_err(|error| format!("{shown} cannot be read: {error}"))?;
     for old in &stale {
-        if std::fs::metadata(old).is_ok()
-            && std::fs::canonicalize(old).is_ok_and(|old| old == given)
-        {
+        if crate::backup::same_file(old, path) {
             return Err(format!(
                 "{shown} has the kind of name the full check gives its own working file and clears away when it starts. Nothing was done to it. Give it another name and try again"
             ));

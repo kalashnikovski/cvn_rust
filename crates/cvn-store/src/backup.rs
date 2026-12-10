@@ -299,13 +299,58 @@ pub(crate) fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Whether two paths lead to one file. Two names of one file made as a
-/// hard link are not found out.
-fn same_file(one: &Path, other: &Path) -> bool {
-    match (std::fs::canonicalize(one), std::fs::canonicalize(other)) {
-        (Ok(one), Ok(other)) => one == other,
+/// Whether two paths lead to one file. It is told by the file itself and
+/// not by how its name is written, as Go tells it (`os.SameFile`), so two
+/// names of one file made as a hard link are found out (part 3, F-04). A
+/// path that leads to nothing is the same file as nothing.
+pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
+    match (file_itself(one), file_itself(other)) {
+        (Some(one), Some(other)) => one == other,
         _ => false,
     }
+}
+
+/// What a file is known by on its disk whatever it is called: the disk, and
+/// the file's number on it.
+#[cfg(unix)]
+fn file_itself(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let found = std::fs::metadata(path).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+#[cfg(windows)]
+fn file_itself(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
+    };
+    // The flag lets a folder be opened as well as a file.
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .ok()?;
+    // SAFETY: the handle is that of `file`, which is open until this ends,
+    // and `found` is a whole record of the kind the call fills in, which is
+    // read only when the call says it did.
+    let found = unsafe {
+        let mut found: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        if GetFileInformationByHandle(file.as_raw_handle(), &mut found) == 0 {
+            return None;
+        }
+        found
+    };
+    Some((
+        u64::from(found.dwVolumeSerialNumber),
+        (u64::from(found.nFileIndexHigh) << 32) | u64::from(found.nFileIndexLow),
+    ))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_itself(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok()
 }
 
 /// `suffix` if no file is called that beside the chain file, or else the

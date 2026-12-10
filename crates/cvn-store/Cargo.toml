@@ -8,6 +8,14 @@ cvn-core = { path = "../cvn-core" }
 redb = "5.0.0"
 thiserror = "2.0.21"
 
+# Whether two names are one file: Rust's own library does not ask Windows
+# (see `same_file` in `src/backup.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+] }
+
 [dev-dependencies]
 cvn-randomx = { path = "../cvn-randomx" }
 serde_json = "1.0.154"
