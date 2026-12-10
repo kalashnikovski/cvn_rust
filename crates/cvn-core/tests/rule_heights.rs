@@ -16,10 +16,13 @@ mod common;
 
 use common::{start_test_chain_with, test_address};
 use cvn_core::chain::Verdict;
-use cvn_core::network::Network;
+use cvn_core::network::{Network, PowAlgorithm, PowEra};
 use cvn_core::pow::{RandomX, checked_work_value_at, judge_proof};
 use cvn_core::transfer::{BlockRuleError, size_is_refused_at, validate_block_transactions};
-use cvn_core::wire::{Block, Transaction, decode_block_from_peer, decode_transfer_from_peer};
+use cvn_core::wire::{
+    Block, Transaction, decode_block_batch_from_peer, decode_block_from_peer,
+    decode_transfer_from_peer,
+};
 
 fn read_with_size(size: &str) -> Transaction {
     let message = format!("{{\"data_size_kb\":{size}}}");
@@ -238,6 +241,84 @@ fn a_block_read_from_bytes_with_a_size_oddly_written_is_sound_below_the_height_a
     }
 }
 
+// The second outside review (part 1, section 8) took the rule from every
+// transfer of a block but the first, and no test noticed: every test above
+// puts the note on the reward. Here it is on a transfer after it.
+#[test]
+fn a_block_is_refused_for_a_size_oddly_written_wherever_in_it_the_transfer_stands() {
+    let network = Network {
+        plain_sizes_from: Some(10),
+        ..Network::devnet()
+    };
+    for place in [1usize, 2, 5] {
+        let mut block = Block {
+            height: 10,
+            ..Block::default()
+        };
+        for number in 0..=5 {
+            block.transactions.push(Transaction {
+                id: format!("transfer {number}"),
+                size_oddly_written: number == place,
+                ..Transaction::default()
+            });
+        }
+        assert_eq!(
+            validate_block_transactions(&network, &block, &|_| None, 0).map(|_| ()),
+            Err(BlockRuleError::SizeOddlyWritten(format!(
+                "transfer {place}"
+            ))),
+            "place {place}"
+        );
+        // Below the height it is refused for something else.
+        block.height = 9;
+        let refused = validate_block_transactions(&network, &block, &|_| None, 0)
+            .map(|_| ())
+            .expect_err("the block has no proper reward");
+        assert!(
+            !matches!(refused, BlockRuleError::SizeOddlyWritten(_)),
+            "place {place}: {refused}"
+        );
+    }
+}
+
+// The same review took the note off every block read from a reply of
+// blocks (`decode_block_batch_from_peer`), which is how a node that is
+// catching up reads them, and no test noticed.
+#[test]
+fn a_block_read_from_a_reply_of_blocks_keeps_the_note_of_a_size_oddly_written() {
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.plain_sizes_from = Some(2);
+    });
+    let miner = test_address("miner");
+    let mut date = chain.network().genesis_timestamp + 100;
+    let first = chain.mine_test_block(date, &miner, &[], 0);
+    chain.now = date;
+    assert!(chain.store(first.clone()));
+    date += 100;
+    let second = chain.mine_test_block(date, &miner, &[], 0);
+    chain.now = date;
+
+    let written = format!("[{},{}]", first.to_json(), second.to_json());
+    let as_a_node_writes_it = "\"data_size_kb\":0,";
+    assert_eq!(written.matches(as_a_node_writes_it).count(), 2, "{written}");
+    let read = decode_block_batch_from_peer(written.as_bytes()).expect("the blocks are read");
+    assert_eq!(read, vec![first.clone(), second.clone()]);
+    assert_eq!(chain.judge(&read[1]), Verdict::Sound);
+
+    for odd in ["0.0", "-0"] {
+        let changed = written.replace(as_a_node_writes_it, &format!("\"data_size_kb\":{odd},"));
+        let read = decode_block_batch_from_peer(changed.as_bytes()).expect("the blocks are read");
+        assert_eq!(read.len(), 2);
+        for block in &read {
+            assert!(block.transactions[0].size_oddly_written, "{odd}");
+            assert_eq!(block.transactions[0].data_size_kb, 0.0, "{odd}");
+        }
+        assert_eq!(read[1].hash, second.hash, "{odd}");
+        // At the height the network names, the block is not taken.
+        assert_eq!(chain.judge(&read[1]), Verdict::BreaksARule, "{odd}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The way a key's programs are made, from its height
 // ---------------------------------------------------------------------------
@@ -318,6 +399,57 @@ fn a_proof_is_worked_out_the_published_way_only_from_the_height_named() {
     assert_eq!(
         checked_work_value_at(&network, 7, &TwoHashes, b"a key", b""),
         None
+    );
+}
+
+/// An engine whose two hashes differ the other way about: published
+/// RandomX's way has all the work there can be, the Go program's has none.
+struct OnlyThePublishedWayHasTheWork;
+
+impl RandomX for OnlyThePublishedWayHasTheWork {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0xff; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0x00; 32])
+    }
+}
+
+// The second outside review (part 1, section 8) had the check made of a
+// block of another branch, and of a block a miner hands in, always ask the
+// Go program's way, and no test noticed.
+#[test]
+fn a_block_of_another_branch_has_its_proof_checked_the_way_its_height_names() {
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 1,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 0,
+            start_difficulty: 0,
+        }];
+        network.published_randomx_from = Some(1);
+    });
+    chain.use_engine(Box::new(OnlyThePublishedWayHasTheWork));
+    let first = chain.tip();
+    let date = chain.network().genesis_timestamp + 100;
+    let block = chain.mine_test_block(date, &test_address("miner"), &[], 0);
+    chain.now = date;
+    assert_eq!(block.height, 1);
+    assert!(chain.proof_valid(&block));
+    assert!(chain.candidate_block_proof_valid(&block));
+    let served = std::slice::from_ref(&block);
+    let (work, beats) = chain.measure_candidate_branch(served, 0, &first.hash, 1, 0);
+    assert!(work > 0 && beats, "the branch's work: {work}");
+
+    // With an engine whose work is all the Go program's way, the block has
+    // no proof.
+    chain.use_engine(Box::new(TwoHashes));
+    assert!(!chain.proof_valid(&block));
+    assert!(!chain.candidate_block_proof_valid(&block));
+    assert_eq!(
+        chain.measure_candidate_branch(served, 0, &first.hash, 1, 0),
+        (0, false)
     );
 }
 

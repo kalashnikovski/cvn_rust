@@ -2958,6 +2958,101 @@ fn a_miner_mines_the_published_way_from_the_height_its_network_names() {
     assert_eq!(engine.published.load(Ordering::SeqCst), 0);
 }
 
+/// The other way about: made as the Go program makes a key's programs,
+/// every hash has all the work there can be; made as published RandomX
+/// makes them, none has any.
+#[derive(Default)]
+struct OnlyTheGoWayHasTheWork {
+    as_go: AtomicUsize,
+    published: AtomicUsize,
+}
+
+impl cvn_core::pow::RandomX for OnlyTheGoWayHasTheWork {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.as_go.fetch_add(1, Ordering::SeqCst);
+        Some([0x00; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        self.published.fetch_add(1, Ordering::SeqCst);
+        Some([0xff; 32])
+    }
+}
+
+// The second outside review (part 1, section 8) had the built-in miner ask
+// for the way of height 1 whatever height it mined at, and no test
+// noticed: the test above names the height of the first block mined, or
+// one far above. Here the height named is the second block's. The first
+// block is mined the Go program's way; for the second the miner must ask
+// the published way, where this engine has no work, and so mines nothing.
+#[test]
+fn a_miner_asks_the_way_of_the_height_it_mines_at_and_not_of_the_first() {
+    use cvn_core::network::{PowAlgorithm, PowEra};
+
+    let address = test_address("a miner past the first block");
+    let engine = Arc::new(OnlyTheGoWayHasTheWork::default());
+    let stage = stage_with(
+        &["--network", "devnet", "--miner-address", &address],
+        false,
+        engine.clone(),
+    );
+    let port = TcpListener::bind("127.0.0.1:0")
+        .and_then(|listener| listener.local_addr())
+        .map(|address| address.port())
+        .expect("a port on this machine");
+    let mut plan = plan_for(&stage, "127.77.9.76", &[]);
+    plan.chosen.network = test_network("devnet", |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 1,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 32,
+            start_difficulty: 0,
+        }];
+        network.initial_difficulty = 32;
+        network.published_randomx_from = Some(2);
+    });
+    plan.chosen.places.stratum_port = i64::from(port);
+    let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+        panic!(
+            "the node was not started (the program's answer is {answer}):
+{}
+{}",
+            stage.screen.text(),
+            stage.log.text()
+        )
+    });
+    assert!(
+        until(
+            || running.node.keeper.height() >= 1,
+            Duration::from_secs(30)
+        ),
+        "the first block was not mined:
+{}
+{}",
+        stage.screen.text(),
+        stage.log.text()
+    );
+    // For the second block the miner tries the published way, hundreds of
+    // times, and no hash has the work.
+    assert!(
+        until(
+            || engine.published.load(Ordering::SeqCst) >= 500,
+            Duration::from_secs(30)
+        ),
+        "the miner did not try the published way:
+{}
+{}",
+        stage.screen.text(),
+        stage.log.text()
+    );
+    running.switches.stop.store(true, Ordering::SeqCst);
+    assert_eq!(running.node.keeper.height(), 1);
+    // The Go program's way was asked for the first block only: by the
+    // miner, and by the node as it checked the block.
+    let as_go = engine.as_go.load(Ordering::SeqCst);
+    assert!(as_go < 100, "asked the Go program's way {as_go} times");
+}
+
 // Go has no such thing: number 37 in `PARITY.md` is mended in the Rust
 // program by looking up the names among the nodes an owner names. The start
 // hands the node how names are looked up (`Program::look_up`). Here that is

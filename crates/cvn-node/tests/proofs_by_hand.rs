@@ -813,6 +813,38 @@ fn proofs_worked_out_ahead_under_two_keys_are_each_kept_under_their_own() {
     );
 }
 
+// The second outside review (part 1, section 8) had a proof whose work is
+// exactly what its block asks for count as falling short, and no test
+// noticed: no test asked for exactly the work a hash has.
+#[test]
+fn a_proof_with_exactly_the_work_asked_for_does_not_end_the_working_ahead() {
+    let exactly = cvn_core::pow::work_value(&MarkedEngine::answer(false, b"first key", b"a blob"));
+    let asking = |target: String| {
+        [
+            Wanted {
+                target,
+                ..wanted_of(false, b"first key", b"a blob")
+            },
+            wanted_of(false, b"second key", b"a blob"),
+        ]
+    };
+    let proofs = Proofs::new(Box::new(MarkedEngine), 2);
+    assert_eq!(
+        proofs.work_out(&asking(exactly.clone())),
+        2,
+        "the group under the second key was not worked out"
+    );
+
+    // One less than the hash has, and the working ahead ends with the
+    // first group.
+    let low = u128::from_str_radix(&exactly[32..], 16).expect("hex digits");
+    assert!(low > 0, "set-up: the hash's low half is not nought");
+    let one_less = format!("{}{:032x}", &exactly[..32], low - 1);
+    assert!(one_less < exactly);
+    let proofs = Proofs::new(Box::new(MarkedEngine), 2);
+    assert_eq!(proofs.work_out(&asking(one_less)), 1);
+}
+
 // Part 1, F-08: a number of cores no machine has, and a name no thread can
 // bear, end nothing.
 #[test]

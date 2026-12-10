@@ -1956,3 +1956,184 @@ fn the_balance_shows_no_coins_from_a_list_that_no_chain_could_hold() {
     assert!(!printed.contains("Ready to spend now: -"), "{printed}");
     assert!(!printed.contains("Ready to spend now"), "{printed}");
 }
+
+// ---------------------------------------------------------------------------
+// The second outside review, part 4, F-11: eight changes made on purpose
+// to the code for several saved keys that no test caught. One test for
+// each; each was seen to fail with the change made, and the change was
+// then taken out again.
+// ---------------------------------------------------------------------------
+
+fn third_key() -> String {
+    format!("{:064x}", 103)
+}
+
+/// Change 1: a password is held against every key saved, not the first
+/// alone.
+#[test]
+fn a_third_key_may_not_take_the_password_of_the_second() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    let refused = keys
+        .save(&third_key(), b"second password", &dice)
+        .unwrap_err();
+    assert!(
+        refused.contains(&format!(
+            "already opens the key saved here for {}",
+            address_of(SECOND_KEY)
+        )),
+        "{refused}"
+    );
+    assert_eq!(keys.addresses().len(), 2);
+}
+
+/// Change 2: a file that is full takes no new key, and still takes a new
+/// password for a key it holds.
+#[test]
+fn a_full_file_still_takes_a_new_password_for_a_key_it_holds() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let key_of = |number: u8| format!("{:064x}", u32::from(number) + 100);
+    for number in 1..=16u8 {
+        keys.save(
+            &key_of(number),
+            format!("password {number}").as_bytes(),
+            &dice,
+        )
+        .unwrap();
+    }
+    for number in [1u8, 9, 16] {
+        keys.save(
+            &key_of(number),
+            format!("a newer {number}").as_bytes(),
+            &dice,
+        )
+        .unwrap_or_else(|why| panic!("key {number}: {why}"));
+        assert_eq!(
+            keys.signing_key_from(format!("a newer {number}").as_bytes())
+                .unwrap()
+                .0,
+            key_of(number)
+        );
+    }
+    assert_eq!(keys.addresses().len(), 16);
+}
+
+/// Change 3: a key saved again takes its own place wherever in the file
+/// it stands, and not only where it is the first.
+#[test]
+fn a_key_after_the_first_saved_again_takes_its_own_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    let (second, third) = (address_of(SECOND_KEY), address_of(&third_key()));
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    keys.save(&third_key(), b"third password", &dice).unwrap();
+
+    keys.save(SECOND_KEY, b"a newer password", &dice).unwrap();
+    assert_eq!(keys.addresses(), [ADDRESS.to_string(), second, third]);
+    assert_eq!(
+        keys.signing_key_from(b"a newer password").unwrap().0,
+        SECOND_KEY
+    );
+    assert_eq!(
+        keys.signing_key_from(b"second password"),
+        Err(cvn_core::recovery::RecoveryError::WrongPassword)
+    );
+}
+
+/// Change 4: one key taken out of three leaves the other two, whichever
+/// of the three it is.
+#[test]
+fn one_key_removed_from_three_leaves_the_other_two() {
+    for removed in 0..3 {
+        let folder = tempfile::tempdir().unwrap();
+        let keys = quick_keys(folder.path());
+        keys.save(KEY, b"first password", &dice).unwrap();
+        keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+        keys.save(&third_key(), b"third password", &dice).unwrap();
+        let mut left = keys.addresses();
+        let gone = left.remove(removed);
+        assert!(keys.remove_one(&gone).unwrap());
+        assert_eq!(keys.addresses(), left, "with key {removed} removed");
+    }
+}
+
+/// Change 5: where no key of several stayed shut for a wrong password,
+/// what is wrong with the first is said, and not that the password was
+/// wrong.
+#[test]
+fn several_keys_all_damaged_are_called_damaged_and_not_a_wrong_password() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    keys.save(KEY, b"first password", &dice).unwrap();
+    keys.save(SECOND_KEY, b"second password", &dice).unwrap();
+    let text = String::from_utf8(std::fs::read(&keys.path).unwrap()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    file["nonce"] = "not hex".into();
+    file["more_keys"][0]["nonce"] = "not hex".into();
+    std::fs::write(&keys.path, file.to_string()).unwrap();
+    assert_eq!(keys.addresses().len(), 2, "set-up");
+    assert_eq!(
+        keys.signing_key_from(b"first password"),
+        Err(cvn_core::recovery::RecoveryError::Damaged)
+    );
+}
+
+/// Change 6: the keys are tried in the order of the file, and the first a
+/// password opens is the key meant. No file this program writes holds two
+/// keys under one password, so one is written by hand.
+#[test]
+fn of_two_keys_one_password_opens_the_first_in_the_file_is_meant() {
+    let (one, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (keys, others) = (quick_keys(one.path()), quick_keys(other.path()));
+    keys.save(KEY, b"one password", &dice).unwrap();
+    others.save(SECOND_KEY, b"one password", &dice).unwrap();
+    let read = |keys: &KeyFile| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(&keys.path).unwrap()).unwrap()
+    };
+    for (first, second, meant) in [(&keys, &others, KEY), (&others, &keys, SECOND_KEY)] {
+        let mut file = read(first);
+        let mut more = read(second);
+        more.as_object_mut().unwrap().remove("about");
+        file["more_keys"] = serde_json::Value::Array(vec![more]);
+        let folder = tempfile::tempdir().unwrap();
+        let both = quick_keys(folder.path());
+        std::fs::write(&both.path, file.to_string()).unwrap();
+        assert_eq!(both.addresses().len(), 2, "set-up");
+        assert_eq!(both.signing_key_from(b"one password").unwrap().0, meant);
+    }
+}
+
+/// Change 7: a password is held against the others as the bytes it came
+/// in. Two that differ in a byte that is no text are two passwords, and
+/// one such is not the same as the mark a screen shows in its place.
+#[test]
+fn passwords_that_are_no_text_are_told_apart_by_their_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = quick_keys(folder.path());
+    // The mark shown for a byte that is no text, written out as text.
+    keys.save(KEY, "pass\u{fffd}1234".as_bytes(), &dice)
+        .unwrap();
+    // A byte that is no text in its place: another password.
+    keys.save(SECOND_KEY, b"pass\xff1234", &dice).unwrap();
+    assert_eq!(keys.addresses().len(), 2);
+    assert_eq!(
+        keys.signing_key_from(b"pass\xff1234").unwrap().0,
+        SECOND_KEY
+    );
+    // The same bytes again for a third key are the second's password.
+    let refused = keys.save(&third_key(), b"pass\xff1234", &dice).unwrap_err();
+    assert!(refused.contains("already opens the key"), "{refused}");
+    // Another byte that is no text: a password of its own.
+    keys.save(&third_key(), b"pass\xfe1234", &dice).unwrap();
+    assert_eq!(keys.addresses().len(), 3);
+}
+
+/// Change 8: for no keys nothing at all is written.
+#[test]
+fn nothing_is_written_for_no_keys() {
+    assert_eq!(cvn_core::recovery::SavedKey::written_all(&[]), "");
+}

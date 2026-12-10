@@ -1767,3 +1767,69 @@ fn no_work_goes_to_other_miners_under_a_key_whose_programs_are_not_the_published
     assert!(switches.outside_miners_do_the_mining());
     assert_eq!(told(&said), 0);
 }
+
+/// An engine that is no RandomX: made as published RandomX makes a key's
+/// programs every hash has the work, made as the Go program makes them
+/// none has.
+struct OnlyThePublishedWayHasTheWork;
+
+impl RandomX for OnlyThePublishedWayHasTheWork {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0xff; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0u8; 32])
+    }
+}
+
+/// The other way about: only the Go program's way has the work.
+struct OnlyTheGoWayHasTheWork;
+
+impl RandomX for OnlyTheGoWayHasTheWork {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0u8; 32])
+    }
+
+    fn hash_published(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0xff; 32])
+    }
+}
+
+// The second outside review (part 1, section 8) had the work server check
+// what a miner hands in the Go program's way at every height, and no test
+// noticed: no test handed work in on a network that names a height for the
+// published way.
+#[test]
+fn what_a_miner_hands_in_is_checked_the_way_the_height_names() {
+    let published_from_the_first_block = || {
+        test_network("devnet", |network| {
+            randomx_from_the_first_block(network);
+            network.published_randomx_from = Some(1);
+        })
+    };
+    let handed_in = |engine: Box<dyn RandomX + Send + Sync>| {
+        let node = start_node_with(published_from_the_first_block(), "cvn_devnet.db", engine, 1);
+        let served = Served::around(node, "127.0.0.1:0", WorkSettings::default());
+        let mut miner = Miner::connect(served.address);
+        let login = miner.login(&address_of("a miner"));
+        assert_eq!(login.status(), Some("OK"));
+        let reply = miner.submit(&session_of(&login), &login.job_id(), "00000000");
+        (served, reply)
+    };
+
+    // Work done the published way is taken, and the block stored.
+    let (served, reply) = handed_in(Box::new(OnlyThePublishedWayHasTheWork));
+    assert_eq!(
+        reply.status(),
+        Some("OK"),
+        "the nonce was refused: {:?}",
+        reply.error()
+    );
+    assert_eq!(served.node.keeper.height(), 1);
+
+    // Work done the Go program's way is no work there.
+    let (served, reply) = handed_in(Box::new(OnlyTheGoWayHasTheWork));
+    assert_eq!(reply.error(), Some("low difficulty share"));
+    assert_eq!(served.node.keeper.height(), 0);
+}

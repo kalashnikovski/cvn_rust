@@ -80,6 +80,28 @@ fn a_key_is_made_ready_with_its_programs_made_the_way_asked() {
     assert_eq!(verifier.programs_made_for(third), Some(Maker::AsGo));
 }
 
+// The second outside review (part 1, section 8) had programs that were
+// made again the other way not kept, so that they were made afresh at every
+// hash, and no test noticed: the hashes are the same either way.
+#[test]
+fn programs_made_again_the_other_way_are_the_ones_kept_for_the_key() {
+    let verifier = Verifier::new(Settings::cvn());
+    let key = b"the key in use".as_slice();
+    verifier.hash(key, b"a block").expect("a hash");
+    assert_eq!(verifier.programs_made_for(key), Some(Maker::AsGo));
+
+    verifier.hash_published(key, b"a block").expect("a hash");
+    assert_eq!(verifier.programs_made_for(key), Some(Maker::Published));
+    verifier
+        .hash_published(key, b"another block")
+        .expect("a hash");
+    assert_eq!(verifier.programs_made_for(key), Some(Maker::Published));
+
+    verifier.hash(key, b"a block").expect("a hash");
+    assert_eq!(verifier.programs_made_for(key), Some(Maker::AsGo));
+    assert!(verifier.holds(key));
+}
+
 // For all but about one key in 530,000 the two ways of making a key's
 // programs give the same programs. (A key on which they part is not known
 // here; that case is played with a stand-in in the node's tests.)

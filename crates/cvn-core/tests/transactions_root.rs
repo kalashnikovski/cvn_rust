@@ -13,7 +13,9 @@ mod common;
 use std::collections::HashSet;
 
 use common::{TestChain, cvn, generate_key_pair, start_test_chain_with, test_address};
-use cvn_core::block::{block_hash, block_hash_with_digest, transaction_path, transactions_digest};
+use cvn_core::block::{
+    block_hash, block_hash_with_digest, pow_commitment, transaction_path, transactions_digest,
+};
 use cvn_core::chain::Verdict;
 use cvn_core::hash::sha256_hex;
 use cvn_core::json::GoList;
@@ -529,6 +531,129 @@ fn the_first_block_keeps_its_digest_whatever_height_is_named() {
         );
         assert_eq!(block_hash(&network, &first), block_hash(&plain, &first));
         assert_eq!(transaction_path(&network, &first, 0), None);
+    }
+}
+
+// The four tests below were asked for by the second outside review (part
+// 1, section 8): each is of a change to the program that no test noticed.
+
+#[test]
+fn a_hash_written_oddly_at_any_step_of_the_path_leads_to_no_root() {
+    let all = contents(8);
+    let all_leaves = leaves(8);
+    let header = digest(&all);
+    let path = path_to(&all_leaves, 3).expect("the place is in the list");
+    assert_eq!(path.len(), 3);
+    for step in 0..path.len() {
+        for odd in [
+            String::new(),
+            "0".repeat(63),
+            "0".repeat(65),
+            path[step].to_uppercase(),
+            format!("{}|", &path[step][..63]),
+            "g".repeat(64),
+        ] {
+            let mut changed = path.clone();
+            changed[step] = odd.clone();
+            assert_eq!(
+                root_from_path(&all_leaves[3], 3, 8, &changed),
+                None,
+                "step {step}: {odd:?}"
+            );
+            assert!(
+                !holds(&header, &all[3], 3, 8, &changed),
+                "step {step}: {odd:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_place_past_the_hundred_and_twenty_eighth_is_shown_by_its_path() {
+    for count in [129usize, 200, 256, 257, 300] {
+        let all = contents(count);
+        let all_leaves = leaves(count);
+        let header = digest(&all);
+        let root = root_of(&all_leaves);
+        for place in [0, 1, 127, 128, count / 2 + 64, count - 2, count - 1] {
+            let path = path_to(&all_leaves, place).expect("the place is in the list");
+            assert_eq!(
+                root_from_path(&all_leaves[place], place, count, &path),
+                Some(root.clone()),
+                "place {place} of {count}"
+            );
+            assert!(
+                holds(&header, &all[place], place, count, &path),
+                "place {place} of {count}"
+            );
+            // The place with its eighth bit dropped is another place.
+            if place >= 128 {
+                assert!(
+                    !holds(&header, &all[place], place - 128, count, &path),
+                    "place {place} of {count} passed as place {}",
+                    place - 128
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_work_of_a_block_is_done_on_the_identifier_its_root_gives() {
+    let plain = Network::devnet();
+    let network = Network {
+        transactions_root_from: Some(10),
+        ..Network::devnet()
+    };
+    for count in [1usize, 2, 5] {
+        let block = Block {
+            nonce: 77,
+            ..block_at(10, count)
+        };
+        let before_any_nonce = Block {
+            nonce: 0,
+            ..block.clone()
+        };
+        // What a miner works on is the block's identifier before a nonce
+        // is tried, and from the height named that is the root's.
+        assert_eq!(
+            pow_commitment(&network, &block),
+            block_hash(&network, &before_any_nonce)
+        );
+        assert_ne!(
+            pow_commitment(&network, &block),
+            pow_commitment(&plain, &block)
+        );
+        // Below the height it is as the Go program makes it.
+        let below = Block {
+            height: 9,
+            ..block.clone()
+        };
+        assert_eq!(
+            pow_commitment(&network, &below),
+            pow_commitment(&plain, &below)
+        );
+    }
+}
+
+#[test]
+fn a_height_below_the_first_block_has_no_root_whatever_height_is_named() {
+    let plain = Network::devnet();
+    for height in [-1, -5, i64::MIN] {
+        let block = block_at(height, 3);
+        for from in [Some(0), Some(-5), Some(i64::MIN)] {
+            let network = Network {
+                transactions_root_from: from,
+                ..Network::devnet()
+            };
+            assert_eq!(
+                transactions_digest(&network, height, &block.transactions),
+                transactions_digest(&plain, height, &block.transactions),
+                "{height} with {from:?}"
+            );
+            assert_eq!(block_hash(&network, &block), block_hash(&plain, &block));
+            assert_eq!(transaction_path(&network, &block, 0), None);
+        }
     }
 }
 
