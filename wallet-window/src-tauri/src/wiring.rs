@@ -41,7 +41,7 @@ use crate::wired;
 mod stand_ins;
 use stand_ins::{
     NOW, StandIns, first_difference, text_of, with_the_files_address, without_library_words,
-    write_before,
+    without_second_asks, without_the_recipient_shown_back, write_before,
 };
 
 /// The seven calls: the Go program's name for each, the command in
@@ -511,12 +511,14 @@ fn strings_of(value: &Value) -> Vec<String> {
 
 /// What one script found: the differences, the number of calls made, the
 /// number of answers that tell a day by a time other than UTC, and the number that tell
-/// an address where Go's tells none (number 111).
-fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
+/// an address where Go's tells none (number 111), and the number in which
+/// Go shows back a recipient that is no address (number 129).
+fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize, usize, usize) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
     let mut told_by_the_machines_time = 0;
     let mut read_as_the_node = 0;
+    let mut not_shown_back = 0;
     let mut differ =
         |what: String, why: String| differences.push(format!("[{name}] {what}: {why}"));
 
@@ -561,6 +563,8 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         clock: Arc::new(FixedClock),
         east_of_utc: Arc::new(move || east_of_utc),
         asked_again: Default::default(),
+        newest_block_asked: Default::default(),
+        balance_asked: Default::default(),
     });
     let app = wired(mock_builder(), machine)
         .build(mock_context(noop_assets()))
@@ -570,6 +574,7 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         .expect("the window");
 
     let calls = script["calls"].as_array().unwrap();
+    let mut asked_after = Vec::new();
     for (number, call) in calls.iter().enumerate() {
         let method = call["method"].as_str().unwrap();
         let (_, command, names) = entry(method);
@@ -618,10 +623,15 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
 
         let (go_answer, as_the_node_reads) =
             with_the_files_address(script, call["answer"].as_str().unwrap());
-        let go_answer = go_answer.as_str();
         if as_the_node_reads {
             read_as_the_node += 1;
         }
+        // A recipient that is no address is not shown back (number 129).
+        let (go_answer, shown_back) = without_the_recipient_shown_back(&go_answer);
+        if shown_back {
+            not_shown_back += 1;
+        }
+        let go_answer = go_answer.as_str();
         let folder_text = folder.path().display().to_string();
         let want = as_compared(go_answer, None);
         let found = as_compared(&answer, Some(&folder_text));
@@ -651,9 +661,27 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
                 );
             }
         }
-        let asked_so_far = nodes.inner.log.lock().unwrap().len();
-        let want = call["requests_after"].as_u64().unwrap();
-        if want != asked_so_far as u64 {
+        asked_after.push((number, method, nodes.inner.log.lock().unwrap().len()));
+    }
+
+    // How many requests the nodes had been sent after each call: Go's
+    // count, less the coins it asked for a second time up to there when
+    // the owner said yes to sending a renewal again (the second outside
+    // review, part 4, F-01; mended here alone). As in `window_answers.rs`.
+    let asked_here: Vec<Value> = nodes
+        .inner
+        .log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(stand_ins::request_value)
+        .collect();
+    let (_, left_out) = without_second_asks(script, &asked_here);
+    let second_asks = left_out.len();
+    for (number, method, asked_so_far) in asked_after {
+        let want = usize::try_from(calls[number]["requests_after"].as_u64().unwrap()).unwrap();
+        let want = want - left_out.iter().filter(|&&at| at < want).count();
+        if want != asked_so_far {
             differ(
                 format!("call {number} ({method}) requests so far"),
                 format!("Go {want}, Rust {asked_so_far}"),
@@ -699,6 +727,8 @@ fn play(script: &'static Value) -> (Vec<String>, usize, usize, usize) {
         calls.len(),
         told_by_the_machines_time,
         read_as_the_node,
+        not_shown_back,
+        second_asks,
     )
 }
 
@@ -729,8 +759,11 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
 
     let mut differences = Vec::new();
     let (mut calls, mut told_by_the_machines_time, mut read_as_the_node) = (0, 0, 0);
+    let (mut not_shown_back, mut second_asks) = (0, 0);
     for script in scripts {
-        let (found, made, over, as_the_node) = play(script);
+        let (found, made, over, as_the_node, not_shown, second) = play(script);
+        not_shown_back += not_shown;
+        second_asks += second;
         differences.extend(found);
         calls += made;
         told_by_the_machines_time += over;
@@ -751,8 +784,132 @@ fn every_call_of_the_go_answer_file_goes_through_the_real_commands() {
     // One answer tells the address of a settings file that holds a setting
     // that is no text, where Go's tells none (number 111, mended).
     assert_eq!(read_as_the_node, 1, "number 111");
+    // Nine answers of Go's show back a recipient that is no address, and
+    // the window's do not (number 129, mended).
+    assert_eq!(not_shown_back, 9, "number 129");
+    // Go asks for the coins a second time in three calls (part 4, F-01).
+    assert_eq!(second_asks, 3, "part 4, F-01");
     assert_eq!(
         told_by_the_machines_time, TOLD_BY_THE_MACHINES_TIME,
         "in how many answers a day is told by another time than UTC"
     );
+}
+
+/// A node that does not answer until it is let: every asking waits at the
+/// gate, and how many came is counted.
+struct HeldBack {
+    asked: Mutex<usize>,
+    gate: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl Web for HeldBack {
+    fn get(&self, _url: &str, _within: Duration, _at_most: u64) -> Option<Answer> {
+        *self.asked.lock().unwrap() += 1;
+        let _ = self.gate.lock().unwrap().recv();
+        None
+    }
+
+    fn post_json(
+        &self,
+        _url: &str,
+        _body: &[u8],
+        _within: Duration,
+        _at_most: u64,
+    ) -> Result<Answer, String> {
+        Err("no node".to_string())
+    }
+}
+
+/// The screen asks for the newest block every second and a half, whether
+/// or not the last asking was answered, and with no node to be reached an
+/// asking takes many seconds. Before the mend every asking was begun, so
+/// they piled up for as long as the machine was offline (the second outside
+/// review, part 4, F-09). An asking that comes while the last one is still
+/// going is now answered at once that it is, and asks no node.
+#[test]
+fn an_asking_that_comes_while_the_last_is_still_going_asks_no_node() {
+    let nowhere = tempfile::tempdir().unwrap();
+    let (_, chosen) = start(
+        &[
+            "cvn".to_string(),
+            "--network".to_string(),
+            "devnet".to_string(),
+        ],
+        &|_: &str| String::new(),
+        nowhere.path(),
+    );
+    let (let_go, gate) = std::sync::mpsc::channel();
+    let node = Arc::new(HeldBack {
+        asked: Mutex::new(0),
+        gate: Mutex::new(gate),
+    });
+    struct Through(Arc<HeldBack>);
+    impl Web for Through {
+        fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+            self.0.get(url, within, at_most)
+        }
+        fn post_json(
+            &self,
+            url: &str,
+            body: &[u8],
+            within: Duration,
+            at_most: u64,
+        ) -> Result<Answer, String> {
+            self.0.post_json(url, body, within, at_most)
+        }
+    }
+    let machine = Arc::new(Machine {
+        args: vec!["cvn".to_string()],
+        chosen: chosen.expect("the devnet"),
+        folder: nowhere.path().to_path_buf(),
+        web: Arc::new(Through(Arc::clone(&node))),
+        clock: Arc::new(FixedClock),
+        east_of_utc: Arc::new(|| 0),
+        asked_again: Default::default(),
+        newest_block_asked: Default::default(),
+        balance_asked: Default::default(),
+    });
+
+    // The first asking goes out and waits on the node.
+    let first = {
+        let machine = Arc::clone(&machine);
+        std::thread::spawn(move || {
+            machine.ask_if_none_is_going(&machine.newest_block_asked, |wallet| wallet.telemetry())
+        })
+    };
+    let waited_from = Instant::now();
+    while *node.asked.lock().unwrap() == 0 {
+        assert!(
+            waited_from.elapsed() < Duration::from_secs(20),
+            "the first asking never reached the node"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Five more come, as the screen sends them. None waits, none asks.
+    for _ in 0..5 {
+        assert_eq!(
+            machine.ask_if_none_is_going(&machine.newest_block_asked, |wallet| wallet.telemetry()),
+            None
+        );
+    }
+    assert_eq!(*node.asked.lock().unwrap(), 1, "an asking was begun");
+    // An asking for a balance is another matter and is not held up by it.
+    let balance = {
+        let machine = Arc::clone(&machine);
+        std::thread::spawn(move || {
+            machine.ask_if_none_is_going(&machine.balance_asked, |wallet| wallet.balance("CVN_x"))
+        })
+    };
+    // The node is let answer everything from here on.
+    drop(let_go);
+    assert!(first.join().unwrap().is_some(), "the first asking");
+    assert!(balance.join().unwrap().is_some(), "the balance");
+    // And the next asking goes out again.
+    let asked_before = *node.asked.lock().unwrap();
+    assert!(
+        machine
+            .ask_if_none_is_going(&machine.newest_block_asked, |wallet| wallet.telemetry())
+            .is_some()
+    );
+    assert!(*node.asked.lock().unwrap() > asked_before);
 }

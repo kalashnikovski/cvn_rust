@@ -328,3 +328,78 @@ pub fn renewals_as_ages(text: &str) -> String {
     out.push_str(rest);
     out
 }
+
+/// What follows the recipient, shown back in quotes, in the Go window's
+/// refusal of one that is no address.
+#[allow(dead_code)]
+pub const IS_NO_ADDRESS: &str = " is not a CVN wallet address on this network";
+/// What the Rust window says where the Go window shows the recipient back.
+#[allow(dead_code)]
+pub const NOT_SHOWN_BACK: &str = "what was typed as the recipient";
+
+/// (The second outside review, part 4, F-05; number 129 in `PARITY.md`.)
+///
+/// Go's answer with the recipient it shows back changed for the words the
+/// Rust window says in its place, and whether anything was changed. Only
+/// an answer that begins with the refusal and a quoted text is changed.
+#[allow(dead_code)]
+pub fn without_the_recipient_shown_back(answer: &str) -> (String, bool) {
+    let Some(rest) = answer.strip_prefix("REJECTED: \"") else {
+        return (answer.to_string(), false);
+    };
+    let ending = format!("\"{IS_NO_ADDRESS}");
+    match rest.find(&ending) {
+        Some(at) => (
+            format!("REJECTED: {NOT_SHOWN_BACK}{}", &rest[at + 1..]),
+            true,
+        ),
+        None => (answer.to_string(), false),
+    }
+}
+
+/// What Go asked of the nodes, without the coins it asked for a second
+/// time when the owner said yes to sending a renewal again (the second outside
+/// review, part 4, F-01; see the top of `window_answers.rs`), and where in Go's list each ask left out stood. An ask is
+/// left out only where it is the first ask of a call that says "again", it
+/// asks for the coins of an address, Go had made it already, word for
+/// word, and Rust did not make it in its place.
+#[allow(dead_code)]
+pub fn without_second_asks<'a>(
+    script: &'a Value,
+    asked_here: &[Value],
+) -> (Vec<&'a Value>, Vec<usize>) {
+    let asked_go = script["requests"].as_array().unwrap();
+    let first_of_an_again: Vec<usize> = script["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .scan(0, |before, call| {
+            let from = *before;
+            *before = usize::try_from(call["requests_after"].as_u64().unwrap()).unwrap();
+            Some((call, from))
+        })
+        .filter(|(call, _)| {
+            call["method"] == "RenewCoinsSubmit"
+                && call["args"][2]
+                    .as_str()
+                    .is_some_and(|mode| mode.trim() == "again")
+        })
+        .map(|(_, from)| from)
+        .collect();
+    let (mut kept, mut left_out): (Vec<&Value>, Vec<usize>) = (Vec::new(), Vec::new());
+    for (at, ask) in asked_go.iter().enumerate() {
+        let second = first_of_an_again.contains(&at)
+            && ask["method"] == "GET"
+            && ask["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with("/utxos?address="))
+            && kept.contains(&ask)
+            && asked_here.get(kept.len()) != Some(ask);
+        if second {
+            left_out.push(at);
+        } else {
+            kept.push(ask);
+        }
+    }
+    (kept, left_out)
+}

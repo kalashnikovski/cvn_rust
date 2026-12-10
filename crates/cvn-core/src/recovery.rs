@@ -26,6 +26,7 @@
 
 use aes_gcm::Aes256Gcm;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
+use zeroize::Zeroizing;
 
 use crate::address::address_of_public_key;
 use crate::amount::quoted;
@@ -110,15 +111,21 @@ pub fn recovery_word_list() -> Vec<&'static str> {
 /// `privateKeyBytes`). Blank space round it does not matter, an odd number
 /// of digits is given a nought in front, and a key of fewer than 32 bytes
 /// is filled up with noughts in front.
-pub fn private_key_bytes(private_key_hex: &str) -> Result<[u8; 32], RecoveryError> {
-    let mut text = private_key_hex.trim().to_string();
-    if text.len() % 2 == 1 {
-        text.insert(0, '0');
+///
+/// The bytes are given in what wipes them when it is let go of, and so is
+/// every copy of them made on the way (round-2 review, part 4 F-02). The
+/// Go program wipes none of them.
+pub fn private_key_bytes(private_key_hex: &str) -> Result<Zeroizing<[u8; 32]>, RecoveryError> {
+    let mut text = Zeroizing::new(String::with_capacity(private_key_hex.len() + 1));
+    if private_key_hex.trim().len() % 2 == 1 {
+        text.push('0');
     }
+    text.push_str(private_key_hex.trim());
     let raw = decode_hex(&text)
+        .map(Zeroizing::new)
         .filter(|raw| !raw.is_empty() && raw.len() <= 32)
         .ok_or(RecoveryError::NotAKey)?;
-    let mut key = [0u8; 32];
+    let mut key = Zeroizing::new([0u8; 32]);
     key[32 - raw.len()..].copy_from_slice(&raw);
     Ok(key)
 }
@@ -128,8 +135,9 @@ pub fn private_key_bytes(private_key_hex: &str) -> Result<[u8; 32], RecoveryErro
 /// of the 2,048 words (Go: `recoveryWordsFromKey`).
 pub fn recovery_words_from_key(private_key_hex: &str) -> Result<String, RecoveryError> {
     let key = private_key_bytes(private_key_hex)?;
-    let mut bits = key.to_vec();
-    bits.push(sha256(&key)[0]);
+    let mut bits = Zeroizing::new(Vec::with_capacity(33));
+    bits.extend_from_slice(&key[..]);
+    bits.push(sha256(&key[..])[0]);
     let list = recovery_word_list();
     let mut words = Vec::with_capacity(RECOVERY_WORD_COUNT);
     for word in 0..RECOVERY_WORD_COUNT {
@@ -148,13 +156,13 @@ pub fn recovery_words_from_key(private_key_hex: &str) -> Result<String, Recovery
 /// or a set of words whose check does not hold, is refused with a message
 /// that says which (Go: `keyFromRecoveryWords`).
 pub fn key_from_recovery_words(text: &str) -> Result<String, RecoveryError> {
-    let lowered = lowercase_as_go(text);
+    let lowered = Zeroizing::new(lowercase_as_go(text));
     let words: Vec<&str> = lowered.split_whitespace().collect();
     if words.len() != RECOVERY_WORD_COUNT {
         return Err(RecoveryError::WrongCount(words.len()));
     }
     let list = recovery_word_list();
-    let mut bits = [0u8; 33];
+    let mut bits = Zeroizing::new([0u8; 33]);
     for (place, word) in words.iter().enumerate() {
         let Some(number) = list.iter().position(|known| known == word) else {
             return Err(RecoveryError::NotAWord {
@@ -441,7 +449,7 @@ impl SavedKey {
             .trim()
             .to_string();
         let locked = lock
-            .seal(password, salt, rounds, nonce, &key, &address)
+            .seal(password, salt, rounds, nonce, &key[..], &address)
             .ok_or(RecoveryError::LockFailed)?;
         Ok(SavedKey {
             about: SAVED_KEY_ABOUT.to_string(),
@@ -481,6 +489,7 @@ impl SavedKey {
             return Err(RecoveryError::Damaged);
         }
         lock.open(password, &salt, self.rounds, &nonce, &locked, &self.address)
+            .map(Zeroizing::new)
             .filter(|key| key.len() == 32)
             .map(|key| hex_lower(&key))
             .ok_or(RecoveryError::WrongPassword)
@@ -613,9 +622,10 @@ fn signing_key_among(
     } else {
         return Err(RecoveryError::NeitherKeyNorWords);
     };
+    let private_key_hex = Zeroizing::new(private_key_hex);
     let key = private_key_bytes(&private_key_hex)?;
     let public_key = public_key_as_go(&key)?;
-    Ok((hex_lower(&key), public_key))
+    Ok((hex_lower(&key[..]), public_key))
 }
 
 // ---------------------------------------------------------------------------
@@ -634,9 +644,11 @@ pub struct PasswordLock;
 /// the library counts (a file may ask for at most fifty million).
 fn saved_key_cipher(password: &[u8], salt: &[u8], rounds: i64) -> Option<Aes256Gcm> {
     let rounds = u32::try_from(rounds.max(1)).ok()?;
-    let mut lock = [0u8; 32];
-    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password, salt, rounds, &mut lock);
-    Aes256Gcm::new_from_slice(&lock).ok()
+    // The key the password makes is wiped once the cipher is made of it,
+    // and the cipher wipes its own copy when it is let go of.
+    let mut lock = Zeroizing::new([0u8; 32]);
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password, salt, rounds, &mut lock[..]);
+    Aes256Gcm::new_from_slice(&lock[..]).ok()
 }
 
 impl KeyLock for PasswordLock {

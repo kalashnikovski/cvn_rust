@@ -48,6 +48,15 @@
 //!   the coins is left out before the two are compared, and counted:
 //!   three calls, in three scripts.
 //!
+//! - What was typed as the recipient is not shown back when it is no
+//!   address. The Go window writes it out in quotes at the head of the
+//!   refusal, so a private key pasted into that box is put on the screen
+//!   (the second outside review, part 4, F-05; mended here alone, number
+//!   129 in `PARITY.md`). Rust says "what was typed as the recipient" in
+//!   its place, and the rest of the sentence is Go's. So Go's quoted text
+//!   is changed for those words before the two are compared, and counted:
+//!   nine calls, in two scripts.
+//!
 //! The folder of a script has another name every time. Where an answer
 //! names it, the Go tool wrote FOLDER, and so does this replay.
 //!
@@ -70,8 +79,9 @@ use serde_json::Value;
 
 mod stand_ins;
 use stand_ins::{
-    NOW, StandIns, file_texts, first_difference, renewals_as_ages, request_value, text_of,
-    with_the_files_address, without_library_words, write_before,
+    IS_NO_ADDRESS, NOT_SHOWN_BACK, NOW, StandIns, file_texts, first_difference, renewals_as_ages,
+    request_value, text_of, with_the_files_address, without_library_words, without_second_asks,
+    without_the_recipient_shown_back, write_before,
 };
 
 fn answers() -> Value {
@@ -164,13 +174,14 @@ fn strings_of(value: &Value) -> Vec<String> {
 /// The last two counts are of the answers in which the words of a signing
 /// library were passed over, and those in which the words of the system
 /// about a file that would not move were.
-fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 4]) {
+fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 5]) {
     let name = script["name"].as_str().unwrap();
     let mut differences = Vec::new();
     let mut compared = 0;
     let mut could_not_sign = 0;
     let mut no_note = 0;
     let mut read_as_the_node = 0;
+    let mut not_shown_back = 0;
     let mut differ = |what: &str, why: String| differences.push(format!("[{name}] {what}: {why}"));
 
     let folder = tempfile::tempdir().unwrap();
@@ -250,6 +261,10 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 4]) {
             with_the_files_address(script, call["answer"].as_str().unwrap());
         if as_the_node_reads {
             read_as_the_node += 1;
+        }
+        let (go_answer, shown_back) = without_the_recipient_shown_back(&go_answer);
+        if shown_back {
+            not_shown_back += 1;
         }
         let (want, go_could_not_sign) =
             without_words_between(&go_answer, COULD_NOT_SIGN, SENDING_FROM);
@@ -405,54 +420,14 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 4]) {
         differences,
         compared,
         calls.len(),
-        [could_not_sign, no_note, read_as_the_node, second_asks],
+        [
+            could_not_sign,
+            no_note,
+            read_as_the_node,
+            second_asks,
+            not_shown_back,
+        ],
     )
-}
-
-/// What Go asked of the nodes, without the coins it asked for a second
-/// time when the owner said yes to sending a renewal again (see the top of
-/// this file), and where in Go's list each ask left out stood. An ask is
-/// left out only where it is the first ask of a call that says "again", it
-/// asks for the coins of an address, Go had made it already, word for
-/// word, and Rust did not make it in its place.
-fn without_second_asks<'a>(
-    script: &'a Value,
-    asked_here: &[Value],
-) -> (Vec<&'a Value>, Vec<usize>) {
-    let asked_go = script["requests"].as_array().unwrap();
-    let first_of_an_again: Vec<usize> = script["calls"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .scan(0, |before, call| {
-            let from = *before;
-            *before = usize::try_from(call["requests_after"].as_u64().unwrap()).unwrap();
-            Some((call, from))
-        })
-        .filter(|(call, _)| {
-            call["method"] == "RenewCoinsSubmit"
-                && call["args"][2]
-                    .as_str()
-                    .is_some_and(|mode| mode.trim() == "again")
-        })
-        .map(|(_, from)| from)
-        .collect();
-    let (mut kept, mut left_out): (Vec<&Value>, Vec<usize>) = (Vec::new(), Vec::new());
-    for (at, ask) in asked_go.iter().enumerate() {
-        let second = first_of_an_again.contains(&at)
-            && ask["method"] == "GET"
-            && ask["path"]
-                .as_str()
-                .is_some_and(|path| path.starts_with("/utxos?address="))
-            && kept.contains(&ask)
-            && asked_here.get(kept.len()) != Some(ask);
-        if second {
-            left_out.push(at);
-        } else {
-            kept.push(ask);
-        }
-    }
-    (kept, left_out)
 }
 
 #[test]
@@ -462,7 +437,7 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
     let scripts = answers["scripts"].as_array().unwrap();
     assert_eq!(scripts.len(), 232, "how many scripts the file holds");
     let mut differences = Vec::new();
-    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0, 0, 0]);
+    let (mut compared, mut calls, mut passed_over) = (0, 0, [0, 0, 0, 0, 0]);
     for script in scripts {
         let (found, count, made, words) = compare(script);
         differences.extend(found);
@@ -492,5 +467,75 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
     // And one answer tells the address of a settings file that holds a
     // setting that is no text, where Go's tells none (number 111, mended).
     // And Go asks for the coins a second time in three calls.
-    assert_eq!(passed_over, [1, 1, 1, 3]);
+    // And Go shows back a recipient that is no address in nine.
+    assert_eq!(passed_over, [1, 1, 1, 3, 9]);
+}
+
+/// A private key pasted into the box for the recipient is not put on the
+/// screen. The Go window shows back what was typed there, in quotes, when
+/// it is no address; here the refusal says what is wrong without it (the
+/// second outside review, part 4, F-05).
+#[test]
+fn what_was_typed_as_the_recipient_is_not_shown_back() {
+    let folder = tempfile::tempdir().unwrap();
+    let network = Network::named("devnet").unwrap();
+    let nobody = Value::Null;
+    let nodes = StandIns {
+        local: &nobody,
+        fallback: &nobody,
+        log: Mutex::new(Vec::new()),
+        hits: Mutex::new(HashMap::new()),
+        network: &network,
+    };
+    let args = vec!["cvn".to_string()];
+    let now = || NOW;
+    let asked_again = AskedAgainKept::default();
+    let window = WindowWallet {
+        wallet: Wallet {
+            network: &network,
+            nodes: Nodes {
+                web: &nodes,
+                gateways: vec!["http://local".to_string(), "http://fallback".to_string()],
+            },
+            record: RenewalRecord::in_folder(folder.path()),
+            now: &now,
+        },
+        keys: KeyFile::in_folder(folder.path(), &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.path().join("miner_config.json"),
+        east_of_utc: 0,
+        asked_again: &asked_again,
+    };
+    // A key made up for this test, of the right form; nothing is held by it.
+    let key = "1".repeat(64);
+    let pasted = "2".repeat(64);
+
+    let answer = window.send(&pasted, "1", "0.001", &key);
+    let want = format!("REJECTED: {NOT_SHOWN_BACK}{IS_NO_ADDRESS}. An address is ");
+    assert!(answer.starts_with(&want), "{answer}");
+    assert!(
+        !answer.contains(&pasted),
+        "what was typed as the recipient is shown back: {answer}"
+    );
+    assert!(
+        answer.contains("Nothing was sent (sending from CVN_"),
+        "{answer}"
+    );
+
+    // The same with a gift. The address the test's key sends from is taken
+    // as the one to give to.
+    let sender = answer
+        .rsplit_once("(sending from ")
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .expect("the answer names the address sent from")
+        .to_string();
+    let answer = window.send_with_gift(&pasted, "1", "0.001", &sender, "10%", &key);
+    assert!(answer.starts_with(&want), "{answer}");
+    assert!(
+        !answer.contains(&pasted),
+        "what was typed as the recipient is shown back: {answer}"
+    );
+    // No node was asked for anything.
+    assert!(nodes.log.lock().unwrap().is_empty());
 }

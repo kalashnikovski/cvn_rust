@@ -228,7 +228,7 @@ fn a_key_is_read_into_bytes_and_written_as_words_as_go_does() {
         };
         compared += 1;
         let name = entry_name(entry, &text);
-        let (bytes, bytes_error) = said(private_key_bytes(&text).map(|key| hex_lower(&key)));
+        let (bytes, bytes_error) = said(private_key_bytes(&text).map(|key| hex_lower(&key[..])));
         differences.check(&name, "private_key_bytes", field(entry, "bytes"), &bytes);
         differences.check(
             &name,
@@ -1055,4 +1055,14 @@ mod by_hand {
         assert!(looks_like_whole_key(&"A".repeat(64)));
         assert!(!looks_like_whole_key(&"a".repeat(65)));
     }
+}
+
+/// The bytes of a private key are held in what wipes them when it is let
+/// go of, so that they do not lie on in memory the program has given back
+/// (round-2 review, part 4 F-02).
+#[test]
+fn the_bytes_of_a_key_are_held_in_what_wipes_them_when_let_go_of() {
+    let key: zeroize::Zeroizing<[u8; 32]> = private_key_bytes("01").expect("a key");
+    assert_eq!(key[31], 1);
+    assert!(key[..31].iter().all(|byte| *byte == 0));
 }

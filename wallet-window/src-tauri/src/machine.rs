@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use cvn_core::recovery::PasswordLock;
 use cvn_node::Clock;
@@ -94,6 +95,39 @@ pub struct Machine {
     /// What the owner was last asked about sending a renewal again, kept
     /// from the question to its answer.
     pub asked_again: AskedAgainKept,
+    /// Whether an asking for the newest block is going, and one for a
+    /// balance. The screen sends both every second and a half without
+    /// waiting for the last answer (see [`Machine::ask_if_none_is_going`]).
+    pub newest_block_asked: OneAtATime,
+    pub balance_asked: OneAtATime,
+}
+
+/// What the screen is told of an asking that came while the last of its
+/// kind was still going. The screen keeps the figures it has.
+pub const STILL_ASKING: &str =
+    "the node is still being asked, and this asking was not begun beside that one";
+
+/// Whether something of one kind is going now.
+#[derive(Debug, Default)]
+pub struct OneAtATime(AtomicBool);
+
+/// Something that is going. When this goes, it is over.
+pub struct Going<'a>(&'a AtomicBool);
+
+impl OneAtATime {
+    /// Begins, unless one is going already.
+    pub fn begin(&self) -> Option<Going<'_>> {
+        self.0
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Going(&self.0))
+    }
+}
+
+impl Drop for Going<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// How many seconds the machine's own time is east of UTC at this moment.
@@ -111,6 +145,25 @@ pub fn machine_east_of_utc() -> i64 {
 }
 
 impl Machine {
+    /// Puts a question to the wallet unless one of its kind is being
+    /// answered now, and gives nothing if one is.
+    ///
+    /// The screen asks for the newest block and the balance every second
+    /// and a half, and does not wait for the last answer. With no node to
+    /// be reached an answer takes many seconds, since every node is tried
+    /// in turn, so the askings piled up, each on a thread of its own, for
+    /// as long as the machine was offline (the second outside review, part
+    /// 4, F-09). The Go window's screen is the same file, and what its
+    /// program does with the askings was not measured.
+    pub fn ask_if_none_is_going<T>(
+        &self,
+        kind: &OneAtATime,
+        question: impl FnOnce(&WindowWallet) -> T,
+    ) -> Option<T> {
+        let _going = kind.begin()?;
+        Some(self.ask(question))
+    }
+
     /// Puts one question to the wallet. The wallet is made for the
     /// question and holds nothing afterwards: a key typed for a transfer is
     /// let go of when the answer is given. It is not wiped from memory, in
@@ -441,6 +494,8 @@ mod tests {
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
             asked_again: AskedAgainKept::default(),
+            newest_block_asked: OneAtATime::default(),
+            balance_asked: OneAtATime::default(),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert_eq!(
@@ -482,6 +537,8 @@ mod tests {
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
             asked_again: AskedAgainKept::default(),
+            newest_block_asked: OneAtATime::default(),
+            balance_asked: OneAtATime::default(),
         };
         let told = machine.ask(|wallet| wallet.telemetry());
         assert!(
@@ -511,6 +568,8 @@ mod tests {
             clock: Arc::new(MachineClock),
             east_of_utc: Arc::new(|| 0),
             asked_again: AskedAgainKept::default(),
+            newest_block_asked: OneAtATime::default(),
+            balance_asked: OneAtATime::default(),
         };
         let (record, keys, settings) = machine.ask(|wallet| {
             (

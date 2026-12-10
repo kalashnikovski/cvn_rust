@@ -30,6 +30,7 @@ use cvn_core::wallet::SpendableCoin;
 use crate::actions::Wallet;
 use crate::keys::{KeyFile, RandomBytes, new_key_pair};
 use crate::nodes::Nodes;
+use zeroize::Zeroizing;
 
 const RULE: &str = "====================================================================";
 const LINE: &str = "--------------------------------------------------------------------";
@@ -85,7 +86,9 @@ impl Terminal<'_> {
     /// One line of what is typed, as the bytes it came in, without the
     /// blank space at its ends (Go: `strings.TrimSpace`).
     fn line_as_typed(&mut self) -> Vec<u8> {
-        let mut raw = Vec::new();
+        // A line may be a key or a password, so what was read is wiped
+        // once the line has been taken out of it.
+        let mut raw = Zeroizing::new(Vec::new());
         if !matches!(self.typed.read_until(b'\n', &mut raw), Ok(read) if read > 0) {
             self.ended = true;
         }
@@ -116,12 +119,15 @@ impl Terminal<'_> {
     /// It is given as the bytes it came in. A password is locked with and
     /// tried as it was typed: a terminal that is not set to UTF-8 gives
     /// bytes that are no text, and the Go program uses them as they came.
-    fn ask_unseen(&mut self, prompt: &str) -> Vec<u8> {
+    ///
+    /// What was typed is given in what wipes it when it is let go of
+    /// (round-2 review, part 4 F-02). The Go program wipes nothing.
+    fn ask_unseen(&mut self, prompt: &str) -> Zeroizing<Vec<u8>> {
         self.show(prompt);
         let (restore, hidden) = (self.hide_typing)();
         // The terminal is put back however the reading ends.
         let restore = PutBack(Some(restore));
-        let line = self.line_as_typed();
+        let line = Zeroizing::new(self.line_as_typed());
         drop(restore);
         if hidden {
             self.say("");

@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use cvn_core::address::address_of_public_key;
+use cvn_core::address::{address_form_description, address_of_public_key};
 use cvn_core::amount::{format_units, parse_cvn};
 use cvn_core::giving::{gift_from_what_was_typed, gift_in_words};
 use cvn_core::go_json::Value;
@@ -89,6 +89,24 @@ fn fee_typed(text: &str) -> Option<i64> {
 /// An amount as it was typed, if it is one unit or more.
 fn amount_typed(text: &str) -> Option<i64> {
     parse_cvn(text).ok().filter(|units| *units >= 1)
+}
+
+/// Why a transfer was not sent, as the screen shows it.
+///
+/// A recipient that is no address is not shown back. The Go window writes
+/// what was typed in quotes at the head of the sentence, and what is typed
+/// into that box by mistake may be a private key, which the screen would
+/// then show (the second outside review, part 4, F-05). The rest of the
+/// sentence is the Go program's. The text wallet does not show it back
+/// either, in either program.
+fn refusal_in_words(why: &ActionError) -> String {
+    match why {
+        ActionError::NotAnAddress(_) => format!(
+            "what was typed as the recipient is not a CVN wallet address on this network. An address is {}. Check it against the one you were given, character by character. Nothing was sent",
+            address_form_description()
+        ),
+        other => other.to_string(),
+    }
 }
 
 impl WindowWallet<'_> {
@@ -181,7 +199,10 @@ impl WindowWallet<'_> {
             amount_units,
             fee_units,
         ) {
-            Err(why) => format!("REJECTED: {why} (sending from {sender})"),
+            Err(why) => format!(
+                "REJECTED: {} (sending from {sender})",
+                refusal_in_words(&why)
+            ),
             Ok(transfer) => format!(
                 "SUCCESS: Transfer {}... sent from {sender}. It will confirm in one of the next blocks.",
                 shortened(&transfer.id)
@@ -240,7 +261,10 @@ impl WindowWallet<'_> {
             gift_units,
             fee_units,
         ) {
-            Err(why) => format!("REJECTED: {why} (sending from {sender})"),
+            Err(why) => format!(
+                "REJECTED: {} (sending from {sender})",
+                refusal_in_words(&why)
+            ),
             Ok(transfer) => format!(
                 "SUCCESS: Transfer {}... sent from {sender}: {} CVN to the recipient and {} CVN given to {gift_to}. It will confirm in one of the next blocks.",
                 shortened(&transfer.id),

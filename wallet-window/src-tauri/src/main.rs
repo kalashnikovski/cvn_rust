@@ -24,7 +24,7 @@ use cvn_node::start::wallet::OverHttp;
 use cvn_wallet::window::WindowWallet;
 use tauri::State;
 
-use machine::Machine;
+use machine::{Machine, OneAtATime, STILL_ASKING};
 
 /// Has the wallet answer away from the thread the window is drawn on: an
 /// answer may wait on several nodes in turn, and the screen asks for the
@@ -40,9 +40,31 @@ async fn answered<T: Send + 'static>(
         .map_err(|fault| fault.to_string())
 }
 
+/// As [`answered`], for what the screen asks again and again by itself:
+/// an asking that comes while the last of its kind is still going is not
+/// begun, and the screen is told so (see `Machine::ask_if_none_is_going`).
+async fn answered_if_none_is_going<T: Send + 'static>(
+    machine: &Arc<Machine>,
+    kind: fn(&Machine) -> &OneAtATime,
+    question: impl FnOnce(&WindowWallet) -> T + Send + 'static,
+) -> Result<T, String> {
+    let machine = Arc::clone(machine);
+    tauri::async_runtime::spawn_blocking(move || {
+        machine.ask_if_none_is_going(kind(&machine), question)
+    })
+    .await
+    .map_err(|fault| fault.to_string())?
+    .ok_or_else(|| STILL_ASKING.to_string())
+}
+
 #[tauri::command]
 async fn get_local_node_telemetry(machine: State<'_, Arc<Machine>>) -> Result<String, String> {
-    answered(&machine, |wallet| wallet.telemetry()).await
+    answered_if_none_is_going(
+        &machine,
+        |machine| &machine.newest_block_asked,
+        |wallet| wallet.telemetry(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -50,7 +72,12 @@ async fn fetch_wallet_balance_query(
     machine: State<'_, Arc<Machine>>,
     address: String,
 ) -> Result<f64, String> {
-    answered(&machine, move |wallet| wallet.balance(&address)).await
+    answered_if_none_is_going(
+        &machine,
+        |machine| &machine.balance_asked,
+        move |wallet| wallet.balance(&address),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -166,6 +193,8 @@ fn main() {
         clock: Arc::new(MachineClock),
         east_of_utc: Arc::new(machine::machine_east_of_utc),
         asked_again: Default::default(),
+        newest_block_asked: Default::default(),
+        balance_asked: Default::default(),
     });
     let opened = wired(tauri::Builder::default(), machine).run(tauri::generate_context!());
     if let Err(why) = opened {

@@ -1537,10 +1537,23 @@ Not the same, and why:
   library's words for it. What the Go window does was not compared. No
   text that can be typed was found to cause one.
 - **The day a renewal was sent**, in the sentence that says it has not
-  gone through, is told in UTC, as the text wallet tells it. The Go
-  window tells it by the machine's own time. The wallet's code takes how
-  far the machine is from UTC as a figure, and the scripts try it with
-  several; the program hands it nought (follow-up 18 in `PORTING.md`).
+  gone through, is told by the machine's own time, as the Go window
+  tells it (since 6 December 2026; before, the Rust window told it in
+  UTC, and this passage still said so until the second outside review,
+  part 4, F-10). The wallet's code takes how far the machine is from UTC
+  as a figure, and the scripts try it with several; the program hands it
+  the machine's (`machine_east_of_utc` in the window's `machine.rs`).
+  One difference is left: the distance from UTC is today's, not that of
+  the day told, so for a renewal sent before the clocks changed, within
+  an hour of midnight, the day told can be the neighbouring one. The
+  text wallet tells the day in UTC in both programs.
+- **An asking that comes while the last of its kind is still going**
+  (the second outside review, part 4, F-09). The screen asks for the
+  newest block and the balance every second and a half and does not wait
+  for the last answer. The Rust window begins no second asking of a kind
+  beside one that is going, and the screen is told so and keeps the
+  figures it has (`ask_if_none_is_going`). What the Go window does with
+  such askings was not measured.
 - **A key that is no key for the curve** (a number as large as the count
   of the curve's points). Both programs begin "failed to
   compute asymmetric ecdsa mathematical signatures: ". What follows is
@@ -2512,6 +2525,16 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     end it when the node ends (`Pdeathsig`); a node that ends in the
     instant between splitting the fast miner off and that asking leaves
     it running for ever. (The second outside review, part 2, F-05.)
+129. The window shows back what was typed as the recipient when it is no
+    address, in quotes at the head of the refusal (`validateRecipient`
+    by way of `BroadcastLocalTransactionSubmit` and
+    `SendWithGiftSubmit`). What is pasted into that box by mistake may
+    be a private key, and the screen then shows it. (The second outside
+    review, part 4, F-05.)
+130. No key, password or set of recovery words is wiped from memory
+    after it has been used: the bytes lie on in memory the program has
+    let go of until something else is written there. (The second
+    outside review, part 4, F-02.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2649,6 +2672,8 @@ number and holds the new answer beside the old.
 | 126 | mended | No more than 1 MiB of the file is read (`SETTINGS_FILE_MAX_SIZE` in `go_json.rs`, `read_settings_file` in `chosen.rs` of `cvn-node`). A larger file is no settings file: at the start it is refused like one with a mistake in it, with a sentence that says it is too large, and the wallet reads no address from it. While the node runs, a file that has changed and cannot be read (a mistake in it, too large, or held by another program) changes nothing: the nodes listed stay as they were, and the owner is told in the window's list and the log, once for each change (`SettingsWatch::round` in `run.rs`). When the file is written whole again it is read. A file taken away lists no nodes, as in the Go program. A file found empty while the node runs changes nothing and nothing is said of it: a file is empty for a moment each time it is written again, and a look may fall in that moment (in the Go program an empty file gives the seeds). At the start an empty file is a file of no settings, as there. |
 | 127 | mended | An answer is kept under three things, each by itself: whether the key's programs were made the published way, the key, and the blob (`Name` in `proofs.rs` of `cvn-node`). Before, this program too ran the key and the blob together, and marked the published way by letters written after the blob, so a blob ending in those letters was taken for the other way's proof. Nothing a block can hold shows the difference. |
 | 128 | mended | On Windows the answer is looked at (`bind_to_this_program` in `machine.rs` of `cvn-miner` says whether the fast miner is in the job), and where it is not, or no job could be made, the node says so in its window's list and its log, once for each start: ended by force, the node may leave the fast miner running. The fast miner is run all the same, as in the Go program. On Linux the fast miner looks, after the asking and before it starts, whether its parent is still the node, and does not start if it is not (`end_with_this_program`). The Linux half was written on Windows and has been neither built nor run there; the GitHub run builds it. |
+| 129 | mended | The window says "what was typed as the recipient" where the Go window shows it back, and the rest of the sentence is the Go program's (`refusal_in_words` in `window.rs` of `cvn-wallet`). Nine answers of the answer file differ by this alone, and the replays hold them to it. A word of the 24 that is not in the list is still shown back, in both programs and both wallets: it is one word of a set that failed, and the sentence is the Go program's. |
+| 130 | mended in part | The bytes of a key, every copy of them made while words are told or read, the key a password is turned into, the key as it comes out of the lock, and what is typed unseen in the text wallet are held in what wipes them when it is let go of (`Zeroizing`, in `recovery.rs` of `cvn-core` and `text.rs` of `cvn-wallet`; the cipher wipes its own). Not wiped: the key as hex text, which is what the wallet's parts hand each other and what the window is given by its screen; the screen's own copy; and the number worked out of the key for its public key. Nothing a person sees is changed by it. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept
