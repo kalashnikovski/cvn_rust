@@ -392,6 +392,19 @@ fn stand_in(
     times: Times,
     lets_miners_in: Box<dyn Fn() -> bool + Send + Sync>,
 ) -> StandIn {
+    stand_in_tied(mode, server, switches, times, lets_miners_in, true)
+}
+
+/// [`stand_in`], on a machine that says whether it could tie the fast
+/// miner to the node.
+fn stand_in_tied(
+    mode: &'static str,
+    server: &str,
+    switches: Arc<MinerSwitches>,
+    times: Times,
+    lets_miners_in: Box<dyn Fn() -> bool + Send + Sync>,
+    tied: bool,
+) -> StandIn {
     let program = std::env::current_exe().expect("the test program's own file");
     switches.fast_miner.store(true, Ordering::SeqCst);
     let announced = Arc::new(Mutex::new(Vec::new()));
@@ -408,6 +421,7 @@ fn stand_in(
                     .env("CVN_TEST_SERVER", &server)
                     .env("CVN_TEST_ADDRESS", test_address("stand-in miner"));
             }),
+            after_start: Arc::new(move |_| tied),
             times,
             ..OfTheMachine::plain()
         },
@@ -565,6 +579,35 @@ fn fast_miner_that_never_connects_is_stopped() {
         took <= Duration::from_secs(20),
         "it took {took:?} to stop a miner that never connected"
     );
+}
+
+/// The outside review, round 2, part 2, F-05. Go: `bindChildProcess` throws
+/// away the answer of `AssignProcessToJobObject`. A fast miner that could
+/// not be tied to the node then runs on after a node that was killed, and
+/// nobody was told it might. Here its owner is told, once for each start;
+/// the fast miner is run all the same, as in the Go program.
+#[test]
+fn a_fast_miner_that_could_not_be_tied_to_the_node_is_told_of() {
+    const TOLD: &str = "could not be tied to this program";
+    let times = Times {
+        connect_deadline: Duration::from_secs(2),
+        ..Times::default()
+    };
+    let run = |tied: bool| {
+        let miner = stand_in_tied(
+            "idle",
+            "",
+            Arc::new(MinerSwitches::default()),
+            times,
+            always(),
+            tied,
+        );
+        let _ = run_fast_miner_once(&miner.program, &miner.arguments, &miner.around);
+        let announced = miner.announced.lock().unwrap().clone();
+        announced.iter().filter(|line| line.contains(TOLD)).count()
+    };
+    assert_eq!(run(false), 1);
+    assert_eq!(run(true), 0);
 }
 
 /// REPORT 5 of review round 7. While the node hands out no work no miner

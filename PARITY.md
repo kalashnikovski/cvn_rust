@@ -2504,6 +2504,14 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     keys and blobs of real blocks are always 32 and 43 bytes, so no
     block can do it. (The second outside review, part 1, F-03, and part
     2, F-03.)
+128. The fast miner is tied to the node so that it never outlives it. On
+    Windows it is put in a job the system closes with the node, and the
+    answer of `AssignProcessToJobObject` is thrown away
+    (`bindChildProcess`): a fast miner that could not be put in the job
+    runs on untied, and nobody is told. On Linux the system is asked to
+    end it when the node ends (`Pdeathsig`); a node that ends in the
+    instant between splitting the fast miner off and that asking leaves
+    it running for ever. (The second outside review, part 2, F-05.)
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2640,6 +2648,7 @@ number and holds the new answer beside the old.
 | 125 | mended | No more than 64 KiB of the file is read, and a larger file is no file of keys (`SAVED_KEY_FILE_MAX_SIZE`, `read_file` in `keys.rs` of `cvn-wallet`). On saving, a file that is there and cannot be read is moved to `wallet_key.json.unreadable`, or `.unreadable.1`, `.2` and so on, the first no file bears, and only then is the new file written; if it cannot be moved nothing is written and the error says so. Nothing is moved when the save is refused for another reason. The file is written as `wallet_key.json.writing` and then put in place (`write_private_whole` in `record.rs`). The menu says nothing of a file set aside: its lines stay the Go program's. |
 | 126 | mended | No more than 1 MiB of the file is read (`SETTINGS_FILE_MAX_SIZE` in `go_json.rs`, `read_settings_file` in `chosen.rs` of `cvn-node`). A larger file is no settings file: at the start it is refused like one with a mistake in it, with a sentence that says it is too large, and the wallet reads no address from it. While the node runs, a file that has changed and cannot be read (a mistake in it, too large, or held by another program) changes nothing: the nodes listed stay as they were, and the owner is told in the window's list and the log, once for each change (`SettingsWatch::round` in `run.rs`). When the file is written whole again it is read. A file taken away, or left empty, lists no nodes, as in the Go program. |
 | 127 | mended | An answer is kept under three things, each by itself: whether the key's programs were made the published way, the key, and the blob (`Name` in `proofs.rs` of `cvn-node`). Before, this program too ran the key and the blob together, and marked the published way by letters written after the blob, so a blob ending in those letters was taken for the other way's proof. Nothing a block can hold shows the difference. |
+| 128 | mended | On Windows the answer is looked at (`bind_to_this_program` in `machine.rs` of `cvn-miner` says whether the fast miner is in the job), and where it is not, or no job could be made, the node says so in its window's list and its log, once for each start: ended by force, the node may leave the fast miner running. The fast miner is run all the same, as in the Go program. On Linux the fast miner looks, after the asking and before it starts, whether its parent is still the node, and does not start if it is not (`end_with_this_program`). The Linux half was written on Windows and has been neither built nor run there; the GitHub run builds it. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

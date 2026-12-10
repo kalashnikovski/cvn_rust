@@ -95,8 +95,10 @@ pub struct OfTheMachine {
     pub before_start: Arc<dyn Fn(&mut Command) + Send + Sync>,
     /// Called with the fast miner once it runs (Go: `bindChildProcess`).
     /// Between them these two see to it that the fast miner never outlives
-    /// this program.
-    pub after_start: Arc<dyn Fn(&Child) + Send + Sync>,
+    /// this program. It says whether the fast miner is now tied to this
+    /// program, or needs no tying on this system; the Go program does not
+    /// look (number 128 in `PARITY.md`).
+    pub after_start: Arc<dyn Fn(&Child) -> bool + Send + Sync>,
     pub version_of: VersionOf,
     pub times: Times,
 }
@@ -107,7 +109,7 @@ impl OfTheMachine {
     pub fn plain() -> Self {
         OfTheMachine {
             before_start: Arc::new(|_| {}),
-            after_start: Arc::new(|_| {}),
+            after_start: Arc::new(|_| true),
             version_of: Arc::new(asked_for_its_version),
             times: Times::default(),
         }
@@ -615,7 +617,14 @@ pub fn run_fast_miner_once(
     // This program's own hold on the pipe ends here, so that the reading
     // ends when the fast miner does.
     drop(command);
-    (around.machine.after_start)(&child);
+    if !(around.machine.after_start)(&child) {
+        // Go: nothing is said. The fast miner is run all the same, as
+        // there; what its owner needs to know is that ending this program
+        // by force may now leave it running.
+        (around.announce)(
+            "🚨 The fast miner could not be tied to this program. If this program is ended by force, the fast miner may go on running: end it by hand then.",
+        );
+    }
     {
         let around = Arc::clone(around);
         let _ = std::thread::Builder::new()

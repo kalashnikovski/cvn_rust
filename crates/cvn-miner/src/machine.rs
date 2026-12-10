@@ -222,13 +222,25 @@ fn memory_available(meminfo: &str) -> Option<u64> {
 #[cfg(target_os = "linux")]
 pub fn end_with_this_program(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt;
+    // This program's number, taken before the other is split off.
+    let this_program = std::process::id();
     // SAFETY: what runs between the fork and the start of the other program
-    // is one call of the system's, which takes two numbers and touches no
-    // memory of this program's.
+    // is two calls of the system's, which take numbers and touch no memory
+    // of this program's.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
                 return Err(std::io::Error::last_os_error());
+            }
+            // Go: nothing more. Had this program ended between the split
+            // and the asking, the system would have nothing left to tell
+            // of, and the other program would run on for ever. Its parent
+            // is then no longer this program, and it is not started (the
+            // second outside review, part 2, F-05).
+            if libc::getppid() as u32 != this_program {
+                return Err(std::io::Error::other(
+                    "the node ended while the fast miner was being started",
+                ));
             }
             Ok(())
         });
@@ -243,8 +255,12 @@ pub fn end_with_this_program(_command: &mut std::process::Command) {}
 /// any reason, including being closed or killed (Go: `bindChildProcess`).
 /// Nothing elsewhere. If the job cannot be made the other program runs on
 /// without it, as in the Go program.
+///
+/// It says whether the other program is in the job. Go: the answer of
+/// `AssignProcessToJobObject` is thrown away, so a fast miner that could
+/// not be put in the job runs on untied and nobody is told.
 #[cfg(windows)]
-pub fn bind_to_this_program(child: &std::process::Child) {
+pub fn bind_to_this_program(child: &std::process::Child) -> bool {
     use std::os::windows::io::AsRawHandle;
     use std::sync::OnceLock;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -282,17 +298,19 @@ pub fn bind_to_this_program(child: &std::process::Child) {
         }
     });
     if job == 0 {
-        return;
+        return false;
     }
     // SAFETY: the job is the one made above, and the other program's handle
     // is held by `child` for as long as this call lasts.
-    unsafe {
-        AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE);
-    }
+    unsafe { AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE) != 0 }
 }
 
+/// Elsewhere there is nothing to tie: on Linux the system was asked before
+/// the start (`end_with_this_program`).
 #[cfg(not(windows))]
-pub fn bind_to_this_program(_child: &std::process::Child) {}
+pub fn bind_to_this_program(_child: &std::process::Child) -> bool {
+    true
+}
 
 #[cfg(test)]
 mod tests {
