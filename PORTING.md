@@ -6877,6 +6877,13 @@ In the order they are meant to be done.
     the height is still set by hand, as the guide shows; the program
     itself holds no height.
     Not tried: a real node on the new network. That is the day itself.
+    `RESTART_CHECKLIST.md` has the day's steps for the six seeds and
+    Chicago, written beforehand; the pool's part of it was put together
+    from the Go installer and has not been run. The order under "The
+    Chicago pool's change-over" (pay everything out first) is not
+    followed at this restart: the old chain's coins end with it, and
+    what the Go pool owed is not paid on the new chain (Nikola, 12
+    December 2026).
 
 ### After the change-over, and not before
 
