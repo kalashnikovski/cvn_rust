@@ -1137,6 +1137,18 @@ Not the same, and why:
   instruction at a time. The Go program has no such setting. A machine
   that gives no memory to run programs in is told so in one line, which
   the Go program does not have: "⚙️ [RANDOMX] This machine gave no memory to run mining programs in as its processor's own code, so the miner carries them out an instruction at a time, which is several times slower. The node itself is not affected."
+- **The built-in miner was to stay the slow, safe one, and did not.**
+  Nikola's decision of 6 December 2026 kept it without `unsafe` code
+  and without machine code; at his word on 10 and 11 December it was
+  given both (`PORTING.md`, follow-up 31 and "Made faster"). On his
+  machine it now does about 15,400 hashes a second with 32 threads,
+  where the Go program's own miner does about 13,800. What a node
+  checks blocks with is as it was.
+- **On Linux this is built and tested, and nobody has mined with it.**
+  GitHub's x86-64 Ubuntu machine builds a miner's fast form and passes
+  every test since 11 December 2026 (commit `2895026`); no speed was
+  measured there and no node was run mining (`PORTING.md`, "Linux,
+  since 11 December 2026").
 - **A worker whose node cannot read its own chain file waits.** The Go
   worker goes on with whatever difficulty it comes to, and its block is
   refused when it is checked.

@@ -2,7 +2,7 @@
 
 Mining with the Rust writing of Covenant Standard (CVN): what the program mines with, the work server that miners of other makes connect to, and what is not ported.
 
-> **To mine at a useful speed, use the fast miner.** The miner inside this program is about thirty times slower than the CVN edition of XMRig on the same machine. The program starts that fast miner by itself when it is unpacked beside it ("Choosing a miner", below). Mining at a pool is not in this program: for that use the Go program, whose guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
+> **Both miners mine at a useful speed.** Since 11 December 2026 the miner inside this program runs RandomX programs as the processor's own code on x86-64 machines (ordinary Intel and AMD processors). On the project's machine of 32 threads it makes about 15,400 hashes a second, where the CVN edition of XMRig made about 18,000. The program still starts that fast miner by itself when it is unpacked beside it ("Choosing a miner", below). Mining at a pool is not in this program: for that use the Go program, whose guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
 
 Coins on a test network have no value.
 
@@ -10,7 +10,7 @@ Coins on a test network have no value.
 
 | | In this program | Not in this program |
 |---|---|---|
-| Mining by yourself, with the miner built into the node | Yes (about 590 hashes a second on a machine of 32 threads) | Large pages, and programs turned into machine code |
+| Mining by yourself, with the miner built into the node | Yes (about 15,400 hashes a second on a machine of 32 threads). Large pages where the system gives them, and on x86-64 programs turned into machine code, since 11 December 2026 | Machine code on other processors (ARM): there it is about ten times slower |
 | A work server, for mining software of another make to connect to | Yes | |
 | The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | A release package holds it already, in the folder `xmrig-cvn`. A build from the source does not: download it from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it beside the program |
 | Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | The Go guide says how to set them up |
@@ -46,7 +46,9 @@ With no `--miner-address`, the address saved in `miner_config.json` is used. The
 
 What to know:
 
-- **It is slow beside the fast miner.** Since 10 December 2026 it hashes over the whole RandomX dataset, as the Go program's built-in miner does, where the machine has about 2.3 GB of memory free; the speed test calls that `full-memory`. On the project's machine of 32 threads that made 587 hashes a second, and the fast miner made about 18,000 on the same machine. With less memory free, or with the environment variable `CVN_RANDOMX_LIGHT` set, it uses 256 MiB and is about six times slower again (89 hashes a second on that machine). To measure yours: `.\cvn_miner.exe --randomx-bench --seconds 20`. For speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in this same window (see "Choosing a miner" below).
+- **It is close to the fast miner in speed.** It hashes over the whole RandomX dataset, as the Go program's built-in miner does, where the machine has about 2.3 GB of memory free (since 10 December 2026; the speed test calls that `full-memory`), and on x86-64 it turns each RandomX program into the processor's own code before running it (since 11 December 2026). On the project's machine, a Ryzen 9 7950X3D, that makes about 15,400 hashes a second with all 32 threads and about 690 with one. The Go program's built-in miner made about 13,800 and 700 there, and the fast miner about 18,000 with all threads. Nothing about a hash changed, and the node checks every hash its miner finds the slow, plain way before it makes a block of it. To measure yours: `.\cvn_miner.exe --randomx-bench --seconds 20`. For the last of the speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in this same window (see "Choosing a miner" below).
+- **When it is slower than that.** With less than about 2.3 GB of memory free, or with the environment variable `CVN_RANDOMX_LIGHT` set, it uses 256 MiB and is very much slower: 89 hashes a second on that machine when it was last measured, on 10 December 2026. On a processor that is not x86-64, on a machine that will not let a program run code it has written, or with `CVN_NO_JIT` set, it carries each program out an instruction at a time, which made about 1,500 hashes a second on that machine. Where the machine refuses, the program says so in one line that begins "[RANDOMX] This machine gave no memory to run mining programs in", and goes on mining.
+- **The memory its code runs in can never be both written and run.** The program writes the code at one address and runs it at another. Set `CVN_NO_JIT` (to anything) if you would sooner it made no code at all.
 - **It uses all your processor threads** unless you add `--threads N`. `N` must be at least 1 and less than the number your machine has, or all are used.
 - **It waits while the node catches up.** A node checks every five seconds whether it is level with the network, and holds back while it is not, or while other nodes say they are ahead. The window shows `WAITING` and the reason.
 - **A machine with little memory should not mine.** Run it as a node that does not mine:
@@ -56,7 +58,7 @@ What to know:
   ```
 
   That needs no wallet. (`CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same.) A node that does not mine does not start the work server in section 3.
-- **Large pages are not used by the built-in miner.** There is no setting to make for it. The fast miner uses them where the system gives them, and says so.
+- **Large pages are used where the system gives them**, and the mode is then named "full memory, large pages". There is nothing you have to set: without them the miner uses ordinary memory, and on the project's machine they made little difference. On Windows the system gives them only to an account that an administrator has given the right "Lock pages in memory"; on Linux only where huge pages have been set aside. `CVN_NO_LARGE_PAGES` has the miner not ask. Each mining thread is also tied to one processor thread; `CVN_NO_PINNING` turns that off.
 - **Mining stops when you close the program.** Press `Ctrl+C` or close the window.
 
 ### Choosing a miner

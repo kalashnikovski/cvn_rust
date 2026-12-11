@@ -40,7 +40,7 @@ If you were asked and chose **Allow on device** only after one of these, close t
 **If you would rather not exclude anything**, you have two other ways, both slower:
 
 - Delete `WinRing0x64.sys` from `xmrig-cvn`. The fast miner runs without its processor tuning. Defender may still object to `xmrig.exe`.
-- Delete the whole folder `xmrig-cvn`, or start with `LaunchMinerDevnet.bat --miner builtin`. The miner built into the program is used. Nothing in it is of the kind Defender objects to, and it is about thirty times slower.
+- Delete the whole folder `xmrig-cvn`, or start with `LaunchMinerDevnet.bat --miner builtin`. The miner built into the program is used. Defender has not objected to it on the project's machine, and it is a little slower (about 15,400 hashes a second there, where the fast miner made about 18,000).
 
 ---
 
@@ -173,7 +173,7 @@ Linux:
 
 With no options it starts a **private** node on the **CVN Testnet** and mines to the address saved in `miner_config.json`. If there is no address it stops and says so; give one with `--miner-address CVN_your_address`, or make a wallet first.
 
-**Mining.** The miner inside this program is slow beside mining software made for speed: on the project's machine of 32 threads it made about 590 hashes a second, where the fast miner made about 18,000 ([MINING_GUIDE.md](MINING_GUIDE.md), section 2). To mine at a useful speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in its own window ([MINING_GUIDE.md](MINING_GUIDE.md), "Choosing a miner"). To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
+**Mining.** Since 11 December 2026 the miner inside this program is close to mining software made for speed: on the project's machine of 32 threads it makes about 15,400 hashes a second, where the fast miner made about 18,000 ([MINING_GUIDE.md](MINING_GUIDE.md), section 2). For the last of the speed, unpack the CVN edition of XMRig into a folder `xmrig-cvn` beside the program: the program then starts it by itself and shows it in its own window ([MINING_GUIDE.md](MINING_GUIDE.md), "Choosing a miner"). To run it as a node that does not mine, add `--no-mining`; it then needs no wallet and no mining address:
 
 ```powershell
 .\cvn_miner.exe --no-mining

@@ -677,16 +677,33 @@ one node says to another.
   start, and by the speed test's figures above.
 
   Not known, beside what is said below: how many hashes other
-  processors do; Linux, where none of this was built here (the code is
-  the same bytes, and the tests will run on GitHub's Linux machines);
-  and a machine whose rules forbid a program to run memory it wrote,
-  which should mine as in step 3 with the one line said, and was not
-  to hand.
+  processors do; how many are done on Linux, where nobody has mined
+  with this or run the speed test (what was built and tried there is
+  said next); and a machine whose rules forbid a program to run memory
+  it wrote, which should mine as in step 3 with the one line said, and
+  was not to hand.
+
+  **Linux, since 11 December 2026.** Until the commit of steps 1 to 4
+  (`2895026`) was pushed, the Linux halves of all this had been
+  compiled for no machine: the `mmap` with `MAP_HUGETLB` and the
+  `sched_setaffinity` of step 3, the `memfd_create` with two `mmap`
+  and the `mprotect` of step 4. GitHub's machines then built them and
+  ran the tests (run 48724849716 of "Tests", every job passed): on
+  x86-64 Ubuntu the form of the code, the lints with every warning an
+  error, every test of the workspace and the release build; on ARM
+  Ubuntu the engine's tests, where no machine code is made and the
+  known hashes are held by the plain machine. So on x86-64 Linux the
+  48 programs were held against the plain machine in the changed-over
+  form (`tried_in` in `made.rs`), and memory seen at two places ran
+  what it held and could not be written where it is run
+  (`memory_to_run_code_in_runs_what_it_holds_and_cannot_be_written_where_it_is_run`
+  in `machine.rs`). Not tried there: that such memory cannot be run
+  where it is written (that test is the Windows one); large pages,
+  where the test says nothing on a machine that gives none, and
+  GitHub's are not known to give any; and a node mining.
 
   Not known: how a processor without `fma` or AES fares (none was to
-  hand; the plain path is what it runs, and that is measured), and
-  Linux, where this was not built here: the `mmap` and
-  `sched_setaffinity` of step 3 have never been compiled.
+  hand; the plain path is what it runs, and that is measured).
 
 - **What is not ported is refused in one sentence.** A pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
@@ -3011,7 +3028,8 @@ it, ran that and showed it in its own window, and the Rust program
 should do the same. This changes what was decided on 6 December 2026
 (follow-up 32, "Mining after the change-over"): the miner built into
 the node stays the safe, slow one, and the program now starts the fast
-one itself where it is found. Running XMRig by hand against the work
+one itself where it is found. (The built-in miner did not stay so: see
+"Made faster" under the built-in miner, 10 and 11 December 2026.) Running XMRig by hand against the work
 server still works as before.
 
 What it does, which is what the Go program does:
@@ -5114,7 +5132,9 @@ such. What has been done so far:
   thread's fault ends it) and not by a program that was made to fail.
 - **`machine.rs` was run on Windows only.** Its Linux lines (the count
   of processors by `sched_getaffinity`, the character device by `fstat`)
-  were compiled for no machine here.
+  were compiled for no machine here. (Since 11 December 2026 GitHub's
+  x86-64 Ubuntu machine builds them and runs the tests on every push;
+  see "Linux, since 11 December 2026" under "Made faster".)
 - **A port on every address was tried on one machine**, Windows with
   IPv6. A machine without IPv6 takes the other branch of `listen_on`,
   which no test here reaches.
@@ -5964,15 +5984,25 @@ In the order they are meant to be done.
       a pool.
     - **Mining after the change-over** (settles the rest of follow-up 2
       for now): the miner built into the node stays the safe, slow one,
-      with no `unsafe` code (on 11 December 2026, at Nikola's word, it
-      was given three small blocks of it, and the whole machine does
-      2.3 times the hashes it did; see "Made faster" under the built-in miner; and later that day, at his word again, the Go engine's machine code,
-      with which it does about 15,400 a second on his machine, see step 4 there), and people who want speed run the CVN
+      with no `unsafe` code, and people who want speed run the CVN
       edition of XMRig against the Rust work server, which the guides
-      tell them how to do. The fast miner is not ported. (Changed at
-      Nikola's word on 7 December 2026: the program now starts the CVN
-      edition of XMRig itself where it finds it, as the Go program does.
-      See "The fast miner".)
+      tell them how to do. The fast miner is not ported.
+
+      **Both halves of this were turned round at Nikola's word, and
+      neither stands as written.** On 7 December 2026 the fast miner
+      was ported: the program starts the CVN edition of XMRig itself
+      where it finds it, as the Go program does (see "The fast miner").
+      On 10 and 11 December 2026 the built-in miner stopped being the
+      slow one with no `unsafe` code: it hashes over the whole dataset,
+      asks the processor's help, takes large pages and ties its
+      workers, and on x86-64 runs its programs as machine code, as the
+      Go engine does, with which it does about 15,400 hashes a second
+      on his machine where the Go program's built-in miner does about
+      13,800 (see "Made faster" under the built-in miner, steps 1 to
+      4). What is kept of the decision: the engine a node checks blocks
+      with has no `unsafe` code and asks nothing of the processor, and
+      every hash the miner finds is checked with it before a block is
+      made.
     - **The three rules behind heights** (follow-ups 21 and 29: plain
       sizes, published RandomX, the root of a block's transactions):
       their heights are named only on a network that Rust nodes alone
