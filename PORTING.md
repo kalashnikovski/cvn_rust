@@ -91,9 +91,11 @@ seven calls to `cvn-wallet` (see "The wallet in a window").
 
 The text wallet, the wallet in a window, the speed test and the fast
 miner (the CVN edition of XMRig, started and read by the program) are
-ported. Of the pool, the record of shares and its copies are, and its
-reading of the chain (the crate `cvn-pool`, see "The pool's record" and
-"The pool's reading of the chain"), and no program runs them yet: the
+ported. Of the pool, the record of shares and its copies are, its
+reading of the chain, and its paying out but for the port and the
+command (the crate `cvn-pool`, see "The pool's record", "The pool's
+reading of the chain" and "The pool's paying out"), and no program runs
+them yet: the
 pool and mining at a pool are still refused in one sentence (see "The
 start of a node").
 
@@ -137,7 +139,8 @@ start of a node").
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
 | `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
 | `pool_ledger.go`, `pool_backup.go` (the check, the copies and putting one back) | `lib.rs`, `coding.rs`, `check.rs`, `backup.rs` of `cvn-pool` | The record a pool keeps and its copies, in a file of this program's own kind. Not the making of payments, the schedule or the commands, and nothing runs it yet (see "The pool's record") |
-| `pool_chain.go`, and `poolSettle` of `pool.go` | `chain.rs`, `payments.rs` of `cvn-pool` | Counting the blocks the pool found once they are deep enough, and reading the chain for transfers from the pool's address that the record does not know (see "The pool's reading of the chain") |
+| `pool_payments.go`, `pool_pay.go` (the node's side, and the command's look at a payment) | `payments.rs`, `pay.rs` of `cvn-pool` | Preparing a run of payments, taking the signed transfer, looking after it until it is settled, and giving back what was never signed. Not the port on this machine, nor the command `--pool-pay` (see "The pool's paying out") |
+| `pool_chain.go`, and `poolSettle` of `pool.go` | `chain.rs` of `cvn-pool` | Counting the blocks the pool found once they are deep enough, and reading the chain for transfers from the pool's address that the record does not know (see "The pool's reading of the chain") |
 | `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks. Its proofs of work are worked out ahead on every core, which the Go program's are not (see "Backups of the chain") |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
 | `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
@@ -4903,11 +4906,10 @@ oddities you find and note each one with the fix."
   when another went at the same reading (147).
 - A transfer whose sums would wrap round is not taken in (148).
 
-**Not yet:** nothing prepares a payment, so the giving back of a payment
-under way that a transfer overtakes (in `adopt_transfer`) is written as
-the Go program has it and no test reaches it. Its tests come with paying
-out. Nothing calls `settle` and `read_chain` yet: the program that runs
-a pool will, every fifteen seconds, in that order.
+**Not yet:** nothing calls `settle` and `read_chain` yet: the program
+that runs a pool will, every fifteen seconds, in that order. (The giving
+back of a payment under way that a transfer overtakes had no test at
+this step; it has two since paying out.)
 
 ### The pool's reading of the chain: how it was checked
 
@@ -4926,6 +4928,103 @@ taken in; a new record reads from now and one opened again goes back a
 hundred blocks; a record that says it read further than the chain goes
 reads from its first block; and a record without the payments table is
 opened and given it.
+
+### The pool's paying out: what was ported
+
+The third of the five steps, on Nikola's word on 11 December 2026: "Start
+step three of the pool: paying out. Mend any oddities you find and note
+each one with the fix."
+
+- `payments.rs`, what the record does (`pool_payments.go`):
+  `prepare_payments` works out a run and sets it aside in one writing:
+  every address owed 1 CVN or more, and every address owed at least
+  0.002 CVN that has gone twelve hours without a payment, the most owed
+  first, in transfers of up to 49 addresses, from the pool's free coins
+  largest first, with the fee of 0.001 CVN shared among those a transfer
+  pays and the odd units on the first. Where the coins do not reach, or
+  would leave change too small to be a coin, the address owed least is
+  left out and the rest tried again; where the address owed most cannot
+  be paid, it waits and the others are tried. `mark_sent`, `note_mined`
+  and `settle_payment` take a payment through its states, the last in
+  one writing: the amounts paid, the coins it spent gone, its change a
+  coin. `return_payment` and `return_stale_payments` give back what was
+  never signed, and a payment prepared before the record was opened only
+  once a transfer signed for it has had time to be mined and found.
+- `pay.rs`, what the node does with it (`pool_pay.go`): `Paying::prepare`
+  (not while catching up; blocks counted and the chain read first;
+  nothing while a transfer the record does not know waits),
+  `accept_signed` (signed by the pool's address, exactly the payment
+  prepared, tried against the coins before it is recorded as sent,
+  recorded before it is handed to the network, handed in twice is taken
+  once), `settle_payments` (looked for from a little below where the
+  chain stood, again when a block looked at was replaced, handed to the
+  network again every five minutes, settled a hundred blocks deep), and
+  `release`. `payment_matches` and the command's own
+  `payment_looks_right` are here too. The sentences are the Go
+  program's. The figures are in `Settings`, the Go program's by default.
+- The node is asked through `Node`, which adds six questions to the
+  three of `Chain`: whether it is catching up, the smallest coin, whether
+  a coin is there to be spent, who signed a transfer, whether it would
+  take one, and handing one to the network. The crate still needs no
+  node. A sent payment's transfer is kept as the text the network takes.
+
+**Not as the Go program does**, each with its number in `PARITY.md`:
+
+- An account under something that is no address is passed over, and the
+  others are paid (149). In the Go program one such account stops every
+  run.
+- The pool's own address is not paid (150).
+- Coins are combined only when there are more than a transfer may spend
+  (151).
+- The command's look at a combining asks what it asks of a payment: no
+  coin twice, no sum that wraps (152).
+
+Two smaller things, with no number. A signed transfer's outputs must name
+the very addresses of the payment; the Go program takes off spaces
+around them first, and the rules refuse such an address anyway. A sent
+payment whose transfer the record no longer holds is still looked for
+in the chain by its identifier, and the owner is told that it cannot be
+handed over again; the Go program passes such a payment by. Neither can
+come about from either program's own writing.
+
+**Not yet, and where it comes:** the port on this machine that the
+command talks to (`startPoolPayListener`, with its refusal of anything
+that did not come straight from this machine), the command `--pool-pay`
+itself with the key, the password file and its permissions, and what
+answers `Node` from a real node (`poolCoinUsable` with the coins, the
+waiting transfers and the sweep; `CheckTransferStandalone`;
+`checkTransferAgainstCoins`): with the program that runs a pool. Until
+then the program refuses a pool as it did.
+
+### The pool's paying out: how it was checked
+
+16 tests in `tests\paying.rs`, written before the code; 50 in the crate.
+Three hold a mend and each was seen to fail with its mend taken out: an
+address that cannot be paid does not hold up the others (149 and 150);
+coins are not combined when that would not help (151); and the command
+refuses a combining that names a coin twice or whose coins no number
+holds (152). The others: a run from one coin, sent, mined and settled,
+with the record adding up at each stage and all of it in the file; a
+payment never signed gives back after ten minutes, at the command's
+word, and after a restart only two hours and ten minutes on; 60
+addresses go 49 to a transfer with the fee's odd units on the first 40;
+what the coins do not reach waits and the others are tried; a small
+amount is paid after half a day and not sooner; 201 coins are combined
+and the payment follows; a signed transfer that differs in sender, fee,
+coins, outputs or carries anything more is refused, each with the Go
+program's sentence; the command's look refuses each thing the Go
+program's does; a run through the node's side with a transfer mined,
+its block replaced, and found again; a transfer the node would not take
+is never recorded as sent; nothing is prepared while catching up or
+while a transfer by hand waits, and once that is taken in the prepared
+payment it overtook gives back; a sent payment gives back only when a
+transfer by hand spent its coin; and the command gives back what it
+will not sign.
+
+Two tests' first expectations were wrong and were put right from the Go
+program's code, not from what the Rust code did: a run that leaves
+eleven addresses for want of a free coin says so, and the record's
+check holds a block's parts to its reward.
 
 ### Built on Nikola's word on 4 December 2026
 

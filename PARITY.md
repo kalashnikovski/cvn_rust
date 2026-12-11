@@ -2645,6 +2645,26 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     said, though no payment is prepared while the new one waits.
 148. Taking a transfer into the record (`adoptTransfer`) adds what it paid
     to the accounts plainly. Sums no chain could hold would wrap round.
+149. A run of payments includes every address that is owed enough,
+    whatever the address is (`preparePayments`). The paying command
+    refuses a payment to something that is no address of the network
+    (`poolPaymentLooksRight`), and with it the whole run. So for as long
+    as one such account is owed enough, nobody is paid. Whether such an
+    account can come about is a matter of the pool's work server.
+150. The pool's own address is paid like any other when the record owes
+    it. A share of the fee is spent on moving the pool's coin to the
+    pool, and the coin that arrives is not in the record's list of coins,
+    so the record never spends it.
+151. When nobody could be paid and the pool has two or more free coins
+    that together hold enough, the run combines them (`preparePayments`).
+    That helps when there are more coins than the 200 a transfer may
+    spend. It does not when the coins were all gathered and the change
+    would have been too small to be a coin: the one coin that comes of it
+    leaves the same change.
+152. The paying command's look at a transfer that combines the pool's
+    coins (`poolPaymentLooksRight`) adds the coins plainly and does not
+    ask whether one coin is named twice. It asks both of a payment that
+    pays somebody.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2815,6 +2835,10 @@ the Go program did then.
 | 146 | mended | A block that paid the pool's address is not counted while the chain's block at its height shows no reward: it stays waiting and the owner is told why (`settle` in `chain.rs` of `cvn-pool`). |
 | 147 | mended | The owner is told whenever a transfer waits that did not wait before the reading (`read_chain`). |
 | 148 | mended | A transfer whose sums an account cannot hold is not taken in, nothing is written, and the owner is told (`adopt_transfer`). |
+| 149 | mended | An account under something that is no address of the network is passed over, the others are paid, and the run says how many were passed over (`prepare_payments` in `payments.rs` of `cvn-pool`). What it is owed stays owed. |
+| 150 | mended | The pool's own address is passed over in the same way. |
+| 151 | mended | Coins are combined only when there are more free coins than one transfer may spend. |
+| 152 | mended | Of a combining too, no coin may be named twice and the coins are added without wrapping round (`payment_looks_right` in `pay.rs`). |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

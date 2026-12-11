@@ -33,6 +33,7 @@ pub mod backup;
 pub mod chain;
 pub mod check;
 pub mod coding;
+pub mod pay;
 pub mod payments;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
