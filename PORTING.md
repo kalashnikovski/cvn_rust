@@ -5677,12 +5677,34 @@ and checked releases").
   - The objects of the C in `ring` held the full name of the folder they
     were compiled in. It did not reach the program, whose file was the
     same with and without it, but it is left out now.
-- **Not shown:** that another machine gives the same files as GitHub's.
-  The linker and the system's libraries are not pinned. Whether the Linux
-  builds come out the same twice is first seen on GitHub: this machine
-  builds no Linux program. The folder GitHub's Windows machine has the
-  sources in is expected to be `D:\a\cvn_rust\cvn_rust` and is printed
-  by the script; it was not read from a run yet.
+- **Two machines, tried on 12 December 2026 with release candidate 15.**
+  GitHub's `cvn_miner.exe` (`66eb8315...`) was not the file built on the
+  project's machine from the same tag (`ff99a4cd...`), from the working
+  copy or from a fresh clone with `core.autocrlf=false`. The two were
+  compared byte by byte: the same size, 446 bytes differing, none in the
+  code (`.text` is the same in both). What differed: the place of each
+  imported system call in its list (the "hint" beside names such as
+  `GetLastError`, two less in one file than in the other), one line of
+  the record the linker keeps of its tools (the build of the import
+  libraries, 33145 against 35222), and the figures `/Brepro` works out
+  from the rest. All of it follows from the Windows SDK whose libraries
+  the program is linked with: the linker takes the newest a machine has,
+  10.0.28000.0 here and 10.0.26100.0 on GitHub's machine. Linked here
+  with 10.0.26100.0, the file is `66eb8315...`, GitHub's, sum for sum;
+  with 10.0.22621.0 it is a third file.
+  - So the script pins the SDK (`WINDOWS_SDK`, 10.0.26100.0): it hands
+    the linker that SDK's two folders ahead of its own, stops if the SDK
+    is not installed, and with `--any-sdk` leaves the machine's own.
+    With it, the node built from `main` here is `66eb8315...` in both
+    folders, and the window the same file in both.
+  - If GitHub's machines drop that SDK, the build stops there and says
+    so, and the pin is changed on purpose, as the compiler's is.
+- **Not shown:** that a second Linux machine gives GitHub's file; none
+  was tried, and the distribution's linker and libraries are not pinned.
+  On Windows the linker's own version is not pinned (it happened to be
+  the same on both machines, 14.52). The window's file of release
+  candidate 15 was not compared: it followed its folder then. The folder
+  GitHub's Windows machine has the sources in was not read from a run.
 
 ## What the checks do not show
 

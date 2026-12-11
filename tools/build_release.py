@@ -6,6 +6,8 @@
     python tools/build_release.py --check    build, then build a second time
                                              from a copy of the sources in
                                              another folder, and compare
+    python tools/build_release.py --any-sdk  on Windows, link with whatever
+                                             Windows SDK the machine has
 
 A release's programs are built by this script and by nothing else, on
 GitHub and by anyone who wants to check a download: the same sources, the
@@ -25,6 +27,16 @@ What it does that a plain `cargo build --release --locked` does not:
 
   - A C compiler writes the folder into what it makes too (one crate
     under the wallet window is partly C). It is told the same.
+  - On Windows a program is linked with the libraries of a Windows SDK,
+    and they differ from one version of it to the next (the place of a
+    system call in its list, which is written into the program). The
+    linker takes the newest SDK a machine has. It is told to take the one
+    named below as WINDOWS_SDK, and the script stops if that one is not
+    installed (Visual Studio's installer offers each version by its
+    number). This was the whole difference between release candidate 15
+    as GitHub built it and as the project's machine did: 446 bytes, none
+    of them code. With `--any-sdk` the machine's own is used, and what is
+    built may differ from a release.
 
 With `--check` it shows that this holds on the machine it runs on: the
 second build is made in a folder of another name and another length, and
@@ -45,6 +57,11 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# The Windows SDK a release is linked with. Changed on purpose, in a
+# commit of its own, as the compiler in rust-toolchain.toml is: it is the
+# one GitHub's Windows machines had on 12 December 2026.
+WINDOWS_SDK = "10.0.26100.0"
+ANY_SDK = False
 WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 
@@ -61,6 +78,32 @@ def host_is_msvc():
     return any(line.startswith("host:") and "msvc" in line for line in said.splitlines())
 
 
+def windows_sdk_libraries():
+    """The two folders of the pinned Windows SDK that a program is linked
+    with, or nothing if that SDK is not installed."""
+    roots = []
+    try:
+        import winreg
+
+        for key in (
+            r"SOFTWARE\Microsoft\Windows Kits\Installed Roots",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots",
+        ):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as opened:
+                    roots.append(pathlib.Path(winreg.QueryValueEx(opened, "KitsRoot10")[0]))
+            except OSError:
+                pass
+    except ImportError:
+        pass
+    roots.append(pathlib.Path(r"C:\Program Files (x86)\Windows Kits\10"))
+    for root in roots:
+        lib = root / "Lib" / WINDOWS_SDK
+        if (lib / "um" / "x64" / "kernel32.lib").is_file():
+            return [lib / "um" / "x64", lib / "ucrt" / "x64"]
+    return None
+
+
 def settings(sources):
     """The environment a release is built in, for sources in `sources`."""
     flags = [
@@ -69,6 +112,17 @@ def settings(sources):
     ]
     if host_is_msvc():
         flags.append("-Clink-arg=/Brepro")
+        if not ANY_SDK:
+            libraries = windows_sdk_libraries()
+            if libraries is None:
+                sys.exit(
+                    f"the Windows SDK {WINDOWS_SDK} is not installed, and a release is "
+                    "linked with that one.\nInstall it with Visual Studio's installer, or "
+                    "give --any-sdk to link with the machine's own: the programs then work "
+                    "the same and may not be the files of a release."
+                )
+            # Looked in before the folders the linker is given otherwise.
+            flags += [f"-Clink-arg=/LIBPATH:{folder}" for folder in libraries]
     env = dict(os.environ)
     # One flag to a field, so that a folder with a blank in its name is
     # still one flag. Whatever flags the builder's own settings hold are
@@ -140,11 +194,15 @@ def copy_of_sources(to):
 
 
 def main():
+    global ANY_SDK
     asked = set(sys.argv[1:])
-    unknown = asked - {"--window", "--check"}
+    unknown = asked - {"--window", "--check", "--any-sdk"}
     if unknown:
         sys.exit(f"not understood: {' '.join(sorted(unknown))}\n{__doc__}")
     window = "--window" in asked
+    ANY_SDK = "--any-sdk" in asked
+    if host_is_msvc() and not ANY_SDK:
+        print(f"linked with the Windows SDK {WINDOWS_SDK}", flush=True)
 
     print(f"the sources are in {ROOT}", flush=True)
     sums = {name: sha256(path) for name, path in build(ROOT, window).items()}

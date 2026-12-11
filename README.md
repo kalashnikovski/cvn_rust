@@ -106,8 +106,9 @@ nothing else:
 
 It builds with the pinned compiler and `Cargo.lock`, replaces the names of
 the folders the sources and cargo are in by fixed names, and on Windows
-has the linker leave its date out, so that the same sources give the same
-file. `--check` builds a second time from a copy of the sources in another
+has the linker leave its date out and take one Windows SDK (the script
+names it and stops if it is not installed), so that the same sources give
+the same file. `--check` builds a second time from a copy of the sources in another
 folder and fails if the two builds differ; the release workflow and the
 tests on every push do that, for the node and for the wallet window. (In
 release candidate 15 the window's file still depended on the folder's
