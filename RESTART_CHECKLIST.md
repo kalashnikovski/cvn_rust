@@ -50,6 +50,12 @@ As root on the seed:
 
   `sha256sum` must say `OK` for the package. The program is then `/opt/cvn_rust/rc16/cvn_rust_linux_amd64/cvn_miner`.
 
+- [ ] **Put the explorer's page beside the program.** The package does not hold `explorer.html`; it is the Go repository's, and a seed set up by the Go installer has it in `/opt/cvn_node`. Without it the seed's front page says only its height and that the page "is not beside the program" (seen on Atlanta). The node reads the file at every call, so this needs no restart.
+
+  ```sh
+  install -m 644 /opt/cvn_node/explorer.html /opt/cvn_rust/rc16/cvn_rust_linux_amd64/explorer.html
+  ```
+
 - [ ] **Make an empty data folder**, apart from the Go seed's (`/var/lib/cvn_seed/devnet`) and from Atlanta's trial (`/var/lib/cvn_seed/devnet_rust`), which both hold the old chain.
 
   ```sh
