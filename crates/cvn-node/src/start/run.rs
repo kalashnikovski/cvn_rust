@@ -7,9 +7,8 @@
 //! to its networking, opens its ports and starts its work. `keep_window`
 //! redraws the miner's window, and does not come back.
 //!
-//! What the Go program does that is not ported yet (the pool, mining at a
-//! pool) is refused
-//! in one sentence at the place where the Go program would turn to it.
+//! A run that pays out from a pool (`pool_pay.rs`) or mines at one
+//! (`pool_mine.rs`) ends in `decide`: neither starts a node.
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -41,6 +40,9 @@ use super::chosen::{
 use super::fast_miner::{self, ReportedSpeed, fast_miner_arguments, locate_fast_miner};
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
+use super::pool::{PoolRunning, run_pool_backup_command, start_pool};
+use super::pool_mine::{PoolMine, run_pool_miner};
+use super::pool_pay::run_pool_pay;
 use super::speed_test;
 use super::voice::{Voice, file_stamp_at};
 use super::wallet::{WalletWorld, run_text_wallet};
@@ -154,8 +156,11 @@ pub struct Plan {
     pub anchor_awaited: bool,
     /// The node does not mine.
     pub seed_only: bool,
+    /// The node runs a pool: it hands out work and does not mine itself.
+    pub is_pool: bool,
     pub private: bool,
-    /// The address mining pays; empty on a node that does not mine.
+    /// The address mining pays; empty on a node that does not mine. On a
+    /// pool, the address its own outputs pay.
     pub miner_address: String,
     pub miner: Miner,
     pub settings: SettingsFile,
@@ -169,13 +174,8 @@ pub enum Decided {
     Node(Box<Plan>),
 }
 
-/// The sentence for a part of the Go program that is not ported yet.
-pub fn not_ported_yet(what: &str) -> String {
-    format!("🚨 {what} is not in the Rust program yet. Use the Go program for it.")
-}
-
 impl Program {
-    fn env(&self, name: &str) -> String {
+    pub(super) fn env(&self, name: &str) -> String {
         (self.getenv)(name)
     }
 
@@ -198,10 +198,6 @@ pub fn decide(program: &Program) -> Decided {
     let getenv: Getenv = &|name| program.env(name);
     let refuse = |message: String| {
         voice.print(&format!("🚨 {message}"));
-        Decided::Ends(1)
-    };
-    let not_ported = |what: &str| {
-        voice.print(&not_ported_yet(what));
         Decided::Ends(1)
     };
 
@@ -298,14 +294,18 @@ pub fn decide(program: &Program) -> Decided {
     {
         return Decided::Ends(answer);
     }
-    // The commands of parts that are not ported, in the Go program's order.
-    for option in ["--check-pool-backup", "--restore-pool-backup"] {
-        if !argument_value(args, option).is_empty() {
-            return not_ported(&format!("A pool's record ({option})"));
-        }
+    // `--check-pool-backup FILE` and `--restore-pool-backup FILE` (see
+    // `pool.rs`).
+    if let Some(answer) =
+        run_pool_backup_command(program, &chosen.network, &chosen.places.database_file)
+    {
+        return Decided::Ends(answer);
     }
+    // The commands of parts that are not ported, in the Go program's order.
+    // `--pool-pay` signs what the pool on this machine has prepared, and
+    // never starts a node (see `pool_pay.rs`).
     if pool_pay_requested(args) {
-        return not_ported("Paying out from a pool (--pool-pay)");
+        return Decided::Ends(run_pool_pay(program, &chosen));
     }
     if has_argument(args, "--randomx-bench") {
         // The speed test measures the engine and never starts a node.
@@ -368,10 +368,23 @@ pub fn decide(program: &Program) -> Decided {
                 chosen.network.name
             ));
         }
-        if let Err(not_one) = pool_mine_target(&asked.given, chosen.places.stratum_port) {
-            return refuse(not_one);
-        }
-        return not_ported(&format!("Mining at a pool ({by})"));
+        let target = match pool_mine_target(&asked.given, chosen.places.stratum_port) {
+            Ok(target) => target,
+            Err(not_one) => return refuse(not_one),
+        };
+        // A machine that mines at a pool starts no node: all of its work
+        // is the pool's (see `pool_mine.rs`).
+        return Decided::Ends(run_pool_miner(
+            program,
+            &chosen,
+            &PoolMine {
+                target: &target,
+                asked_by: by,
+                settings: &settings,
+                miner,
+                stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            },
+        ));
     }
     // Private or public. A seed and a pool serve the network and are
     // public unless told otherwise. A miner is private unless told
@@ -380,11 +393,10 @@ pub fn decide(program: &Program) -> Decided {
         Ok(private) => private,
         Err(both) => return refuse(both.to_string()),
     };
-    if is_pool {
-        return not_ported("A pool (--pool)");
-    }
-    let mut miner_address = String::new();
-    if !seed_only {
+    // A pool mines with other people's machines and not its own: its
+    // blocks pay the pool's address, which is given on the command line.
+    let mut miner_address = pool.unwrap_or_default();
+    if !seed_only && !is_pool {
         match resolve_miner_address(args, getenv, &settings) {
             Ok(resolved) => {
                 if let Some(said) = &resolved.said {
@@ -399,6 +411,7 @@ pub fn decide(program: &Program) -> Decided {
         chosen,
         anchor_awaited: anchor_trouble.is_some(),
         seed_only,
+        is_pool,
         private,
         miner_address,
         miner,
@@ -501,6 +514,8 @@ pub struct Running {
     pub status_pages: Option<Serving>,
     /// Where the work server listens, once it has been started.
     pub work_server: OnceLock<SocketAddr>,
+    /// The pool this node runs, if it runs one, once it has been started.
+    pub pool: OnceLock<Arc<PoolRunning>>,
     /// The mining speed at the latest reading, as the bits of a number of
     /// millions of hashes a second (Go: `currentLiveHashrateTrack`).
     pub speed_now: Arc<AtomicU64>,
@@ -826,7 +841,7 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         &joined::Chosen {
             listen_host: places.listen_host.clone(),
             private: plan.private,
-            serves: seed_only,
+            serves: seed_only || plan.is_pool,
             connect: argument_value(&args, "--connect"),
             in_settings_file: plan.settings.listed_nodes.clone(),
             extra_sync_urls: places.extra_sync_urls.clone(),
@@ -851,6 +866,11 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
 
     if seed_only {
         voice.log("🌱 This node does not mine. It keeps the chain, checks every block and passes blocks on.");
+    } else if plan.is_pool {
+        voice.log(&format!(
+            "{PICK}{AS_PICTURE} This node is a pool. Its blocks pay {}",
+            plan.miner_address
+        ));
     } else {
         voice.log(&format!("🪪 Mining rewards go to {}", plan.miner_address));
     }
@@ -985,6 +1005,7 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
             Arc::new(StatusPages(Arc::clone(&pages))) as Arc<dyn Site>,
         ),
         work_server: OnceLock::new(),
+        pool: OnceLock::new(),
         speed_now: Arc::new(AtomicU64::new(0)),
         fast_speed: Arc::new(ReportedSpeed::default()),
     });
@@ -1173,6 +1194,11 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
     // On a RandomX network, also offer work to external mining software.
     if seed_only {
         voice.announce("🌱 [SEED] Mining is switched off on this node (--no-mining). It keeps the chain, checks every block and passes blocks on.");
+    } else if running.plan.is_pool {
+        // A pool hands out work and checks it. It does not mine itself: a
+        // small server's processor is better spent checking shares.
+        let pool = start_pool(program, &running)?;
+        let _ = running.pool.set(pool);
     } else {
         start_mining(program, &running);
     }
@@ -1462,7 +1488,9 @@ fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
         Box::new(move |said: WorkSaid| match &said {
             WorkSaid::Announced(line) => voice.announce(line),
             WorkSaid::Noted(line) => voice.log(line),
-            WorkSaid::Solved { .. } => voice.list(said.printed(&voice.time_of_day())),
+            WorkSaid::Solved { .. } | WorkSaid::PoolFound { .. } => {
+                voice.list(said.printed(&voice.time_of_day()));
+            }
         })
     };
     let server = WorkServer::new(
@@ -1582,6 +1610,15 @@ pub fn window_round(program: &Program, running: &Running, readings: &mut Reading
     let reported = running
         .fast_speed
         .hashrate(&running.switches, Instant::now());
+    // A pool shows the speed of its miners together, read from their
+    // shares, and how many of them are connected.
+    let pool = running.pool.get().map(|pool| {
+        (
+            pool.record.speed(program.clock.unix()),
+            running.switches.external_miners.load(Ordering::SeqCst),
+        )
+    });
+    let reported = pool.map_or(reported, |(speed, _)| Some(speed));
     let speeds: Speeds = readings.record(hashes, reported);
     running
         .speed_now
@@ -1600,6 +1637,7 @@ pub fn window_round(program: &Program, running: &Running, readings: &mut Reading
         voice.list(window::activity_line(
             &voice.time_of_day(),
             plan.seed_only,
+            pool.map(|(_, miners)| miners),
             &status,
             &window::format_hashrate(speeds.now, next_block_is_randomx),
             height,
@@ -1621,6 +1659,7 @@ pub fn window_round(program: &Program, running: &Running, readings: &mut Reading
     }
     let shown = Shown {
         seed_only: plan.seed_only,
+        pool_miners: pool.map(|(_, miners)| miners),
         height,
         balance_units,
         speeds,

@@ -33,8 +33,10 @@ pub mod backup;
 pub mod chain;
 pub mod check;
 pub mod coding;
+pub mod local;
 pub mod pay;
 pub mod payments;
+pub mod work;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -373,6 +375,9 @@ struct State {
     coins: BTreeMap<String, Coin>,
     added: u64,
     worked: Option<Worked>,
+    /// The division of a block found now, kept until the next share (see
+    /// [`work`]).
+    divided: Option<work::Divided>,
     /// Paying out (see [`payments`]): the payments under way and the
     /// newest finished ones, oldest first; the number the next payment
     /// gets; how many have settled in all; and the transfer of every
@@ -519,7 +524,7 @@ impl PoolRecord {
         &self.path
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -1019,6 +1024,7 @@ fn read(database: &Database) -> Result<State, Refusal> {
         coins: BTreeMap::new(),
         added: 0,
         worked: None,
+        divided: None,
         payments: Vec::new(),
         next_payment: 1,
         payments_settled: 0,

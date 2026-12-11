@@ -114,12 +114,17 @@ pub fn format_hashrate(mega_hashes: f64, next_block_is_randomx: bool) -> String 
 pub fn activity_line(
     at: &str,
     seed_only: bool,
+    pool_miners: Option<i32>,
     status: &(String, bool),
     speed: &str,
     height: i64,
 ) -> String {
     if seed_only {
         format!("[{at}] 🌱 [SEED] Not mining. Following the network // Ledger Height: #{height}")
+    } else if let Some(miners) = pool_miners {
+        format!(
+            "[{at}] {PICK}{AS_PICTURE}  [POOL] {miners} miner(s) at {speed} // height #{height}"
+        )
     } else if !status.1 {
         // Not mining for now. Say why, and not "Mining at 0 H/s".
         format!(
@@ -173,6 +178,8 @@ pub fn colour_log_tags(line: &str, colours: bool) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub seed_only: bool,
+    /// On a pool: how many miners are connected.
+    pub pool_miners: Option<i32>,
     pub height: i64,
     /// The balance of the mining address, in units.
     pub balance_units: i64,
@@ -223,6 +230,11 @@ pub fn drawn(shown: &Shown, list: &mut Vec<String>) -> Vec<String> {
     if shown.seed_only {
         lines.push(green(format!(
             "🌱 SEED NODE: NOT MINING            | 📊 60m AVG HASHRATE: {}",
+            speed(shown.speeds.last_hour)
+        )));
+    } else if let Some(miners) = shown.pool_miners {
+        lines.push(green(format!(
+            "{PICK}{AS_PICTURE}  POOL: {miners:<4} MINER(S) CONNECTED     | 📊 60m AVG HASHRATE: {}",
             speed(shown.speeds.last_hour)
         )));
     } else {

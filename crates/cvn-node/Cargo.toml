@@ -6,9 +6,11 @@ edition = "2024"
 [dependencies]
 cvn-core = { path = "../cvn-core" }
 cvn-net = { path = "../cvn-net" }
+cvn-pool = { path = "../cvn-pool" }
 cvn-store = { path = "../cvn-store" }
 cvn-wallet = { path = "../cvn-wallet" }
 num-bigint = "0.5.1"
+zeroize = "1.9.2"
 
 [dev-dependencies]
 cvn-randomx = { path = "../cvn-randomx" }

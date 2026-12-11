@@ -1,0 +1,554 @@
+//! Paying out from a pool: what the pool's node answers on its local port,
+//! and the command that signs (Go: `poolPayAPI`, `startPoolPayListener`
+//! and `RunPoolPay`).
+//!
+//! The pool's key is never on the node. `--pool-pay` is a second run of
+//! the program on the pool's own machine: it is given the key, asks the
+//! node what is owed, looks each payment over, signs it and hands it back.
+//! The node checks each signed transfer against what it prepared before it
+//! sends it.
+//!
+//! The two talk over a port that listens on this machine only (the port
+//! for mining work plus one). A request that came through another program
+//! on the way, such as a web server put in front of the node, is refused.
+
+use std::io::BufRead;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use cvn_core::address::address_of_public_key;
+use cvn_core::amount::{Amount, format_units};
+use cvn_core::network::Network;
+use cvn_core::recovery::{PasswordLock, trimmed_as_go};
+use cvn_core::wallet::sign_transfer;
+use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
+use cvn_pool::PoolRecord;
+use cvn_pool::local::{
+    NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, error_reply, from_this_machine,
+    password_file_too_open, pay_host, pay_port, read_release_request, read_signed_reply,
+    read_signed_request, release_reply, release_request, shown_plainly, signed_reply,
+    signed_request,
+};
+use cvn_pool::pay::{Paying, Settings, Told, payment_looks_right};
+use cvn_pool::payments::Payment;
+use cvn_wallet::keys::KeyFile;
+use cvn_wallet::nodes::{COIN_LIST_LIMIT_BYTES, Web};
+use zeroize::Zeroizing;
+
+use super::places::Chosen;
+use super::pool::PoolRunning;
+use super::run::Program;
+use super::voice::Voice;
+use super::wallet::HideTyping;
+use crate::keeper::Clock;
+use crate::pool_node::PoolNode;
+use crate::web::{Body, Limits, Request, Response, Serving, Site, serve};
+
+/// How long the command waits for the node's answer.
+const ANSWER_WITHIN: Duration = Duration::from_secs(180);
+
+/// "host:port", with an IPv6 host in brackets.
+fn joined(host: &str, port: i64) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The node's side
+// ---------------------------------------------------------------------------
+
+/// What the pool's node answers to the paying command.
+pub struct PayPages {
+    pub record: Arc<PoolRecord>,
+    pub paying: Arc<Paying>,
+    pub node: PoolNode,
+    pub clock: Arc<dyn Clock>,
+    /// Tells the operator what a request came to, and asks for a copy of
+    /// the record where one is called for.
+    pub tell: Box<dyn Fn(&Told) + Send + Sync>,
+}
+
+fn json(status: u16, text: String) -> Response {
+    let mut response = Response::new(status);
+    response.set("Content-Type", "application/json");
+    response.body = text.into_bytes();
+    response.body.push(b'\n');
+    response
+}
+
+impl Site for PayPages {
+    fn answer(&self, request: &Request, body: &mut dyn Body) -> Response {
+        let path = request.address.path.as_slice();
+        if !matches!(path, b"/prepare" | b"/signed" | b"/release") {
+            let mut response = Response::new(404);
+            response.set("Content-Type", "text/plain; charset=utf-8");
+            response.body = b"404 page not found\n".to_vec();
+            return response;
+        }
+        if !from_this_machine(&request.remote, |name| request.header(name)) {
+            return json(403, error_reply(NOT_THIS_MACHINE));
+        }
+        if request.method != "POST" {
+            return json(405, String::new());
+        }
+        // A page open in a browser on this machine can make the browser
+        // post here, but not with this content type.
+        if !request
+            .header("Content-Type")
+            .starts_with("application/json")
+        {
+            return json(415, String::new());
+        }
+        let (record, paying, node) = (&self.record, &self.paying, &self.node);
+        let now = self.clock.unix();
+        match path {
+            b"/prepare" => {
+                let settings = &paying.settings;
+                let mut reply = Prepared {
+                    pool_address: paying.pools_address.clone(),
+                    network: node.keeper.network().name.clone(),
+                    minimum_units: settings.minimum_payment_units,
+                    fee_units: settings.payment_fee_units,
+                    ..Prepared::default()
+                };
+                let mut told = Told::default();
+                let run = paying.prepare(record, node, now, &mut told);
+                (self.tell)(&told);
+                let status = match run {
+                    Ok(run) => {
+                        reply.payments = run.payments;
+                        reply.reason = run.reason;
+                        200
+                    }
+                    Err(error) => {
+                        reply.error = error;
+                        503
+                    }
+                };
+                json(status, reply.to_json())
+            }
+            b"/signed" => {
+                let asked = body
+                    .read_all(SIGNED_AT_MOST)
+                    .and_then(|body| read_signed_request(&body))
+                    .and_then(|(serial, transfer)| {
+                        let signed = decode_transfer_from_peer(transfer.as_bytes()).ok()?;
+                        Some((serial, signed))
+                    });
+                let Some((serial, signed)) = asked else {
+                    return json(400, error_reply("the request could not be read"));
+                };
+                let mut told = Told::default();
+                let answer = paying.accept_signed(record, node, serial, &signed, now, &mut told);
+                (self.tell)(&told);
+                json(
+                    if answer.is_ok() { 200 } else { 400 },
+                    signed_reply(&answer),
+                )
+            }
+            // The command gives back payments it will not sign after all,
+            // so that their amounts and coins need not wait out the ten
+            // minutes.
+            _ => {
+                let Some(serials) = body
+                    .read_all(RELEASE_AT_MOST)
+                    .and_then(|body| read_release_request(&body))
+                else {
+                    return json(400, String::new());
+                };
+                let released = paying.release(record, node, &serials);
+                json(200, release_reply(released))
+            }
+        }
+    }
+}
+
+/// Opens the port the paying command talks to, on this machine's own
+/// address only (Go: `startPoolPayListener`).
+pub fn start_pay_listener(
+    pool: &Arc<PoolRunning>,
+    clock: &Arc<dyn Clock>,
+    listen_host: &str,
+    stratum_port: i64,
+) -> Result<Serving, String> {
+    let address = joined(&pay_host(listen_host), pay_port(stratum_port));
+    let telling = Arc::clone(pool);
+    let pages = Arc::new(PayPages {
+        record: Arc::clone(&pool.record),
+        paying: Arc::clone(&pool.paying),
+        node: pool.node.clone(),
+        clock: Arc::clone(clock),
+        tell: Box::new(move |told| telling.tell(told)),
+    });
+    serve(&address, pages, Limits::default()).map_err(|error| {
+        format!("the pool could not open {address} for the paying command: {error}")
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The paying command
+// ---------------------------------------------------------------------------
+
+/// `--password-file PATH` (Go: the second answer of `poolPayRequested`).
+pub fn password_file_requested(args: &[String]) -> String {
+    let mut file = String::new();
+    for (place, arg) in args.iter().enumerate() {
+        if arg == "--password-file"
+            && let Some(path) = args.get(place + 1)
+        {
+            file.clone_from(path);
+        }
+    }
+    file
+}
+
+/// The permissions of a file, where the machine writes them as Linux
+/// does.
+#[cfg(unix)]
+fn permissions_of(path: &Path) -> Option<u32> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .ok()
+        .map(|facts| facts.permissions().mode() & 0o777)
+}
+
+#[cfg(not(unix))]
+fn permissions_of(_: &Path) -> Option<u32> {
+    None
+}
+
+/// What the paying command needs of the program and the machine.
+pub struct PayCommand<'a> {
+    pub voice: &'a Voice,
+    pub args: &'a [String],
+    /// The folder a saved key is looked for in.
+    pub folder: &'a Path,
+    pub clock: &'a dyn Clock,
+    pub network: &'a Network,
+    /// The way to the pool's node.
+    pub web: &'a dyn Web,
+    /// What is typed.
+    pub typed: &'a Mutex<Box<dyn BufRead + Send>>,
+    pub hide_typing: &'a HideTyping,
+    /// Where the pool's node listens for this command, as "host:port".
+    pub at: String,
+}
+
+impl PayCommand<'_> {
+    /// Hands a message in and gives the status and the answer.
+    fn call(&self, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+        let answer = self.web.post_json(
+            &format!("http://{}{path}", self.at),
+            message.as_bytes(),
+            ANSWER_WITHIN,
+            COIN_LIST_LIMIT_BYTES,
+        )?;
+        // The pool answers on this machine only. Its answer is read to a
+        // limit all the same, as every answer from a node is.
+        if !answer.whole {
+            return Err("the pool's answer was longer than any it gives".to_string());
+        }
+        Ok((answer.status, answer.body))
+    }
+
+    /// Gives back payments that will not be signed after all.
+    fn release(&self, payments: &[Payment]) {
+        let serials: Vec<u64> = payments.iter().map(|payment| payment.serial).collect();
+        if !serials.is_empty() {
+            let _ = self.call("/release", &release_request(&serials));
+        }
+    }
+
+    /// One line of what is typed, without the blank space at its ends.
+    fn line_typed(&self) -> Zeroizing<Vec<u8>> {
+        let mut raw = Zeroizing::new(Vec::new());
+        let mut typed = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = typed.read_until(b'\n', &mut raw);
+        Zeroizing::new(trimmed_as_go(&raw).to_vec())
+    }
+}
+
+/// `--pool-pay`: signs the payments the pool's node on this machine has
+/// prepared and hands them back. It gives the answer the program ends
+/// with (Go: `RunPoolPay`).
+pub fn run_pool_pay(program: &Program, chosen: &Chosen) -> i32 {
+    let world = &program.wallet_world;
+    let command = PayCommand {
+        voice: &program.voice,
+        args: &program.args,
+        folder: &program.folder,
+        clock: program.clock.as_ref(),
+        network: &chosen.network,
+        web: world.web.as_ref(),
+        typed: &world.typed,
+        hide_typing: &world.hide_typing,
+        at: joined(
+            &pay_host(&chosen.places.listen_host),
+            pay_port(chosen.places.stratum_port),
+        ),
+    };
+    if chosen.places.stratum_port <= 0 {
+        heading(&command);
+        program.voice.print(&format!(
+            "❌ {} is not mined with RandomX, so there is no pool on it.",
+            chosen.network.name
+        ));
+        return 1;
+    }
+    pay_out(&command)
+}
+
+fn heading(command: &PayCommand) {
+    let line = "=".repeat(68);
+    command.voice.print(&line);
+    command.voice.print(&format!(
+        " PAYING OUT FROM THE POOL ON {}",
+        command.network.name.to_uppercase()
+    ));
+    command.voice.print(&line);
+}
+
+/// The paying command, with what it needs handed in.
+pub fn pay_out(talk: &PayCommand) -> i32 {
+    let (voice, network) = (talk.voice, talk.network);
+    heading(talk);
+
+    // The key first: nothing is prepared for a command that cannot sign.
+    let password_file = password_file_requested(talk.args);
+    let by_hand = password_file.is_empty();
+    let typed = if by_hand {
+        voice.write_on_screen(
+            " The pool's private key, its 24 recovery words, or the saved key's password (not shown while typing): "
+                .as_bytes(),
+        );
+        let (restore, hidden) = (talk.hide_typing)();
+        let typed = talk.line_typed();
+        restore();
+        if hidden {
+            voice.print("");
+        }
+        typed
+    } else {
+        if let Some(mode) = permissions_of(Path::new(&password_file))
+            && password_file_too_open(mode)
+        {
+            voice.print(&format!(
+                "❌ {password_file} can be read by other users of this machine (its permissions are {mode:04o})."
+            ));
+            voice.print(&format!(
+                "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
+            ));
+            return 1;
+        }
+        match std::fs::read(&password_file) {
+            Ok(raw) => {
+                let raw = Zeroizing::new(raw);
+                Zeroizing::new(trimmed_as_go(&raw).to_vec())
+            }
+            Err(error) => {
+                voice.print(&format!("❌ {password_file} could not be read: {error}"));
+                return 1;
+            }
+        }
+    };
+    let keys = KeyFile::in_folder(talk.folder, &PasswordLock);
+    let (private_key, public_key) = match keys.signing_key_from(&typed) {
+        Ok((private_key, public_key)) => (Zeroizing::new(private_key), public_key),
+        Err(error) => {
+            voice.print(&format!("❌ {error}"));
+            return 1;
+        }
+    };
+    drop(typed);
+    let own_address = match address_of_public_key(&public_key) {
+        Ok(address) => address.trim().to_string(),
+        Err(error) => {
+            voice.print(&format!("❌ {error}"));
+            return 1;
+        }
+    };
+
+    let (status, answer) = match talk.call("/prepare", "{}") {
+        Ok(answered) => answered,
+        Err(error) => {
+            // Run by a timer, this is not a fault to be reported as one:
+            // the pool has not started yet, or is being restarted. Nothing
+            // was prepared, nothing is lost, and the next run tries again.
+            if !by_hand {
+                voice.print(" The pool on this machine is not running yet, so there is nothing to pay from. Nothing was signed.");
+                voice.print(" The next run will try again.");
+                return 0;
+            }
+            voice.print(&format!(
+                "❌ The pool's node on this machine did not answer ({error})."
+            ));
+            voice.print("   It must be running, started with --pool, on the same network.");
+            return 1;
+        }
+    };
+    let Some(prepared) = Prepared::from_json(&answer) else {
+        voice.print("❌ The pool's node could not prepare payments: its answer could not be read. Nothing was signed.");
+        return 1;
+    };
+    if status != 200 || !prepared.error.is_empty() {
+        talk.release(&prepared.payments);
+        let error = shown_plainly(&prepared.error, 500);
+        // The same for a pool that is still catching up with the network.
+        if !by_hand
+            && (prepared.error.contains("catching up")
+                || prepared.error.contains("could not read the chain"))
+        {
+            voice.print(&format!(
+                " The pool is not ready to pay yet: {error}. Nothing was signed."
+            ));
+            voice.print(" The next run will try again.");
+            return 0;
+        }
+        voice.print(&format!(
+            "❌ The pool's node could not prepare payments: {error}"
+        ));
+        return 1;
+    }
+    // A pool on another network at this port pays in another coin.
+    if prepared.network != network.name {
+        talk.release(&prepared.payments);
+        voice.print(&format!(
+            "❌ The pool on this machine is on {}, and this command was started for {}. Nothing was signed.",
+            shown_plainly(&prepared.network, 100),
+            network.name
+        ));
+        return 1;
+    }
+    if prepared.pool_address != own_address {
+        talk.release(&prepared.payments);
+        voice.print(&format!("❌ This key belongs to {own_address}."));
+        voice.print(&format!(
+            "   The pool on this machine pays from {}. Nothing was signed.",
+            shown_plainly(&prepared.pool_address, 100)
+        ));
+        return 1;
+    }
+    if prepared.payments.is_empty() {
+        voice.print(&format!(
+            " Nothing to pay: {}.",
+            shown_plainly(&prepared.reason, 500)
+        ));
+        return 0;
+    }
+    let own_fee = Settings::default().payment_fee_units;
+    let (mut total, mut addresses) = (0i64, 0usize);
+    for payment in &prepared.payments {
+        if let Err(error) = payment_looks_right(
+            payment,
+            &own_address,
+            prepared.fee_units,
+            own_fee,
+            network.minimum_output_units(),
+        ) {
+            talk.release(&prepared.payments);
+            voice.print(&format!(
+                "❌ Payment {} from the pool's node does not hang together ({error}). Nothing was signed.",
+                payment.serial
+            ));
+            return 1;
+        }
+        total = total.saturating_add(payment.debits());
+        addresses += payment.lines.len();
+    }
+    voice.print(&format!(
+        " {} CVN is to be paid to {addresses} address(es) in {} transfer(s).",
+        format_units(total),
+        prepared.payments.len()
+    ));
+    voice.print(&format!(
+        " Each transfer carries a fee of {} CVN, shared among the addresses it pays.",
+        format_units(prepared.fee_units)
+    ));
+    if !prepared.reason.is_empty() {
+        voice.print(&format!(
+            " Not everything that is owed: {}.",
+            shown_plainly(&prepared.reason, 500)
+        ));
+    }
+    if by_hand {
+        voice.write_on_screen(b" Type YES to sign and send them: ");
+        if talk.line_typed().as_slice() != b"YES" {
+            talk.release(&prepared.payments);
+            voice.print(" Nothing was signed. The amounts are still owed.");
+            return 0;
+        }
+    }
+
+    let mut failed = 0;
+    for payment in &prepared.payments {
+        let inputs = payment
+            .inputs
+            .iter()
+            .map(|coin| Input {
+                source_tx_id: coin.txid.clone(),
+                index: coin.index,
+                signature: String::new(),
+                amount_units: coin.units,
+            })
+            .collect();
+        let outputs = payment
+            .outputs
+            .iter()
+            .map(|pays| Output {
+                recipient: pays.recipient.clone(),
+                amount: Amount::from_units(pays.units),
+            })
+            .collect();
+        let sent = sign_transfer(
+            network,
+            &private_key,
+            &public_key,
+            &own_address,
+            inputs,
+            outputs,
+            payment.fee_units,
+            talk.clock.unix(),
+        )
+        .map_err(|error| error.to_string())
+        .and_then(|signed| {
+            let (_, answer) = talk.call(
+                "/signed",
+                &signed_request(payment.serial, &signed.to_json()),
+            )?;
+            // The node gives the identifier of what it took. Any other
+            // than this transfer's is no acceptance of it.
+            match read_signed_reply(&answer)? {
+                id if id == signed.id => Ok(id),
+                _ => Err("the pool answered for another transfer".to_string()),
+            }
+        });
+        match sent {
+            Err(error) => {
+                failed += 1;
+                voice.print(&format!(
+                    " ❌ Payment {} was not sent: {}",
+                    payment.serial,
+                    shown_plainly(&error, 500)
+                ));
+            }
+            Ok(id) => voice.print(&format!(
+                " ✅ Payment {} sent: {} CVN to {} address(es). Transfer {id}",
+                payment.serial,
+                format_units(payment.debits()),
+                payment.lines.len()
+            )),
+        }
+    }
+    if failed > 0 {
+        voice.print(&format!(
+            " {failed} payment(s) were not sent. Their amounts are owed again, or will be within ten minutes."
+        ));
+        return 1;
+    }
+    voice.print(" All sent. Each is settled once its transfer is too deep in the chain to be replaced; the pool page shows it.");
+    0
+}

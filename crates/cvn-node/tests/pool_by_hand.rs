@@ -1,0 +1,1397 @@
+//! The work server of a node that runs a pool.
+//!
+//! Each expected figure and sentence is worked out from the Go source (the
+//! parts of `stratum.go` and `pool.go` that ask `poolRunning`, and
+//! `pool_inblock.go`), and the comment above each test names the Go
+//! function.
+//!
+//! None of these tests is about the proof of work itself, so the node is
+//! handed an engine that stands in for RandomX: the hash it gives a nonce
+//! meets every difficulty up to that nonce and none above it, and nonce
+//! nought meets every difficulty. A miner in a test so chooses what its
+//! answer is worth: with a network difficulty of 1,000 and a miner asked
+//! for 100, nonce 99 is an answer without the work, nonce 100 a share, and
+//! nonce 1,000 a block.
+//!
+//! Nothing here leaves this machine.
+
+#[path = "../../cvn-core/tests/common/mod.rs"]
+mod common;
+mod support;
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cvn_core::network::{Network, PowAlgorithm, PowEra};
+use cvn_core::pow::RandomX;
+use cvn_node::built_in_miner::MinerSwitches;
+use cvn_node::keeper::Clock;
+use cvn_node::pool_node::PoolNode;
+use cvn_node::start::pool_pay::{PayCommand, PayPages, pay_out};
+use cvn_node::start::voice::{Kept, Voice};
+use cvn_node::start::wallet::{HideTyping, OverHttp};
+use cvn_node::start::window::{Shown, Speeds, activity_line, drawn};
+use cvn_node::web::{BodyInMemory, Limits, Serving, Site, request_from_bytes, serve};
+use cvn_node::work_server::{PoolSide, WorkSaid, WorkServer, WorkSettings};
+use cvn_pool::pay::{Paying, Settings, Told};
+use cvn_pool::payments::PaymentState;
+use cvn_pool::work::ShareSettings;
+use cvn_pool::{BlockState, PoolRecord};
+use cvn_wallet::nodes::{Answer, Web};
+use serde_json::Value;
+use support::{TestNode, start_node_with, test_network};
+
+/// The network's difficulty in these tests, and what a miner is asked for.
+const NETWORK_DIFFICULTY: i64 = 1_000;
+const ASKED: i64 = 100;
+
+fn character(code_point: u32) -> char {
+    char::from_u32(code_point).expect("a character")
+}
+
+/// The pick the pool's lines begin with, as a picture.
+fn pick() -> String {
+    format!("{}{}", character(0x26cf), character(0xfe0f))
+}
+
+// ---------------------------------------------------------------------------
+// The engine and the node
+// ---------------------------------------------------------------------------
+
+/// An engine that is no RandomX: what it gives a nonce meets every
+/// difficulty up to the nonce. While `failing` is set it gives nothing at
+/// all, as an engine that could not be made.
+#[derive(Default)]
+struct ByNonce {
+    failing: Arc<AtomicBool>,
+}
+
+impl RandomX for ByNonce {
+    fn hash(&self, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if self.failing.load(Ordering::SeqCst) {
+            return None;
+        }
+        let tail = input.len().checked_sub(4)?;
+        let nonce = u32::from_le_bytes(input[tail..].try_into().ok()?);
+        let mut hash = [0u8; 32];
+        if nonce > 0 {
+            // The hash is a number with its lowest byte first: the largest
+            // a difficulty of `nonce` lets through, to its upper half.
+            hash[16..].copy_from_slice(&(u128::MAX / u128::from(nonce)).to_le_bytes());
+        }
+        Some(hash)
+    }
+}
+
+fn pool_network() -> Network {
+    test_network("devnet", |network| {
+        network.pow_schedule = vec![PowEra {
+            from_height: 1,
+            algorithm: PowAlgorithm::RandomX,
+            min_difficulty: 32,
+            start_difficulty: 0,
+        }];
+        network.initial_difficulty = NETWORK_DIFFICULTY;
+    })
+}
+
+fn address_of(name: &str) -> String {
+    common::test_address(name)
+}
+
+fn pools_address() -> String {
+    address_of("the pool")
+}
+
+/// What a pool asks of its miners in these tests: a hundred to begin with,
+/// and no second look at a miner unless a test asks for one.
+fn share_settings() -> ShareSettings {
+    ShareSettings {
+        start_difficulty: ASKED,
+        min_share_difficulty: 10,
+        retarget_shares: 1_000,
+        ..ShareSettings::default()
+    }
+}
+
+/// Work is built afresh whenever it is asked for, and pushed only when
+/// the pool has a reason to.
+fn work_settings() -> WorkSettings {
+    WorkSettings {
+        job_at_most_every: Duration::ZERO,
+        ..WorkSettings::default()
+    }
+}
+
+type Said = Arc<Mutex<Vec<WorkSaid>>>;
+
+/// A pool, serving its miners on a listener of its own.
+struct Pool {
+    node: TestNode,
+    record: Arc<PoolRecord>,
+    switches: Arc<MinerSwitches>,
+    said: Said,
+    address: SocketAddr,
+    failing: Arc<AtomicBool>,
+    _folder: tempfile::TempDir,
+}
+
+impl Pool {
+    fn serving() -> Pool {
+        Pool::serving_with(share_settings(), work_settings())
+    }
+
+    fn serving_with(shares: ShareSettings, work: WorkSettings) -> Pool {
+        Pool::serving_as(shares, work, &pools_address(), pool_network())
+    }
+
+    /// A pool whose blocks pay `address`, on a network of the test's own.
+    fn serving_as(
+        shares: ShareSettings,
+        work: WorkSettings,
+        address: &str,
+        network: Network,
+    ) -> Pool {
+        let failing = Arc::new(AtomicBool::new(false));
+        let node = start_node_with(
+            network,
+            "cvn_devnet.db",
+            Box::new(ByNonce {
+                failing: Arc::clone(&failing),
+            }),
+            1,
+        );
+        let folder = tempfile::tempdir().expect("a folder for the pool's record");
+        let record = Arc::new(
+            PoolRecord::open(
+                folder.path().join("pool_devnet.db"),
+                node.keeper.clock.unix(),
+            )
+            .expect("a pool's record"),
+        );
+        let switches = Arc::new(MinerSwitches::default());
+        let said: Said = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&said);
+        let server = WorkServer::new_pool(
+            Arc::clone(&node.keeper),
+            Arc::clone(&switches),
+            PoolSide {
+                record: Arc::clone(&record),
+                address: address.to_string(),
+                settings: shares,
+                listen_host: "127.0.0.1".to_string(),
+            },
+            work,
+            Box::new(move |what| heard.lock().unwrap().push(what)),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+        let address = listener.local_addr().expect("its address");
+        std::thread::spawn(move || server.serve(listener));
+        Pool {
+            node,
+            record,
+            switches,
+            said,
+            address,
+            failing,
+            _folder: folder,
+        }
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.said
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|what| what.printed("15:04:05"))
+            .collect()
+    }
+
+    fn has_said(&self, part: &str) -> bool {
+        self.lines().iter().any(|line| line.contains(part))
+    }
+
+    fn has_noted(&self, line: &str) -> bool {
+        self.said
+            .lock()
+            .unwrap()
+            .contains(&WorkSaid::Noted(line.to_string()))
+    }
+
+    fn height(&self) -> i64 {
+        self.node.keeper.height()
+    }
+}
+
+fn until(what: impl Fn() -> bool, within: Duration) -> bool {
+    let end = Instant::now() + within;
+    while Instant::now() < end {
+        if what() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    what()
+}
+
+// ---------------------------------------------------------------------------
+// A miner
+// ---------------------------------------------------------------------------
+
+struct Miner {
+    stream: TcpStream,
+    held: Vec<u8>,
+    pushed: Vec<Value>,
+    next_id: i64,
+    session: String,
+    /// The work it was given last.
+    job: Value,
+}
+
+impl Miner {
+    /// Connects and logs in as an address.
+    fn logged_in(pool: &Pool, address: &str) -> Miner {
+        let stream = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+            .expect("the pool accepts");
+        let _ = stream.set_nodelay(true);
+        let mut miner = Miner {
+            stream,
+            held: Vec::new(),
+            pushed: Vec::new(),
+            next_id: 0,
+            session: String::new(),
+            job: Value::Null,
+        };
+        let reply = miner.call(
+            "login",
+            &format!(r#"{{"login":"{address}","pass":"x","agent":"test"}}"#),
+        );
+        let result = reply
+            .as_ref()
+            .and_then(|reply| reply.get("result"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        miner.session = result["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no session in the answer to a login: {reply:?}"))
+            .to_string();
+        miner.job = result["job"].clone();
+        miner
+    }
+
+    /// The next line, or nothing if none comes in time or the pool hung
+    /// up.
+    fn hear(&mut self, within: Duration) -> Option<Value> {
+        let end = Instant::now() + within;
+        loop {
+            if let Some(at) = self.held.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = self.held.drain(..=at).collect();
+                return serde_json::from_slice(&line[..line.len() - 1]).ok();
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.stream.set_read_timeout(Some(left)).is_err() {
+                return None;
+            }
+            let mut piece = [0u8; 4096];
+            match self.stream.read(&mut piece) {
+                Ok(0) | Err(_) => return None,
+                Ok(count) => self.held.extend_from_slice(&piece[..count]),
+            }
+        }
+    }
+
+    /// The answer to a request, setting aside any work pushed in between.
+    fn call(&mut self, method: &str, params: &str) -> Option<Value> {
+        self.next_id += 1;
+        let line = format!(
+            "{{\"id\":{},\"jsonrpc\":\"2.0\",\"method\":\"{method}\",\"params\":{params}}}\n",
+            self.next_id
+        );
+        let _ = self.stream.write_all(line.as_bytes());
+        let end = Instant::now() + Duration::from_secs(6);
+        loop {
+            let value = self.hear(end.saturating_duration_since(Instant::now()))?;
+            if value.get("method").and_then(Value::as_str) == Some("job") {
+                self.pushed.push(value["params"].clone());
+                continue;
+            }
+            return Some(value);
+        }
+    }
+
+    /// The next work the pool pushes, or nothing if none comes in time.
+    fn next_push(&mut self, within: Duration) -> Option<Value> {
+        if !self.pushed.is_empty() {
+            return Some(self.pushed.remove(0));
+        }
+        let end = Instant::now() + within;
+        loop {
+            let value = self.hear(end.saturating_duration_since(Instant::now()))?;
+            if value.get("method").and_then(Value::as_str) == Some("job") {
+                return Some(value["params"].clone());
+            }
+        }
+    }
+
+    /// Asks for fresh work and keeps it.
+    fn fresh_work(&mut self) {
+        let reply = self
+            .call("getjob", "{}")
+            .expect("an answer to a request for work");
+        self.job = reply["result"].clone();
+        assert!(self.job["job_id"].is_string(), "no work in {reply}");
+    }
+
+    /// Hands in a nonce for the work it holds. Nothing is an answer that
+    /// was counted; otherwise what the pool said against it.
+    fn submit(&mut self, nonce: u32) -> Option<String> {
+        let job_id = self.job["job_id"]
+            .as_str()
+            .expect("work to answer")
+            .to_string();
+        let nonce_hex: String = nonce
+            .to_le_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let reply = self
+            .call(
+                "submit",
+                &format!(
+                    r#"{{"id":"{}","job_id":"{job_id}","nonce":"{nonce_hex}"}}"#,
+                    self.session
+                ),
+            )
+            .unwrap_or(Value::Null);
+        match reply["error"]["message"].as_str() {
+            Some(refused) => Some(refused.to_string()),
+            None => {
+                assert_eq!(reply["result"]["status"], "OK", "{reply}");
+                None
+            }
+        }
+    }
+}
+
+/// The difficulty a job asks for, read from its target as mining software
+/// reads it: the largest value of the top eight bytes, lowest byte first.
+fn asked_by(job: &Value) -> i64 {
+    let target = job["target"].as_str().expect("a target in the work");
+    let bytes: Vec<u8> = (0..target.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&target[at..at + 2], 16).expect("hex"))
+        .collect();
+    let largest = u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
+    i64::try_from(u64::MAX / largest).expect("a difficulty")
+}
+
+/// What the reward of the block at a height pays: each address and its
+/// units, in the order of the outputs.
+fn reward_of(pool: &Pool, height: i64) -> Vec<(String, i64)> {
+    let block = pool.node.keeper.block_at(height).expect("the block");
+    block.transactions[0]
+        .outputs
+        .iter()
+        .map(|output| (output.recipient.clone(), output.amount.units()))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Shares
+// ---------------------------------------------------------------------------
+
+// Go: `newJob` (`job.shareDifficulty = c.shareDifficultyFor(...)`),
+// `describe` (`stratumTargetHex(j.askedDifficulty())`) and `submitShare`: an
+// answer that meets the miner's own difficulty is recorded as a share, with
+// that difficulty as its weight, and is no block.
+#[test]
+fn a_miner_is_asked_for_its_own_difficulty_and_what_meets_it_is_a_share() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(asked_by(&miner.job), ASKED);
+
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(pool.record.shares_held(), 1);
+    let (account, work) = pool.record.account(&address_of("anna"), NETWORK_DIFFICULTY);
+    assert_eq!(work, ASKED, "the share weighs what the miner was asked for");
+    assert_eq!(account.earned, 0);
+    assert_eq!(pool.height(), 0, "a share is no block");
+    assert!(pool.record.waiting_blocks().is_empty());
+}
+
+// Go: `submitShare`, `if work > HeartbeatTargetHex(asked) { return
+// stratumBadWork }`.
+#[test]
+fn an_answer_below_the_miners_difficulty_is_no_share() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
+    assert_eq!(pool.record.shares_held(), 0);
+}
+
+// Go: `submitShare`, `if job.seen[nonce] { return poolDuplicateShare }`.
+#[test]
+fn a_share_handed_in_twice_is_counted_once() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(150), None);
+    assert_eq!(miner.submit(150).as_deref(), Some("duplicate share"));
+    assert_eq!(pool.record.shares_held(), 1);
+}
+
+// Go: `submitShare` leaves the nonce in `job.seen` when `randomXVerify`
+// gives no answer, so the miner that sends it again is told "duplicate
+// share", and that is counted against its address. Mended here (number 153
+// in `PARITY.md`): what the pool could not check was not handed in.
+#[test]
+fn what_the_pool_could_not_check_may_be_handed_in_again() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    pool.failing.store(true, Ordering::SeqCst);
+    assert_eq!(
+        miner.submit(200).as_deref(),
+        Some("the pool could not check this share")
+    );
+    assert_eq!(pool.record.shares_held(), 0);
+    pool.failing.store(false, Ordering::SeqCst);
+    assert_eq!(miner.submit(200), None, "the same answer, now checked");
+    assert_eq!(pool.record.shares_held(), 1);
+}
+
+// Go: `submitShare`, the hold: "A pool that has fallen behind the network
+// hands out no new work, and takes none in."
+#[test]
+fn a_pool_that_waits_for_the_network_takes_no_shares() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    pool.switches.hold.store(true, Ordering::SeqCst);
+    assert_eq!(
+        miner.submit(100).as_deref(),
+        Some("stale job: the pool is waiting for the network")
+    );
+    assert_eq!(pool.record.shares_held(), 0);
+}
+
+// ---------------------------------------------------------------------------
+// Blocks
+// ---------------------------------------------------------------------------
+
+// Go: `poolRewardOutputs` with an empty division ("pays everything to
+// `madeFor`"), `poolBlockFound`, and the line it lists.
+#[test]
+fn before_any_share_the_block_pays_the_miner_that_found_it() {
+    let pool = Pool::serving();
+    let anna = address_of("anna");
+    let mut miner = Miner::logged_in(&pool, &anna);
+    assert_eq!(miner.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+
+    let reward = reward_of(&pool, 1);
+    assert_eq!(reward.len(), 1);
+    assert_eq!(reward[0].0, anna);
+    let units = reward[0].1;
+
+    // The answer that found the block is a share too.
+    assert_eq!(pool.record.shares_held(), 1);
+    let waiting = pool.record.waiting_blocks();
+    assert_eq!(waiting.len(), 1);
+    let found = &waiting[0];
+    assert_eq!((found.height, found.state), (1, BlockState::Waiting));
+    assert_eq!(found.hash, pool.node.keeper.hash_at(1));
+    assert_eq!(found.finder, anna);
+    assert_eq!(found.difficulty, NETWORK_DIFFICULTY);
+    assert_eq!(found.reward_units, units);
+    assert_eq!(found.pool_units, 0);
+    assert_eq!(found.parts.len(), 1);
+    assert!(found.parts[0].in_block);
+    assert_eq!(
+        (found.parts[0].address.clone(), found.parts[0].units),
+        (anna, units)
+    );
+
+    let listed = pool
+        .lines()
+        .into_iter()
+        .find(|line| line.contains("The pool found block"))
+        .expect("the block is listed");
+    assert_eq!(
+        listed,
+        format!(
+            "[15:04:05] {} [SUCCESS] The pool found block #1   | {} CVN shared among 1 address(es) | Hash: {}",
+            character(0x1f389),
+            cvn_core::amount::format_units(units),
+            &found.hash[..16]
+        )
+    );
+}
+
+// Go: `newJob` on a pool (`poolLedger.division`, `poolRewardOutputs`) and
+// `poolSplit`: the reward is divided by the work of the shares held when
+// the work was made, most work first, and the block pays each part itself.
+#[test]
+fn a_block_divides_its_reward_among_the_miners_by_their_work() {
+    let pool = Pool::serving();
+    let (anna, bert) = (address_of("anna"), address_of("bert"));
+    let mut first = Miner::logged_in(&pool, &anna);
+    assert_eq!(first.submit(100), None);
+    let mut second = Miner::logged_in(&pool, &bert);
+    for nonce in [100, 101, 102] {
+        assert_eq!(second.submit(nonce), None);
+    }
+    // Work made now carries the division as it stands: a quarter to anna,
+    // three quarters to bert.
+    first.fresh_work();
+    assert_eq!(first.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+
+    let reward = reward_of(&pool, 1);
+    let total: i64 = reward.iter().map(|(_, units)| units).sum();
+    assert_eq!(reward.len(), 2);
+    assert_eq!(reward[0].0, bert, "most work first");
+    assert_eq!(reward[1], (anna.clone(), total / 4));
+    assert_eq!(reward[0].1, total - total / 4);
+
+    let found = &pool.record.waiting_blocks()[0];
+    assert_eq!(found.finder, anna);
+    assert_eq!(found.reward_units, total);
+    assert_eq!(found.window_work, 4 * ASKED);
+    assert_eq!(found.pool_units, 0);
+    assert!(found.parts.iter().all(|part| part.in_block));
+    assert_eq!(
+        found.parts.iter().map(|part| part.units).sum::<i64>(),
+        total
+    );
+    assert!(pool.has_said("shared among 2 address(es)"));
+}
+
+// Go: `poolRewardOutputs`, "A part smaller than poolInBlockFloorUnits is
+// not paid in the block": it goes to the pool's address in one output and
+// is owed in the record.
+#[test]
+fn a_part_below_the_floor_is_paid_to_the_pools_address_and_recorded_as_owed() {
+    // A floor no part reaches.
+    let shares = ShareSettings {
+        in_block_floor_units: i64::MAX / 4,
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let anna = address_of("anna");
+    let mut miner = Miner::logged_in(&pool, &anna);
+    assert_eq!(miner.submit(100), None);
+    miner.fresh_work();
+    assert_eq!(miner.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+
+    let reward = reward_of(&pool, 1);
+    assert_eq!(reward.len(), 1);
+    assert_eq!(reward[0].0, pools_address());
+    let found = &pool.record.waiting_blocks()[0];
+    assert_eq!((found.pool_output, found.pool_units), (0, reward[0].1));
+    assert_eq!(found.parts.len(), 1);
+    assert!(!found.parts[0].in_block);
+    assert_eq!(found.parts[0].address, anna);
+}
+
+// Go: `submitShare`, `if job.noShares && poolLedger.hasSharesOtherThan(
+// c.address)`, and `pushJobs`, which replaces such work as soon as another
+// miner has a share.
+#[test]
+fn work_that_paid_one_miner_everything_is_out_of_date_once_another_has_a_share() {
+    let pool = Pool::serving();
+    let mut first = Miner::logged_in(&pool, &address_of("anna"));
+    let mut second = Miner::logged_in(&pool, &address_of("bert"));
+    assert_eq!(second.submit(100), None);
+
+    assert_eq!(
+        first.submit(1_000).as_deref(),
+        Some("stale job: the pool's division has changed")
+    );
+    assert_eq!(pool.height(), 0);
+    // It is sent work with the division in it without asking.
+    let pushed = first
+        .next_push(Duration::from_secs(3))
+        .expect("new work is pushed");
+    first.job = pushed;
+    assert_eq!(first.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    assert_eq!(reward_of(&pool, 1)[0].0, address_of("bert"));
+}
+
+// Go: `submitShare`, `if tip.Hash != job.tipHash`.
+#[test]
+fn an_answer_to_work_on_an_older_block_is_no_share() {
+    let pool = Pool::serving();
+    let mut first = Miner::logged_in(&pool, &address_of("anna"));
+    let mut second = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(second.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    assert_eq!(
+        first.submit(500).as_deref(),
+        Some("stale job: the chain has moved on")
+    );
+    assert_eq!(pool.record.shares_held(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// A miner's own difficulty, as it changes
+// ---------------------------------------------------------------------------
+
+// Go: `poolMiner.noteShare` and `pushJobs` ("a miner whose difficulty has
+// just been changed is sent work at the new one straight away"). Two
+// shares of 100 in under a second are 200 a second, which is 6,000 in
+// thirty seconds; a step is four times at most, so the miner is asked for
+// 400.
+#[test]
+fn a_miner_that_answers_fast_is_asked_for_more_and_sent_new_work_at_once() {
+    let shares = ShareSettings {
+        retarget_shares: 2,
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(miner.submit(101), None);
+    let pushed = miner
+        .next_push(Duration::from_secs(3))
+        .expect("work at the new difficulty is pushed");
+    assert_eq!(asked_by(&pushed), 400);
+    // Work it was given before is still answered at what that work asked.
+    assert_eq!(miner.submit(102), None);
+}
+
+// Go: `shareDifficultyFor`, "or the network's if that is lower".
+#[test]
+fn a_miner_is_never_asked_for_more_than_the_network_asks() {
+    let shares = ShareSettings {
+        start_difficulty: 50_000,
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(asked_by(&miner.job), NETWORK_DIFFICULTY);
+}
+
+// ---------------------------------------------------------------------------
+// Who may connect, and what is said
+// ---------------------------------------------------------------------------
+
+// Go: `handleStratumClient`, `limited := onPool || !isThisMachine(from)`,
+// and the lines of a pool: a miner on this machine is held to the limits
+// too, a share handed in twice counts with the answers without the work,
+// and the refusal is the pool's to tell.
+#[test]
+fn a_pool_holds_a_miner_on_this_machine_to_the_limits_too() {
+    let work = WorkSettings {
+        strikes_allowed: 3,
+        ..work_settings()
+    };
+    let pool = Pool::serving_with(share_settings(), work);
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(1).as_deref(), Some("low difficulty share"));
+    assert_eq!(miner.submit(150), None);
+    assert_eq!(miner.submit(150).as_deref(), Some("duplicate share"));
+    assert_eq!(miner.submit(2).as_deref(), Some("low difficulty share"));
+    let refusing = format!(
+        "{} [POOL] Refusing 127.0.0.1 for a while: too many answers without the work.",
+        pick()
+    );
+    assert!(
+        until(|| pool.has_noted(&refusing), Duration::from_secs(3)),
+        "{:?}",
+        pool.lines()
+    );
+    // It is hung up on, and not let in again for now.
+    assert_eq!(miner.call("keepalived", "{}"), None);
+    let mut again = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+        .expect("the port is open");
+    let _ = again.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = again.write_all(b"{\"id\":1,\"method\":\"keepalived\",\"params\":{}}\n");
+    let mut piece = [0u8; 64];
+    assert!(matches!(again.read(&mut piece), Ok(0) | Err(_)));
+}
+
+// Go: `handleStratumClient`: "[POOL] A miner joined: ADDRESS (REMOTE)." and
+// "[POOL] A miner left: ADDRESS (REMOTE).", both written to the log only,
+// and none of the lines of a node that mines for itself.
+#[test]
+fn a_pool_says_who_joined_and_who_left() {
+    let pool = Pool::serving();
+    let anna = address_of("anna");
+    let miner = Miner::logged_in(&pool, &anna);
+    let local = miner.stream.local_addr().expect("the miner's own address");
+    let joined = format!("{} [POOL] A miner joined: {anna} ({local}).", pick());
+    assert!(
+        until(|| pool.has_noted(&joined), Duration::from_secs(3)),
+        "{:?}",
+        pool.lines()
+    );
+    assert_eq!(pool.switches.external_miners.load(Ordering::SeqCst), 1);
+    drop(miner);
+    let left = format!("{} [POOL] A miner left: {anna} ({local}).", pick());
+    assert!(
+        until(|| pool.has_noted(&left), Duration::from_secs(3)),
+        "{:?}",
+        pool.lines()
+    );
+    assert_eq!(pool.switches.external_miners.load(Ordering::SeqCst), 0);
+    assert!(!pool.has_said("[WORK SERVER]"), "{:?}", pool.lines());
+}
+
+// Go: `logMutex ... "[%s] 🎉 [SUCCESS] The pool found block #%-3d | %s CVN
+// shared among %d address(es) | Hash: %s"`.
+#[test]
+fn a_block_the_pool_found_is_printed_as_the_go_program_prints_it() {
+    let printed = WorkSaid::PoolFound {
+        height: 42,
+        hash: "0123456789abcdef".repeat(4),
+        reward_units: 4_950_000_000,
+        addresses: 3,
+    }
+    .printed("15:04:05");
+    assert_eq!(
+        printed,
+        format!(
+            "[15:04:05] {} [SUCCESS] The pool found block #42  | 49.5 CVN shared among 3 address(es) | Hash: 0123456789abcdef",
+            character(0x1f389)
+        )
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The window of a pool
+// ---------------------------------------------------------------------------
+
+// Go: `noteMiningActivity`, `fmt.Sprintf("[%s] ⛏️  [POOL] %d miner(s) at %s
+// // height #%d", ...)`.
+#[test]
+fn the_window_of_a_pool_says_how_many_miners_it_has_and_how_fast_they_are() {
+    let status = ("Mining".to_string(), true);
+    assert_eq!(
+        activity_line("15:04:05", false, Some(3), &status, "12.50 kH/s", 77),
+        format!(
+            "[15:04:05] {}  [POOL] 3 miner(s) at 12.50 kH/s // height #77",
+            pick()
+        )
+    );
+    // A node that does not mine is a seed first, as in the Go program.
+    assert!(activity_line("15:04:05", true, Some(3), &status, "0 H/s", 77).contains("[SEED]"));
+}
+
+// Go: `drawDashboard`, `fmt.Sprintf("⛏️  POOL: %-4d MINER(S) CONNECTED     |
+// 📊 60m AVG HASHRATE: %s", ...)`.
+#[test]
+fn the_window_of_a_pool_shows_its_miners_where_a_miner_shows_its_address() {
+    let shown = Shown {
+        seed_only: false,
+        pool_miners: Some(12),
+        height: 77,
+        balance_units: 0,
+        speeds: Speeds {
+            now: 0.0,
+            last_minute: 0.0,
+            last_15_minutes: 0.0,
+            last_hour: 0.002,
+            last_day: 0.0,
+        },
+        miner_address: pools_address(),
+        status: ("Mining".to_string(), true),
+        status_short: "MINING".to_string(),
+        next_block_is_randomx: true,
+        colours: false,
+        terminal_rows: 0,
+        at: "15:04:05".to_string(),
+    };
+    let lines = drawn(&shown, &mut Vec::new());
+    let line = format!(
+        "{}  POOL: 12   MINER(S) CONNECTED     | 📊 60m AVG HASHRATE: 2000 H/s",
+        pick()
+    );
+    assert!(lines.contains(&line), "{lines:#?}");
+    assert!(!lines.iter().any(|line| line.contains("MINING ADDRESS")));
+}
+
+// The Go program lets a miner log in with the pool's own address. Its part
+// of every reward is then paid to the pool's address with the parts too
+// small for the block, and owed by the pool to itself: a payment of it
+// would spend a fee on moving the pool's coin to the pool (number 150 in
+// `PARITY.md`), and with that mended it is owed for ever.
+#[test]
+fn nobody_mines_at_a_pool_for_the_pools_own_address() {
+    let pool = Pool::serving();
+    for login in [pools_address(), format!("{}.rig1", pools_address())] {
+        let mut stream = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+            .expect("the pool accepts");
+        let line = format!(
+            "{{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"login\",\"params\":{{\"login\":\"{login}\",\"pass\":\"x\"}}}}\n"
+        );
+        stream.write_all(line.as_bytes()).expect("a login sent");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut answer = [0u8; 2048];
+        let read = stream.read(&mut answer).expect("an answer to the login");
+        let answer: Value = serde_json::from_slice(&answer[..read]).expect("an answer in JSON");
+        assert_eq!(
+            answer["error"]["message"],
+            "that is the pool's own address: log in with a CVN wallet address of your own",
+            "{answer}"
+        );
+        assert!(answer["result"].is_null(), "{answer}");
+    }
+    // Another address is given work.
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(pool.record.shares_held(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Paying out
+// ---------------------------------------------------------------------------
+
+/// How many blocks must stand on a block before it counts, in these tests.
+const DEPTH: i64 = 2;
+
+/// A key pair of the test's own: the private key, and its address.
+fn key_of(seed: u8) -> (String, String) {
+    let (private_key, _, address) =
+        cvn_wallet::keys::new_key_pair(&|| Some([seed; 32])).expect("a key pair");
+    (private_key, address)
+}
+
+/// A pool whose blocks pay a key of the test's, with the port its paying
+/// command talks to. No part of a reward is large enough to be paid in the
+/// block, so all of it is owed.
+struct PayingPool {
+    pool: Pool,
+    paying: Arc<Paying>,
+    node: PoolNode,
+    pages: Arc<PayPages>,
+    serving: Serving,
+    /// What the pool told its operator.
+    told: Arc<Mutex<Vec<String>>>,
+    private_key: String,
+    folder: tempfile::TempDir,
+}
+
+impl PayingPool {
+    fn serving() -> PayingPool {
+        let (private_key, address) = key_of(7);
+        let pool = Pool::serving_as(
+            ShareSettings {
+                in_block_floor_units: i64::MAX / 4,
+                ..share_settings()
+            },
+            work_settings(),
+            &address,
+            test_network("devnet", |network| {
+                *network = pool_network();
+                network.economics.reorg_limit_blocks = DEPTH;
+            }),
+        );
+        let paying = Arc::new(Paying::new(Settings::default(), &address, DEPTH));
+        let node = PoolNode {
+            keeper: Arc::clone(&pool.node.keeper),
+            switches: Arc::clone(&pool.switches),
+            pools_address: address,
+        };
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let pages = Arc::new(PayPages {
+            record: Arc::clone(&pool.record),
+            paying: Arc::clone(&paying),
+            node: node.clone(),
+            clock: Arc::clone(&pool.node.clock) as Arc<dyn Clock>,
+            tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
+        });
+        let serving = serve(
+            "127.0.0.1:0",
+            Arc::clone(&pages) as Arc<dyn Site>,
+            Limits::default(),
+        )
+        .expect("a port for the paying command");
+        PayingPool {
+            pool,
+            paying,
+            node,
+            pages,
+            serving,
+            told,
+            private_key,
+            folder: tempfile::tempdir().expect("a folder for the command"),
+        }
+    }
+
+    /// The miner finds blocks until the chain is `height` high.
+    fn mine_to(&self, miner: &mut Miner, height: i64) {
+        while self.pool.height() < height {
+            let next = self.pool.height() + 1;
+            self.pool.node.clock.move_on(Duration::from_secs(60));
+            miner.fresh_work();
+            let nonce = 1_000_000 + u32::try_from(next).expect("a small height");
+            assert_eq!(miner.submit(nonce), None, "block {next}");
+            assert!(
+                until(|| self.pool.height() == next, Duration::from_secs(5)),
+                "block {next} was not taken: {:?}",
+                self.pool.lines()
+            );
+        }
+    }
+
+    /// Runs `--pool-pay --password-file` with a file that holds `key`, and
+    /// gives the program's answer and what it printed.
+    fn pay_with(&self, key: &str) -> (i32, String) {
+        let file = self.folder.path().join("the pool's key");
+        std::fs::write(&file, format!("{key}\n")).expect("a password file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+                .expect("a file of the owner's alone");
+        }
+        self.command(&["--password-file", file.to_str().expect("a path")], "")
+    }
+
+    /// Runs the paying command with these arguments and this typed.
+    fn command(&self, args: &[&str], typed: &str) -> (i32, String) {
+        let network = self.pool.node.keeper.network().clone();
+        self.command_through(args, typed, &OverHttp, &network)
+    }
+
+    /// The same, started for a network and with a way to the pool of the
+    /// test's choosing.
+    fn command_through(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+    ) -> (i32, String) {
+        let screen = Kept::new();
+        let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
+        let voice = Voice::new(
+            Arc::clone(&clock),
+            0,
+            Box::new(screen.clone()),
+            Box::new(Kept::new()),
+        );
+        let mut command_line = vec!["cvn_miner".to_string(), "--pool-pay".to_string()];
+        command_line.extend(args.iter().map(|arg| arg.to_string()));
+        let typed: Mutex<Box<dyn std::io::BufRead + Send>> =
+            Mutex::new(Box::new(std::io::Cursor::new(typed.as_bytes().to_vec())));
+        let hide_typing: HideTyping = Arc::new(|| (Box::new(|| {}), false));
+        let answer = pay_out(&PayCommand {
+            voice: &voice,
+            args: &command_line,
+            folder: self.folder.path(),
+            clock: clock.as_ref(),
+            network,
+            web,
+            typed: &typed,
+            hide_typing: &hide_typing,
+            at: self.serving.address().to_string(),
+        });
+        (answer, screen.text())
+    }
+
+    /// Asks the pool's port by hand, and gives the status and the answer.
+    fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let mut stream =
+            TcpStream::connect_timeout(&self.serving.address(), Duration::from_secs(3))
+                .expect("the pool's port is open");
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: pool\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream
+            .write_all(request.as_bytes())
+            .expect("a request sent");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        let answer = String::from_utf8_lossy(&answer).into_owned();
+        let status = answer
+            .split(' ')
+            .nth(1)
+            .and_then(|status| status.parse().ok())
+            .unwrap_or_else(|| panic!("no status in {answer:?}"));
+        let body = answer
+            .split_once("\r\n\r\n")
+            .map_or("", |(_, body)| body)
+            .to_string();
+        (status, body)
+    }
+}
+
+const AS_JSON: &str = "Content-Type: application/json\r\n";
+
+// Go: `RunPoolPay`, `poolPayAPI`, `poolPrepare`, `poolAcceptSigned` and
+// `poolSettlePayments`, with a real node under them: the command signs what
+// the pool's node prepared, the node takes the transfer among those that
+// wait, a block carries it, and the payment is settled once it is deep.
+#[test]
+fn what_a_pool_owes_is_signed_by_the_command_mined_and_settled() {
+    let world = PayingPool::serving();
+    let (pool, record) = (&world.pool, &world.pool.record);
+    let anna = address_of("anna");
+    let mut miner = Miner::logged_in(pool, &anna);
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1);
+    let reward = reward_of(pool, 1);
+    assert_eq!(reward.len(), 1);
+    assert_eq!(reward[0].0, world.node.pools_address);
+    let owed = reward[0].1;
+
+    // The block does not count yet, so nothing is owed.
+    let (answer, screen) = world.pay_with(&world.private_key);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(" PAYING OUT FROM THE POOL ON DEVNET\n"),
+        "{screen}"
+    );
+    assert!(screen.contains(" Nothing to pay: "), "{screen}");
+    assert_eq!(record.payment(1), None);
+
+    // Deep enough to count: block 1 is paid, and only block 1.
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let (answer, screen) = world.pay_with(&world.private_key);
+    assert_eq!(answer, 0, "{screen}");
+    let fee = Settings::default().payment_fee_units;
+    assert!(
+        screen.contains(&format!(
+            " {} CVN is to be paid to 1 address(es) in 1 transfer(s).\n",
+            cvn_core::amount::format_units(owed)
+        )),
+        "{screen}"
+    );
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    assert!(screen.contains(" All sent. "), "{screen}");
+    let payment = record.payment(1).expect("the payment");
+    assert_eq!(payment.state, PaymentState::Sent);
+    assert_eq!(payment.lines.len(), 1);
+    assert_eq!(
+        (
+            payment.lines[0].address.as_str(),
+            payment.lines[0].debit,
+            payment.lines[0].receives
+        ),
+        (anna.as_str(), owed, owed - fee)
+    );
+    // The node took it among the transfers that wait for a block, and the
+    // operator was told.
+    let waiting = &pool.node.keeper.waiting;
+    assert!(
+        waiting.holds(&payment.txid),
+        "{:?}",
+        world.told.lock().unwrap()
+    );
+    assert!(
+        world
+            .told
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("[POOL] Payment 1 sent: ")),
+        "{:?}",
+        world.told.lock().unwrap()
+    );
+
+    // The next block carries it.
+    let mined_at = pool.height() + 1;
+    world.mine_to(&mut miner, mined_at);
+    assert!(!waiting.holds(&payment.txid));
+    let block = pool.node.keeper.block_at(mined_at).expect("the block");
+    let carried = block
+        .transactions
+        .iter()
+        .find(|transfer| transfer.id == payment.txid)
+        .expect("the block carries the payment");
+    assert_eq!(carried.outputs[0].recipient, anna);
+    assert_eq!(carried.outputs[0].amount.units(), owed - fee);
+
+    // Once it is too deep to be replaced it is settled.
+    let now = || pool.node.clock.unix();
+    let mut told = Told::default();
+    world
+        .paying
+        .settle_payments(record, &world.node, now(), &mut told);
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Sent
+    );
+    world.mine_to(&mut miner, mined_at + DEPTH);
+    world
+        .paying
+        .settle_payments(record, &world.node, now(), &mut told);
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Settled,
+        "{:?}",
+        told.said
+    );
+}
+
+// Go: `RunPoolPay`, `if prepared.PoolAddress != ownAddress`, and the
+// `release()` before it.
+#[test]
+fn a_key_that_is_not_the_pools_signs_nothing_and_gives_the_payments_back() {
+    let world = PayingPool::serving();
+    let record = &world.pool.record;
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let (other_key, other_address) = key_of(9);
+    let (answer, screen) = world.pay_with(&other_key);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(&format!("❌ This key belongs to {other_address}.\n")),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!(
+            "   The pool on this machine pays from {}. Nothing was signed.\n",
+            world.node.pools_address
+        )),
+        "{screen}"
+    );
+    // What was prepared for it was given back at once.
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Returned
+    );
+    assert!(world.pool.node.keeper.waiting.is_empty());
+
+    // Something that is no key at all asks the pool nothing.
+    let (answer, screen) = world.pay_with("not a key");
+    assert_eq!(answer, 1, "{screen}");
+    assert!(screen.contains("❌ "), "{screen}");
+    assert_eq!(record.payment(2), None);
+}
+
+// Go: `RunPoolPay`, `if byHand { fmt.Print(" Type YES to sign and send
+// them: ")`.
+#[test]
+fn by_hand_nothing_is_signed_without_a_yes() {
+    let world = PayingPool::serving();
+    let record = &world.pool.record;
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let (answer, screen) = world.command(&[], &format!("{}\nyes\n", world.private_key));
+    assert_eq!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(" Type YES to sign and send them: "),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(" Nothing was signed. The amounts are still owed.\n"),
+        "{screen}"
+    );
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Returned
+    );
+
+    let (answer, screen) = world.command(&[], &format!("{}\nYES\n", world.private_key));
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 2 sent: "), "{screen}");
+    assert_eq!(
+        record.payment(2).expect("the payment").state,
+        PaymentState::Sent
+    );
+}
+
+// Go: `RunPoolPay`, `if !byHand { ... "The pool on this machine is not
+// running yet" ... return 0 }`.
+#[test]
+fn a_pool_that_is_not_running_is_no_fault_to_a_timer_and_one_to_a_person() {
+    let world = PayingPool::serving();
+    world.serving.stop();
+    assert!(until(
+        || TcpStream::connect_timeout(&world.serving.address(), Duration::from_millis(200))
+            .is_err(),
+        Duration::from_secs(5)
+    ));
+    let (answer, screen) = world.pay_with(&world.private_key);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(" The pool on this machine is not running yet, so there is nothing to pay from. Nothing was signed.\n The next run will try again.\n"),
+        "{screen}"
+    );
+    let (answer, screen) = world.command(&[], &format!("{}\n", world.private_key));
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains("❌ The pool's node on this machine did not answer ("),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("   It must be running, started with --pool, on the same network.\n"),
+        "{screen}"
+    );
+}
+
+// The Go program is told the pool's network and does not look at it.
+#[test]
+fn a_command_started_for_another_network_signs_nothing() {
+    let world = PayingPool::serving();
+    let record = &world.pool.record;
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let mut other = world.pool.node.keeper.network().clone();
+    other.name = "testnet".to_string();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &OverHttp, &other);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains("❌ The pool on this machine is on devnet, and this command was started for testnet. Nothing was signed.\n"),
+        "{screen}"
+    );
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Returned
+    );
+}
+
+/// A way to the pool on which every signed transfer is answered as taken,
+/// under an identifier that is not its own, without the pool ever seeing
+/// it.
+struct AnswersForAnother;
+
+impl Web for AnswersForAnother {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        if url.ends_with("/signed") {
+            return Ok(Answer {
+                status: 200,
+                body: cvn_pool::local::signed_reply(&Ok("ab".repeat(32))).into_bytes(),
+                whole: true,
+            });
+        }
+        OverHttp.post_json(url, body, within, at_most)
+    }
+}
+
+// The Go program takes any answer without an error as "sent".
+#[test]
+fn a_payment_is_sent_only_if_the_pool_answers_for_that_very_transfer() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &AnswersForAnother, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" ❌ Payment 1 was not sent: the pool answered for another transfer\n"),
+        "{screen}"
+    );
+    assert!(!screen.contains("✅"), "{screen}");
+    assert!(
+        screen.contains(" 1 payment(s) were not sent. Their amounts are owed again, or will be within ten minutes.\n"),
+        "{screen}"
+    );
+}
+
+// Go: `fromThisMachine` and the `local` wrapper of `poolPayAPI`.
+#[test]
+fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {
+    let world = PayingPool::serving();
+    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"pool_address\":"), "{body}");
+
+    // Passed on by a web server in front of the node, whatever capitals it
+    // writes the header in.
+    for said in [
+        "X-Forwarded-For: 198.51.100.7\r\n",
+        "x-forwarded-host: pool.example\r\n",
+        "X-REAL-IP: 198.51.100.7\r\n",
+        "Forwarded: for=198.51.100.7\r\n",
+        "Via: 1.1 proxy\r\n",
+    ] {
+        for path in ["/prepare", "/signed", "/release"] {
+            let (status, body) = world.ask("POST", path, &format!("{AS_JSON}{said}"), "{}");
+            assert_eq!(status, 403, "{said}{path}: {body}");
+            assert!(
+                body.contains("payments are prepared for a command on the pool's own machine only"),
+                "{body}"
+            );
+        }
+    }
+    // A caller from another machine, if the port were ever open to one.
+    let request = request_from_bytes(
+        b"POST /prepare HTTP/1.1\r\nHost: pool\r\nContent-Type: application/json\r\n\r\n",
+        "203.0.113.9:50000",
+    )
+    .expect("a request");
+    let answer = world
+        .pages
+        .answer(&request, &mut BodyInMemory(b"{}".to_vec()));
+    assert_eq!(answer.status, 403);
+
+    // A page open in a browser on this machine can make the browser post
+    // here, but not with this content type; and it can ask for a page.
+    assert_eq!(world.ask("GET", "/prepare", AS_JSON, "").0, 405);
+    assert_eq!(
+        world
+            .ask("POST", "/prepare", "Content-Type: text/plain\r\n", "{}")
+            .0,
+        415
+    );
+    assert_eq!(world.ask("POST", "/prepare", "", "{}").0, 415);
+    assert_eq!(world.ask("POST", "/", AS_JSON, "{}").0, 404);
+    assert_eq!(world.ask("POST", "/prepare/", AS_JSON, "{}").0, 404);
+    // None of that prepared anything.
+    assert_eq!(world.pool.record.payment(1), None);
+}
+
+// Go: the `/signed` and `/release` pages of `poolPayAPI`.
+#[test]
+fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
+    let world = PayingPool::serving();
+    let (status, body) = world.ask("POST", "/signed", AS_JSON, "not json");
+    assert_eq!(status, 400);
+    assert!(body.contains("the request could not be read"), "{body}");
+    let (status, body) = world.ask(
+        "POST",
+        "/signed",
+        AS_JSON,
+        "{\"serial\":\"9\",\"tx\":\"x\"}",
+    );
+    assert_eq!(status, 400);
+    assert!(body.contains("the request could not be read"), "{body}");
+    let transfer = cvn_core::wire::Transaction::default().to_json();
+    let (status, body) = world.ask(
+        "POST",
+        "/signed",
+        AS_JSON,
+        &cvn_pool::local::signed_request(9, &transfer),
+    );
+    assert_eq!(status, 400);
+    assert!(body.contains("the pool has no payment number 9"), "{body}");
+
+    let (status, body) = world.ask(
+        "POST",
+        "/release",
+        AS_JSON,
+        &cvn_pool::local::release_request(&[9, 10]),
+    );
+    assert_eq!(status, 200);
+    assert!(body.contains("\"released\":\"0\""), "{body}");
+    assert_eq!(world.ask("POST", "/release", AS_JSON, "{}").0, 400);
+}

@@ -261,12 +261,14 @@ version = "0.1.0"
 dependencies = [
  "cvn-core",
  "cvn-net",
+ "cvn-pool",
  "cvn-randomx",
  "cvn-store",
  "cvn-wallet",
  "num-bigint",
  "serde_json",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]

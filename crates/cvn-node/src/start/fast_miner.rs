@@ -129,7 +129,7 @@ pub fn is_cvn_edition_banner(version_output: &str) -> bool {
 
 /// What a program that has ended says of how it ended, as the Go program
 /// writes it.
-fn exit_text(status: ExitStatus) -> String {
+pub(super) fn exit_text(status: ExitStatus) -> String {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;

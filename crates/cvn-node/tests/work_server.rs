@@ -672,7 +672,9 @@ impl Played {
                     got.announced.push(port_hidden(&line));
                 }
                 WorkSaid::Noted(line) => got.logged.push(port_hidden(&line)),
-                WorkSaid::Solved { height, .. } => got.solved.push(height),
+                WorkSaid::Solved { height, .. } | WorkSaid::PoolFound { height, .. } => {
+                    got.solved.push(height);
+                }
             }
         }
         got

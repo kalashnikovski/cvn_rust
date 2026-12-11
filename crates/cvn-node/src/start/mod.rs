@@ -26,6 +26,9 @@ pub mod join_check;
 /// wallet reads a node's answers with it too.
 pub use cvn_core::go_json;
 pub mod places;
+pub mod pool;
+pub mod pool_mine;
+pub mod pool_pay;
 pub mod run;
 pub mod speed_test;
 pub mod voice;

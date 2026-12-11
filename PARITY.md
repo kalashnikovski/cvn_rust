@@ -2665,6 +2665,24 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     coins (`poolPaymentLooksRight`) adds the coins plainly and does not
     ask whether one coin is named twice. It asks both of a payment that
     pays somebody.
+153. A pool writes down the nonce of every answer before it checks it
+    (`submitShare`). When the check cannot be made (the RandomX engine
+    gave nothing), the miner is told the pool could not check the share,
+    and mining software then sends it again: it is now a "duplicate
+    share", and counts against the miner with the answers without the
+    work.
+154. A miner may log in at a pool with the pool's own address. Its part
+    of every reward is paid to the pool's address with the parts too
+    small for the block and written down as owed by the pool to itself.
+    Paying it spends a fee on moving the pool's coin to the pool (number
+    150); with that mended it would be owed for ever.
+155. The paying command is told which network the pool on this machine is
+    on (`poolPrepareReply.Network`) and does not look at it. The port is
+    a network's own, so it would take a pool started on another port's
+    network by hand to matter.
+156. The paying command counts a payment as sent whenever the pool's
+    answer to the signed transfer is not an error (`RunPoolPay`), whether
+    or not the answer names that transfer.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2839,6 +2857,10 @@ the Go program did then.
 | 150 | mended | The pool's own address is passed over in the same way. |
 | 151 | mended | Coins are combined only when there are more free coins than one transfer may spend. |
 | 152 | mended | Of a combining too, no coin may be named twice and the coins are added without wrapping round (`payment_looks_right` in `pay.rs`). |
+| 153 | mended | A nonce the pool could not check is forgotten again, and may be handed in again (`submit_share` in `work_server.rs` of `cvn-node`). |
+| 154 | mended | A login with the pool's own address is refused: "that is the pool's own address: log in with a CVN wallet address of your own" (`work_server.rs`). |
+| 155 | mended | The command signs nothing for a pool on another network, gives the payments back, and says which network each is on (`pay_out` in `start\pool_pay.rs`). |
+| 156 | mended | A payment is sent only when the pool answers with the identifier of the transfer that was signed; any other answer is "not sent" (`pay_out`). |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

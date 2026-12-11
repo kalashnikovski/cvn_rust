@@ -14,14 +14,21 @@
 //! This is the Go program's `stratum.go` as a node that mines for itself
 //! runs it, with the limits on connections and on answers without the work
 //! that `pool.go` keeps for it (`poolAdmit`, `poolRelease`,
-//! `poolNoteBadWork`). What a pool adds (a miner's own difficulty, shares,
-//! the reward divided in the block) is not here yet.
+//! `poolNoteBadWork`).
+//!
+//! A node that runs a pool serves its miners here too (Go: the parts of
+//! `stratum.go` and `pool.go` that ask `poolRunning`). Each miner logs in
+//! with its own address and is asked for a difficulty of its own; every
+//! answer that meets it is a share in the pool's record, and one that also
+//! meets the network's difficulty is a block, whose reward the block itself
+//! divides among the miners who did the recent work ([`PoolSide`]).
 //!
 //! Where the Go program has variables its tests change, the figures are in
 //! [`WorkSettings`]. What the Go program prints or lists is handed to the
 //! caller as a [`WorkSaid`].
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -29,18 +36,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use cvn_core::address::looks_like_address;
+use cvn_core::amount::{Amount, format_units};
 use cvn_core::block::{
     EMPTY_UNCLE_HASH, EMPTY_UNCLE_MINER, block_hash_with_digest, transactions_digest,
 };
-use cvn_core::economics::TX_MAX_PER_BLOCK;
+use cvn_core::difficulty::target_hex;
+use cvn_core::economics::{REWARD_MAX_OUTPUTS, TX_MAX_PER_BLOCK};
 use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_leniently};
 use cvn_core::network::PowAlgorithm;
-use cvn_core::pow::{job_target_hex, pow_blob};
-use cvn_core::wire::Block;
+use cvn_core::pow::{checked_work_value_at, job_target_hex, pow_blob};
+use cvn_core::wire::{Block, Output};
 use cvn_net::listen::{listen_fault, listen_on};
 use cvn_net::room::address_key;
 use cvn_net::wire::ReadUntil;
+use cvn_pool::work::{MinerPace, RewardLimits, ShareSettings, reward_outputs};
+use cvn_pool::{Found, Part, PoolRecord, window_work};
 
 use crate::built_in_miner::MinerSwitches;
 use crate::keeper::Keeper;
@@ -68,6 +79,8 @@ pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
 pub const BAD_WORK: &str = "low difficulty share";
 /// How many such answers one connection may be given.
 pub const BAD_WORK_LIMIT: usize = 30;
+/// The answer to a share handed in twice.
+pub const DUPLICATE_SHARE: &str = "duplicate share";
 /// One address on the internet may hold this many connections.
 pub const CONNECTIONS_PER_HOST: usize = 32;
 /// And all of them together this many.
@@ -237,6 +250,15 @@ pub enum WorkSaid {
     /// alone, with the time of day before it, which is the caller's to
     /// write.
     Solved { height: i64, hash: String },
+    /// A block one of a pool's miners found was stored. It goes into the
+    /// window's list in the same way.
+    PoolFound {
+        height: i64,
+        hash: String,
+        /// Everything the block's reward pays, and to how many addresses.
+        reward_units: i64,
+        addresses: usize,
+    },
 }
 
 impl WorkSaid {
@@ -247,6 +269,16 @@ impl WorkSaid {
             WorkSaid::Announced(line) | WorkSaid::Noted(line) => line.clone(),
             WorkSaid::Solved { height, hash } => format!(
                 "[{time_of_day}] {PARTY} [SUCCESS] External miner solved valid block #{height:<3} | Hash: {}",
+                hash.get(..16).unwrap_or(hash)
+            ),
+            WorkSaid::PoolFound {
+                height,
+                hash,
+                reward_units,
+                addresses,
+            } => format!(
+                "[{time_of_day}] {PARTY} [SUCCESS] The pool found block #{height:<3} | {} CVN shared among {addresses} address(es) | Hash: {}",
+                format_units(*reward_units),
                 hash.get(..16).unwrap_or(hash)
             ),
         }
@@ -271,9 +303,44 @@ pub struct Job {
     pub commitment: String,
     pub key: Vec<u8>,
     pub tip_hash: String,
+    /// On a pool: what this work asks of its miner and how its reward is
+    /// divided.
+    pub pool: Option<Arc<PoolJob>>,
+}
+
+/// What a pool keeps with one piece of work.
+#[derive(Debug)]
+pub struct PoolJob {
+    /// The difficulty this miner is asked for on this job.
+    pub share_difficulty: i64,
+    /// The nonces the miner has already handed in for it.
+    seen: Mutex<HashSet<u32>>,
+    /// The division written into this work's reward, the pool's own output
+    /// in it, and the work the division was counted over.
+    pub parts: Vec<Part>,
+    pub pool_output: i64,
+    pub pool_units: i64,
+    pub window_work: i64,
+    /// Work made when the pool held no shares at all, which pays all of
+    /// the block to the miner it was made for.
+    pub no_shares: bool,
 }
 
 impl Job {
+    /// What an answer to this job must meet: the network's difficulty, or
+    /// on a pool the miner's own if that is lower (Go: `askedDifficulty`).
+    pub fn asked_difficulty(&self) -> i64 {
+        match &self.pool {
+            Some(pool)
+                if pool.share_difficulty > 0
+                    && pool.share_difficulty < self.template.difficulty =>
+            {
+                pool.share_difficulty
+            }
+            _ => self.template.difficulty,
+        }
+    }
+
     /// The job as it is sent to a miner, as JSON. The names are in the
     /// order of the alphabet, as the Go program writes them.
     pub fn described(&self) -> String {
@@ -286,7 +353,7 @@ impl Job {
             self.template.height,
             quoted(&self.id),
             quoted(&hex_lower(&self.key)),
-            quoted(&job_target_hex(self.template.difficulty)),
+            quoted(&job_target_hex(self.asked_difficulty())),
         )
     }
 }
@@ -305,6 +372,20 @@ pub struct WorkServer {
     /// The key last asked about, and whether its programs are the same
     /// made the Go way and the published way.
     key_asked_about: Mutex<Option<(Vec<u8>, bool)>>,
+    /// What makes this node a pool, if it is one.
+    pool: Option<PoolSide>,
+}
+
+/// What makes a node's work server a pool's: the record its shares and
+/// blocks go into, the address its own output in a block pays, and what it
+/// asks of its miners.
+pub struct PoolSide {
+    pub record: Arc<PoolRecord>,
+    pub address: String,
+    pub settings: ShareSettings,
+    /// Where the node listens for other nodes. A pool is for miners
+    /// elsewhere: it listens for them wherever the node does.
+    pub listen_host: String,
 }
 
 /// Whether a network mines with RandomX at any height (Go:
@@ -321,6 +402,10 @@ pub fn network_uses_randomx(network: &cvn_core::network::Network) -> bool {
 pub fn is_this_machine(host: IpAddr) -> bool {
     host.to_canonical().is_loopback()
 }
+
+/// What a miner is told that logs in with the pool's own address.
+pub const POOLS_OWN_ADDRESS: &str =
+    "that is the pool's own address: log in with a CVN wallet address of your own";
 
 impl WorkServer {
     pub fn new(
@@ -339,7 +424,36 @@ impl WorkServer {
             serial: AtomicI64::new(0),
             say,
             key_asked_about: Mutex::new(None),
+            pool: None,
         })
+    }
+
+    /// The work server of a node that runs a pool. Its blocks pay the
+    /// miners, and what the blocks do not pay themselves goes to the
+    /// pool's address.
+    pub fn new_pool(
+        keeper: Arc<Keeper>,
+        switches: Arc<MinerSwitches>,
+        pool: PoolSide,
+        settings: WorkSettings,
+        say: Box<dyn Fn(WorkSaid) + Send + Sync>,
+    ) -> Arc<Self> {
+        Arc::new(WorkServer {
+            keeper,
+            switches,
+            limits: MinerLimits::default(),
+            settings,
+            own_address: pool.address.trim().to_string(),
+            serial: AtomicI64::new(0),
+            say,
+            key_asked_about: Mutex::new(None),
+            pool: Some(pool),
+        })
+    }
+
+    /// The pool this server serves, if the node is one.
+    pub fn pool(&self) -> Option<&PoolSide> {
+        self.pool.as_ref()
     }
 
     fn next_serial(&self) -> i64 {
@@ -374,6 +488,17 @@ impl WorkServer {
     /// while the newest block is dated ahead of the clock, and where the
     /// block that gives the key is not held.
     pub fn build_job(&self, address: &str) -> Option<Job> {
+        self.build_job_divided(address, None)
+    }
+
+    /// The same with the reward's outputs chosen by `divide`, which is
+    /// given what the block may pay and the difficulty the block will have
+    /// (Go: `buildStratumJobDivided`).
+    fn build_job_divided(
+        &self,
+        address: &str,
+        divide: Option<&dyn Fn(i64, i64) -> GoList<Output>>,
+    ) -> Option<Job> {
         let keeper = &self.keeper;
         if keeper.is_changing() || self.switches.hold.load(Ordering::SeqCst) {
             return None;
@@ -411,6 +536,10 @@ impl WorkServer {
         let difficulty = keeper.with_chain(|chain| chain.next_difficulty_after(&tip, timestamp))?;
         let (transfers, fee_units) = keeper.transfers_for_block_on(&tip.hash, TX_MAX_PER_BLOCK - 1);
         let vault_units = keeper.with_chain(|chain| chain.vault_units_after(&tip));
+        let chosen = |total_units: i64| match divide {
+            Some(divide) => divide(total_units, difficulty),
+            None => GoList::null(),
+        };
         let contents = GoList::from(build_block_contents(
             network,
             next_height,
@@ -420,7 +549,9 @@ impl WorkServer {
             transfers,
             fee_units,
             vault_units,
-            None,
+            divide
+                .is_some()
+                .then_some(&chosen as &dyn Fn(i64) -> GoList<Output>),
         ));
         let tx_digest = transactions_digest(network, next_height, &contents);
         let template = Block {
@@ -444,6 +575,7 @@ impl WorkServer {
             commitment,
             key,
             tip_hash: tip.hash,
+            pool: None,
         })
     }
 
@@ -471,6 +603,9 @@ impl WorkServer {
     /// Checks a nonce a miner found and, if it makes a valid block, adds
     /// that block to the chain. An empty answer is success (Go: `submit`).
     fn submit(&self, client: &Client, job_id: &str, nonce_hex: &str) -> &'static str {
+        if let Some(pool) = &self.pool {
+            return self.submit_share(pool, client, job_id, nonce_hex);
+        }
         // While the node is replacing or extending its chain from another
         // node, the newest block is not settled.
         if self.keeper.is_changing() {
@@ -507,6 +642,172 @@ impl WorkServer {
             hash: block.hash,
         });
         ""
+    }
+
+    /// Checks an answer from one of the pool's miners. An answer that
+    /// meets the miner's own difficulty is recorded as a share; one that
+    /// also meets the network's becomes a block. An empty answer is a share
+    /// that was counted (Go: `submitShare`).
+    fn submit_share(
+        &self,
+        pool: &PoolSide,
+        client: &Client,
+        job_id: &str,
+        nonce_hex: &str,
+    ) -> &'static str {
+        let keeper = &self.keeper;
+        if keeper.is_changing() {
+            return "stale job: the node is catching up with the network";
+        }
+        // A pool that has fallen behind the network hands out no new work,
+        // and takes none in: a block found on the old work would be lost,
+        // and shares for it would be paid for out of blocks that other work
+        // earned.
+        if self.switches.hold.load(Ordering::SeqCst) {
+            return "stale job: the pool is waiting for the network";
+        }
+        let Some(job) = client.find_job(job_id) else {
+            return "unknown or expired job";
+        };
+        let Some(of_pool) = job.pool.as_ref() else {
+            return "unknown or expired job";
+        };
+        let address = locked(&client.address).clone();
+        // Work made when the pool held no shares pays the whole block to
+        // the miner it was made for. Once another address has a share it is
+        // out of date, so that it cannot be kept back and used to take a
+        // block that others now have a part in.
+        if of_pool.no_shares && pool.record.has_shares_other_than(&address) {
+            return "stale job: the pool's division has changed";
+        }
+        let Some(raw) = decode_hex(nonce_hex).filter(|raw| raw.len() == 4) else {
+            return "malformed nonce";
+        };
+        let nonce = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+        // Work on a block that is no longer the newest is worth nothing to
+        // the pool, and saying so costs no proof check.
+        if keeper.tip_while_still().hash != job.tip_hash {
+            return "stale job: the chain has moved on";
+        }
+        // Written down before it is checked: the same nonce sent again,
+        // good or not, costs no second proof check.
+        if !locked(&of_pool.seen).insert(nonce) {
+            return DUPLICATE_SHARE;
+        }
+        let Some(blob) = pow_blob(&job.commitment, nonce) else {
+            return "malformed job";
+        };
+        let network = keeper.network();
+        let Some(work) = checked_work_value_at(
+            network,
+            job.template.height,
+            &keeper.proofs,
+            &job.key,
+            &blob,
+        ) else {
+            // Go: the nonce stays written down, and a miner that sends it
+            // again, as mining software does with an answer it was told
+            // the pool could not check, is told it is a duplicate and has
+            // it counted against its address with the answers without the
+            // work. That is mended here: what the pool could not check was
+            // not handed in (number 153 in `PARITY.md`).
+            locked(&of_pool.seen).remove(&nonce);
+            return "the pool could not check this share";
+        };
+        let asked = job.asked_difficulty();
+        if work > target_hex(asked) {
+            return BAD_WORK;
+        }
+        let now = keeper.clock.unix();
+        if let Err(fault) = pool
+            .record
+            .add_share(&address, asked, now, job.template.difficulty)
+        {
+            (self.say)(WorkSaid::Noted(format!(
+                "{WARNING}{AS_PICTURE} [POOL] A share could not be recorded: {fault}"
+            )));
+            return "the pool could not record this share";
+        }
+        locked(&client.pace).note_share(
+            &pool.settings,
+            asked,
+            keeper.clock.instant(),
+            job.template.difficulty,
+        );
+        if work <= target_hex(job.template.difficulty) {
+            self.pool_block_found(pool, &address, &job, of_pool, nonce, now);
+        }
+        ""
+    }
+
+    /// Places a block one of the pool's miners found and records it with
+    /// the division of its reward. The share that found it is already
+    /// recorded, and stays recorded whatever becomes of the block (Go:
+    /// `poolBlockFound`).
+    fn pool_block_found(
+        &self,
+        pool: &PoolSide,
+        finder: &str,
+        job: &Job,
+        of_pool: &PoolJob,
+        nonce: u32,
+        now: i64,
+    ) {
+        let keeper = &self.keeper;
+        let mut block = job.template.clone();
+        block.nonce = i64::from(nonce);
+        block.hash = block_hash_with_digest(&block, &job.tx_digest);
+        if !keeper.with_chain(|chain| chain.candidate_block_proof_valid(&block, &keeper.proofs)) {
+            return;
+        }
+        let reward_units = block.transactions.first().map_or(0, |reward| {
+            reward.outputs.iter().fold(0i64, |sum, output| {
+                sum.saturating_add(output.amount.units())
+            })
+        });
+        // Written into the record first, and placed second. A program
+        // stopped between the two then leaves a block in the record that is
+        // not in the chain, which is found out and counted as lost like any
+        // other. The other way round it would leave a block in the chain
+        // that the record never heard of, and the parts it paid the pool's
+        // address owed to nobody.
+        let found = match pool.record.add_block(Found {
+            height: block.height,
+            hash: block.hash.clone(),
+            at: now,
+            finder: finder.to_string(),
+            difficulty: block.difficulty,
+            reward_units,
+            window_work: of_pool.window_work,
+            parts: of_pool.parts.clone(),
+            pool_output: of_pool.pool_output,
+            pool_units: of_pool.pool_units,
+        }) {
+            Ok(found) => found,
+            Err(fault) => {
+                (self.say)(WorkSaid::Announced(format!(
+                    "{WARNING}{AS_PICTURE} [POOL] Block #{} was found, but could not be written into the pool's record, and was not placed: {fault}",
+                    block.height
+                )));
+                return;
+            }
+        };
+        // Checked and stored with the chain held still, as every other
+        // block is.
+        if !keeper.place_on_tip(&block) {
+            pool.record.drop_block(block.height, &block.hash);
+            (self.say)(WorkSaid::Noted(format!(
+                "{PICK}{AS_PICTURE} [POOL] A miner found block #{}, but the chain had moved on before it could be placed.",
+                block.height
+            )));
+            return;
+        }
+        (self.say)(WorkSaid::PoolFound {
+            height: block.height,
+            hash: block.hash,
+            reward_units: found.reward_units,
+            addresses: found.parts.len(),
+        });
     }
 
     /// Serves every miner that connects, each on a thread of its own, until
@@ -548,12 +849,14 @@ impl WorkServer {
             session: Mutex::new(String::new()),
             jobs: Mutex::new((Vec::new(), None)),
             done: AtomicBool::new(false),
+            pace: Mutex::new(MinerPace::default()),
         });
         // A node that mines for itself holds every miner that is not on
         // this machine to limits: its owner may have opened the work port
         // to others. The owner's miner on this machine itself is not
         // counted.
-        let limited = !is_this_machine(from);
+        // A pool holds every miner to them, wherever it is.
+        let limited = self.pool.is_some() || !is_this_machine(from);
         if limited && !self.limits.admit(&client.host, self.keeper.clock.instant()) {
             let _ = client.stream.shutdown(Shutdown::Both);
             return;
@@ -567,11 +870,18 @@ impl WorkServer {
                     .fetch_sub(1, Ordering::SeqCst);
             }
             let remaining = self.switches.external_miners.fetch_sub(1, Ordering::SeqCst) - 1;
-            (self.say)(WorkSaid::Noted(format!(
-                "{PICK}{AS_PICTURE} [WORK SERVER] External miner disconnected: {remote}"
-            )));
+            if self.pool.is_some() {
+                (self.say)(WorkSaid::Noted(format!(
+                    "{PICK}{AS_PICTURE} [POOL] A miner left: {} ({remote}).",
+                    locked(&client.address)
+                )));
+            } else {
+                (self.say)(WorkSaid::Noted(format!(
+                    "{PICK}{AS_PICTURE} [WORK SERVER] External miner disconnected: {remote}"
+                )));
+            }
             // The owner is told when the last one leaves, not about each.
-            if remaining == 0 {
+            if remaining == 0 && self.pool.is_none() {
                 (self.say)(WorkSaid::Announced(format!(
                     "{PICK}{AS_PICTURE} [WORK SERVER] No external miner is connected any more. The built-in miner takes over."
                 )));
@@ -632,6 +942,19 @@ impl WorkServer {
                         );
                         return logged_in;
                     }
+                    // Nobody mines at a pool for the pool's own address. Its
+                    // part of every reward would be paid to the pool with
+                    // the parts too small for a block, and owed by the pool
+                    // to itself for ever (number 154 in `PARITY.md`; the Go
+                    // program takes the login).
+                    if self
+                        .pool
+                        .as_ref()
+                        .is_some_and(|pool| pool.address.trim() == login)
+                    {
+                        client.reply_error(id, POOLS_OWN_ADDRESS);
+                        return logged_in;
+                    }
                     // One connection works for one address.
                     let address = locked(&client.address).clone();
                     if logged_in && login != address {
@@ -659,6 +982,11 @@ impl WorkServer {
                         continue;
                     }
                     *locked(&client.address) = login.to_string();
+                    if let Some(pool) = &self.pool
+                        && !logged_in
+                    {
+                        locked(&client.pace).begin(&pool.settings, clock.instant());
+                    }
                     let Some(job) = self.new_job(client) else {
                         client.reply_error(id, "the node is not ready to hand out work yet");
                         return logged_in;
@@ -685,7 +1013,12 @@ impl WorkServer {
                             "{PICK}{AS_PICTURE} [WORK SERVER] External miner connected from {}, paying {login}.",
                             client.remote
                         );
-                        if connected == 1 {
+                        if self.pool.is_some() {
+                            (self.say)(WorkSaid::Noted(format!(
+                                "{PICK}{AS_PICTURE} [POOL] A miner joined: {login} ({}).",
+                                client.remote
+                            )));
+                        } else if connected == 1 {
                             (self.say)(WorkSaid::Announced(format!(
                                 "{line} The built-in miner is paused."
                             )));
@@ -720,7 +1053,9 @@ impl WorkServer {
                     // faulty or hostile, and is disconnected. Answers that
                     // were good but arrived after the chain moved on are not
                     // counted.
-                    if refused == BAD_WORK {
+                    // On a pool a share handed in twice is counted with
+                    // them.
+                    if refused == BAD_WORK || refused == DUPLICATE_SHARE {
                         if limited
                             && self.limits.note_bad_work(
                                 &client.host,
@@ -728,8 +1063,13 @@ impl WorkServer {
                                 &self.settings,
                             )
                         {
+                            let server = if self.pool.is_some() {
+                                "POOL"
+                            } else {
+                                "WORK SERVER"
+                            };
                             (self.say)(WorkSaid::Noted(format!(
-                                "{PICK}{AS_PICTURE} [WORK SERVER] Refusing {} for a while: too many answers without the work.",
+                                "{PICK}{AS_PICTURE} [{server}] Refusing {} for a while: too many answers without the work.",
                                 client.host
                             )));
                             return logged_in;
@@ -786,7 +1126,10 @@ impl WorkServer {
     /// Builds fresh work for a miner and remembers it (Go: `newJob`).
     fn new_job(&self, client: &Client) -> Option<Arc<Job>> {
         let address = locked(&client.address).clone();
-        let job = Arc::new(self.build_job(&address)?);
+        let job = match &self.pool {
+            Some(pool) => Arc::new(self.build_pool_job(pool, client, &address)?),
+            None => Arc::new(self.build_job(&address)?),
+        };
         let mut jobs = locked(&client.jobs);
         jobs.1 = Some(self.keeper.clock.instant());
         jobs.0.push(Arc::clone(&job));
@@ -794,6 +1137,60 @@ impl WorkServer {
             let extra = jobs.0.len() - JOBS_KEPT;
             jobs.0.drain(..extra);
         }
+        Some(job)
+    }
+
+    /// Work for one of a pool's miners. The block's reward pays the miners
+    /// who did the recent work, as that work stands now.
+    fn build_pool_job(&self, pool: &PoolSide, client: &Client, address: &str) -> Option<Job> {
+        let network = self.keeper.network();
+        let limits = RewardLimits {
+            min_output_units: network.minimum_output_units(),
+            max_outputs: REWARD_MAX_OUTPUTS,
+        };
+        let divided = RefCell::new(None);
+        let divide = |total_units: i64, difficulty: i64| {
+            let (shared, counted_over) = pool.record.division(window_work(difficulty), total_units);
+            let no_shares = shared.is_empty();
+            let reward = reward_outputs(
+                &shared,
+                &pool.address,
+                address,
+                total_units,
+                pool.settings.in_block_floor_units,
+                limits,
+            );
+            let outputs = if reward.outputs.is_empty() {
+                GoList::null()
+            } else {
+                GoList::from(
+                    reward
+                        .outputs
+                        .iter()
+                        .map(|(recipient, units)| Output {
+                            recipient: recipient.clone(),
+                            amount: Amount::from_units(*units),
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            };
+            *divided.borrow_mut() = Some((reward, counted_over, no_shares));
+            outputs
+        };
+        let mut job = self.build_job_divided(&pool.address, Some(&divide))?;
+        // A block whose reward is too small to be a coin pays nobody, and
+        // nobody is asked how to divide it.
+        let (reward, counted_over, no_shares) = divided.into_inner().unwrap_or_default();
+        job.pool = Some(Arc::new(PoolJob {
+            share_difficulty: locked(&client.pace)
+                .share_difficulty_for(&pool.settings, job.template.difficulty),
+            seen: Mutex::new(HashSet::new()),
+            parts: reward.division,
+            pool_output: reward.pool_output,
+            pool_units: reward.pool_units,
+            window_work: counted_over,
+            no_shares,
+        }));
         Some(job)
     }
 
@@ -808,9 +1205,30 @@ impl WorkServer {
             if client.done.load(Ordering::SeqCst) {
                 return;
             }
-            let tip_hash = self.keeper.tip_while_still().hash;
+            let tip = self.keeper.tip_while_still();
+            let tip_hash = tip.hash;
+            // On a pool, a miner whose difficulty has just been changed is
+            // sent work at the new one straight away.
+            let mut retargeted = false;
+            if let Some(pool) = &self.pool {
+                let mut pace = locked(&client.pace);
+                pace.ease_if_quiet(&pool.settings, clock.instant(), tip.difficulty);
+                retargeted = pace.take_changed();
+                drop(pace);
+                // Work that paid the whole block to this miner is replaced
+                // as soon as another miner has a share.
+                let alone = locked(&client.jobs)
+                    .0
+                    .last()
+                    .and_then(|newest| newest.pool.as_ref())
+                    .is_some_and(|of_pool| of_pool.no_shares);
+                if alone && pool.record.has_shares_other_than(&locked(&client.address)) {
+                    retargeted = true;
+                }
+            }
             if tip_hash == last_tip
                 && clock.instant().saturating_duration_since(last_sent) < self.settings.job_refresh
+                && !retargeted
             {
                 continue;
             }
@@ -839,6 +1257,9 @@ impl WorkServer {
             return None;
         }
         let mut host = "127.0.0.1";
+        if let Some(pool) = &self.pool {
+            host = &pool.listen_host;
+        }
         for (place, arg) in args.iter().enumerate() {
             if arg == "--mining-listen" && place + 1 < args.len() {
                 host = &args[place + 1];
@@ -869,9 +1290,11 @@ impl WorkServer {
         std::thread::Builder::new()
             .spawn(move || server.serve(listener))
             .ok()?;
-        (self.say)(WorkSaid::Announced(format!(
-            "{PICK}{AS_PICTURE} [WORK SERVER] External miners can connect to {address}."
-        )));
+        if self.pool.is_none() {
+            (self.say)(WorkSaid::Announced(format!(
+                "{PICK}{AS_PICTURE} [WORK SERVER] External miners can connect to {address}."
+            )));
+        }
         Some(address)
     }
 }
@@ -914,6 +1337,8 @@ struct Client {
     jobs: Mutex<(Vec<Arc<Job>>, Option<Instant>)>,
     /// Set when the conversation is over.
     done: AtomicBool,
+    /// On a pool: this miner's own difficulty.
+    pace: Mutex<MinerPace>,
 }
 
 impl Client {

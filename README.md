@@ -14,9 +14,9 @@ the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
 window, which is a program of its own (`wallet-window`). Each part has the
 tests that hold it to the Go program. It starts the fast miner (the CVN
-edition of XMRig) by itself when that is unpacked beside it. The pool and
-mining at a pool are not ported, and the program refuses each in one
-sentence. On Windows five launcher files start it by double-clicking:
+edition of XMRig) by itself when that is unpacked beside it. It runs a
+pool (`--pool`, paid out with `--pool-pay`) and mines at one
+(`--pool-mine HOST`); the pool's pages are still to come. On Windows five launcher files start it by double-clicking:
 `LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
 development network), `LaunchWallet.bat` and `LaunchWalletDevnet.bat`.
 
@@ -75,7 +75,7 @@ which this program cannot do yet.
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
 
-Still to come: the pool and mining at a pool.
+Still to come: the pool's pages (`/pool` and `/pool.json`).
 
 ## Running the tests
 

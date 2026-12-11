@@ -40,8 +40,8 @@ use cvn_node::start::join_check::{
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
     Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
-    Plan, Program, Running, SettingsWatch, decide, look_at_readiness, not_ported_yet, start,
-    warm_next_key, window_round,
+    Plan, Program, Running, SettingsWatch, decide, look_at_readiness, start, warm_next_key,
+    window_round,
 };
 use cvn_node::start::voice::{Kept, Voice, file_stamp_at, log_stamp_at, time_of_day_at};
 use cvn_node::start::window::Readings;
@@ -2256,49 +2256,7 @@ fn the_speed_test_reads_its_numbers_as_the_go_program_does() {
 }
 
 #[test]
-fn what_is_not_ported_is_refused_in_one_sentence() {
-    let address = test_address("a pool");
-    let cases: [(&[&str], &str); 4] = [
-        (
-            &["--network", "devnet", "--pool-pay"],
-            "Paying out from a pool (--pool-pay)",
-        ),
-        (
-            &["--network", "devnet", "--check-pool-backup", "pool.db"],
-            "A pool's record (--check-pool-backup)",
-        ),
-        (
-            &["--network", "devnet", "--pool", &address],
-            "A pool (--pool)",
-        ),
-        (
-            &[
-                "--network",
-                "devnet",
-                "--pool-mine",
-                "pool.example",
-                "--miner-address",
-                &address,
-            ],
-            "Mining at a pool (--pool-mine)",
-        ),
-    ];
-    for (args, what) in cases {
-        let stage = stage(args, false);
-        let Decided::Ends(answer) = decide(&stage.program) else {
-            panic!("{args:?}: a node would be started");
-        };
-        assert_eq!(answer, 1, "{args:?}");
-        assert_eq!(
-            stage.screen.text().lines().last(),
-            Some(not_ported_yet(what).as_str()),
-            "{args:?}"
-        );
-        assert_eq!(
-            not_ported_yet(what),
-            format!("🚨 {what} is not in the Rust program yet. Use the Go program for it.")
-        );
-    }
+fn a_backup_option_with_nothing_after_it_asks_for_nothing() {
     // A backup option with nothing after it asks for nothing, as in the Go
     // program, and the node's own start is what is refused next.
     let stage = stage(&["--network", "devnet", "--check-backup"], false);
@@ -4105,4 +4063,478 @@ fn a_network_whose_start_is_refused_takes_no_backup_command() {
             "{option}: the command was taken: {lines:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// A pool
+// ---------------------------------------------------------------------------
+
+/// An engine that is no RandomX: every hash it gives has the work.
+struct Always;
+
+impl cvn_core::pow::RandomX for Always {
+    fn hash(&self, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        Some([0u8; 32])
+    }
+}
+
+// Go: `main` with `--pool CVN_ADDRESS` and `startPool`: the record is
+// opened beside the chain, the port for miners is opened where the node
+// listens, the owner is told, and the pool does not mine itself. Then one
+// turn of `runPoolSettler` and of `runPoolBackupSchedule`.
+#[test]
+fn a_pool_opens_its_record_and_its_port_for_miners_and_does_not_mine_itself() {
+    let address = test_address("a pool");
+    let stage = stage_with(
+        &["--network", "devnet", "--pool", &address],
+        true,
+        Arc::new(Always),
+    );
+    let mut plan = plan_for(&stage, "127.77.9.79", &[]);
+    assert!(plan.is_pool);
+    assert!(!plan.seed_only);
+    assert_eq!(plan.miner_address, address);
+    // A pool serves the network: it is public unless told otherwise.
+    assert!(!plan.private);
+    plan.chosen.network.pow_schedule = vec![cvn_core::network::PowEra {
+        from_height: 1,
+        algorithm: cvn_core::network::PowAlgorithm::RandomX,
+        min_difficulty: 32,
+        start_difficulty: 0,
+    }];
+    plan.chosen.network.initial_difficulty = 32;
+    let running = start_within_a_limit(&stage, plan).unwrap_or_else(|answer| {
+        panic!(
+            "the pool was not started (the program's answer is {answer}):\n{}\n{}",
+            stage.screen.text(),
+            stage.log.text()
+        )
+    });
+    let pool = running.pool.get().expect("a pool that runs");
+    assert!(stage.folder.path().join("pool_devnet.db").exists());
+    assert_eq!(
+        pool.record.path(),
+        stage.folder.path().join("pool_devnet.db")
+    );
+    assert_eq!(pool.depth, 100);
+    assert!(
+        stage
+            .log
+            .text()
+            .contains(&format!("This node is a pool. Its blocks pay {address}\n")),
+        "the log:\n{}",
+        stage.log.text()
+    );
+    assert!(list_holds(
+        &stage,
+        &format!(
+            "[POOL] This node is a pool. Its blocks pay {address}. Miners connect to port {STRATUM_PORT} and log in with their own CVN address."
+        )
+    ));
+    // A pool is for miners elsewhere: it listens where the node does, and
+    // says nothing of external miners.
+    assert_eq!(
+        running.work_server.get().map(ToString::to_string),
+        Some(format!("127.77.9.79:{STRATUM_PORT}"))
+    );
+    assert!(!list_holds(&stage, "[WORK SERVER]"));
+    // The paying command reaches it at the next port, on this machine's
+    // own address only.
+    assert_eq!(
+        pool.pay_address().map(|address| address.to_string()),
+        Some(format!("127.77.9.79:{}", STRATUM_PORT + 1))
+    );
+
+    // A miner that logs in is given work.
+    let mut miner = TcpStream::connect(("127.77.9.79", u16::try_from(STRATUM_PORT).unwrap()))
+        .expect("the pool's port is open");
+    let login = format!(
+        "{{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"login\",\"params\":{{\"login\":\"{}\",\"pass\":\"x\"}}}}\n",
+        test_address("a pool's miner")
+    );
+    miner.write_all(login.as_bytes()).expect("a login sent");
+    let _ = miner.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut answer = [0u8; 2048];
+    let read = miner.read(&mut answer).expect("an answer to the login");
+    let answer = String::from_utf8_lossy(&answer[..read]).into_owned();
+    assert!(answer.contains("\"status\":\"OK\""), "{answer}");
+    assert!(answer.contains("\"job_id\""), "{answer}");
+
+    // The pool does not mine itself: with no answer from a miner there is
+    // no block.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(running.node.keeper.height(), 0);
+
+    // One look at the blocks, the chain and the payments, and the copies
+    // of the record: the first is due at once, the next after an hour or
+    // when one is asked for.
+    let now = stage.program.clock.unix();
+    pool.settle_round(now);
+    let copied = pool.backup_round(now).expect("the first copy is due");
+    assert!(
+        copied.contains(
+            "[POOL] The pool's record was saved and checked (0 CVN owed to 0 address(es)): "
+        ),
+        "{copied}"
+    );
+    assert!(pool.backup_round(now + 60).is_none(), "not within the hour");
+    pool.backup_soon();
+    assert!(
+        pool.backup_round(now + 61).is_some(),
+        "one that was asked for"
+    );
+    assert!(
+        pool.backup_round(now + 3_661).is_some(),
+        "and after an hour"
+    );
+
+    // The window shows the pool where a miner's shows its address.
+    let mut readings = Readings::default();
+    window_round(&stage.program, &running, &mut readings, 10);
+    let screen = stage.screen.text();
+    assert!(screen.contains("POOL: 1    MINER(S) CONNECTED"), "{screen}");
+    assert!(!screen.contains("MINING ADDRESS"), "{screen}");
+    assert!(list_holds(
+        &stage,
+        "[POOL] 1 miner(s) at 0 H/s // height #0"
+    ));
+}
+
+// Go: `runPoolBackupCommand`.
+#[test]
+fn a_copy_of_a_pools_record_is_checked_and_put_back_by_command() {
+    let elsewhere = tempfile::tempdir().expect("a folder for the pool that was");
+    let made = {
+        let record = cvn_pool::PoolRecord::open(elsewhere.path().join("pool_devnet.db"), NOW)
+            .expect("a pool's record");
+        record
+            .add_share(&test_address("a pool's miner"), 100, NOW, 1_000)
+            .expect("a share");
+        record
+            .write_backup(&elsewhere.path().join("backups"), 3, NOW)
+            .expect("a copy")
+            .0
+    };
+    let copy = made.to_str().expect("a path that is text");
+
+    let checked = stage(&["--network", "devnet", "--check-pool-backup", copy], false);
+    let Decided::Ends(0) = decide(&checked.program) else {
+        panic!("the copy was not passed:\n{}", checked.screen.text());
+    };
+    let screen = checked.screen.text();
+    assert!(
+        screen.contains("✅ This file is a whole pool's record, and it adds up: 0 address(es), "),
+        "{screen}"
+    );
+    assert!(screen.contains("1 recent share(s).\n"), "{screen}");
+    assert!(
+        screen.contains("   It was made on 24 January 2065 at 05:20. It knows nothing of what the pool did after that.\n"),
+        "{screen}"
+    );
+
+    // A file that is no pool's record.
+    let other = elsewhere.path().join("no record.db");
+    std::fs::write(&other, b"not a record").expect("a file");
+    let refused = stage(
+        &[
+            "--network",
+            "devnet",
+            "--check-pool-backup",
+            other.to_str().unwrap(),
+        ],
+        false,
+    );
+    let Decided::Ends(1) = decide(&refused.program) else {
+        panic!("a file that is no record was passed");
+    };
+    assert!(refused.screen.text().contains("🚨 NOT USABLE. "));
+
+    // Put back where this network's pool keeps its record.
+    let stage = stage(
+        &["--network", "devnet", "--restore-pool-backup", copy],
+        false,
+    );
+    let Decided::Ends(0) = decide(&stage.program) else {
+        panic!("the copy was not put back:\n{}", stage.screen.text());
+    };
+    let record_file = stage.folder.path().join("pool_devnet.db");
+    let screen = stage.screen.text();
+    assert!(
+        screen.contains(&format!(
+            "✅ Restored {} from the copy: ",
+            record_file.display()
+        )),
+        "{screen}"
+    );
+    assert!(screen.contains("   Start the pool as usual."), "{screen}");
+    let record = cvn_pool::PoolRecord::open(&record_file, NOW).expect("the record put back");
+    assert_eq!(record.shares_held(), 1);
+}
+
+// Go: `main`, `if on, _ := node.PoolPayRequested(os.Args); on {
+// os.Exit(node.RunPoolPay(os.Args)) }`, and `RunPoolPay`, which asks for the
+// key before it asks the pool anything.
+#[test]
+fn paying_out_from_a_pool_is_a_command_that_starts_no_node() {
+    // Nothing is typed, and nothing is no key.
+    let asked = stage(&["--network", "devnet", "--pool-pay"], false);
+    let Decided::Ends(1) = decide(&asked.program) else {
+        panic!(
+            "a node would be started, or the command passed:\n{}",
+            asked.screen.text()
+        );
+    };
+    let screen = asked.screen.text();
+    assert!(
+        screen.contains(&format!(
+            "{line}\n PAYING OUT FROM THE POOL ON DEVNET\n{line}\n",
+            line = "=".repeat(68)
+        )),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(" The pool's private key, its 24 recovery words, or the saved key's password (not shown while typing): "),
+        "{screen}"
+    );
+    assert!(screen.contains("❌ "), "{screen}");
+
+    // A password file that is not there.
+    let missing = asked.folder.path().join("no such file");
+    let asked = stage(
+        &[
+            "--network",
+            "devnet",
+            "--pool-pay",
+            "--password-file",
+            missing.to_str().unwrap(),
+        ],
+        false,
+    );
+    let Decided::Ends(1) = decide(&asked.program) else {
+        panic!("a node would be started, or the command passed");
+    };
+    let screen = asked.screen.text();
+    assert!(
+        screen.contains(&format!("❌ {} could not be read: ", missing.display())),
+        "{screen}"
+    );
+    assert!(!screen.contains("not shown while typing"), "{screen}");
+}
+
+// Go: `RunPoolPay`, `if info, err := os.Stat(passwordFile); err == nil &&
+// runtime.GOOS != "windows" && passwordFileTooOpen(info.Mode())`.
+#[cfg(unix)]
+#[test]
+fn a_password_file_others_can_read_is_not_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("key");
+    std::fs::write(&file, "anything\n").expect("a file");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("permissions");
+    let asked = stage(
+        &[
+            "--network",
+            "devnet",
+            "--pool-pay",
+            "--password-file",
+            file.to_str().unwrap(),
+        ],
+        false,
+    );
+    let Decided::Ends(1) = decide(&asked.program) else {
+        panic!("a node would be started, or the command passed");
+    };
+    let screen = asked.screen.text();
+    assert!(
+        screen.contains(&format!(
+            "❌ {} can be read by other users of this machine (its permissions are 0644).\n   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {}\n",
+            file.display(),
+            file.display()
+        )),
+        "{screen}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Mining at a pool
+// ---------------------------------------------------------------------------
+
+/// A program started to mine at a pool, with a file beside it that says it
+/// is the CVN edition of the fast miner and is no program, so that it
+/// cannot be started.
+fn stage_at_a_pool(args: &[&str], settings: Option<&str>, with_fast_miner: bool) -> Stage {
+    use cvn_node::start::fast_miner::Times;
+    let settings = settings.map(str::to_string);
+    stage_changed(args, false, move |program| {
+        if let Some(settings) = &settings {
+            std::fs::write(program.folder.join("miner_config.json"), settings)
+                .expect("a settings file");
+        }
+        if with_fast_miner {
+            let beside = program
+                .program_folder
+                .clone()
+                .expect("the folder the program is in")
+                .join("xmrig-cvn");
+            std::fs::create_dir_all(&beside).expect("a folder for the miner");
+            std::fs::write(beside.join(fast_miner_file_name()), b"not a program")
+                .expect("a file for the miner");
+        }
+        program.fast_miner.version_of =
+            Arc::new(|_: &Path| Ok("XMRig-CVN 6.26.0\n built on Nov 14 2026\n".to_string()));
+        program.fast_miner.times = Times {
+            restart_pause: Duration::from_millis(20),
+            ..Times::default()
+        };
+    })
+}
+
+// Go: `main`, `if target, from, err := node.PoolMineRequested(os.Args); from
+// != "" { ... os.Exit(node.RunPoolMiner(target, from, os.Args)) }`,
+// `RunPoolMiner` and `supervisePoolMiner`. No node is started: the fast
+// miner is pointed at the pool with this machine's address, and when it
+// cannot be started three times running the program says so and ends.
+#[test]
+fn a_machine_told_to_mine_at_a_pool_starts_no_node_and_runs_the_fast_miner_there() {
+    let address = test_address("a miner at a pool");
+    let stage = stage_at_a_pool(
+        &[
+            "--network",
+            "devnet",
+            "--pool-mine",
+            "pool.example.org",
+            "--miner-address",
+            &address,
+        ],
+        None,
+        true,
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert_eq!(answer, 1, "{screen}");
+    let miner = stage
+        .folder
+        .path()
+        .join("where the program is")
+        .join("xmrig-cvn")
+        .join(fast_miner_file_name());
+    let rule = "=".repeat(68);
+    for line in [
+        format!("{rule}\n MINING AT A POOL ON DEVNET\n{rule}\n"),
+        // The port is the one the pools of the network listen on.
+        " Pool:          pool.example.org:28083   (asked for with --pool-mine)\n".to_string(),
+        format!(
+            " Your address:  {address}\n                The pool counts this machine's work for that address and pays it there.\n"
+        ),
+        format!(" Fast miner:    {}\n", miner.display()),
+        " No node runs on this machine and no chain is kept. The pool builds the blocks.\n All of this machine's mining is for the pool: it does not mine for itself as well.\n".to_string(),
+        "🚨 The fast miner stopped 3 times in a row within seconds of starting (".to_string(),
+        format!(
+            "   Mining at a pool cannot go on without it. Start it by hand to see what it says:\n   {} -o pool.example.org:28083 -u {address} -a rx/0\n",
+            miner.display()
+        ),
+    ] {
+        assert!(screen.contains(&line), "no {line:?} in:\n{screen}");
+    }
+    assert!(
+        !screen.contains("The built-in miner cannot work for a pool"),
+        "{screen}"
+    );
+    // Started three times, and said twice that it is started again.
+    assert_eq!(
+        stage
+            .log
+            .text()
+            .matches("[POOL] The fast miner is not running (")
+            .count(),
+        2,
+        "{}",
+        stage.log.text()
+    );
+    // No node: no chain file, and no file of nodes.
+    let left: Vec<String> = std::fs::read_dir(stage.folder.path())
+        .expect("the folder")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, vec!["where the program is".to_string()], "{left:?}");
+}
+
+// Go: `poolMineRequested`, `readMinerConfig()[poolMineSetting]`, and
+// `RunPoolMiner`, `if choice, _ := chosenMiner(args); choice ==
+// MinerBuiltIn`. One line in the settings file is all that joining takes.
+#[test]
+fn one_line_in_the_settings_file_joins_a_pool_whatever_miner_was_chosen() {
+    let address = test_address("a miner at a pool");
+    let settings = format!(
+        r#"{{"miner_address": "{address}", "miner": "builtin", "mine_at_pool": "203.0.113.20:4444"}}"#
+    );
+    let stage = stage_at_a_pool(
+        &["--network", "devnet", "--miner-address", &address],
+        Some(&settings),
+        true,
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert!(
+        screen.contains(
+            " Pool:          203.0.113.20:4444   (asked for with \"mine_at_pool\" in miner_config.json)\n"
+        ),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(" The built-in miner cannot work for a pool, so the fast miner is used.\n"),
+        "{screen}"
+    );
+}
+
+// Go: `RunPoolMiner`, `if err != nil { fmt.Println("🚨 Mining at a pool needs
+// the fast miner. ...`, and `resolveMinerAddress` before it.
+#[test]
+fn mining_at_a_pool_needs_the_fast_miner_and_an_address() {
+    let address = test_address("a miner at a pool");
+    let stage = stage_at_a_pool(
+        &[
+            "--network",
+            "devnet",
+            "--pool-mine=pool.example.org:4444",
+            "--miner-address",
+            &address,
+        ],
+        None,
+        false,
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert!(
+        screen.contains("🚨 Mining at a pool needs the fast miner. The built-in miner takes its work from the node in\n   this program and cannot work for a pool.\n   the CVN edition of XMRig was not found. "),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("   How to get it is in MINING_GUIDE.md, \"Using the fast miner\".\n"),
+        "{screen}"
+    );
+    assert!(!screen.contains(" Pool:  "), "{screen}");
+
+    let stage = stage_at_a_pool(
+        &["--network", "devnet", "--pool-mine", "pool.example.org"],
+        None,
+        true,
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert!(screen.contains(" MINING AT A POOL ON DEVNET\n"), "{screen}");
+    assert!(
+        screen.contains("🚨 this machine has no mining address."),
+        "{screen}"
+    );
+    assert!(!screen.contains(" Pool:  "), "{screen}");
 }

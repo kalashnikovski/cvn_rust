@@ -2,7 +2,7 @@
 
 Mining with the Rust writing of Covenant Standard (CVN): what the program mines with, the work server that miners of other makes connect to, and what is not ported.
 
-> **Both miners mine at a useful speed.** Since 11 December 2026 the miner inside this program runs RandomX programs as the processor's own code on x86-64 machines (ordinary Intel and AMD processors). On the project's machine of 32 threads it makes about 15,400 hashes a second, where the CVN edition of XMRig made about 18,000. The program still starts that fast miner by itself when it is unpacked beside it ("Choosing a miner", below). Mining at a pool is not in this program: for that use the Go program, whose guide is the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
+> **Both miners mine at a useful speed.** Since 11 December 2026 the miner inside this program runs RandomX programs as the processor's own code on x86-64 machines (ordinary Intel and AMD processors). On the project's machine of 32 threads it makes about 15,400 hashes a second, where the CVN edition of XMRig made about 18,000. The program still starts that fast miner by itself when it is unpacked beside it ("Choosing a miner", below). Mining at a pool is in this program since 12 December 2026 (`--pool-mine HOST`, section 4); the fuller guide to it is still the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md). How to build and start this program is in [Installation_Guide.md](Installation_Guide.md).
 
 Coins on a test network have no value.
 
@@ -15,10 +15,10 @@ Coins on a test network have no value.
 | The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | A release package holds it already, in the folder `xmrig-cvn`. A build from the source does not: download it from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it beside the program |
 | Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | The Go guide says how to set them up |
 | The speed test, `--randomx-bench` | Yes. It measures the miner built into the program and says which mode it ran in | |
-| Mining at a pool, `--pool-mine` | | Not ported |
-| Running a pool, `--pool`, `--pool-pay` | | Not ported |
+| Mining at a pool, `--pool-mine HOST` or `"mine_at_pool"` in `miner_config.json` | Yes, since 12 December 2026. It needs the fast miner, and starts no node | What the pool's page says of the pool and of your address is not shown yet |
+| Running a pool, `--pool`, `--pool-pay` | Yes, since 12 December 2026 | The pool's pages, `/pool` and `/pool.json`. A pool of this program begins a record of its own: it cannot read a Go pool's |
 
-Each of the "not ported" options is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." For those, read the Go repository's [MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and [POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md).
+How to run a pool is in the Go repository's [POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md): the options are the same. Two things differ. Nobody logs in at a pool of this program with the pool's own address, and its `--pool-pay` speaks only to a pool of this program.
 
 ---
 
@@ -86,7 +86,7 @@ Any other value is refused.
 
 On a network mined with RandomX, a node that mines also offers work over a small text protocol of the kind RandomX mining software, XMRig for one, speaks. A miner connects, is given a mining blob, a target and a key, and sends back any nonce that meets the target. The node puts the block together and checks it exactly as it checks every other block, so the miner is never trusted.
 
-This is the Go program's `stratum.go` as a node that mines for itself runs it. What a pool adds to it (a miner's own difficulty, shares, the reward divided in the block) is not here.
+This is the Go program's `stratum.go` as a node that mines for itself runs it. What a pool adds to it (a miner's own difficulty, shares, the reward divided in the block) is there since 12 December 2026, for a node started with `--pool`.
 
 **Where it listens.**
 
@@ -137,10 +137,10 @@ Any miner, near or far, is also disconnected after 30 answers on one connection 
 
 ## 4. Not ported
 
-Use the Go program for each of these.
+Each of these is missing in part or in whole; what is there is said with it.
 
-- **Mining at a pool** (`--pool-mine HOST`, or `"mine_at_pool"` in `miner_config.json`). The program reads the pool's address and checks its form, and then stops with "Mining at a pool ... is not in the Rust program yet." See section 5 of the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md).
-- **Running a pool** (`--pool CVN_ADDRESS`), **paying out from a pool** (`--pool-pay`) and a pool's record (`--check-pool-backup`, `--restore-pool-backup`). See the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). A node of this program answers `/pool` and `/pool.json` by saying it is not a pool.
+- **What a pool says of itself and of your address** while you mine at it. Mining at a pool itself is ported: `--pool-mine HOST`, or one line in `miner_config.json`, `"mine_at_pool": "HOST"`, starts the fast miner at that pool under this machine's mining address, and starts no node. All of the machine's mining is then for the pool. The lines "The pool says: ..." and what the pool owes the address come with the pool's pages.
+- **A pool's pages.** Running a pool (`--pool CVN_ADDRESS`), paying out from it (`--pool-pay`) and its record (`--check-pool-backup`, `--restore-pool-backup`) are ported; see the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). A node of this program still answers `/pool` and `/pool.json` by saying it is not a pool, also when it is one.
 - **The rig packages for HiveOS and mmpOS**, and this guide has no chapter of its own on the large-pages setting and the processor tuning: they are settings of the system and of XMRig, and the Go guide covers them (sections 2 and 3 there).
 
 ---

@@ -91,13 +91,13 @@ seven calls to `cvn-wallet` (see "The wallet in a window").
 
 The text wallet, the wallet in a window, the speed test and the fast
 miner (the CVN edition of XMRig, started and read by the program) are
-ported. Of the pool, the record of shares and its copies are, its
-reading of the chain, and its paying out but for the port and the
-command (the crate `cvn-pool`, see "The pool's record", "The pool's
-reading of the chain" and "The pool's paying out"), and no program runs
-them yet: the
-pool and mining at a pool are still refused in one sentence (see "The
-start of a node").
+ported. So is the pool, but for its pages: the record of shares and its
+copies, its reading of the chain, its paying out with the command
+`--pool-pay`, the node that runs a pool (`--pool`) and the machine that
+mines at one (`--pool-mine`, or `"mine_at_pool"` in the settings file).
+See "The pool's record", "The pool's reading of the chain", "The pool's
+paying out" and "Running a pool and mining at one". Nothing of the Go
+program is refused as "not ported" any more.
 
 ## Where each part of the Go program went
 
@@ -129,7 +129,9 @@ start of a node").
 | `fast_miner.go` (`readMinerConfig`, `minerConfigProblem`, `saveMinerAddress`, `resolveMinerAddress`, `miningSwitchedOff`, `fastMinerUnpacked`, `chosenMiner`) | `start\chosen.rs`, `start\go_json.rs` of `cvn-node` | The settings file, the mining address, whether mining is switched off, and which miner was chosen |
 | The rest of `fast_miner.go` (`fastMinerPlaces`, `locateFastMiner`, `usableFastMiner`, `isCVNEditionBanner`, `fastMinerArguments`, `parseFastMinerSpeed`, `fastMinerMessage`, `fastMinerWaiting`, `fastMinerHashrate`, `StartChosenMiner`, `superviseFastMiner`, `runFastMinerOnce`), `fastminer_windows.go`, `fastminer_linux.go`, `fastminer_other.go` | `start\fast_miner.rs` of `cvn-node`, `start_mining` in `start\run.rs`, and `machine.rs` of `cvn-miner` | The fast miner: finding the CVN edition of XMRig, starting it, reading its speed and its lines into the miner's window, starting it again, and handing the mining back to the built-in miner (see "The fast miner", 7 December 2026) |
 | `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it: the block a miner builds, and one worker step for step. The workers are started in `start\run.rs`. A worker can be told to stop and is handed its RandomX engine; it is tied to a processor thread since 11 December 2026 |
-| `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | The work server as a node that mines for itself runs it. Not what a pool adds to it |
+| `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | All of it: the work server as a node that mines for itself runs it, and what a pool adds to it since 12 December 2026 (see "Running a pool and mining at one") |
+| The rest of `pool.go` (`startPool`, `runPoolSettler`, `poolMiner`, `poolNextShareDifficulty`), `pool_inblock.go`, the schedule and the two commands of `pool_backup.go`, and what the node answers its pool (`poolCoinUsable`, `poolTransferWouldBeTaken`, `poolHandToNetwork` of `pool_pay.go`) | `work.rs` of `cvn-pool`; `work_server.rs`, `pool_node.rs`, `start\pool.rs` of `cvn-node` | A node that runs a pool: each miner's own difficulty, shares, the reward divided in the block, blocks counted and payments looked after every fifteen seconds, a copy of the record every hour and after a payment, and `--check-pool-backup` and `--restore-pool-backup` |
+| The port and the command of `pool_pay.go` (`poolPayAPI`, `fromThisMachine`, `startPoolPayListener`, `RunPoolPay`, `passwordFileTooOpen`) | `local.rs` of `cvn-pool`, `start\pool_pay.rs` of `cvn-node` | All of it. The messages between the two are not the Go program's (see "Running a pool and mining at one") |
 | `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it, the lock on a saved key included (`PasswordLock`: PBKDF2 and AES-GCM) |
 | `mining_readiness.go` | `miner.rs` of `cvn-node` | All of it. Asking the other nodes how far they are, and the loop that looks every five seconds, are in `start\run.rs` |
 | `bitcoin_headers.go` | `bitcoin.rs`, `bitcoin_chain.rs` | All of it: targets, one header, the next target, and following a run of headers |
@@ -139,7 +141,7 @@ start of a node").
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
 | `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
 | `pool_ledger.go`, `pool_backup.go` (the check, the copies and putting one back) | `lib.rs`, `coding.rs`, `check.rs`, `backup.rs` of `cvn-pool` | The record a pool keeps and its copies, in a file of this program's own kind. Not the making of payments, the schedule or the commands, and nothing runs it yet (see "The pool's record") |
-| `pool_payments.go`, `pool_pay.go` (the node's side, and the command's look at a payment) | `payments.rs`, `pay.rs` of `cvn-pool` | Preparing a run of payments, taking the signed transfer, looking after it until it is settled, and giving back what was never signed. Not the port on this machine, nor the command `--pool-pay` (see "The pool's paying out") |
+| `pool_payments.go`, `pool_pay.go` (the node's side, and the command's look at a payment) | `payments.rs`, `pay.rs` of `cvn-pool` | Preparing a run of payments, taking the signed transfer, looking after it until it is settled, and giving back what was never signed. The port on this machine and the command `--pool-pay` are in the row of `pool.go` above (see "The pool's paying out") |
 | `pool_chain.go`, and `poolSettle` of `pool.go` | `chain.rs` of `cvn-pool` | Counting the blocks the pool found once they are deep enough, and reading the chain for transfers from the pool's address that the record does not know (see "The pool's reading of the chain") |
 | `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks. Its proofs of work are worked out ahead on every core, which the Go program's are not (see "Backups of the chain") |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
@@ -171,8 +173,9 @@ start of a node").
 | The tables any part of the Go program can reach, and `main.go` from "Private or public" to where the node begins to ask | `joined.rs` of `cvn-node` | The node joined to its networking: one type answers what networking asks of the node and what the node asks about the other nodes, each answer one call to the part that knows. Nothing is started by it |
 | `main.go`, and the rest of `chain_params.go` (`SelectNetwork`, `applyDevnetOverrides`, `applySeedOverride`, `requestedNetworkName`, a network's ports and file names), `listen_host.go`, `ShowGenesis` and the sentences of `checkStoredGenesis` in `genesis.go`, the sentences of `InitBoltEngine` | `start\run.rs`, `start\places.rs`, `start\chosen.rs` of `cvn-node`, and the crate `cvn-miner` | The whole of `Run` as far as it starts a node: the order of the checks and where each ends the program, a new wallet, showing a network's start, the wait for the anchor, the chain file, every port, every loop, and the miner. What is not ported is refused there in one sentence |
 | `join_check.go` | `start\join_check.rs` of `cvn-node` | All of it. Ending the program when the others are on another chain is in `start\run.rs` |
-| `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address. Mining at the pool is not ported |
-| `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. The speed of a pool is not: the pool is not ported |
+| `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address |
+| The rest of `pool_mine.go` (`poolMinerState`, `shownPlainly`, `hashesText`, `poolMinerReport`, `RunPoolMiner`, `supervisePoolMiner`, `runPoolMinerOnce`) | `start\pool_mine.rs` of `cvn-node`, `shown_plainly` in `local.rs` of `cvn-pool` | Mining at a pool: the fast miner started at the pool with this machine's address, read, reported on and kept running. Not what the pool's page says of the pool and of the address (`poolFacts`, `poolAccountAt`): that comes with the pool's pages |
+| `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. A pool's window shows how many miners it has and their speed together |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
 | `rxMiner`, `prepareRxMiner`, `newMiningDataset`, `enoughMemoryForFullMining`, `randomXMine`, `randomXMiningMode` of `pow.go`, `memory_windows.go`, `memory_linux.go`, `memory_other.go` | `miner.rs` and `dataset.rs` of `cvn-randomx`, `RandomX::mine` in `pow.rs`, `machine.rs` and `main.rs` of `cvn-miner` | The engine a miner hashes with: the whole dataset for the key in use where the machine has the memory, and the low-memory form where it has not. Large pages for the table and `pinMiningThread` since 11 December 2026 ("Made faster", step 3), and programs turned into machine code, in the new `made.rs`, since the same day (step 4) |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
@@ -713,13 +716,12 @@ one node says to another.
   Not known: how a processor without `fma` or AES fares (none was to
   hand; the plain path is what it runs, and that is measured).
 
-- **What is not ported is refused in one sentence.** A pool (`--pool`), mining at a pool (`--pool-mine`
-  and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
-  and putting back a pool's record, and the tools of test builds each end
-  the program with one line, "... is not in the Rust program yet", and 1.
-  Every check the Go program makes before it would begin that part is
-  made first, with the Go program's sentences: a pool's address that is
-  none is refused as the Go program refuses it.
+- **Nothing is refused as "not ported" any more.** Until 12 December
+  2026 a pool (`--pool`), mining at a pool (`--pool-mine` and
+  `mine_at_pool`) and paying out from a pool (`--pool-pay`) each ended
+  the program with one line, "... is not in the Rust program yet". All
+  three are ported, and the line is gone. The tools of test builds were
+  never asked for and are not here.
 - **The fast miner was not ported with the start of a node.** It came on
   7 December 2026: see "The fast miner" under "The miner".
 - **The time of day is shown in UTC.** The Go program shows the
@@ -3218,8 +3220,9 @@ as Go writes one.
 
 Not done:
 
-- **What a pool adds**: a miner's own difficulty, shares, and the reward
-  divided in the block. The places are marked, and come with the pool.
+- (Done on 12 December 2026: what a pool adds, a miner's own difficulty,
+  shares, and the reward divided in the block. See "Running a pool and
+  mining at one".)
 - **The figures the Go tests change** (how long a connection has to log
   in, how often a miner may be built fresh work, the limits on answers
   without the work) are fixed when a server is made.
@@ -4808,10 +4811,10 @@ does not say so, a chain file for one, is refused and not written into.
   out.
 - The schedule of copies (one an hour, and one after payments), and the
   commands `--check-pool-backup` and `--restore-pool-backup`: with the
-  program that runs a pool. Until then the program refuses a pool as it
-  did.
+  program that runs a pool. (They came on 12 December 2026.)
 - The division kept until the next share (`divided`, of
-  `pool_inblock.go`): with mining at a pool.
+  `pool_inblock.go`): with mining at a pool. (It came on 12 December
+  2026.)
 - A block counted with no identifier for its reward leaves the record
   owing more than its coins, and its check then fails. The Go program's
   `decide` does the same, and its caller can give none (number 146). In
@@ -5025,6 +5028,176 @@ Two tests' first expectations were wrong and were put right from the Go
 program's code, not from what the Rust code did: a run that leaves
 eleven addresses for want of a free coin says so, and the record's
 check holds a block's parts to its reward.
+
+### Running a pool and mining at one: what was ported
+
+Step four of five, on Nikola's word of 11 December 2026 ("Yes, start step
+four"). He ruled the same day that running a pool is "part of mining", so
+the node that runs a pool, the port and the command that pay, and the
+machine that mines at a pool are one step; and that a machine that joins
+a pool mines for the pool alone: "he should be mining for the pool and
+contributing to the pool hashrate". Mining alone stays what a machine does
+that was told nothing.
+
+**A node that runs a pool** (`--pool CVN_ADDRESS`):
+
+- `work.rs` of `cvn-pool`: the difficulty each miner is asked for
+  (`MinerPace`, `next_share_difficulty`: a step of at most four times up
+  or down, never below the floor nor above the network's, a change under
+  a fifth left alone) and the reward of a block divided
+  (`reward_outputs`: at most fifty outputs, forty-nine miners and the
+  pool where there are more, a part below 0.01 CVN paid to the pool's
+  address and owed).
+- `work_server.rs` of `cvn-node` as a pool's: a miner logs in with its
+  own address and is asked for its own difficulty; an answer that meets
+  it is a share in the record; an answer that meets the network's is a
+  block, written into the record first and placed second; work that paid
+  one miner everything is out of date once another has a share; the
+  pool's limits hold a miner on this machine too.
+- `pool_node.rs` of `cvn-node`: what the node answers its pool, to the
+  two traits `cvn-pool` asks (`Chain` and `Node`): the chain's blocks,
+  whether a coin can be spent, who signed a transfer, whether the node
+  would take it, and handing it to the network.
+- `start\pool.rs`: `start_pool` opens the record beside the chain
+  (`pool_<network>.db`), the port for miners where the node listens, and
+  the port for the paying command; every fifteen seconds it counts the
+  blocks that have waited long enough, reads the chain, and looks after
+  the payments under way, in that order; a copy of the record is made
+  every hour and twenty seconds after a payment. A pool does not mine
+  itself. `--check-pool-backup FILE` and `--restore-pool-backup FILE`
+  are there too.
+- The window of a pool shows its miners and their speed together where a
+  miner's shows its address.
+
+**Paying out** (`--pool-pay`, with `--password-file FILE` for a timer):
+
+- `local.rs` of `cvn-pool`: who may speak to the port (`from_this_machine`:
+  a caller on this machine whose request no web server passed on),
+  where it is (the port for mining work plus one, on this machine's own
+  address), the messages, and `password_file_too_open`.
+- `start\pool_pay.rs` of `cvn-node`: `PayPages` answers `/prepare`,
+  `/signed` and `/release`, to a `POST` of `application/json` only;
+  `pay_out` is the command: the key first, then what the pool prepared,
+  its own look at every payment, a typed `YES` when a person runs it,
+  each transfer signed and handed back. Run by a timer it ends quietly
+  with 0 when the pool is not running or is catching up.
+- **The messages are not the Go program's.** Each is one JSON object
+  whose values are all texts, and a payment travels as the record keeps
+  it (`payment_bytes`, in hex). Both ends are this program on one
+  machine and nothing else speaks to the port, so there is no Go program
+  to agree with. A Go `--pool-pay` cannot pay from a Rust pool, nor the
+  other way round; neither could read the other's record in any case.
+
+**Mining at a pool** (`--pool-mine HOST`, or one line in
+`miner_config.json`: `"mine_at_pool": "HOST"`):
+
+- `start\pool_mine.rs`: no node is started and no chain kept. The fast
+  miner is started at the pool with this machine's mining address as its
+  name there, with all the threads mining may use. What it prints is
+  read: the first share the pool takes is told, a share that came too
+  late is counted without a word, a refused one is told at most every
+  two minutes, and once a minute a line gives the speed and the shares.
+  A miner that ends is started again after five seconds; one that ends
+  three times within thirty seconds of starting ends the program with
+  the line to start it by hand.
+- Joining is one flag or one line, whatever miner was chosen before: the
+  built-in miner cannot work for a pool, and the program says it uses
+  the fast one. HOST alone means the port the network's pools listen on.
+- One line is added to what the Go program prints at the start: "All of
+  this machine's mining is for the pool: it does not mine for itself as
+  well."
+
+**Mended on the way** (numbers 153 to 156 in `PARITY.md`):
+
+- 153: an answer the pool could not check is not written down as handed
+  in, so the miner may send it again.
+- 154: nobody logs in at a pool with the pool's own address.
+- 155: the paying command signs nothing for a pool on another network.
+- 156: the paying command counts a payment as sent only when the pool
+  answers with that very transfer's identifier.
+
+**What the questions left from steps one and three came to:**
+
+- 142 (one block written into the record twice): the work server cannot
+  bring it about. A nonce is taken once for a piece of work, and another
+  nonce or other work gives another hash. `add_block` refuses it all the
+  same, and the block is then not placed.
+- 143 (a share with no address) and 149 (an account under something that
+  is no address): a miner is given no work until it has logged in with
+  what `looks_like_address` passes, the same test the paying command
+  makes. Neither can come from the work server.
+- 150 (the pool owing its own address): it could, by a miner logging in
+  with the pool's address. That login is now refused (154).
+
+**Not yet, and where it comes:**
+
+- What a pool says of itself and of an address on its page
+  (`/pool.json`), and so the lines "The pool says: ..." at the start of
+  mining at a pool, the check that the pool is on this machine's
+  network, and the second half of the line printed each minute: with the
+  pool's pages (step five). Until then a machine that mines at a pool
+  learns what it is owed from the pool's operator or the chain.
+- `split` held against the Go program's `poolSplit` by an answer file is
+  still owed (see "The pool's record: how it was checked").
+
+**The Chicago pool's change-over.** The server at 173.199.93.189 runs the
+Go pool, and changes to this program after the seeds have. A Go pool's
+record cannot be read by this program, and nothing is carried over
+(Nikola, 11 December 2026). So, in this order:
+
+1. Stop new work at the Go pool, or tell its miners the day.
+2. Let every block it found become a hundred deep, so that all of it is
+   counted and nothing is "waiting".
+3. Run the Go program's `--pool-pay` until it says there is nothing to
+   pay. What stays owed is under 0.002 CVN an address: pay those by hand
+   from the pool's key if they are to be paid at all, and wait until
+   each such transfer is a hundred deep.
+4. Keep the Go record (`pool_<network>.db`) and its copies somewhere
+   else. This program refuses a file that is not its own kind, so the
+   name must be free.
+5. Start this program with `--pool` and the same address. Its record
+   begins empty. Change the timer that pays to this program's
+   `--pool-pay --password-file`.
+6. Miners need change nothing: the port and the login are the same.
+
+### Running a pool and mining at one: how it was checked
+
+Tests were written before the code they try, and the four mends were
+each seen to fail first or, for the three checks of 12 December, seen to
+fail with the check taken out and pass with it put back.
+
+- `crates\cvn-pool\tests\work.rs`, 16 tests: a miner's difficulty step
+  by step, and the division of a reward into outputs at every edge
+  (nothing to divide, a reward too small to be a coin, exactly fifty
+  addresses, more than fifty, a part below the floor, the pool's rest too
+  small to be a coin).
+- `crates\cvn-pool\tests\local.rs`, 9 tests: the port and host, who is
+  from this machine, a password file's permissions, every message read
+  back as written, an answer half understood read as none, and
+  `shown_plainly`.
+- `crates\cvn-node\tests\pool_by_hand.rs`, 26 tests, with a real node
+  and a real record under the work server: shares, duplicates, an answer
+  the pool could not check, the divided block, a part below the floor,
+  work out of date, the limits, the window's lines; then paying out end
+  to end: a miner's blocks pay the pool's address, the command signs
+  what is owed with the pool's key, the node takes the transfer, the next
+  block carries it, and it is settled once it is deep. A key that is not
+  the pool's, a `yes` that is not `YES`, a pool that is not running, a
+  command started for another network, a pool that answers for another
+  transfer, and every way the port turns a caller away.
+- `crates\cvn-node\tests\pool_mine.rs`, 6 tests: the fast miner's lines
+  read, the report, and the fast miner kept running, with the test
+  program itself started again as the stand-in.
+- `crates\cvn-node\tests\start_by_hand.rs`: a pool opens its record, its
+  port for miners and its port for the paying command and does not mine
+  itself; the two commands for a copy; `--pool-pay` starts no node and
+  asks for the key first; `--pool-mine` and `"mine_at_pool"` start no
+  node, leave no file behind, and run the fast miner at the pool.
+
+Not shown by any of it: a real fast miner at a real pool over an hour (the
+difficulty a miner settles at, the keep-alive), a pool with hundreds of
+miners, and the Linux half of the password file's permissions, which the
+GitHub run builds and tries and this machine does not.
 
 ### Built on Nikola's word on 4 December 2026
 

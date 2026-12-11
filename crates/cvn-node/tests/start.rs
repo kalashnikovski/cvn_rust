@@ -1058,6 +1058,7 @@ fn the_window_is_drawn_as_the_go_program_draws_it() {
         };
         let shown = Shown {
             seed_only: flag("seed_only"),
+            pool_miners: None,
             height,
             balance_units: number("balance_units"),
             speeds,
@@ -1088,6 +1089,7 @@ fn the_window_is_drawn_as_the_go_program_draws_it() {
             activity_line(
                 "<time>",
                 shown.seed_only,
+                None,
                 &status,
                 &format_hashrate(speeds.now, shown.next_block_is_randomx),
                 height
