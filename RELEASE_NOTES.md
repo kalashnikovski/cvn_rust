@@ -1,6 +1,6 @@
 Release candidate 16. A test release: the CVN Testnet has not started, and coins on any CVN test network have no value and carry over to nothing.
 
-**The development network is begun afresh with this release, and an earlier program cannot join it.** Its new first block is made from Bitcoin block 979721. Every block of the new network follows three rules that no network followed before, so a node of release candidate 15 or earlier, and every node of the Go program, takes none of its blocks. The old chain of the development network is left behind: its blocks, its coins and what the Go pool owed its miners are not carried over. A wallet, its recovery words, its address and its saved key work as before, and hold nothing on the new network until something is mined or sent to them there.
+**The development network is begun afresh with this release, and an earlier program cannot join it.** Its new first block is made from Bitcoin block 979721. Every block of the new network follows three rules that no network followed before, so a node of release candidate 15 or earlier, and every node of the Go program, takes none of its blocks. The old chain of the development network is left behind: its blocks and its coins are not carried over. (Nobody had mined at the Go pool, so it owed nothing.) A wallet, its recovery words, its address and its saved key work as before, and hold nothing on the new network until something is mined or sent to them there.
 
 Bitcoin block 979721 was mined on 11 December 2026 at 20:54 UTC, so a node of this release starts on the new network at once and waits for nothing. When these notes were last changed, one seed ran this release, alone and at block 0, and the other five seeds and the pool had not yet moved over. Whether the new network started well is not in them.
 
@@ -15,7 +15,7 @@ All of it was written with AI and read by AI reviewers and by nobody else. "What
 3. On Linux, or typing the command yourself: start in a folder without the old chain file (`cvn_devnet.db`) and the old `genesis_anchor_devnet.txt`, with `CVN_DEVNET_ANCHOR_HEIGHT=979721`. `Installation_Guide.md` gives the command.
 4. Until every seed has moved over, a node of this release finds seeds that are still on the old chain. It says, loudly, that they started from a different first block, and takes nothing from them. That is the old network and the new one meeting, and it stops when the seeds have moved.
 
-If you mine at the development network's pool, nothing changes on your side once the pool is up again: the port and the login are the same. What the old pool owed on the old chain is not paid on the new one.
+If you mine at the development network's pool, nothing changes on your side once the pool is up again: the port and the login are the same.
 
 ## What is new since release candidate 15
 

@@ -6882,8 +6882,8 @@ In the order they are meant to be done.
     from the Go installer and has not been run. The order under "The
     Chicago pool's change-over" (pay everything out first) is not
     followed at this restart: the old chain's coins end with it, and
-    what the Go pool owed is not paid on the new chain (Nikola, 12
-    December 2026).
+    there was nothing to pay out, because nobody had ever mined at the
+    Go pool (Nikola, 12 December 2026).
     **The height was already past.** Bitcoin block 979721 was mined on
     11 December 2026 at 20:54 UTC, minutes before the height was given
     and taken to be a day and a half off; nobody looked. It was found
