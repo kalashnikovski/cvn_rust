@@ -1,0 +1,8 @@
+# The compiler every build of this program uses: on GitHub, in a release,
+# and on the machine of anyone who builds it. A release built again with
+# another compiler is another file. Changed on purpose, in a commit of its
+# own, when the project moves to a newer one.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

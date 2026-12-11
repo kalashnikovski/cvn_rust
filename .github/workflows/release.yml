@@ -43,24 +43,27 @@ jobs:
       # built from the same bytes everywhere.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The Rust toolchain
+      - name: The Rust toolchain, the one rust-toolchain.toml names
+        shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-          rustup default stable
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
           rustc --version
+          rustc --version | grep -q "^rustc $channel "
       - name: The form of the code
         run: cargo fmt --all -- --check
       - name: Lints, with every warning an error
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Every test
         run: cargo test --workspace --locked
-      - name: Build the node, miner and text wallet
-        run: cargo build --release --locked -p cvn-miner
-      - name: Test and build the wallet window
+      - name: Test the wallet window
         working-directory: wallet-window/src-tauri
-        run: |
-          cargo test --locked
-          cargo build --release --locked
+        run: cargo test --locked
+      # The programs are built by the script anyone can run to build them
+      # again, and built a second time in another folder: a release is
+      # published only if both builds are the same file.
+      - name: Build the programs twice and compare
+        run: python tools/build_release.py --window --check
 
       - name: Package
         run: |
@@ -120,11 +123,13 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The Rust toolchain
+      - name: The Rust toolchain, the one rust-toolchain.toml names
+        shell: bash
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy
           rustc --version
+          rustc --version | grep -q "^rustc $channel "
       # Every test on Intel and AMD. On ARM, the known hashes, as the test
       # workflow does: a runner there is too slow for the whole suite.
       - name: Every test
@@ -133,8 +138,11 @@ jobs:
       - name: Known hashes
         if: matrix.arch == 'arm64'
         run: cargo test --locked -p cvn-randomx
-      - name: Build the node, miner and text wallet
-        run: cargo build --release --locked -p cvn-miner
+      # Built by the script anyone can run to build it again, and built a
+      # second time in another folder: a release is published only if both
+      # builds are the same file.
+      - name: Build the program twice and compare
+        run: python3 tools/build_release.py --check
 
       - name: Package
         run: |

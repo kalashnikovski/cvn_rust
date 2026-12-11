@@ -74,11 +74,11 @@ which this program cannot do yet.
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
 | `wallet-window` | The wallet in a window, built with Tauri. It has a workspace and a lock file of its own, so that nothing a window needs enters the node's |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
-| `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
+| `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, the one that writes the notices, and the one that builds a release (`build_release.py`) |
 
 ## Running the tests
 
-With Rust 1.100 or later:
+With the compiler `rust-toolchain.toml` names (Rust 1.100.1, which `rustup` fetches by itself):
 
     cargo test
 
@@ -95,6 +95,24 @@ Its screen is kept built in `wallet-window/dist`, so cargo alone builds the
 program. After a change to the screen (`wallet-window/src`), build it again
 in `wallet-window` with `npm install --legacy-peer-deps` and `npm run build`. Until
 it is built again, `cargo test` there fails.
+
+## Building a release
+
+The programs of a release are built by `tools/build_release.py` and by
+nothing else:
+
+    python tools/build_release.py --window --check
+
+It builds with the pinned compiler and `Cargo.lock`, replaces the names of
+the folders the sources and cargo are in by fixed names, and on Windows
+has the linker leave its date out, so that the same sources give the same
+file. `--check` builds a second time from a copy of the sources in another
+folder and fails if the two builds differ; the release workflow and the
+tests on every push do that. The wallet window is the exception: its file
+depends on the full name of the folder the sources are in (the script says
+why), so its second build is made in the same folder. It prints each program's SHA-256, to compare
+with a release's `SHA256SUMS` files. [Installation_Guide.md](Installation_Guide.md),
+section 3, says what that comparison shows and what it does not.
 
 ## What is here and not in the Go program
 

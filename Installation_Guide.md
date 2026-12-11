@@ -2,7 +2,7 @@
 
 How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
 
-> **This is a test release.** Release candidate 14 is the first package of this program: https://github.com/kalashnikovski/cvn_rust/releases. It is a second writing of the Go program, made to do what the Go program does, and it is not finished: it cannot run a pool or mine at one. For those, run the Go program, release candidate 13. Its guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers and no install scripts: a package is unpacked, and that is all. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, and since release candidate 15 it runs a pool and mines at one. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers and no install scripts: a package is unpacked, and that is all. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
 Coins on a test network have no value and carry over to nothing.
 
@@ -52,14 +52,14 @@ If you were asked and chose **Allow on device** only after one of these, close t
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**What is not in this program yet:** the pool and mining at a pool. Each is refused in one sentence, for example "Mining at a pool (--pool-mine) is not in the Rust program yet. Use the Go program for it." The Go program does both: see the [Go Installation_Guide.md](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows five launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
+**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 4, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows five launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 
 ## 1. Before you start
 
 - A 64-bit computer running Windows 10 or 11, or Linux. The project has started a node on Windows only. On Linux the tests are run and the program is built on every change, on GitHub's machines, but nobody on the project has run a node there ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
-- Rust 1.100 or later (the README names this version).
+- Rust, through `rustup`. The file `rust-toolchain.toml` names the one compiler the project builds with (1.100.1), and `rustup` fetches it by itself the first time cargo is run in the folder.
 - A few gigabytes of free disk space for the build, and about 1 GB for a chain. A running node held about 550 MB of memory in the project's one real run ([PORTING.md](PORTING.md), "A real run on the development network").
 - An internet connection, for the build (it fetches the libraries named in `Cargo.lock`) and for the node.
 - **Your private key is your wallet.** It is shown once, when the wallet is created, and saved nowhere. Anyone who has it can spend your coins, and without it nobody can, including you. It is shown as 64 characters and as **24 recovery words**, which are the same key written another way. Write the 24 words down on paper, in order.
@@ -83,7 +83,7 @@ rustc --version
 cargo --version
 ```
 
-`rustc` must say 1.100 or later. If it says less, run `rustup update`.
+Inside the source folder (section 3) `rustc --version` says 1.100.1, whatever it says elsewhere: the file `rust-toolchain.toml` there names the compiler the project builds with, and `rustup` fetches that one the first time it is needed.
 
 ---
 
@@ -111,6 +111,22 @@ The first build takes a few minutes. It makes one program, named `cvn_miner`:
 (The package is `cvn-miner`, with a hyphen, and the program it builds is `cvn_miner`, with an underscore.)
 
 To run the project's tests as well, `cargo test` in the source folder. They take a while, and you do not need them to run the program.
+
+### Building a release again, to check a download
+
+Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same `cvn_miner` byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
+
+```
+git clone --branch v5.0.0-rc15 https://github.com/kalashnikovski/cvn_rust
+cd cvn_rust
+python tools/build_release.py
+```
+
+On Windows give `git -c core.autocrlf=false clone ...`, as the release is built: some text files are built into the program, and their line endings count. Add `--window` for the wallet in a window. The script prints the SHA-256 of each program it built, in the form of the release's `SHA256SUMS` files, to compare with them. `--check` builds a second time from a copy of the sources in another folder and stops if the two differ; every release is built that way, and so is every push to `main`.
+
+**The wallet in a window is the exception.** It is a package apart from the node's and uses the node's crates from outside its own folder, and cargo then marks what it builds with a figure worked out from the full name of the folder the sources are in. So `cvn_wallet.exe` comes out the same only where the sources are in a folder of the same full name as on GitHub's machine. That is expected to be `D:\a\cvn_rust\cvn_rust`; the log of the release's build says it, in the step that builds the programs. It is built twice in that one folder before a release, which shows that nothing in it depends on the time or on chance, and nothing more. To build that file, clone into a folder of that name.
+
+**What this shows and what it does not.** That two folders on one machine give the same `cvn_miner` is shown on every build. That your machine gives the same file as GitHub's is not promised: the linker and the system's libraries are not the project's to pin, on Windows the ones of Visual Studio's build tools and on Linux the ones of the distribution, and a different version of either can give a different file from the same sources. A sum that differs is therefore a reason to look, not proof of tampering. GitHub's signed statement (`gh attestation verify FILE --repo kalashnikovski/cvn_rust`) says independently that a file was built by the project's workflow at the tag.
 
 **Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the five launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking.
 
@@ -406,7 +422,6 @@ export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
 | "DATABASE DAMAGED" | The node read its chain file and found something it cannot trust, and will not start on it. Move the chain file out of your folder, then put back a backup (`--restore-backup`) or start again and let the node download the chain. Your wallet is not in that file |
 | "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
 | "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
-| "... is not in the Rust program yet. Use the Go program for it." | You asked for the pool or mining at a pool. They are not ported |
 | Windows Defender removes a file from `xmrig-cvn`, or the window says the fast miner could not apply its `msr` tuning | See "Windows Defender and the fast miner" near the top: exclude the folder, or allow the file, then close the window and start the launcher again |
 | "Mining with the built-in miner." after a line about the fast miner | The fast miner was not found, was removed by an antivirus program, or is not the CVN edition. Unpack the package again into an excluded folder |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |

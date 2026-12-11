@@ -5580,6 +5580,62 @@ review's third part had cut a copy to half its length, at which the Go
 check ended in a fault, and taken a hundred bytes off another, which the
 Go check passed; the Rust program refused both already.
 
+## How a release is built, so that it can be built again
+
+Not a port: the Go program's releases are not built this way. Done on
+12 December 2026 for release candidate 15, on Nikola's word ("rebuildable
+and checked releases").
+
+- **One compiler.** `rust-toolchain.toml` names Rust 1.100.1, and both
+  workflows install the compiler that file names and stop if `rustc` says
+  another. Until then a workflow took whatever `stable` was that day.
+- **One script.** `tools/build_release.py` builds the programs of a
+  release, and the release workflow builds them with nothing else. It
+  replaces the folder of the sources and cargo's own folder by fixed names
+  (`--remap-path-prefix`), tells the C compiler the same (`/pathmap` with
+  `/experimental:deterministic` for Microsoft's, `-ffile-prefix-map`
+  otherwise), has Microsoft's linker leave its date out (`/Brepro`), and
+  uses no flags of the builder's own.
+- **Built twice.** With `--check` the node is built a second time from a
+  copy of the sources in a folder of another name, and the two files must
+  be the same. The release workflow does it for every package, and the
+  tests workflow on every push, on Windows and on Linux.
+- **What was seen on the project's machine** (Windows 11, 12 December):
+  `cvn_miner.exe` the same from `E:\cvn_rust` and from a folder under
+  `Temp`, each time it was tried, with neither folder's name in the file.
+- **The wallet in a window is the same only in a folder of the same full
+  name.** Built in two folders it differed in 3.8 million bytes, with the
+  same text in both. The cause, found by comparing every library of the
+  two builds: the window is a package apart, and `cvn-core`, `cvn-wallet`,
+  `cvn-node` and `cvn-pool` reach it from outside its own folder; cargo
+  marks what it builds from such a crate with a figure worked out from
+  the crate's full folder name (the folders under `target\release\build`
+  had other names in the two builds for exactly these four and for the
+  window's own program), and every name the linker orders by follows from
+  that. No flag changes it. What would: making the window a member of the
+  node's workspace, with one lock file for both, which Nikola decided
+  against when the window was written, and which is put to him again. As
+  it stands, the window's second build is made in the same folder, into
+  `target\a_second_time`, from nothing: the same file both times, which
+  shows that nothing in it depends on the time or on chance.
+- **Found on the way, and mended:**
+  - The window's `Cargo.lock` had been stale since the pool's first step
+    (`3cec471`): `cvn-node` had gained `cvn-pool` and the lock file did
+    not know it. `cargo build --locked` there failed, so a tag pushed on
+    that day would have published no Windows package. Nothing tested the
+    window on a push. The lock file is brought up to date (one package
+    added, nothing else changed), and the tests workflow now tests the
+    window on Windows, held to its lock file.
+  - The objects of the C in `ring` held the full name of the folder they
+    were compiled in. It did not reach the program, whose file was the
+    same with and without it, but it is left out now.
+- **Not shown:** that another machine gives the same files as GitHub's.
+  The linker and the system's libraries are not pinned. Whether the Linux
+  builds come out the same twice is first seen on GitHub: this machine
+  builds no Linux program. The folder GitHub's Windows machine has the
+  sources in is expected to be `D:\a\cvn_rust\cvn_rust` and is printed
+  by the script; it was not read from a run yet.
+
 ## What the checks do not show
 
 - **No real router was asked for anything.** Every router in the tests is a

@@ -612,9 +612,21 @@ version = "0.1.0"
 dependencies = [
  "cvn-core",
  "cvn-net",
+ "cvn-pool",
  "cvn-store",
  "cvn-wallet",
  "num-bigint",
+ "zeroize",
+]
+
+[[package]]
+name = "cvn-pool"
+version = "0.1.0"
+dependencies = [
+ "cvn-core",
+ "cvn-store",
+ "redb",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
