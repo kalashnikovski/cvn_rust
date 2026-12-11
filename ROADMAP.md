@@ -44,7 +44,7 @@ The program refuses each of these in one sentence and does nothing else.
 
 ## 4. Rules that wait behind a height
 
-Three rules are written and switched off. Each changes which blocks are valid or what a block's identifier is, so every node of a network must have it from the same height, and the Go program has none of them. No network names a height for any of them, and a test holds that. Until one does, this program judges every block as the Go program does. [UPGRADES.md](UPGRADES.md) says what must happen first.
+Three rules are written that the Go program does not have. Each changes which blocks are valid or what a block's identifier is, so every node of a network must have it from the same height. The development network names height 1 for all three since it was begun afresh in December 2026 with this program alone. The CVN Testnet names none, and a test holds both. Where none is named, this program judges every block as the Go program does. [UPGRADES.md](UPGRADES.md) says what must happen first.
 
 - [ ] **A transfer's size must be written plainly.** The Go program takes a size written as `-0`, `0.0` or `null` for nought. From the height, a block that carries one is refused.
 - [ ] **RandomX programs made as published RandomX makes them.** The Go engine differs from published RandomX for a few rare keys. From the height, a block's proof is worked out the published way.

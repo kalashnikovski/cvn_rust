@@ -20,7 +20,7 @@ This joins the development network and mines on it, with nothing built and nothi
    The long number it prints must be the one beside `cvn_rust_windows.zip` in `SHA256SUMS_windows.txt`, on the same page. If it is not, delete the file and do not go on.
 3. **Make a folder for it**, for example `C:\cvn`, and **tell Windows Defender to leave that one folder alone** before you unpack anything into it ("Windows Defender and the fast miner", just below, says why and what you give up). Open **Windows Security**, then **Virus & threat protection**, **Manage settings**, **Add or remove exclusions**, **Add an exclusion**, **Folder**, and choose the folder you made.
 4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files, the guides and the fast miner (the folder `xmrig-cvn`).
-5. **Double-click `LaunchMinerDevnet.bat`.** It asks once for the Bitcoin block height the development network started from: type the number the people who run the network gave you, and press Enter. It remembers it.
+5. **Double-click `LaunchMinerDevnet.bat`.** It holds the Bitcoin block height the development network started from (979721, since the network was begun afresh in December 2026), so it asks for nothing. If the folder holds a chain from before, it offers to set that aside.
 6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
 7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
 
@@ -203,7 +203,7 @@ Five files in the source folder start the programs with nothing typed. Each look
 
 - `LaunchMiner.bat` starts a private node that mines. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours.
 - `LaunchMinerPublic.bat` does the same for a public node ("Private or public", below).
-- `LaunchMinerDevnet.bat` joins the development network. It asks once for the Bitcoin block the network started from, keeps it in `devnet_height.txt`, and names the six seeds itself. To start from another height later, delete `devnet_height.txt` and start it again: it then offers to set the old chain aside under another name. It starts `LaunchMiner.bat`, so that file must be in the same folder.
+- `LaunchMinerDevnet.bat` joins the development network. It holds the Bitcoin block the network started from (979721) and the six seeds' addresses, and asks for nothing. It keeps the height a folder last started from in `devnet_height.txt`; where that is another height, or a chain is there and no height is kept, it offers to set the old chain aside under another name, which is what to choose after the network has been begun afresh. For a development network of your own, set `CVN_DEVNET_ANCHOR_HEIGHT` before starting it: that height is then used as it is. It starts `LaunchMiner.bat`, so that file must be in the same folder.
 - `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet.
 - `LaunchWalletDevnet.bat` opens the wallet in a window on the development network. It names the six seeds itself, so the wallet works with no node running on this machine. It starts `LaunchWallet.bat`, so that file must be in the same folder.
 
@@ -214,7 +214,7 @@ The node keeps its files in the folder the launcher is in ("Where the program ke
 | Network | How to choose it | What it is |
 |---|---|---|
 | `cvn_testnet` | nothing; it is the default | The CVN Testnet, the public test of the launch rules. Its coins have no value |
-| `devnet` | `--network devnet`, or the environment variable `CVN_NETWORK=devnet` | The development network. It may be wiped at any time. It has no seeds in the program |
+| `devnet` | `--network devnet`, or the environment variable `CVN_NETWORK=devnet` | The development network. It may be wiped at any time. It has no seeds in the program. Since it was begun afresh in December 2026 it needs release candidate 16 or later, and no Go node can follow it ([UPGRADES.md](UPGRADES.md)) |
 
 The program refuses a network name it does not know, and it refuses a command that names two different networks. There is no network called `mainnet` or `testnet`. Each network keeps its own chain file and uses its own ports, and each has its own wallet file, so give `--network` every time, including when you make a wallet.
 
@@ -224,12 +224,12 @@ The program refuses a network name it does not know, and it refuses a command th
 
 The development network is run by invitation. Whoever runs it gives you two things:
 
-- **the Bitcoin block it started from**, a number of six digits. Below it is written `HEIGHT`;
+- **the Bitcoin block it started from**, a number of six digits. Below it is written `HEIGHT`. Since the network was begun afresh in December 2026 it is 979721;
 - **the addresses of its seeds**, the machines a new node asks for the chain. Below they are written `SEEDS`. Give them as numbers and dots with commas between them and nothing else: no spaces, no port numbers, no `http://`. For example `203.0.113.5,203.0.113.9`.
 
-**On Windows the short way is `LaunchMinerDevnet.bat`.** Double-click it, type the height when it asks, and it does the rest: it holds the six seeds' addresses already, and it remembers the height in `devnet_height.txt`, so it asks only once.
+**On Windows the short way is `LaunchMinerDevnet.bat`.** Double-click it and it does the rest: it holds the height and the six seeds' addresses already.
 
-To type it yourself, with the six seeds of the development network as they stood on 10 December 2026 (put the height you were given in place of `HEIGHT`):
+To type it yourself, with the six seeds of the development network as they stood on 10 December 2026 (put the height in place of `HEIGHT`: 979721):
 
 PowerShell, on Windows:
 

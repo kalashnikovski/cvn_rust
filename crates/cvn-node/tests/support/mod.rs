@@ -471,7 +471,7 @@ pub struct TestNode {
 /// `startTestChain`).
 pub fn test_network(name: &str, prepare: impl FnOnce(&mut Network)) -> Network {
     let mut network =
-        Network::named(name).unwrap_or_else(|error| panic!("select network: {error}"));
+        Network::named_as_go(name).unwrap_or_else(|error| panic!("select network: {error}"));
     if !network.pow_schedule.is_empty() {
         network.pow_schedule.clear();
         network.initial_difficulty = HEARTBEAT_MIN_DIFFICULTY;

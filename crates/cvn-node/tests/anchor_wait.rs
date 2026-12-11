@@ -298,7 +298,7 @@ fn as_the_tool_gives_it(printed: &str) -> String {
 }
 
 fn network_of(name: &str, anchor: Anchor) -> Network {
-    let mut network = Network::devnet();
+    let mut network = Network::devnet_as_go();
     network.name = name.to_string();
     network.anchor = anchor;
     network.genesis_timestamp = 0;

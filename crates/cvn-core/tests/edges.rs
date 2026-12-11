@@ -63,7 +63,7 @@ fn answers() -> Value {
 #[test]
 fn a_message_at_the_edge_of_what_a_node_reads_is_read_as_the_go_program_reads_it() {
     let answers = answers();
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let cases = answers["messages"].as_array().expect("the messages");
 
     let mut differing = Vec::new();

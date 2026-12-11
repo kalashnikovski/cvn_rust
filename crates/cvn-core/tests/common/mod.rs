@@ -88,7 +88,7 @@ pub fn test_address(name: &str) -> String {
 
 /// The settings of the named network (Go: `onNetwork`).
 pub fn network(name: &str) -> Network {
-    Network::named(name).unwrap_or_else(|error| panic!("select network: {error}"))
+    Network::named_as_go(name).unwrap_or_else(|error| panic!("select network: {error}"))
 }
 
 /// A key pair and its address.

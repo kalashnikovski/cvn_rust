@@ -700,7 +700,7 @@ fn mesh_with(port: u16, seeds: &[&str], strangers_room: Option<i64>) -> Arc<Mesh
         remembered: Mutex::default(),
         forgotten: Mutex::default(),
     };
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let mut mesh = Mesh::new(net, network, Arc::new(node), Standing::new(|_| false));
     if let Some(bytes) = strangers_room {
         mesh.strangers_room = Arc::new(FrameRoom::new(bytes));

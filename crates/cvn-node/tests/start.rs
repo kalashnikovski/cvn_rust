@@ -803,7 +803,7 @@ fn the_rule_for_joining_is_the_go_programs() {
     assert_eq!(chains.len(), 4);
     for case in chains {
         let name = text(&case["network"]);
-        let mut network = Network::named(name).unwrap();
+        let mut network = Network::named_as_go(name).unwrap();
         network.anchor.bitcoin_height = case["anchor_height"].as_i64().unwrap();
         let sync_port = if name == "devnet" { 28081 } else { 18081 };
         assert_eq!(
@@ -828,7 +828,7 @@ fn a_node_joins_or_waits_or_stops_as_the_go_program_does() {
     assert_eq!(runs.len(), 9);
     let ours = "5a".repeat(32);
     let other = "c3".repeat(32);
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let seeds = vec![
         "http://203.0.113.5:28081".to_string(),
         "http://203.0.113.9:28081".to_string(),

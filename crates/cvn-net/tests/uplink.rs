@@ -820,7 +820,7 @@ fn hold_conversation(
 fn a_node_says_on_a_connection_it_opened_what_the_go_program_says() {
     let answers = answers();
     let name = text(&answers, "name");
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let mut chain = Vec::new();
     let mut work = Vec::new();
     for entry in list(&answers, "chain") {

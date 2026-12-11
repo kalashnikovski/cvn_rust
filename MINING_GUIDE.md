@@ -40,7 +40,7 @@ Linux:
 
 Both are typed in the folder that holds the program ([Installation_Guide.md](Installation_Guide.md), section 3). Below, where only the Windows line is shown, on Linux write `./cvn_miner` in place of `.\cvn_miner.exe`.
 
-**On Windows, by double-clicking.** `LaunchMiner.bat` starts the same node and offers to make a wallet the first time. `LaunchMinerPublic.bat` starts it as a public node. `LaunchMinerDevnet.bat` starts it on the development network: it asks once for the Bitcoin block that network started from and names the six seeds itself. Options go after the launcher's name, for example `LaunchMinerDevnet.bat --threads 8` or `LaunchMiner.bat --miner-address CVN_your_address`. [Installation_Guide.md](Installation_Guide.md), section 5, says more about each.
+**On Windows, by double-clicking.** `LaunchMiner.bat` starts the same node and offers to make a wallet the first time. `LaunchMinerPublic.bat` starts it as a public node. `LaunchMinerDevnet.bat` starts it on the development network: it holds the Bitcoin block that network started from and names the six seeds itself. Options go after the launcher's name, for example `LaunchMinerDevnet.bat --threads 8` or `LaunchMiner.bat --miner-address CVN_your_address`. [Installation_Guide.md](Installation_Guide.md), section 5, says more about each.
 
 With no `--miner-address`, the address saved in `miner_config.json` is used. The program refuses an address that is not a CVN address, because coins mined to an address nobody holds a key for could never be spent. It also refuses an address written the older way, without the 8 check characters, unless the program wrote it itself. Make a wallet with `.\cvn_miner.exe --generate-wallet` first if you have none.
 

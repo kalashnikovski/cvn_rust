@@ -112,7 +112,7 @@ fn chain_of(count: usize) -> Vec<Block> {
 fn mesh_of(node: TestNode, seeds: &[&str]) -> Arc<Mesh<TestNode>> {
     let mut net = NetParams::devnet();
     net.seed_hosts = seeds.iter().map(|seed| seed.to_string()).collect();
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     Arc::new(Mesh::new(
         net,
         network,
@@ -483,7 +483,7 @@ fn sixteen_nodes_of_a_list_are_greeted_and_none_already_heard_from() {
 
     let mut net = NetParams::devnet();
     net.gossip_port = port;
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let mut mesh = Mesh::new(
         net,
         network,
@@ -578,7 +578,7 @@ fn a_node_that_does_not_live_at_loopback_greets_no_loopback_address_of_a_list() 
 
         let mut net = NetParams::devnet();
         net.gossip_port = port;
-        let network = Network::named("devnet").expect("the development network");
+        let network = Network::named_as_go("devnet").expect("the development network");
         let mut mesh = Mesh::new(
             net,
             network,
@@ -808,7 +808,7 @@ fn changed(network: &Network, block: &Block, change: impl FnOnce(&mut Block)) ->
 // `checkBlockFormat` refuses.
 #[test]
 fn the_first_look_turns_away_the_first_block_and_a_block_of_the_wrong_shape() {
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let sound = block_for_the_first_look(&network, 5);
     assert!(
         wire_block_passes_the_first_look(&network, &sound),
@@ -946,7 +946,7 @@ fn a_node_that_answers_questions_and_sends_a_new_block_may_be_asked_down_its_con
         chain: chain_of(1),
         ..TestNode::default()
     };
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let block = block_for_the_first_look(&network, 1);
     let message = format!("BLOCK_BROADCAST:{}", block.to_json());
 

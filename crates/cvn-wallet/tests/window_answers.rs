@@ -186,7 +186,7 @@ fn compare(script: &Value) -> (Vec<String>, usize, usize, [usize; 5]) {
 
     let folder = tempfile::tempdir().unwrap();
     write_before(folder.path(), script);
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let nodes = StandIns {
         local: &script["local"],
         fallback: &script["fallback"],
@@ -478,7 +478,7 @@ fn every_script_of_the_window_goes_as_it_went_in_go() {
 #[test]
 fn what_was_typed_as_the_recipient_is_not_shown_back() {
     let folder = tempfile::tempdir().unwrap();
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let nobody = Value::Null;
     let nodes = StandIns {
         local: &nobody,

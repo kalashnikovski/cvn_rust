@@ -203,7 +203,7 @@ fn a_node_hands_over_a_block_of_its_own_chain_when_asked_by_its_identifier() {
         "set-up: the chain is not at block {HEIGHT}"
     );
     let served = connect_to(&mesh);
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let ask = |wanted_height: i64, hash: &str| -> Option<Block> {
         write_frame(
             &served.far,

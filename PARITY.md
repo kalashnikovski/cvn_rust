@@ -1688,6 +1688,16 @@ A network's settings (`crates\cvn-core\src\network.rs`) hold two heights,
 published network, and a test holds that. So until a network names one,
 the Rust program judges every block as the Go program does.
 
+**Since 12 December 2026 the development network names height 1 for all
+three** (`Network::devnet`; release candidate 16). On Nikola's word it was
+begun afresh from a new first block, at Bitcoin block 979721, with Rust
+nodes alone, so every block it has follows the three rules and no Go node
+can follow it. The CVN Testnet, which has not started, names none, and
+nothing is decided for it. The development network as the Go program ran
+it is `Network::devnet_as_go` (by name, `Network::named_as_go`): the
+answer files and the blocks copied from the old chain are held to that,
+and no node is started on it.
+
 They are behind a height because each changes which blocks are taken. If
 one node took a block that another refused, the network would part. So
 every node of a network, Go nodes included, must change at the same
@@ -1718,6 +1728,8 @@ height, the Go program must have the same rule from the same height.
 
 Until a network names a height, a Rust node and a Go node judge every block
 alike. Naming a height is Nikola's to decide (follow-up 21 in `PORTING.md`).
+He decided it for the development network on 12 December 2026 (the note
+above); on that network both rules are on from height 1.
 
 ## A rule of the Rust program's own: the root of a block's transactions
 
@@ -1728,6 +1740,9 @@ Go program was never meant to have had, and it is behind a height like the
 two above: `transactions_root_from` in a network's settings, `None` on
 every published network, with a test that holds that. Until a network
 names a height, every block has the identifier the Go program gives it.
+Since 12 December 2026 the development network names height 1 (the note
+under "Two rules a network switches on at a height"), so from its first
+mined block its identifiers are not the Go program's.
 
 **What the Go program does.** A block's identifier is the hash of its
 header, and the header holds one digest of the block's transactions
@@ -2723,8 +2738,9 @@ the answer files still hold what the Go program does.** Numbers 58, 59 and
 78 had been mended the day before, on 4 December, on his word, and are in
 the table too. What the Rust program does instead is in `PORTING.md` under
 "Changed on purpose". Where the standing says "mended behind a height", the
-Rust program does the mend only from a height a network names, and no
-network names one (see "Two rules a network switches on at a height" above).
+Rust program does the mend only from a height a network names; the
+development network alone names one, height 1, since 12 December 2026
+(see "Two rules a network switches on at a height" above).
 Where a replay of the Go program's answers now differs, the test names the
 number and holds the new answer beside the old.
 

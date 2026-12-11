@@ -212,7 +212,7 @@ impl Node for TestNode {
 fn mesh_of(node: TestNode, seeds: Vec<String>, name: &str) -> Arc<Mesh<TestNode>> {
     let mut net = NetParams::devnet();
     net.seed_hosts = seeds;
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let mut mesh = Mesh::new(net, network, Arc::new(node), Standing::new(|_| false));
     mesh.instance_id = name.to_string();
     Arc::new(mesh)
@@ -242,7 +242,7 @@ fn hear(conn: &mut TcpStream, millis: u64) -> Heard {
 fn a_node_says_on_a_connection_what_the_go_program_says() {
     let answers = answers();
     let name = text(&answers, "name");
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let mut differing: Vec<String> = Vec::new();
     let mut compared = 0;
 

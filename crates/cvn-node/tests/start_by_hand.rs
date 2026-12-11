@@ -3259,8 +3259,30 @@ fn a_name_that_could_not_be_looked_up_at_the_start_is_looked_up_again_every_ten_
 /// A chain of `count` blocks held by a node of its own, and a backup of it
 /// made in `stage`'s folder, with the report of the backup.
 fn a_backup_in(stage: &Stage, count: usize) -> (std::path::PathBuf, cvn_store::check::FileReport) {
-    let node = support::start_node(test_network("devnet", |_| {}), "cvn_devnet.db");
-    for block in blocks(count) {
+    a_backup_made_in(stage, count, |_| {})
+}
+
+/// The heights the development network names as it is released. The test
+/// networks are the Go program's, which names none; a command of the real
+/// program reads a file by the released network's rules.
+fn as_released(network: &mut cvn_core::network::Network) {
+    let released = cvn_core::network::Network::devnet();
+    network.plain_sizes_from = released.plain_sizes_from;
+    network.published_randomx_from = released.published_randomx_from;
+    network.transactions_root_from = released.transactions_root_from;
+}
+
+fn a_backup_made_in(
+    stage: &Stage,
+    count: usize,
+    prepare: fn(&mut cvn_core::network::Network),
+) -> (std::path::PathBuf, cvn_store::check::FileReport) {
+    let node = support::start_node(test_network("devnet", prepare), "cvn_devnet.db");
+    let mut miner = common::start_test_chain_with("devnet", prepare);
+    let mut timestamp = miner.network().genesis_timestamp + 100;
+    for _ in 0..count {
+        timestamp += 45;
+        let block = miner.extend_test_chain(timestamp, &test_address("early"), &[]);
         node.hold(&block);
     }
     let file = stage.folder.path().join("cvn_devnet.db");
@@ -4021,7 +4043,7 @@ fn the_schedule_of_a_node_is_made_from_its_backup_options() {
 #[test]
 fn check_backup_on_a_network_awaiting_its_anchor_compares_no_first_block() {
     let first = stage(&["--network", "devnet"], false);
-    let (path, report) = a_backup_in(&first, 2);
+    let (path, report) = a_backup_made_in(&first, 2, as_released);
     let stage = stage_changed(
         &[
             "--network",

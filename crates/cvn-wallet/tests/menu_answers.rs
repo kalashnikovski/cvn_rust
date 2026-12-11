@@ -155,7 +155,7 @@ fn keys_printed(output: &str) -> Vec<[u8; 32]> {
 fn play(script: &Value, typed: &[String], expected_output: &str) -> Played {
     let folder = tempfile::tempdir().unwrap();
     write_before(folder.path(), script);
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let nodes = StandIns {
         local: &script["local"],
         fallback: &script["fallback"],

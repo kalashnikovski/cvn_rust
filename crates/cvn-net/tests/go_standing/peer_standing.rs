@@ -108,7 +108,7 @@ fn transfers_no_node_would_pass_on_add_up_to_a_refusal_and_others_do_not() {
     const KNOWN: &str = "203.0.113.33";
     let mut standing = a_standing();
     let now = now();
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let key = generate_key_pair();
     let sound = build_signed_transfer(
         &network,

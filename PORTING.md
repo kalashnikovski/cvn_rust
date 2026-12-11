@@ -818,7 +818,9 @@ The rules behind a height. Two heights in a network's settings
 (`network.rs`), `plain_sizes_from` and `published_randomx_from`. Both are
 `None` on every published network, and a test holds that, so until a network
 names one the Rust program judges every block as the Go program does. See
-"Two rules a network switches on at a height" in `PARITY.md`.
+"Two rules a network switches on at a height" in `PARITY.md`. Since 12
+December 2026 the development network names height 1 for these and for
+the root of a block's transactions (follow-up 36).
 
 - **A transfer whose size came written as anything but `0` is refused from
   a height a network names** (numbers 6, 46, 47). The Go program reads
@@ -6845,6 +6847,36 @@ In the order they are meant to be done.
     downloads alone; the known hashes, the answer files and every block
     of a real chain both ways; an outside reading. His word: the
     one-core mend first, this after the network is begun afresh.
+
+36. **The development network begun afresh.** Nikola's word of 12
+    December 2026: "Restart totally", and then the Bitcoin height,
+    979721. In the code since that day: `Network::devnet` names height 1
+    for `plain_sizes_from`, `published_randomx_from` and
+    `transactions_root_from`, so the three rules hold for every block
+    the new network has, and nothing is switched on at a height part of
+    the way up a chain. The network's name, first-block date, ports and
+    everything else are as they were; the new first block comes from the
+    Bitcoin height each machine is given. `Network::devnet_as_go` is the
+    network as the Go program ran it, and `Network::named_as_go` gives
+    it by name. Every test that is held to the Go program's answers, or
+    replays blocks of the old chain, takes its network from those two
+    (35 test files changed, nearly all by that alone); a test of the new network's
+    settings, and one that the two networks share a first block and part
+    at the next, are new in `rule_heights.rs` and `transactions_root.rs`
+    of `cvn-core`. One test of the real program made its backup under
+    the Go program's rules and had the program read it; the program now
+    refuses such a file, rightly, and the test makes its backup under
+    the released rules. The CVN Testnet takes its settings from the
+    development network and is given none of the three heights by name:
+    whether it starts with them is not decided.
+    `LaunchMinerDevnet.bat` holds the height and asks for nothing. A
+    folder that last started from another height, or holds a chain and
+    no height, is offered to have the chain set aside; a height set
+    beforehand in `CVN_DEVNET_ANCHOR_HEIGHT` is used as it is. Tried in a
+    scratch folder with a stand-in for the miner, five cases. On Linux
+    the height is still set by hand, as the guide shows; the program
+    itself holds no height.
+    Not tried: a real node on the new network. That is the day itself.
 
 ### After the change-over, and not before
 

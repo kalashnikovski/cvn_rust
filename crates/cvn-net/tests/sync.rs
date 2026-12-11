@@ -133,7 +133,7 @@ fn chain_of(answers: &Value) -> Vec<(Block, usize)> {
 #[test]
 fn the_figures_before_a_pass_are_the_go_programs() {
     let answers = answers();
-    let network = Network::named("devnet").expect("the development network");
+    let network = Network::named_as_go("devnet").expect("the development network");
     let sync_port = NetParams::devnet().sync_port;
     let chain = chain_of(&answers);
     let mut compared = Compared::default();

@@ -443,7 +443,7 @@ fn the_work_server_refuses_a_miner_without_an_address() {
 #[test]
 fn the_work_server_only_runs_on_randomx_networks() {
     // `Params.PowSchedule = nil`.
-    let mut sha_only = Network::named("devnet").expect("the development network");
+    let mut sha_only = Network::named_as_go("devnet").expect("the development network");
     sha_only.pow_schedule = Vec::new();
     assert!(
         !network_uses_randomx(&sha_only),
@@ -477,7 +477,7 @@ fn the_work_server_only_runs_on_randomx_networks() {
 
     // `Params.PowSchedule = devnetParams.PowSchedule`: the development
     // network as it is released.
-    let devnet = Network::named("devnet").expect("the development network");
+    let devnet = Network::named_as_go("devnet").expect("the development network");
     assert!(
         network_uses_randomx(&devnet),
         "devnet must offer mining work"

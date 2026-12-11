@@ -90,7 +90,7 @@ impl Node for TestNode {
 fn a_mesh() -> Arc<Mesh<TestNode>> {
     Arc::new(Mesh::new(
         NetParams::devnet(),
-        Network::named("devnet").expect("the development network"),
+        Network::named_as_go("devnet").expect("the development network"),
         Arc::new(TestNode::default()),
         Standing::new(|_| false),
     ))

@@ -316,7 +316,12 @@ pub fn mesh_of(node: TestNode, seeds: &[&str]) -> Arc<Mesh<TestNode>> {
 pub fn mesh_on(node: TestNode, net: NetParams) -> Arc<Mesh<TestNode>> {
     let never_refused = never_refused_keys(&net.seed_hosts, &[]);
     let standing = Standing::new(move |key| never_refused.contains(key));
-    Arc::new(Mesh::new(net, Network::devnet(), Arc::new(node), standing))
+    Arc::new(Mesh::new(
+        net,
+        Network::devnet_as_go(),
+        Arc::new(node),
+        standing,
+    ))
 }
 
 /// The same, with the room strangers' large messages share replaced by one
@@ -330,7 +335,7 @@ pub fn mesh_with_strangers_room(
     net.seed_hosts = seeds.iter().map(|seed| seed.to_string()).collect();
     let never_refused = never_refused_keys(&net.seed_hosts, &[]);
     let standing = Standing::new(move |key| never_refused.contains(key));
-    let mut mesh = Mesh::new(net, Network::devnet(), Arc::new(node), standing);
+    let mut mesh = Mesh::new(net, Network::devnet_as_go(), Arc::new(node), standing);
     mesh.strangers_room = Arc::new(room);
     Arc::new(mesh)
 }
@@ -439,7 +444,7 @@ pub fn listen_as_a_node() -> (String, Receiver<TcpStream>) {
 /// `readBlockFrom`.
 pub fn read_block_from(conn: &TcpStream, within: Duration) -> Option<Block> {
     let deadline = Instant::now() + within;
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let mut reader = conn;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());

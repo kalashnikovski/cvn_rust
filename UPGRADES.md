@@ -18,7 +18,7 @@ Every setting of a network is in one place, `crates/cvn-core/src/network.rs`. A 
 | `published_randomx_from` | a block's proof of work is worked out with the key's programs made as published RandomX makes them |
 | `transactions_root_from` | the digest of a block's transactions in its header is made from the root of a tree of them |
 
-All three are empty on every network the program knows (`devnet` and `cvn_testnet`), and tests hold that. With them empty, the Rust program gives every block the verdict and the identifier the Go program gives it. `PARITY.md` describes each rule exactly.
+On the development network (`devnet`) all three are height 1 since release candidate 16: the network was begun afresh in December 2026 from a new first block, with Rust nodes alone, so every block it has follows the three rules. A Go node, or an earlier release of this program, takes none of its blocks. On the CVN Testnet (`cvn_testnet`), which has not started, all three are empty, and nothing has been decided for it. Tests hold both. With them empty, the Rust program gives every block the verdict and the identifier the Go program gives it, and the development network as the Go program ran it is kept in the code that way (`Network::devnet_as_go`) for the tests that replay the Go program's answers. `PARITY.md` describes each rule exactly.
 
 ## 3. Before a network names a height
 
@@ -35,5 +35,5 @@ As in the Go program: a node does not tell its owner that a newer release exists
 
 ## Not checked
 
-- No height has ever been named for any of the three rules outside a test. What a Go node and a Rust node do beside each other at such a height has been tried in tests of this repository only, with a Rust chain on each side.
+- Until the development network was begun afresh, no height had been named for any of the three rules outside a test. Whether that network ran well under them is not written here. What a Go node and a Rust node do beside each other at such a height has been tried in tests of this repository only, with a Rust chain on each side.
 - The procedure in the Go repository's `UPGRADES.md` has never been used on a public network.

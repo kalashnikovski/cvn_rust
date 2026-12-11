@@ -14,7 +14,7 @@ fn there_is_no_network_called_mainnet() {
     // Nor "testnet": someone who reads "CVN Testnet" and types that must not
     // find themselves on the first test network without a word.
     for name in ["mainnet", "testnet"] {
-        if let Ok(chosen) = Network::named(name) {
+        if let Ok(chosen) = Network::named_as_go(name) {
             panic!("{name:?} was accepted and chose {}", chosen.name);
         }
     }

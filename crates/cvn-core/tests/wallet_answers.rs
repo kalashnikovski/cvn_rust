@@ -74,7 +74,7 @@ fn network_of(profiles: &[Value], name: &str) -> Network {
         .iter()
         .find(|profile| text(profile, "name") == name)
         .unwrap_or_else(|| panic!("no profile called {name:?}"));
-    let mut network = Network::named(text(profile, "base")).expect("a known network");
+    let mut network = Network::named_as_go(text(profile, "base")).expect("a known network");
     network.economics.min_output_units = whole(profile, "min_output_units");
     network.economics.sweep_interval_blocks = whole(profile, "sweep_interval_blocks");
     network.economics.sweep_divisor = whole(profile, "sweep_divisor");

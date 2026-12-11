@@ -42,7 +42,7 @@ fn every_place() -> Vec<LargeBlockPlace> {
 fn read_on_a_thread(message: Vec<u8>) -> mpsc::Receiver<Result<(), WireError>> {
     let (said, heard) = mpsc::channel();
     std::thread::spawn(move || {
-        let read = decode_block_from_peer(&message, &Network::devnet()).map(|_| ());
+        let read = decode_block_from_peer(&message, &Network::devnet_as_go()).map(|_| ());
         let _ = said.send(read);
     });
     heard
@@ -120,7 +120,7 @@ fn a_place_is_given_back_however_the_reading_ended() {
             .expect("a read found no place");
     }
     assert!(
-        decode_block_from_peer(&broken, &Network::devnet()).is_err(),
+        decode_block_from_peer(&broken, &Network::devnet_as_go()).is_err(),
         "a message cut short was read"
     );
     // Every place is free again: all can be taken.

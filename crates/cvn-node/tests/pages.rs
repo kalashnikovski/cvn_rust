@@ -58,7 +58,7 @@ fn whole(value: &Value, name: &str) -> i64 {
 /// with the fast hash, on the small economy where a coin is swept after
 /// five blocks.
 fn network(max_block_bytes: i64) -> Network {
-    let mut network = Network::named("devnet").expect("the development network");
+    let mut network = Network::named_as_go("devnet").expect("the development network");
     network.pow_schedule.clear();
     network.initial_difficulty = HEARTBEAT_MIN_DIFFICULTY;
     network.max_block_bytes = max_block_bytes;

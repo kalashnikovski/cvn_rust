@@ -235,7 +235,12 @@ pub fn a_mesh(seeds: &[&str], named: &[&str], private: bool, blocks: i64) -> Arc
     };
     let never_refused = never_refused_keys(&net.seed_hosts, &owner_named(&net, named));
     let standing = Standing::new(move |key| never_refused.contains(key));
-    let mesh = Arc::new(Mesh::new(net, Network::devnet(), Arc::new(node), standing));
+    let mesh = Arc::new(Mesh::new(
+        net,
+        Network::devnet_as_go(),
+        Arc::new(node),
+        standing,
+    ));
     mesh.node.neighbours.join(&mesh);
     mesh
 }

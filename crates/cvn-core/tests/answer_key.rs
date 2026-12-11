@@ -433,7 +433,7 @@ fn signatures_are_checked_and_made_as_the_go_program_does() {
 #[test]
 fn transfers_are_read_and_judged_as_the_go_program_does() {
     let answers = answers("transfers.json");
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let mut differences = Differences::default();
     differences.check(
         "constants",
@@ -515,7 +515,7 @@ fn transfers_are_read_and_judged_as_the_go_program_does() {
 #[test]
 fn blocks_are_read_and_measured_as_the_go_program_does() {
     let answers = answers("blocks.json");
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let mut differences = Differences::default();
     for case in cases(&answers, "cases") {
         let name = text(case, "name");
@@ -619,7 +619,7 @@ fn blocks_are_read_and_measured_as_the_go_program_does() {
 #[test]
 fn the_difficulty_rule_gives_the_go_programs_figures() {
     let answers = answers("difficulty.json");
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let mut differences = Differences::default();
     for (name, rust) in [
         ("target_seconds", difficulty::HEARTBEAT_TARGET_SECONDS),
@@ -720,7 +720,7 @@ fn the_difficulty_rule_gives_the_go_programs_figures() {
 #[test]
 fn rewards_sweeps_and_accounting_give_the_go_programs_figures() {
     let answers = answers("economics.json");
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let figures = &network.economics;
     let mut differences = Differences::default();
     for (name, rust) in [
@@ -877,7 +877,7 @@ impl cvn_core::pow::RandomX for WrittenDownHashes {
 fn proof_of_work_is_put_together_and_judged_as_the_go_program_does() {
     use cvn_core::pow::{self, checked_work_value, judge_proof, pow_blob, work_value};
     let answers = answers("proof_of_work.json");
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let mut differences = Differences::default();
     for (name, rust) in [
         ("key_epoch_blocks", network.key_epoch_blocks),
@@ -1163,7 +1163,7 @@ fn a_networks_first_block_is_built_as_the_go_program_builds_it() {
     let all = answers.as_array().expect("a list of cases");
     for case in all {
         let name = text(case, "name");
-        let mut network = Network::devnet();
+        let mut network = Network::devnet_as_go();
         differences.check(
             name,
             "network",

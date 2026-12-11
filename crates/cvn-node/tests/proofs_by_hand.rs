@@ -912,7 +912,7 @@ fn a_proof_with_exactly_the_work_asked_for_does_not_end_the_working_ahead() {
 // bear, end nothing.
 #[test]
 fn any_number_of_cores_and_any_name_for_the_workers_are_taken() {
-    let mut network = Network::named("devnet").expect("the network");
+    let mut network = Network::named_as_go("devnet").expect("the network");
     all_random_x(&mut network);
     let proofs = Proofs::new(Box::new(MarkedEngine), usize::MAX);
     assert_eq!(proofs.at_once(&network), usize::MAX);

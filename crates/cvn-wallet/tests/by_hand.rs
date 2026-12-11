@@ -535,7 +535,7 @@ fn coins_from_the_first_node_that_gives_a_list_are_believed_and_the_transfer_goe
             )
         })
     });
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let folder = tempfile::tempdir().unwrap();
     let now = || NOW;
     let wallet = Wallet {
@@ -574,7 +574,7 @@ fn a_node_that_refuses_the_transfer_is_not_followed_by_another() {
         ))
     })
     .posting(|_, _| Ok(answer(400, "{\"error\":\"no\"}")));
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let folder = tempfile::tempdir().unwrap();
     let now = || NOW;
     let wallet = Wallet {
@@ -719,7 +719,7 @@ fn run_menu_on(
     hide_typing: HideTyping,
     screen: &mut dyn std::io::Write,
 ) {
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let now = || NOW;
     let args: Vec<String> = Vec::new();
     let save_miner_address = |_: &str| Ok(());
@@ -844,7 +844,7 @@ fn where_the_typing_is_hidden_the_terminal_is_put_back_and_the_line_is_ended() {
 // answer file comes here; a window wallet does.
 #[test]
 fn a_renewal_sent_again_with_no_fee_named_pays_the_fee_the_wallet_proposes() {
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let now = || NOW;
     let public_key = cvn_core::signature::public_key_of(KEY).unwrap();
     for named in [0, -5] {
@@ -1548,7 +1548,7 @@ fn the_terminal_is_put_back_when_the_reading_breaks() {
             (Box::new(move || put_back.set(put_back.get() + 1)), true)
         }
     };
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let now = || NOW;
     let args: Vec<String> = Vec::new();
     let save_miner_address = |_: &str| Ok(());
@@ -1828,7 +1828,7 @@ fn a_yes_in_the_window_sends_again_what_the_question_was_about_and_no_more() {
         }])
         .unwrap();
     let web = node_that_changes_its_coins(coin_list_of(1), coin_list_of(400));
-    let network = Network::named("devnet").unwrap();
+    let network = Network::named_as_go("devnet").unwrap();
     let now = || NOW;
     let args: Vec<String> = Vec::new();
     let asked_again = cvn_wallet::window::AskedAgainKept::default();

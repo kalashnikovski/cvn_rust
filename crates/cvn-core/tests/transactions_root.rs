@@ -443,8 +443,18 @@ fn digest_as_go(network: &Network, block: &Block) -> String {
 }
 
 #[test]
-fn no_published_network_names_a_height_for_the_root() {
-    for network in [Network::devnet(), Network::cvn_testnet()] {
+fn the_development_network_names_height_one_for_the_root() {
+    let network = Network::devnet();
+    assert_eq!(network.transactions_root_from, Some(1));
+    assert!(!network.transactions_have_a_root_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(network.transactions_have_a_root_at(height));
+    }
+}
+
+#[test]
+fn no_network_the_go_program_knows_names_a_height_for_the_root() {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet()] {
         assert_eq!(network.transactions_root_from, None, "{}", network.name);
         for height in [0, 1, 2, 1_000_000, i64::MAX] {
             assert!(!network.transactions_have_a_root_at(height));
@@ -468,9 +478,9 @@ fn the_digest_is_made_from_the_root_only_from_the_height_named() {
         let block = block_at(10, count);
         let with = |from: Option<i64>| Network {
             transactions_root_from: from,
-            ..Network::devnet()
+            ..Network::devnet_as_go()
         };
-        let plain = Network::devnet();
+        let plain = Network::devnet_as_go();
         let as_go = digest_as_go(&plain, &block);
         let contents: Vec<String> = block
             .transactions
@@ -518,11 +528,11 @@ fn the_digest_is_made_from_the_root_only_from_the_height_named() {
 #[test]
 fn the_first_block_keeps_its_digest_whatever_height_is_named() {
     let first = block_at(0, 1);
-    let plain = Network::devnet();
+    let plain = Network::devnet_as_go();
     for from in [Some(0), Some(-5), Some(i64::MIN)] {
         let network = Network {
             transactions_root_from: from,
-            ..Network::devnet()
+            ..Network::devnet_as_go()
         };
         assert_eq!(
             transactions_digest(&network, 0, &first.transactions),
@@ -600,10 +610,10 @@ fn a_place_past_the_hundred_and_twenty_eighth_is_shown_by_its_path() {
 
 #[test]
 fn the_work_of_a_block_is_done_on_the_identifier_its_root_gives() {
-    let plain = Network::devnet();
+    let plain = Network::devnet_as_go();
     let network = Network {
         transactions_root_from: Some(10),
-        ..Network::devnet()
+        ..Network::devnet_as_go()
     };
     for count in [1usize, 2, 5] {
         let block = Block {
@@ -638,13 +648,13 @@ fn the_work_of_a_block_is_done_on_the_identifier_its_root_gives() {
 
 #[test]
 fn a_height_below_the_first_block_has_no_root_whatever_height_is_named() {
-    let plain = Network::devnet();
+    let plain = Network::devnet_as_go();
     for height in [-1, -5, i64::MIN] {
         let block = block_at(height, 3);
         for from in [Some(0), Some(-5), Some(i64::MIN)] {
             let network = Network {
                 transactions_root_from: from,
-                ..Network::devnet()
+                ..Network::devnet_as_go()
             };
             assert_eq!(
                 transactions_digest(&network, height, &block.transactions),

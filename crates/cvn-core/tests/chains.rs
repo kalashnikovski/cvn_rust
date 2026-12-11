@@ -306,7 +306,7 @@ fn network_from(settings: &Value) -> Network {
         "randomx" => PowAlgorithm::RandomX,
         other => panic!("{other} is not a mining algorithm"),
     };
-    let devnet = Network::devnet();
+    let devnet = Network::devnet_as_go();
     let setting_or =
         |name: &str, usual: i64| settings.get(name).and_then(Value::as_i64).unwrap_or(usual);
     let mut network = Network {
@@ -551,7 +551,7 @@ fn go_through_the_development_chain(every_proof: bool) {
     let state = read_json(&folder.join("state.json"));
     let state = &state["answers"];
 
-    let mut network = Network::devnet();
+    let mut network = Network::devnet_as_go();
     network.anchor = Anchor {
         bitcoin_height: whole(&manifest, "bitcoin_anchor_height"),
         ..Anchor::default()

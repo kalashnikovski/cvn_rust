@@ -252,7 +252,7 @@ fn a_node_hands_no_block_of_its_chain_over_while_it_is_changing_its_chain() {
             .and_then(|body| {
                 cvn_core::wire::decode_block_from_peer(
                     body.as_bytes(),
-                    &cvn_core::network::Network::devnet(),
+                    &cvn_core::network::Network::devnet_as_go(),
                 )
                 .ok()
             })

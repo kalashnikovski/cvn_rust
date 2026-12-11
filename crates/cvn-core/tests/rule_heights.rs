@@ -81,9 +81,73 @@ fn a_size_once_noted_stays_noted_however_often_the_field_is_given() {
 // The rule about sizes, from its height
 // ---------------------------------------------------------------------------
 
+// The development network was begun afresh in December 2026 with Rust nodes
+// alone, and names height 1 for every rule a network switches on at a
+// height: each block it ever has follows them.
 #[test]
-fn no_published_network_names_a_height_for_either_rule() {
-    for network in [Network::devnet(), Network::cvn_testnet()] {
+fn the_development_network_names_height_one_for_both_rules() {
+    let network = Network::devnet();
+    assert_eq!(network.plain_sizes_from, Some(1));
+    assert_eq!(network.published_randomx_from, Some(1));
+    assert!(!network.sizes_must_be_plain_at(0));
+    assert!(!network.randomx_is_published_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(network.sizes_must_be_plain_at(height));
+        assert!(network.randomx_is_published_at(height));
+    }
+    // In everything else it is the network the Go program ran.
+    let as_go = Network::devnet_as_go();
+    let as_go_again = as_go.clone();
+    assert_eq!(
+        Network {
+            plain_sizes_from: None,
+            published_randomx_from: None,
+            transactions_root_from: None,
+            ..network
+        },
+        as_go
+    );
+    assert_eq!(Network::named("devnet"), Ok(Network::devnet()));
+    assert_eq!(Network::named_as_go("devnet"), Ok(as_go_again));
+}
+
+// The two development networks begin with the same first block and part at
+// the block after it: a block mined on one is no block of the other. So a
+// Go node, or a release from before the network was begun afresh, takes
+// nothing the new network mines, and the other way about.
+#[test]
+fn a_block_of_the_new_development_network_is_none_of_the_go_programs_and_the_other_way() {
+    let released = Network::devnet();
+    let mut new = start_test_chain_with("devnet", |network| {
+        network.plain_sizes_from = released.plain_sizes_from;
+        network.published_randomx_from = released.published_randomx_from;
+        network.transactions_root_from = released.transactions_root_from;
+    });
+    let mut as_go = start_test_chain_with("devnet", |_| {});
+    assert_eq!(as_go.network().transactions_root_from, None, "set-up");
+    assert_eq!(new.tip().hash, as_go.tip().hash, "the first block");
+
+    let timestamp = new.network().genesis_timestamp + 145;
+    let theirs = as_go.extend_test_chain(timestamp, &test_address("early"), &[]);
+    let ours = new.extend_test_chain(timestamp, &test_address("early"), &[]);
+    assert_eq!((ours.height, theirs.height), (1, 1));
+    assert_ne!(ours.hash, theirs.hash);
+
+    // Each is a sound block where it was mined; taken off, the other
+    // network's block is not let on in its place.
+    new.roll_back_to(0);
+    as_go.roll_back_to(0);
+    assert_ne!(new.judge(&theirs), Verdict::Sound);
+    assert_ne!(as_go.judge(&ours), Verdict::Sound);
+    assert_eq!(new.judge(&ours), Verdict::Sound);
+    assert_eq!(as_go.judge(&theirs), Verdict::Sound);
+}
+
+// The development network as the Go program ran it, and the CVN Testnet,
+// which has not started and for which nothing has been decided.
+#[test]
+fn no_network_the_go_program_knows_names_a_height_for_either_rule() {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet()] {
         assert_eq!(network.plain_sizes_from, None, "{}", network.name);
         assert_eq!(network.published_randomx_from, None, "{}", network.name);
         for height in [0, 1, 1_000_000, i64::MAX] {
@@ -108,7 +172,7 @@ fn a_block_is_refused_for_a_size_oddly_written_only_from_the_height_named() {
     let judged = |from: Option<i64>| {
         let network = Network {
             plain_sizes_from: from,
-            ..Network::devnet()
+            ..Network::devnet_as_go()
         };
         validate_block_transactions(&network, &block, &|_| None, 0).map(|_| ())
     };
@@ -129,12 +193,12 @@ fn a_block_is_refused_for_a_size_oddly_written_only_from_the_height_named() {
     // A transfer that waits is asked about the block it would go in.
     let network = Network {
         plain_sizes_from: Some(10),
-        ..Network::devnet()
+        ..Network::devnet_as_go()
     };
     assert!(size_is_refused_at(&network, 10, &odd));
     assert!(!size_is_refused_at(&network, 9, &odd));
     assert!(!size_is_refused_at(&network, 10, &Transaction::default()));
-    assert!(!size_is_refused_at(&Network::devnet(), 10, &odd));
+    assert!(!size_is_refused_at(&Network::devnet_as_go(), 10, &odd));
 }
 
 #[test]
@@ -248,7 +312,7 @@ fn a_block_read_from_bytes_with_a_size_oddly_written_is_sound_below_the_height_a
 fn a_block_is_refused_for_a_size_oddly_written_wherever_in_it_the_transfer_stands() {
     let network = Network {
         plain_sizes_from: Some(10),
-        ..Network::devnet()
+        ..Network::devnet_as_go()
     };
     for place in [1usize, 2, 5] {
         let mut block = Block {
@@ -358,7 +422,7 @@ fn a_proof_is_worked_out_the_published_way_only_from_the_height_named() {
     let proof = |from: Option<i64>, engine: &dyn RandomX| {
         let network = Network {
             published_randomx_from: from,
-            ..Network::devnet()
+            ..Network::devnet_as_go()
         };
         judge_proof(&network, &block, 5000, &key, engine)
     };
@@ -378,7 +442,7 @@ fn a_proof_is_worked_out_the_published_way_only_from_the_height_named() {
 
     let network = Network {
         published_randomx_from: Some(7),
-        ..Network::devnet()
+        ..Network::devnet_as_go()
     };
     let work = |height| checked_work_value_at(&network, height, &TwoHashes, b"a key", b"a blob");
     assert_eq!(work(6), Some("00".repeat(32)));

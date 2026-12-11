@@ -132,25 +132,32 @@ pub struct Network {
     /// The height from which a block is refused if a transfer in it came
     /// with its size written as anything but `0` (numbers 6, 46 and 47 in
     /// `PARITY.md`). The Go program has no such rule, and every node of a
-    /// network must have it from the same height, so no network names one
-    /// until the Go program does.
+    /// network must have it from the same height, so only a network that
+    /// this program alone runs names one: the development network, from
+    /// height 1.
     pub plain_sizes_from: Option<i64>,
     /// The height from which a RandomX key is made into programs as
     /// published RandomX makes them, and not as the Go program does
-    /// (numbers 25, 26, 44 and 45 in `PARITY.md`). No network names one
-    /// until the Go program does, for the same reason.
+    /// (numbers 25, 26, 44 and 45 in `PARITY.md`). Named on the same
+    /// network alone, for the same reason.
     pub published_randomx_from: Option<i64>,
     /// The height from which the digest of a block's transactions in its
     /// header is made from the root of a tree of them, so that one
     /// transaction can be shown to be in a block with a few hashes
     /// (`transactions_root.rs`). It changes every block's identifier from
-    /// that height on. The Go program has no such rule, so no network
-    /// names a height until every node of that network has the rule.
+    /// that height on. The Go program has no such rule, so a network
+    /// names a height only where every node of it has the rule: the
+    /// development network, from height 1.
     pub transactions_root_from: Option<i64>,
 }
 
 impl Network {
     /// The development network, as it is released: no anchor.
+    ///
+    /// Since it was begun afresh in December 2026 only this program runs
+    /// it, and it names height 1 for the three rules the Go program does
+    /// not have, so every block it ever has follows them. A Go node, or a
+    /// release of this program from before that, takes none of its blocks.
     pub fn devnet() -> Self {
         Network {
             name: "devnet".to_string(),
@@ -172,9 +179,22 @@ impl Network {
             }],
             key_epoch_blocks: 1920,
             key_lag_blocks: 100,
+            plain_sizes_from: Some(1),
+            published_randomx_from: Some(1),
+            transactions_root_from: Some(1),
+        }
+    }
+
+    /// The development network as the Go program ran it, until it was begun
+    /// afresh in December 2026: the same network with none of the three
+    /// heights named. The Go program's answer files and the blocks copied
+    /// from that chain are held to this, and no node is started on it.
+    pub fn devnet_as_go() -> Self {
+        Network {
             plain_sizes_from: None,
             published_randomx_from: None,
             transactions_root_from: None,
+            ..Network::devnet()
         }
     }
 
@@ -189,6 +209,10 @@ impl Network {
                 ..Anchor::default()
             },
             initial_difficulty: 2_500_000,
+            // Not decided for this network, which has not started.
+            plain_sizes_from: None,
+            published_randomx_from: None,
+            transactions_root_from: None,
             ..Network::devnet()
         }
     }
@@ -204,6 +228,20 @@ impl Network {
             "testnet-1" | "testnet1" => Err(UnknownNetwork::Retired),
             _ => Err(UnknownNetwork::NoSuchNetwork(name.to_string())),
         }
+    }
+
+    /// The network of this name as the Go program has it: what
+    /// [`Network::named`] gives, with the development network as it was
+    /// before it was begun afresh. For what is held to the Go program's
+    /// answers; no node is started with it.
+    pub fn named_as_go(name: &str) -> Result<Self, UnknownNetwork> {
+        Network::named(name).map(|network| {
+            if network == Network::devnet() {
+                Network::devnet_as_go()
+            } else {
+                network
+            }
+        })
     }
 
     /// Whether a block at this height is refused for a size written as

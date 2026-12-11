@@ -122,11 +122,14 @@ A router that does not answer UPnP is also asked by PCP and by NAT-PMP. The
 Go program stops at UPnP. `PORTING.md` says why this one addition was made
 and how it is kept apart from the port.
 
-Three rules are written and switched off, each behind a block height that
-no network names: two mend odd things the Go program does, and the third
-gives a block the root of a tree of its transactions, the first piece of a
-wallet that keeps no chain. Until a network names a height, this program
-gives every block the verdict and the identifier the Go program gives it.
+Three rules are written that the Go program does not have, each behind a
+block height a network names: two mend odd things the Go program does, and
+the third gives a block the root of a tree of its transactions, the first
+piece of a wallet that keeps no chain. The development network names
+height 1 for all three since it was begun afresh in December 2026 with
+this program alone, so no Go node can follow it. The CVN Testnet, which
+has not started, names none. Where no height is named this program gives
+every block the verdict and the identifier the Go program gives it.
 `UPGRADES.md` says what must happen before one is switched on.
 
 ## How it was written

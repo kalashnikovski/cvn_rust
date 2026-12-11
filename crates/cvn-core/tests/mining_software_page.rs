@@ -128,7 +128,7 @@ fn page_work(engine: &OwnRandomX, key_hex: &str, blob_hex: &str) -> (String, Str
 /// Go: `TestTheMiningSoftwarePageGivesTheKeyBlockTheProgramUses`.
 #[test]
 fn the_mining_software_page_gives_the_key_block_the_program_uses() {
-    for network in [Network::devnet(), Network::cvn_testnet()] {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet()] {
         let groups = mining_page_values("key heights", 2);
         assert!(
             groups.len() >= 6,

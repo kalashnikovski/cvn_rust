@@ -214,7 +214,7 @@ fn a_burst_of_transfers_does_not_crowd_out_a_block() {
     // to send transfers that were not transfers at all. Those now cost their
     // sender points, and five of them get it refused: see
     // peer_standing_test.go.)
-    let network = Network::devnet();
+    let network = Network::devnet_as_go();
     let key = generate_key_pair();
     let transfer = build_signed_transfer(
         &network,

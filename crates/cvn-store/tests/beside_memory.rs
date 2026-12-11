@@ -66,7 +66,7 @@ fn network_from(settings: &Value) -> Network {
         other => panic!("{other} is not a mining algorithm"),
     };
     let figures = &settings["economics"];
-    let devnet = Network::devnet();
+    let devnet = Network::devnet_as_go();
     let setting_or =
         |name: &str, usual: i64| settings.get(name).and_then(Value::as_i64).unwrap_or(usual);
     let mut network = Network {
@@ -667,7 +667,7 @@ fn a_branch_with_its_own_key_blocks_is_measured_the_same_from_a_file_as_from_mem
 fn the_development_chain_ends_the_same_in_a_file_as_in_memory() {
     let folder = vectors().join("devnet_chain");
     let manifest = read_json(&folder.join("manifest.json"));
-    let mut network = Network::devnet();
+    let mut network = Network::devnet_as_go();
     network.anchor = Anchor {
         bitcoin_height: whole(&manifest, "bitcoin_anchor_height"),
         ..Anchor::default()
