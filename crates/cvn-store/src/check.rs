@@ -333,6 +333,17 @@ fn clear_copies_left(path: &Path, in_use: &BTreeSet<PathBuf>) {
     }
 }
 
+/// Clears away the copies of a chain file left by a check that was ended
+/// before it could remove its own, for a node that is about to run on the
+/// file. A copy this program reads from now is left.
+///
+/// A check does this for itself when it begins. A node did not, so a copy
+/// as large as the chain lay beside the file until the file was next
+/// checked (the second outside review, part 3, F-03, the part left then).
+pub fn clear_copies_left_by_checks(path: &Path) {
+    clear_copies_left(path, &copies_in_use());
+}
+
 /// Clears away the copies left of `path`, and gives the copy this reading
 /// is to make: `<path>.checking-<process id>`, or with `-2`, `-3` and so on
 /// after it while this program reads from the one before.
@@ -358,7 +369,8 @@ fn new_mended_copy(path: &Path) -> MendedCopy {
 }
 
 impl OpenedToRead {
-    pub(crate) fn begin_read(&self) -> Result<redb::ReadTransaction, redb::TransactionError> {
+    /// Begins a reading of the file as it was opened.
+    pub fn begin_read(&self) -> Result<redb::ReadTransaction, redb::TransactionError> {
         match &self.database {
             Opened::AsItIs(database) => database.begin_read(),
             Opened::Mended(database) => database.begin_read(),
@@ -401,10 +413,36 @@ impl OpenedToRead {
     }
 }
 
+/// How a kind of file, and the program that runs on it, are named in what
+/// is said of a file that cannot be opened to be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Called {
+    /// "chain file", or "pool's record".
+    pub file: &'static str,
+    /// "node", or "pool".
+    pub runner: &'static str,
+}
+
+/// A chain file, which a node runs on.
+pub const CHAIN_FILE: Called = Called {
+    file: "chain file",
+    runner: "node",
+};
+
 /// Opens a chain file to be read (see [`OpenedToRead`]). What is wrong with
 /// a file that cannot be opened is said of the file itself.
 pub fn open_chain_file(path: impl AsRef<Path>) -> Result<OpenedToRead, CheckError> {
+    open_file_to_read(path, CHAIN_FILE)
+}
+
+/// Opens a file of this program's kind to be read (see [`OpenedToRead`]):
+/// a chain file, or a file kept the same way, such as a pool's record.
+pub fn open_file_to_read(
+    path: impl AsRef<Path>,
+    called: Called,
+) -> Result<OpenedToRead, CheckError> {
     let path = path.as_ref();
+    let Called { file, runner } = called;
     let unusable = |reason: String| CheckError {
         path: path.display().to_string(),
         reason,
@@ -415,9 +453,8 @@ pub fn open_chain_file(path: impl AsRef<Path>) -> Result<OpenedToRead, CheckErro
         Ok(found) if found.len() == 0 => return Err(unusable("is empty".to_string())),
         Ok(_) => {}
     }
-    let damaged = |error: redb::DatabaseError| {
-        unusable(format!("is not a chain file, or is damaged: {error}"))
-    };
+    let damaged =
+        |error: redb::DatabaseError| unusable(format!("is not a {file}, or is damaged: {error}"));
     match ReadOnlyDatabase::open(path) {
         Ok(database) => {
             // A copy left by a check that was ended while the file was not
@@ -429,15 +466,17 @@ pub fn open_chain_file(path: impl AsRef<Path>) -> Result<OpenedToRead, CheckErro
                 _copy: None,
             })
         }
-        Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(unusable(
-            "is in use by a running node. Stop the node first".to_string(),
-        )),
+        Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(unusable(format!(
+            "is in use by a running {runner}. Stop the {runner} first"
+        ))),
         // Nobody holds the file, and its node never closed it.
         Err(redb::DatabaseError::RepairAborted) => {
             // Copies left by a check that was cut off are cleared away.
             let copy = new_mended_copy(path);
-            crate::backup::copy_file(path, &copy.path)
-                .map_err(|error| unusable(format!("{NOT_CLOSED_AND_NO_COPY}: {error}")))?;
+            crate::backup::copy_file(path, &copy.path).map_err(|error| {
+                let said = NOT_CLOSED_AND_NO_COPY.replace("the node", &format!("the {runner}"));
+                unusable(format!("{said}: {error}"))
+            })?;
             let database = redb::Database::open(&copy.path).map_err(damaged)?;
             Ok(OpenedToRead {
                 database: Opened::Mended(database),

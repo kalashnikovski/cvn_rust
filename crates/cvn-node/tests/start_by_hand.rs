@@ -830,6 +830,76 @@ fn a_file_that_is_no_chain_file_is_refused() {
     assert!(TcpStream::connect(("127.77.9.13", GOSSIP_PORT)).is_err());
 }
 
+// The outside review, round 2, part 3, F-02, the part that was left. A
+// restore copies the backup beside the chain file, sets the chain file
+// aside and moves the copy into its place. Ended in the instant between the
+// two moves it leaves no chain file, and a node started then began a new
+// chain from the first block without a word, with the whole chain lying
+// beside it under two other names. The Go program does the same. Here such
+// a node is not started, and its owner is told what lies there and what to
+// do. Nothing is made and nothing is opened.
+#[test]
+fn a_node_does_not_begin_a_new_chain_where_a_restore_was_cut_off() {
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    let chain = chain_file(stage.folder.path());
+    let working = stage.folder.path().join("cvn_devnet.db.restoring");
+    let aside = stage
+        .folder
+        .path()
+        .join("cvn_devnet.db.replaced-20261211-101500");
+    std::fs::write(&working, b"the backup, copied and checked").unwrap();
+    std::fs::write(&aside, b"the chain file that was set aside").unwrap();
+    let plan = plan_for(&stage, "127.77.9.77", &[]);
+
+    assert_eq!(start_within_a_limit(&stage, plan).err(), Some(1));
+    let screen = stage.screen.text();
+    assert_eq!(
+        screen.lines().skip(2).collect::<Vec<_>>(),
+        vec![
+            "🚨 There is no chain file cvn_devnet.db here, and cvn_devnet.db.restoring lies beside its place: putting back a backup was cut off before it was done. The node is not started, since it would begin a new chain.",
+            "   To finish it, put the backup back again (--restore-backup). The chain file that was set aside is cvn_devnet.db.replaced-20261211-101500: to go back to it, rename it to cvn_devnet.db.",
+            "   To begin a new chain and download it again, remove cvn_devnet.db.restoring first.",
+        ],
+        "{screen}"
+    );
+    assert!(!chain.exists(), "a chain file was made");
+    assert!(working.exists() && aside.exists(), "a file was taken away");
+    assert!(TcpStream::connect(("127.77.9.77", GOSSIP_PORT)).is_err());
+}
+
+// The outside review, round 2, part 3, F-03, the part that was left. A
+// check of a chain file its node never closed reads from a copy as large as
+// the chain, `<file>.checking-<process id>`, and one that was ended (Ctrl+C,
+// the power) leaves the copy. A later check cleared it away, and a node did
+// not: it lay there until the file was next checked. A node now clears such
+// copies of its own chain file away when it starts, and leaves every other
+// file alone.
+#[test]
+fn a_node_clears_away_the_copies_a_check_left_of_its_chain_file() {
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    let left = stage.folder.path().join("cvn_devnet.db.checking-4242");
+    let left_too = stage.folder.path().join("cvn_devnet.db.checking-4242-2");
+    let aside = stage
+        .folder
+        .path()
+        .join("cvn_devnet.db.replaced-20261211-101500");
+    let others = stage.folder.path().join("cvn_devnet.db.notes");
+    for file in [&left, &left_too, &aside, &others] {
+        std::fs::write(file, b"left lying").unwrap();
+    }
+    let running = started(&stage, "127.77.9.78", &[]);
+
+    assert!(
+        !left.exists() && !left_too.exists(),
+        "a copy left by a check is still there"
+    );
+    assert!(
+        aside.exists() && others.exists(),
+        "a file that is no copy of a check's was cleared away"
+    );
+    drop(running);
+}
+
 // Go: the database library waits for a file another program holds, for
 // ever and without a word. The Rust program waits as long, and after five
 // seconds tells its owner what it waits for, and again once a minute

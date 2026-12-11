@@ -293,17 +293,74 @@ pub fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// `chain_file` with `suffix` after its name.
-pub(crate) fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
+pub fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
     let mut name: OsString = chain_file.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
+}
+
+/// What a restore that was cut off between its two moves left behind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutOffRestore {
+    /// The name of the working copy that lies beside the chain file's
+    /// place: the backup, copied and checked.
+    pub working_copy: String,
+    /// The name of the chain file that was set aside, the newest if there
+    /// are several, when one lies there.
+    pub set_aside: Option<String>,
+}
+
+/// Whether a restore of `chain_file` was cut off in the instant between
+/// setting the chain file aside and moving the backup into its place: there
+/// is no chain file, and the restore's working copy lies beside its place.
+///
+/// A node that finds no chain file begins a new chain, and so did one
+/// started in such a folder, with the whole chain lying beside it under two
+/// other names (the second outside review, part 3, F-02, the part left
+/// then; the Go program does the same). A node asks this before it opens
+/// its file.
+///
+/// A file set aside with no working copy beside it is not such a folder: a
+/// restore that was finished leaves one too, and its owner may since have
+/// moved the chain file away on purpose.
+pub fn restore_cut_off(chain_file: &Path) -> Option<CutOffRestore> {
+    if std::fs::metadata(chain_file).is_ok() {
+        return None;
+    }
+    let working = beside(chain_file, ".restoring");
+    if !std::fs::metadata(&working).is_ok_and(|file| file.is_file()) {
+        return None;
+    }
+    let name_of = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let aside_start = format!("{}.replaced-", name_of(chain_file));
+    let folder = match chain_file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    // The names carry the day and the time, so the last in order is the
+    // newest.
+    let set_aside = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|file| file.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(&aside_start))
+        .max();
+    Some(CutOffRestore {
+        working_copy: name_of(&working),
+        set_aside,
+    })
 }
 
 /// Whether two paths lead to one file. It is told by the file itself and
 /// not by how its name is written, as Go tells it (`os.SameFile`), so two
 /// names of one file made as a hard link are found out (part 3, F-04). A
 /// path that leads to nothing is the same file as nothing.
-pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
+pub fn same_file(one: &Path, other: &Path) -> bool {
     match (file_itself(one), file_itself(other)) {
         (Some(one), Some(other)) => one == other,
         _ => false,
@@ -357,7 +414,7 @@ fn file_itself(path: &Path) -> Option<PathBuf> {
 /// first of `suffix-2`, `suffix-3` and so on that none is called. The Go
 /// program takes `suffix` whatever is there, and moves the chain file onto
 /// it (part 3, F-01).
-fn free_suffix(chain_file: &Path, suffix: &str) -> String {
+pub fn free_suffix(chain_file: &Path, suffix: &str) -> String {
     let taken = |suffix: &str| std::fs::symlink_metadata(beside(chain_file, suffix)).is_ok();
     if !taken(suffix) {
         return suffix.to_string();

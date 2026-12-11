@@ -682,11 +682,41 @@ fn open_chain_file(
     let file = &plan.chosen.places.database_file;
     let path = program.folder.join(file);
     const MOVE_AWAY: &str = "   Move that file away, and put back a backup (--restore-backup) or start the node again to download the chain";
+    // No chain file, and a restore's working copy beside its place: the
+    // restore was cut off between its two moves. A node started now would
+    // begin a new chain, with the whole chain lying beside it. Go: it does
+    // (the second outside review, part 3, F-02; mended here alone).
+    if let Some(cut_off) = cvn_store::backup::restore_cut_off(&path) {
+        let working = &cut_off.working_copy;
+        voice.print(&format!(
+            "🚨 There is no chain file {file} here, and {working} lies beside its place: putting back a backup was cut off before it was done. The node is not started, since it would begin a new chain."
+        ));
+        let aside = match &cut_off.set_aside {
+            Some(aside) => format!(
+                " The chain file that was set aside is {aside}: to go back to it, rename it to {file}."
+            ),
+            None => String::new(),
+        };
+        voice.print(&format!(
+            "   To finish it, put the backup back again (--restore-backup).{aside}"
+        ));
+        voice.print(&format!(
+            "   To begin a new chain and download it again, remove {working} first."
+        ));
+        return Err(1);
+    }
     let began = program.clock.instant();
     let mut last_told: Option<Instant> = None;
     loop {
         match StoredChain::open(&path, network.clone()) {
-            Ok(chain) => return Ok(chain),
+            Ok(chain) => {
+                // The copies a check that was ended left of this file are
+                // cleared away (part 3, F-03): each is as large as the
+                // chain, and nothing else would clear them until the file
+                // is next checked.
+                cvn_store::check::clear_copies_left_by_checks(&path);
+                return Ok(chain);
+            }
             Err(OpenError::InUse(_)) => {
                 let now = program.clock.instant();
                 let due = match last_told {
