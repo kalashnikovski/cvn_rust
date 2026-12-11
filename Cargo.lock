@@ -270,6 +270,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cvn-pool"
+version = "0.1.0"
+dependencies = [
+ "cvn-core",
+ "cvn-store",
+ "redb",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "cvn-randomx"
 version = "0.1.0"
 dependencies = [
