@@ -6779,6 +6779,26 @@ In the order they are meant to be done.
       file hold several keys, which was built the same day; see the
       note there.
 
+33. `a_node_whose_network_names_no_host_listens_on_every_address_of_the_machine`
+    (`start_by_hand.rs` of `cvn-node`) failed once on GitHub's Linux
+    machine, on 11 December 2026, in the tests of a change that touched
+    only the build script and three documents (`fc4c79b`): the node was
+    started, but without one of its two sets of pages. Windows passed the
+    same tests, and so had Linux one change earlier. The likely cause,
+    not seen happening: the test named ports 39531 to 39535, which lie
+    where Linux hands ports out by itself (32768 to 60999), and the other
+    tests of the file are given such ports all the while. Linux refuses a
+    port of every address while any program holds that number at one
+    address, and a node that cannot have a port for its pages goes on
+    without them, as Go's does. Windows hands out none below 49152, and
+    lets the two be held together besides, so it could not happen there;
+    for the same reason it could not be made to happen on this machine.
+    Mended in the test: its ports are 29531 to 29535, below both
+    ranges, and the test now says which pages were missing and shows the
+    screen and the log. The tests on a named address (39480 and upward)
+    are left: a port of one address is not refused for a holder at
+    another. To be looked at if it fails again: the screen it now shows.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

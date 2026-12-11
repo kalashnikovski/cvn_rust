@@ -1542,14 +1542,18 @@ fn the_first_block_is_shown_with_what_it_pays() {
 // on the same ports is told of the port as `:PORT`.
 #[test]
 fn a_node_whose_network_names_no_host_listens_on_every_address_of_the_machine() {
-    // Ports of their own: no other test of this file opens these.
+    // Ports of their own: no other test of this file opens these. They are
+    // below 32768, where Linux begins to hand ports out by itself: a port of
+    // every address is refused while any program holds the same number at
+    // one address, and the other tests are given such ports all the while
+    // (Windows hands out none below 49152).
     let on_its_own_ports = |stage: &Stage| {
         let mut plan = plan_for(stage, "", &[]);
-        plan.chosen.net.gossip_port = 39531;
-        plan.chosen.net.sync_port = 39532;
-        plan.chosen.places.status_port = 39533;
-        plan.chosen.places.stratum_port = 39534;
-        plan.chosen.places.sync_fallback_port = 39535;
+        plan.chosen.net.gossip_port = 29531;
+        plan.chosen.net.sync_port = 29532;
+        plan.chosen.places.status_port = 29533;
+        plan.chosen.places.stratum_port = 29534;
+        plan.chosen.places.sync_fallback_port = 29535;
         plan
     };
     // Private, so that no router is asked.
@@ -1562,27 +1566,34 @@ fn a_node_whose_network_names_no_host_listens_on_every_address_of_the_machine() 
             stage.log.text()
         )
     });
-    assert!(running.sync_pages.is_some() && running.status_pages.is_some());
+    assert!(
+        running.sync_pages.is_some() && running.status_pages.is_some(),
+        "a port of the pages could not be had (the pages for other nodes: {}, the node's own state: {}):\n{}\n{}",
+        running.sync_pages.is_some(),
+        running.status_pages.is_some(),
+        stage.screen.text(),
+        stage.log.text()
+    );
     // This machine's own address reaches each port, and so does another
     // address of the same machine.
     for host in ["127.0.0.1", "127.77.9.50"] {
         assert!(
-            TcpStream::connect((host, 39531)).is_ok(),
+            TcpStream::connect((host, 29531)).is_ok(),
             "nothing listens for other nodes at {host}"
         );
-        let tip = get(host, 39532, "/tip");
+        let tip = get(host, 29532, "/tip");
         assert!(
             tip.starts_with("HTTP/1.1 200"),
             "the pages do not answer at {host}: {tip}"
         );
-        let status = get(host, 39533, "/status");
+        let status = get(host, 29533, "/status");
         assert!(
             status.contains("\"status\":\"ONLINE\""),
             "the node's own state is not told at {host}: {status}"
         );
     }
     let screen = stage.screen.text();
-    assert!(screen.contains("📡 Listening for other nodes on port 39531...\n"));
+    assert!(screen.contains("📡 Listening for other nodes on port 29531...\n"));
 
     // Another node on the same ports finds the first one holding them, and
     // is told of the address as Go's library writes one that names no host.
@@ -1593,12 +1604,12 @@ fn a_node_whose_network_names_no_host_listens_on_every_address_of_the_machine() 
     );
     let told = second.screen.text();
     assert!(
-        told.contains("\n🚨 This node cannot use port 39531: listen tcp :39531: bind: "),
+        told.contains("\n🚨 This node cannot use port 29531: listen tcp :29531: bind: "),
         "{told}"
     );
     assert!(
         second.log.text().contains(
-            "🚨 Could not listen for other nodes on port 39531: listen tcp :39531: bind: "
+            "🚨 Could not listen for other nodes on port 29531: listen tcp :29531: bind: "
         ),
         "{}",
         second.log.text()
