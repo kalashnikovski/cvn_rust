@@ -2599,6 +2599,39 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     private key leaves the console showing nothing that is typed
     (`hideTyping` puts the console back only when the line has been
     read). (Part 4, F-08.)
+139. A node that finds no chain file begins a new chain, also where a
+    restore was cut off in the instant between setting the chain file
+    aside and moving the backup into its place: the whole chain then lies
+    beside it as `<chain file>.restoring` and `<chain file>.replaced-<time>`,
+    and nothing is said. (The second outside review, part 3, F-02.)
+140. A pool opens its record passing over whatever in it cannot be read
+    (`openPoolLedger` takes an entry only `if json.Unmarshal(...) == nil`).
+    An address whose account cannot be read is from then on owed nothing,
+    and nobody is told. The record's own check would refuse the file, but
+    the check is run on copies, not on the record a pool starts on.
+141. Putting back a copy of a pool's record (`restorePoolBackup`) moves the
+    record away first and copies afterwards. A restore ended during the
+    copy leaves no record, and the pool that is started next begins an
+    empty one without a word: it owes nobody anything. The record set
+    aside is moved onto whatever bears the name of that second. (Numbers
+    122 and 123 are the same two things in the chain's restore: the
+    second outside review, part 3, F-01 and F-02.)
+142. A block the pool found is written into the record under its height
+    and hash, over whatever lies there (`addBlock`). A block the record
+    holds already, counted or not, becomes a waiting block again, and is
+    counted a second time when its time comes. Whether a miner can bring
+    that about has not been looked into yet: it is a matter of the pool's
+    work server.
+143. A share is recorded whatever address it names, also none
+    (`addShare`). The record's check refuses a share without an address,
+    so every copy would fail its check until the share was forgotten.
+    Whether such a share can come is a matter of the pool's work server.
+144. The work of shares to keep is the window times four, multiplied
+    plainly (`forgetOldSharesLocked`). At a difficulty no network will see
+    it wraps round to less than nothing, and every share older than ten
+    minutes is forgotten.
+145. The hundredth copy of a pool's record made within one second takes
+    the name of the ninety-ninth, and is moved onto it (`writeBackup`).
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2610,6 +2643,19 @@ Rust program does the mend only from a height a network names, and no
 network names one (see "Two rules a network switches on at a height" above).
 Where a replay of the Go program's answers now differs, the test names the
 number and holds the new answer beside the old.
+
+**On 11 December 2026 Nikola had four things mended in the Go program
+itself**, so of these the Go program no longer does what is written above:
+number 90 in the part that matters (those who announced a block are kept
+while a copy is looked at, and asked in their turn when the copy breaks a
+rule; the sentences are as they were), and number 135 (the screen reads a
+success by its first word and forgets the key however the answer came
+out). The other two are not in this list: the Go program's check now
+refuses a chain file that has lost its end, where it ended in a fault or
+passed it, and both programs now send the winner of two rival blocks back
+to whoever sent the loser (`PORTING.md`, after the table of the second
+outside review). The answer files were made before that day and hold what
+the Go program did then.
 
 | Number | Standing | What the Rust program does now, or why it is kept |
 |---|---|---|
@@ -2746,6 +2792,13 @@ number and holds the new answer beside the old.
 | 136 | mended | On Windows a file that holds keys, or the record of renewals, is made so that it takes nothing from its folder and its owner alone may open it (`new_private_file` in `record.rs`: `D:P(A;;FA;;;OW)`). A file written before stays as it was until it is next written. On other systems nothing changes but this: a part-written file left behind under the name used while writing is taken away before the new one is made, so that the new one is made private and not opened as it was. |
 | 137 | mended | Whoever saves a key or takes one off holds a file beside the key file meanwhile, `wallet_key.json.lock`, and another program that would do the same waits (`held` in `keys.rs`). The file beside stays in the folder, empty; the Go program leaves none, and the replay of the menu passes it over. Reading the key file holds nothing: the file is put in place whole. The Go program does not look at the file beside, so a Go wallet and a Rust one on one folder can still write over each other. |
 | 138 | mended | At Ctrl-C, Ctrl-Break and the closing of the console on Windows, and at the word to end on Linux, the console is first put back to showing what is typed, and the program then ends as it would have (`show_typing_again` in `machine.rs` of `cvn-miner`). The Linux half was written on Windows and has been neither built nor run there; the GitHub run builds it, and no test on Linux sends the word. On other systems it is as in the Go program. |
+| 139 | mended | Where there is no chain file and a restore's working copy lies beside its place, the node is not started: it tells its owner that a restore was cut off, names the file that was set aside, and says how to finish the restore, go back, or begin afresh (`restore_cut_off` in `backup.rs` of `cvn-store`, asked by `open_chain_file` in `start\run.rs`). A file set aside alone does not stop a node. |
+| 140 | mended | A record in which a share, a block, an account or a coin cannot be read is not opened, and the pool is told which and to put back a copy (`read` in `lib.rs` of `cvn-pool`). Nothing in the file is changed. |
+| 141 | mended | The copy is made beside the record and held to the fingerprint of the file that was checked before the record is moved; the record set aside takes a name no file bears; a copy that is the record itself, or is named as the working copy, is refused (`restore_backup` in `backup.rs` of `cvn-pool`). A pool does not begin a new record where there is none and a restore's working copy lies beside its place (`PoolRecord::open`). |
+| 142 | mended | A block the record holds already is refused (`add_block`). |
+| 143 | mended | A share without an address is refused (`add_share`). |
+| 144 | mended | The work to keep stops at the largest number there is. |
+| 145 | mended | When a hundred copies bear the names of one second, no further copy is kept in it and the pool is told. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

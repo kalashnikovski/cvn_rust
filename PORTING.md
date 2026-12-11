@@ -13,7 +13,7 @@ says which.
 
 ## What exists
 
-Seven crates, and one program in a folder of its own beside them.
+Eight crates, and one program in a folder of its own beside them.
 
 `crates\cvn-core`: the rules that decide what a valid block and a valid
 transfer are. It opens no file and no connection.
@@ -91,8 +91,10 @@ seven calls to `cvn-wallet` (see "The wallet in a window").
 
 The text wallet, the wallet in a window, the speed test and the fast
 miner (the CVN edition of XMRig, started and read by the program) are
-ported. The pool and mining at a pool are not: the program refuses each
-in one sentence (see "The start of a node").
+ported. Of the pool, the record of shares and its copies are (the crate
+`cvn-pool`, see "The pool's record"), and no program runs them yet: the
+pool and mining at a pool are still refused in one sentence (see "The
+start of a node").
 
 ## Where each part of the Go program went
 
@@ -133,6 +135,7 @@ in one sentence (see "The start of a node").
 | `tx_rules.go` (the records) | `records.rs` | The records of the coins each block spent, how they are written, and holding one to its block |
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
 | `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
+| `pool_ledger.go`, `pool_backup.go` (the check, the copies and putting one back) | `lib.rs`, `coding.rs`, `check.rs`, `backup.rs` of `cvn-pool` | The record a pool keeps and its copies, in a file of this program's own kind. Not the payments, the schedule or the commands, and nothing runs it yet (see "The pool's record") |
 | `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks. Its proofs of work are worked out ahead on every core, which the Go program's are not (see "Backups of the chain") |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
 | `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
@@ -4736,6 +4739,127 @@ program, which is built and tried apart: `cargo fmt` clean, no word from
 the lints, 21 tests passed, none failed, and a build for release made
 with its lock file held.
 
+### The pool's record: what was ported
+
+On Nikola's word of 11 December 2026 the pool is ported in five steps,
+each a commit: the record of shares and its copies, the pool's reading of
+the chain, paying out, mining at a pool, and the pool's pages. A node
+mines for itself unless its owner asks otherwise, and joining a pool is
+to be easy for those who would rather. He said of the record that it need
+not be ported exactly as it is in the Go program. This is the first step.
+
+`crates\cvn-pool` is the eighth crate. It holds the record a pool keeps
+(`pool_ledger.go`) and the copies of it (`pool_backup.go`, but for the
+schedule and the two commands, which come with the program that runs a
+pool):
+
+- `lib.rs`: the record. A share and its weight; the window a reward is
+  shared over (`window_work`); the division (`split`), exact, rounded
+  down, with the units left over to the address with the most work; the
+  blocks the pool found, waiting, counted or lost; counting a block once
+  and crediting every address in one writing (`decide`); what each
+  address has earned and is owed; forgetting the shares no block could
+  reach; the pool's speed; and the record as the pool's page shows it
+  (`view`). The numbers are the Go program's: two blocks to a window,
+  four windows kept, ten minutes for the speed, two million shares at
+  most, the newest two hundred decided blocks in memory.
+- `coding.rs`: how an entry is written in the file.
+- `check.rs`: the check that a file is a whole record and adds up
+  (`checkPoolRecordFile`), with the Go program's sentences.
+- `backup.rs`: a checked snapshot named after its moment, the newest
+  kept, when another is due, and putting a copy back.
+
+**Not the Go program's file.** The Go program keeps its pool's record as
+JSON in a bbolt file. This one is a redb file, as this program's chain
+file is, with five tables (`shares`, `blocks`, `accounts`, `coins`,
+`meta`), and each entry in a form of its own: one byte for the form, then
+the fields in a fixed order, numbers eight bytes highest first and texts
+with their length before them. An entry that does not read to its very
+end is one that cannot be read. Neither program reads the other's
+record. A pool that changes from the Go program to this one therefore
+begins a new record. Nikola's word on 11 December 2026: nobody will run
+the Go program's pool, since the Go program is to be frozen, so nothing
+is carried over and the Rust program does all the paying. The file says of itself that it
+is a pool's record (`kind` in `meta`), and a file of this program's that
+does not say so, a chain file for one, is refused and not written into.
+
+**Not as the Go program does**, each with its number in `PARITY.md`:
+
+- A record in which anything cannot be read is not opened (140).
+- A copy is put back the way a chain file is: copied beside the record
+  and held to its fingerprint first, the old record kept under a name no
+  file bears; and no new record is begun where a restore was cut off
+  (141).
+- A block already in the record is not recorded again (142), and a share
+  without an address is refused (143).
+- Two sums that could wrap round do not (144), and a hundred and first
+  copy in one second writes over nothing (145).
+
+**Not yet, and where it comes:**
+
+- Payments. The record has no table of them, so its check holds every
+  account to nothing on its way and nothing paid by the pool, and
+  refuses a coin set aside. The table, the four further things the Go
+  check asks of payments, and "how far the chain was read" (which a copy
+  must not say, `forgetHowFarReadIn`) come with the steps that write
+  them: the reading of the chain and paying out.
+- The schedule of copies (one an hour, and one after payments), and the
+  commands `--check-pool-backup` and `--restore-pool-backup`: with the
+  program that runs a pool. Until then the program refuses a pool as it
+  did.
+- The division kept until the next share (`divided`, of
+  `pool_inblock.go`): with mining at a pool.
+- A block counted with no identifier for its reward leaves the record
+  owing more than its coins, and its check then fails. The Go program's
+  `decide` does the same; whether its caller can give none is looked at
+  with the reading of the chain.
+
+Two things were opened up in `cvn-store` for it, and nothing there does
+otherwise than before: opening a file to be read without changing it now
+takes how the file and its program are named (`open_file_to_read`, which
+`open_chain_file` calls with "chain file" and "node"), and `beside`,
+`same_file` and `free_suffix` of `backup.rs` can be called from outside
+the crate.
+
+### The pool's record: how it was checked
+
+22 tests in `crates\cvn-pool`, written before the code. None could fail
+first for a mend, as there was no Rust pool to mend: they were written
+from the Go program's rules and from the six odd things above, and passed
+when the code was there.
+
+- `tests\record.rs`, 14: a share is found again when the record is opened
+  again and the next takes the next place; a share must carry work and an
+  address; a reward is divided over exactly the window, the oldest share
+  counted in part, the left-over units to the most work and between
+  equals to the first address, and the largest reward there can be
+  without wrapping; the window; the speed over ten minutes, over the time
+  run, and never over less than thirty seconds; a block that counts is
+  credited once, a lost one credits nobody, and all of it is in the file;
+  a block never placed is taken out; the page lists those mining by their
+  work and then those owed; of five hundred shares the 439 no block could
+  reach are forgotten, in the file too; a record with an unreadable
+  account is not opened; a file of another kind is refused and left byte
+  for byte; a record one pool holds is not opened by another; a block is
+  not recorded twice; and a file of this program's that is no pool's
+  record gets no table written into it.
+- `tests\backups.rs`, 7: a copy is checked, named after its moment, told
+  apart within a second, and the newest kept; which files in a folder are
+  copies; a record that does not add up fails its check with the Go
+  program's sentence and is kept as `failed-check`, not as a copy; a
+  record is not checked while a pool holds it; a copy is put back, the
+  record it replaces is kept, a second restore in the same second writes
+  over nothing, and not while the pool runs; a copy that fails its check,
+  or is the record itself, changes nothing; and no new record is begun
+  where a restore was cut off.
+- One in `coding.rs`: what is written is what is read, and an entry cut
+  short, with something after it, in another form or under another name
+  is not read.
+
+Nothing here was compared with the Go program by an answer file: the Go
+pool's tests need a running pool, and no answer file holds a division.
+That comparison is owed, and is cheapest made of `poolSplit` alone.
+
 ### Built on Nikola's word on 4 December 2026
 
 Six things, each asked for by name: three the port lacked, and three
@@ -4948,7 +5072,7 @@ such. What has been done so far:
 
 | Finding | What it said | What was done |
 |---|---|---|
-| Part 1 F-01, the relay part | When a copy of an announced block comes, those still waiting to be asked for it are dropped (`fetch.waiting.clear()` in `relay.rs`). If the copy then cannot be placed, nobody is left to ask: each of them announced the block once and will not announce it again | True, shown by a test (`those_who_announced_a_block_are_still_asked_when_the_copy_that_came_was_no_good`). The Go program does the same and more: it never unmarks the block at all (number 90 in `PARITY.md`), so this is a mend to the Rust program alone and no Go file is changed. Those waiting are now kept when a copy comes; when the copy is unmarked they are asked in their turn, and if the wait to ask the next one had ended meanwhile it is started again (`Mesh::forget_announced_block_arrived`). A copy that is being checked still stops anybody else being asked. The answer file `relay.json` records the Go program's emptied list at six steps; the test that reads it now expects the kept list there and counts the six |
+| Part 1 F-01, the relay part | When a copy of an announced block comes, those still waiting to be asked for it are dropped (`fetch.waiting.clear()` in `relay.rs`). If the copy then cannot be placed, nobody is left to ask: each of them announced the block once and will not announce it again | True, shown by a test (`those_who_announced_a_block_are_still_asked_when_the_copy_that_came_was_no_good`). The Go program does the same and more: it never unmarks the block at all (number 90 in `PARITY.md`), so this was a mend to the Rust program alone, and no Go file was changed until 11 December 2026, when on Nikola's word the Go program was mended as well (`announcedBlockWasNoGood` in `block_relay.go`, for a copy that breaks a rule). Those waiting are now kept when a copy comes; when the copy is unmarked they are asked in their turn, and if the wait to ask the next one had ended meanwhile it is started again (`Mesh::forget_announced_block_arrived`). A copy that is being checked still stops anybody else being asked. The answer file `relay.json` records the Go program's emptied list at six steps; the test that reads it now expects the kept list there and counts the six |
 | Part 5 F-01 | The web server serves 1,024 connections in all, a thread each, with no limit for one caller, and a caller past the limit waited to be let in while nobody else was let in: one caller holding 1,024 idle connections locks everyone out, the owner's own wallet too. The Go program answered the next caller in 0.9 ms | True, shown by a test (`a_caller_that_finds_no_place_is_hung_up_on_at_once_and_the_next_is_let_in`). The Go program has no such limit, so this is a mend to the Rust program alone. One address may now hold 32 connections (an IPv6 address counted under its first 64 bits), 64 of the 1,024 are kept for this machine's own callers, who are not held to the 32, and a caller for whom there is no place is hung up on at once (`Places` in `web.rs`). Left as it is: a connection still costs a thread, and thirty addresses working together can still take every place open to callers from outside, though not those kept for this machine. Shown only by tests on this machine: the reviewer's own run against a node on a network has not been made again |
 | Part 5 F-02 | Blanks at the start of a line that carries a header on were read on past the limit for headers, until the ten seconds for them ran out; the Go program stops at the limit | True, shown by a test (`blanks_without_end_on_a_line_that_carries_a_header_on_are_stopped_at_the_limit`: told after 8.0 seconds where the limit was passed at once). Mended: the blanks count, and past the limit the caller is told 431 as for any other header too large |
 | Part 5 F-03 | `/blocks/batch` makes its answer, up to four megabytes, and the server copied it whole before sending; a slow caller kept both for up to two minutes, with no limit on how many at once | True by reading; the copy was plain in `answer_bytes`. Mended in two ways. An answer longer than 64 KiB is sent from where the page made it and is not copied (`write_answer`; the bytes sent are the same, held by `a_long_answer_arrives_whole_however_it_is_framed`, which passed before the mend too). And only 32 pages of blocks are held at once, 4 for one address, the rest told 429 or 503 (`only_so_many_pages_of_blocks_are_held_at_once_and_few_for_one_address`, which failed first). The Go program never gives those two answers here: it is in `PARITY.md` under what is not the same. How much memory a node under such callers now uses was not measured |
@@ -4959,13 +5083,13 @@ such. What has been done so far:
 | Part 2 F-01 and F-02 | The program found is run with `--version` before its edition is known, and all it prints is read; its lines are shown with whatever control characters they hold, up to a mebibyte a line; a speed of `inf` is taken | True, and the Go program does each of them (`usableFastMiner` reads all of `Output()`; `fastMinerMessage`; a scanner of a mebibyte; `ParseFloat` with `speed >= 0`). Only a program other than the CVN edition, put where the owner's own files are, can use them. Mended on Nikola's word, in this program alone (numbers 117 and 118; tests `only_so_much_of_what_a_program_prints_for_its_version_is_kept`, `a_speed_that_is_no_number_of_hashes_is_not_taken`, `a_line_is_shown_without_its_control_characters_and_only_so_long`) |
 | Part 4 F-01 | Combining, renewing and a second try of a renewal ask the node for the coins once to show what would be done and again after the yes, and sign by the second answer: a node that lies the second time has the owner sign up to 25 transfers, each with the agreed fee, where one was shown | True, shown by tests that failed first, two transfers signed where one was agreed to (`combining_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more`, `renewing_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more`, `a_second_try_signs_the_transfers_that_were_shown_and_agreed_to_and_no_more` in `by_hand.rs`, and for the window `a_yes_in_the_window_sends_again_what_the_question_was_about_and_no_more`). The Go program does the same (`textWalletCombine`, `textWalletRenew`, `textWalletRenewAgain` in `wallet.go`, each calling `CombineCoinsFromWallet`, `RenewCoinsFromWallet`, `RenewAgainFromWallet`, which fetch again), so this is a mend to the Rust program alone (number 120 in `PARITY.md`). What is signed is now of the one answer that was shown. The two replays of Go's answers leave out Go's second asks, each counted: 100 in the menu's scripts, 3 in the window's. One menu script ends otherwise than in Go, on purpose: where no node says the newest block after the yes, Rust renews what it showed |
 | Part 4 F-06 | 45 coins of the largest amount wrap the balance to below nought; a date or a part set aside that no coin has is believed | True, shown by tests that failed first (`a_list_of_coins_that_no_chain_could_hold_is_not_believed`, with 44 coins, the fewest that wrap; `the_balance_shows_no_coins_from_a_list_that_no_chain_could_hold`). The Go program sums the same way (`textWalletBalance`). Mended in this program alone (number 121): a list no chain could hold is not believed, and the next node is asked. A date that is nearer than the true one, or a part set aside that could be true, cannot be told from a true one and is still believed; the most it costs is the fee the owner chooses for a renewal |
-| Part 4 F-04 | The window's screen takes an answer for a success if it holds `SUCCESS` anywhere (`includes`), in combining and renewing | True, and it came from the Go program's file, which has the same two lines (number 135 in `PARITY.md`). Left at first, the screen being Go's file. Mended on 10 December 2026 on Nikola's word, in the Rust window's screen alone, the Go program being frozen: all three handlers read the first word (`startsWith`). Shown by a test of the screen's text that failed first (`the_screen_reads_a_success_by_its_first_word_and_keeps_no_key_it_has_used` in `wiring.rs`); the screen was built again and `built_from.json` noted afresh. No answer of the wallet's holds the word anywhere but at its start: the 73 successes of the answer file all begin with it |
+| Part 4 F-04 | The window's screen takes an answer for a success if it holds `SUCCESS` anywhere (`includes`), in combining and renewing | True, and it came from the Go program's file, which has the same two lines (number 135 in `PARITY.md`). Left at first, the screen being Go's file. Mended on 10 December 2026 on Nikola's word, in the Rust window's screen alone, the Go program being frozen: all three handlers read the first word (`startsWith`). (On 11 December 2026 he had the Go program's screen mended the same way.) Shown by a test of the screen's text that failed first (`the_screen_reads_a_success_by_its_first_word_and_keeps_no_key_it_has_used` in `wiring.rs`); the screen was built again and `built_from.json` noted afresh. No answer of the wallet's holds the word anywhere but at its start: the 73 successes of the answer file all begin with it |
 | Part 3 F-01 | A backup given as `<chain file>.restoring` is emptied and removed by the restore, and with no chain file there neither is left; given as `<chain file>.replaced-<time>` it is written over by the old chain file; two restores in one second write over the first's kept file | True, each shown by a test that failed first (`a_backup_named_as_the_working_copy_is_refused_and_left_whole`, `a_backup_named_as_the_file_set_aside_is_not_written_over`, `two_restores_in_one_second_each_keep_the_file_they_replaced`, and `the_chain_file_is_not_its_own_backup` in `go_storage\backups.rs`). The Go program's `restoreBackup` does the same, line for line, so this is a mend to the Rust program alone (number 123 in `PARITY.md`). Such a backup is refused before anything is touched, and the old file is kept under the first name that is free |
-| Part 3 F-02 | The chain file is moved away before the backup is copied and its copy checked; a restore killed in that time (6 of 500 in the reviewer's run) leaves no chain file, and a node started then begins a new chain | True by reading, and the Go program's order too. Shown by a test that failed first (`the_chain_file_keeps_its_name_until_the_copy_is_whole`, which looks at the folder just before the move through `restore_backup_watched`). Mended in this program alone (number 122): the copy is made and held to its fingerprint first, and then the two files are moved. The time with no chain file is now the instant between two moves; it was not tried by killing the program. Left as it is: a node that finds no chain file begins a new chain without looking for a `.replaced-` file, and the folder is not written to the disk after the moves |
-| Part 3 F-03 | A check of a file its node never closed reads from a copy, `<file>.checking-<process id>`. Ended before it removes the copy (Ctrl+C, the power), it leaves the copy, as large as the chain, and once a node has closed the file no later check clears it away. Two readings at once in one program take the one name, and the second clears away the copy the first reads | True, both shown by tests that failed first (`a_copy_left_by_a_check_that_was_ended_is_cleared_away_once_the_file_is_closed`, `two_readings_at_once_of_a_file_never_closed_each_have_a_copy_of_their_own` in `go_storage\backups.rs`; on this machine the second reading did not fail, it opened the first's copy a second time). The Go program has no such copies, its kind of file having no such state, so nothing of it is touched. Mended: every check of a file clears away the copies left of it, whether the file was closed or not, and leaves those this program reads from now (`clear_copies_left`, `COPIES_IN_USE` in `check.rs`); a second reading at once takes `-2`, `-3` and so on after the name. Left as it is: a node does not clear the copies away when it starts, so a copy lies there until the file is next checked; and two programs that check one unclosed file at the same moment can still take each other's copy away |
+| Part 3 F-02 | The chain file is moved away before the backup is copied and its copy checked; a restore killed in that time (6 of 500 in the reviewer's run) leaves no chain file, and a node started then begins a new chain | True by reading, and the Go program's order too. Shown by a test that failed first (`the_chain_file_keeps_its_name_until_the_copy_is_whole`, which looks at the folder just before the move through `restore_backup_watched`). Mended in this program alone (number 122): the copy is made and held to its fingerprint first, and then the two files are moved. The time with no chain file is now the instant between two moves; it was not tried by killing the program. Left at first, and mended on Nikola's word on 11 December 2026: a node that finds no chain file, and the restore's working copy beside its place, is not started and tells its owner what lies there and what to do (`restore_cut_off` in `backup.rs`, asked by `open_chain_file`; number 139 in `PARITY.md`; test `a_node_does_not_begin_a_new_chain_where_a_restore_was_cut_off` in `start_by_hand.rs`, which failed first). A file set aside with no working copy beside it does not stop a node: a finished restore leaves one too. Left as it is: the folder is not written to the disk after the moves |
+| Part 3 F-03 | A check of a file its node never closed reads from a copy, `<file>.checking-<process id>`. Ended before it removes the copy (Ctrl+C, the power), it leaves the copy, as large as the chain, and once a node has closed the file no later check clears it away. Two readings at once in one program take the one name, and the second clears away the copy the first reads | True, both shown by tests that failed first (`a_copy_left_by_a_check_that_was_ended_is_cleared_away_once_the_file_is_closed`, `two_readings_at_once_of_a_file_never_closed_each_have_a_copy_of_their_own` in `go_storage\backups.rs`; on this machine the second reading did not fail, it opened the first's copy a second time). The Go program has no such copies, its kind of file having no such state, so nothing of it is touched. Mended: every check of a file clears away the copies left of it, whether the file was closed or not, and leaves those this program reads from now (`clear_copies_left`, `COPIES_IN_USE` in `check.rs`); a second reading at once takes `-2`, `-3` and so on after the name. Left at first, and mended on Nikola's word on 11 December 2026: a node clears the copies left of its chain file away once it has opened the file (`clear_copies_left_by_checks` in `check.rs`; test `a_node_clears_away_the_copies_a_check_left_of_its_chain_file` in `start_by_hand.rs`, which failed first). Left as it is: two programs that check one unclosed file at the same moment can still take each other's copy away, and so can a node that starts while another program checks its file |
 | Part 3 F-04 | The full check tells whether the file given is one of its own scratch files by making both names whole and comparing them, so a scratch file given under a second name (a hard link) is not refused, and its scratch name is cleared away. Go asks the file system (`os.SameFile`) | True, shown by a test that failed first (`the_full_check_refuses_a_scratch_file_given_under_a_second_name` in `go_storage\full_check.rs`). The file's bytes were not lost, only one of its two names. Mended to do as Go does: `same_file` in `backup.rs` asks the system what the file is (the disk and the file's number on it; on Windows through `GetFileInformationByHandle`, which Rust's own library does not ask, so `cvn-store` now names `windows-sys`, already in the lock file). The restore uses the same asking, and there the old way lost data: a backup that was the working copy `<chain file>.restoring` under a second name was emptied by the copy (`a_backup_that_is_the_working_copy_under_a_second_name_is_refused_and_left_whole`, failed first). The Unix half was written on Windows; the GitHub run builds and tests it |
 | Part 4 F-03 | The file of saved keys: sixteen keys at 50,000,000 rounds each are sixteen times the Go program's longest wait; the file is read whatever its size, and a list that goes on is kept whole before it is cut to sixteen; a key saved again leaves a second entry for its address openable by the old password; a damaged file is written over on saving; `KeyFile::save` does not trim the password as the opening does; the file is written in place and with no lock | All true by reading, and all but the lock shown by six tests in `by_hand.rs` of `cvn-wallet` that failed first: `a_file_of_many_keys_keeps_the_wallet_no_busier_than_a_file_of_one_can` (a lock that counts rounds: 800,000,000 before, 50,000,000 now), `a_file_too_large_to_be_a_key_file_is_not_read`, `a_key_saved_again_leaves_no_other_entry_for_its_address`, `a_damaged_file_is_set_aside_and_not_written_over`, `a_password_is_saved_as_it_will_be_tried`, `a_write_that_fails_leaves_the_saved_keys_whole`. Go checked first (`recovery_words.go`, `wallet.go`): one key, 50,000,000 rounds at most, the file read whole and written in place, the password trimmed where it is typed and not in `saveKeyWithPassword`. No Go file is changed and no line of the menu differs. Mended as number 125 and under "More than one saved key" in `PARITY.md`. Not mended: no lock on the file, so two wallets saving in one folder at one moment leave the later write (the write itself is now whole) |
-| Part 4 F-08 | On Windows `wallet_key.json` is made with the folder's permissions; Ctrl-C at a password leaves the typing hidden | Both true, and both the Go program's too (`os.WriteFile(..., 0600)` does nothing of the kind on Windows; `readSecretLine` puts the console back after the line and has no word for Ctrl-C). Mended: the terminal is put back however the reading ends, by a guard that is let go of (`PutBack` in `text.rs`; `the_terminal_is_put_back_when_the_reading_breaks` failed first). NOT mended, and put to Nikola: an owner-only permission on Windows, and putting the console back on Ctrl-C. Each needs calls to the system that the wallet's part of the program has none of, and the first can lock an owner out of the file (a key saved from a window run as administrator belongs to the administrators) |
+| Part 4 F-08 | On Windows `wallet_key.json` is made with the folder's permissions; Ctrl-C at a password leaves the typing hidden | Both true, and both the Go program's too (`os.WriteFile(..., 0600)` does nothing of the kind on Windows; `readSecretLine` puts the console back after the line and has no word for Ctrl-C). Mended: the terminal is put back however the reading ends, by a guard that is let go of (`PutBack` in `text.rs`; `the_terminal_is_put_back_when_the_reading_breaks` failed first). NOT mended then, and put to Nikola (both were mended afterwards: see the last row of this table): an owner-only permission on Windows, and putting the console back on Ctrl-C. Each needs calls to the system that the wallet's part of the program has none of, and the first can lock an owner out of the file (a key saved from a window run as administrator belongs to the administrators) |
 | Part 2 F-04 | `miner_config.json` is read with no limit on its size, at the start and at each change; a file damaged mid-edit while the node runs empties the nodes listed, with no warning | True, and the Go program's too: `loadStaticMeshSeeds` reads the file whole with `os.ReadFile` and gives the seeds when it cannot be read. Shown by two tests in `start_by_hand.rs` of `cvn-node` that failed first: `a_settings_file_damaged_while_the_node_runs_keeps_the_nodes_listed` (the list was emptied) and `a_settings_file_is_read_for_no_more_than_its_largest_size` (three times the limit was taken in). Mended in this program alone (number 126 in `PARITY.md`); no Go file is changed. Not looked at: what a list emptied on purpose does to the connections a running node holds |
 | Part 1 F-06 | On a network that names `plain_sizes_from`, a transfer with its size written `0.0` is held plain and mined at the height by a node that had it a block earlier, and refused by a node sent the same message at the height; `-0` keeps its note and is dropped at the height | True, and this program's own rule: the Go program has none (`DataSizeKB` is a number, read and written back), and no network names the height. Shown by a test in `waiting_by_hand.rs` of `cvn-node` that failed first (`two_nodes_treat_a_size_oddly_written_alike_whichever_side_of_the_height_it_came`); the older test of the rule was changed with it. Mended on Nikola's word of 10 December 2026: `admit_sound` in `waiting.rs` clears the note first and refuses after, so only a size this node cannot write plainly (`-0`, `-0.0`) is refused at the height. Number 6 in `PARITY.md` says so now. Minus nought is as before: let in below the height, dropped at it |
 | Part 1 F-03 (part 2 F-03 is the same) | Two different proofs can share one name in the tables of `proofs.rs`: the published way was marked by `|published` written after the blob, and the key and the blob were run together with nothing between | True, shown by three tests in `proofs_by_hand.rs` of `cvn-node` that failed first (`an_answer_is_kept_under_its_own_key_and_its_own_blob`, which was the older test that held the Go program's way; `a_blob_that_ends_as_the_mark_does_is_not_taken_for_the_published_way`; `proofs_worked_out_ahead_under_two_keys_are_each_kept_under_their_own`). The running together is the Go program's too (`pow.go`, `proof_ahead.go`); the mark is this program's alone. Mended in this program alone (number 127): the name is the way, the key and the blob, each by itself. No block can show the difference: its key is 32 bytes and its blob 43 |
@@ -4985,6 +5109,31 @@ such. What has been done so far:
 | Part 3 F-05 (5 changes no test noticed) | Five changes made on purpose to the storage passed every storage test | Four now have a test in `cvn-store\tests\go_storage\unnoticed_changes.rs`, each seen to fail with the change made: `a_block_that_spends_nothing_leaves_no_record_of_spending_under_its_height`, `a_backup_whose_snapshot_fails_leaves_no_file_half_written`, `a_chain_file_whose_block_pays_more_than_it_may_fails_the_quick_check`, `a_coin_is_not_put_back_under_a_name_too_long_to_be_one`. **The fifth has none**: a flush to the disk left out. What it loses is lost only when the machine loses power at that instant, and a test on a running machine reads back what the system still holds in memory |
 | Part 4 F-11 (8 changes no test noticed) | Eight changes made on purpose to the code for several saved keys passed every test | All eight now have a test in `cvn-wallet\tests\by_hand.rs`, each seen to fail with the change made: `a_third_key_may_not_take_the_password_of_the_second`, `a_full_file_still_takes_a_new_password_for_a_key_it_holds`, `a_key_after_the_first_saved_again_takes_its_own_place`, `one_key_removed_from_three_leaves_the_other_two`, `several_keys_all_damaged_are_called_damaged_and_not_a_wrong_password`, `of_two_keys_one_password_opens_the_first_in_the_file_is_meant`, `passwords_that_are_no_text_are_told_apart_by_their_bytes`, `nothing_is_written_for_no_keys` |
 | Part 4 F-08 | On Windows `write_private` asks for no owner-only access; Ctrl-C at a password prompt leaves typing hidden; (5c) the key file is not held while it is changed | True of all three, and the Go program does the same (numbers 136, 137 and 138 in `PARITY.md`). The review's note that the console is put back only after the line is read was out of date: it was put back however the reading ended (`PutBack` in `text.rs`), but nothing runs at Ctrl-C. Each shown by a test that failed first. Access: `on_windows_the_key_file_may_be_opened_by_its_owner_alone` in `by_hand.rs` of `cvn-wallet` (the file had what its folder hands down: the system, the administrators and the user). Held: `a_key_is_not_saved_while_another_program_is_changing_the_key_file` and `keys_saved_by_several_at_once_are_all_kept` (five of eight savers failed and keys were lost). Ctrl-C: `ctrl_c_at_a_password_prompt_leaves_the_console_showing_what_is_typed` in `machine.rs` of `cvn-miner`, which starts itself again in a hidden console of its own, hides the typing and sends itself Ctrl-C (it found the typing hidden). Mended as the three rows say. `cvn-wallet` now asks Windows itself, through `windows-sys`, which the workspace already had. Not tested: the Linux half of Ctrl-C |
+
+Not a finding of the review, but an answer in its second part: when two
+blocks are found on one parent, the node that holds the winner dropped the
+loser sent to it and sent nothing back, and a block is passed on only
+once, so a node on the losing block heard no more until the next block
+(seen on the development network on 6 December 2026: 50 seconds on the
+losing block). On Nikola's word of 11 December 2026 this is mended in both
+programs alike: whoever sent the loser is sent the winner, down the
+connections open with that address and nowhere else, once for one winner
+(`Relay::winner_back_to`, `Mesh::send_winner_back`, and the call in
+`place_wire_block` of `arrivals.rs`; Go: `sendWinnerBack`). Tests that
+did not build first: `the_winner_goes_back_down_the_lines_of_whoever_sent_the_loser_and_once`
+in `relay_at_the_limits.rs` of `cvn-net` and
+`the_winner_is_sent_back_to_whoever_sent_the_block_that_lost_to_it` in
+`arrivals_by_hand.rs` of `cvn-node`. Not tried: two real nodes on a
+network, one of each program. A node that sent its block and hung up, or
+one started again on a losing block that sends nothing, is still told by
+the next block and no sooner.
+
+Also on that day, in the Go program alone, on his word: its check of a
+chain file refuses one that is shorter than its database says or is not
+whole pages, before the database opens it (`chainFileHasItsEnd`). The
+review's third part had cut a copy to half its length, at which the Go
+check ended in a fault, and taken a hundred bytes off another, which the
+Go check passed; the Rust program refused both already.
 
 ## What the checks do not show
 
