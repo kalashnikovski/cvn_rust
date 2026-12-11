@@ -2,7 +2,7 @@ Release candidate 16. A test release: the CVN Testnet has not started, and coins
 
 **The development network is begun afresh with this release, and an earlier program cannot join it.** Its new first block is made from Bitcoin block 979721. Every block of the new network follows three rules that no network followed before, so a node of release candidate 15 or earlier, and every node of the Go program, takes none of its blocks. The old chain of the development network is left behind: its blocks, its coins and what the Go pool owed its miners are not carried over. A wallet, its recovery words, its address and its saved key work as before, and hold nothing on the new network until something is mined or sent to them there.
 
-These notes were written before Bitcoin block 979721 was mined. Whether the new network started well is not in them.
+Bitcoin block 979721 was mined on 11 December 2026 at 20:54 UTC, so a node of this release starts on the new network at once and waits for nothing. When these notes were last changed, one seed ran this release, alone and at block 0, and the other five seeds and the pool had not yet moved over. Whether the new network started well is not in them.
 
 **This is the third package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began. From this release the development network is run by this program alone.
 
@@ -13,7 +13,7 @@ All of it was written with AI and read by AI reviewers and by nobody else. "What
 1. Stop the old program, the Go one or release candidate 15.
 2. Unpack this package. On Windows, double-click `LaunchMinerDevnet.bat`. It holds the height 979721 and the six seeds and asks for nothing. Where the folder holds a chain from before, it offers to set that chain aside under another name; choose that. Nothing is deleted.
 3. On Linux, or typing the command yourself: start in a folder without the old chain file (`cvn_devnet.db`) and the old `genesis_anchor_devnet.txt`, with `CVN_DEVNET_ANCHOR_HEIGHT=979721`. `Installation_Guide.md` gives the command.
-4. A node started before Bitcoin has mined block 979721 waits for it and starts by itself.
+4. Until every seed has moved over, a node of this release finds seeds that are still on the old chain. It says, loudly, that they started from a different first block, and takes nothing from them. That is the old network and the new one meeting, and it stops when the seeds have moved.
 
 If you mine at the development network's pool, nothing changes on your side once the pool is up again: the port and the login are the same. What the old pool owed on the old chain is not paid on the new one.
 
@@ -94,7 +94,7 @@ Apart from the three rules of the development network, nothing here changes whic
 
 - **No independent person or firm has audited this program.** It has been read by AI reviewers, twice from outside. A few of the second review's findings were mended in part or left as they are, each on purpose; `PORTING.md` says which and why. One of them: thirty addresses working together can still take every place a public node keeps for callers from outside.
 - **The three rules have never run on a network.** They were tried in this repository's tests only, and have had no review round of their own from outside. The development network is where they are tried. No other program checks a block under them.
-- **No real node had run on the new network when this was written**, and the launcher's new part was tried with a stand-in for the program, not with the program on a network.
+- **One node had started on the new network when this was last changed**: a seed, on Linux, alone, with no block mined. The launcher's new part was tried with a stand-in for the program, not with the program on a network.
 - **The pool has been run in tests only.** No pool of this program has run on a network, no fast miner has mined at one for an hour, and none has had hundreds of miners.
 - **One node of this program has run on Linux, as a seed of the old network**, from 11 December 2026 on release candidate 15. It started, found its Bitcoin block, and was taken as a peer by the Go seeds; it downloaded slowly and did not answer its pages meanwhile. The mend for that is in this release and has not been seen on a seed.
 - **A node checks a proof of work slowly**: about a quarter of a second each on the project's machine, eight side by side about 74 ms each. A first download of a long chain was about three times slower than the Go program's when it was last measured, early in December 2026. The new network begins short.

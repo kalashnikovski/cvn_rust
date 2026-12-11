@@ -2,37 +2,39 @@
 
 The development network is begun afresh from Bitcoin block **979721**, with release candidate 16 of the Rust program on every machine. This page is for whoever runs the six seeds and the pool. People who only mine need `RELEASE_NOTES.md`.
 
-Written on 12 December 2026, before the day. Nothing on this page has been done yet, and the commands for a server have been run only in part: on Atlanta, with release candidate 15, on the old chain. Where a step has never been tried, it says so.
+Written on 12 December 2026 and changed the same day, when it was found that Bitcoin block 979721 had already been mined (11 December 2026, 20:54 UTC; the height had been taken to be a day and a half off). So no machine waits for anything: a node of release candidate 16 is on the new network the moment it starts, and the network begins in earnest when the seeds and the pool have moved. The block was more than six deep when this was written, so the first block is settled.
+
+Done so far: Atlanta, on 11 December 2026 at 22:58 UTC, by the steps under "Each seed". Nothing else. Where a step has never been tried, it says so.
 
 ## What changes, in one paragraph
 
-Every machine stops the program it runs (the Go program on five seeds and Chicago, release candidate 15 on Atlanta) and starts release candidate 16 in an empty data folder, with `CVN_DEVNET_ANCHOR_HEIGHT=979721`. Nothing of the old chain is carried over: no chain file, no anchor file, no pool record. A node started before Bitcoin has mined block 979721 waits for it and starts by itself, so the machines can be made ready ahead of the hour. The old files are kept, not deleted, until the new network has run for some days.
+Every machine stops the program it runs (the Go program on five seeds and Chicago; Atlanta ran release candidate 15 and has moved) and starts release candidate 16 in an empty data folder, with `CVN_DEVNET_ANCHOR_HEIGHT=979721`. Nothing of the old chain is carried over: no chain file, no anchor file, no pool record. Until all have moved there are two networks under one name: the moved machines on the new chain, the others on the old. They tell each other apart by the first block, say so in their logs, and exchange nothing. So the other five seeds and Chicago are best moved together, within the hour. The old files are kept, not deleted, until the new network has run for some days.
 
 ## The machines
 
 | Machine | Address | Runs today | Service today |
 |---|---|---|---|
 | Seed | 207.148.67.11 | Go | `cvn-seed-devnet` |
-| Seed, Atlanta (one processor) | 64.177.44.185 | Rust, release candidate 15 | `cvn-seed-devnet-rust` (the Go one is disabled) |
+| Seed, Atlanta (one processor) | 64.177.44.185 | **Moved.** Release candidate 16, new chain, block 0 | `cvn-seed-devnet-rust` (the Go one is disabled) |
 | Seed | 149.28.69.173 | Go | `cvn-seed-devnet` |
 | Seed | 149.248.54.9 | Go | `cvn-seed-devnet` |
 | Seed | 95.179.179.191 | Go | `cvn-seed-devnet` |
 | Seed | 65.20.67.25 | Go | `cvn-seed-devnet` |
 | Pool, Chicago | 173.199.93.189 | Go | `cvn-pool-devnet`, and the timer `cvn-pool-pay-devnet` |
 
-## Before the day
+## Before the other machines move
 
 - [ ] `RELEASE_NOTES.md` and this page committed and pushed to `main`, on Nikola's word.
 - [ ] The tag `v5.0.0-rc16` pushed, on Nikola's word. GitHub then builds the packages, each program twice.
 - [ ] The release is there with six files: three packages and three `SHA256SUMS` files. If the Windows package is missing, read the Windows log: the build stops if GitHub's machine no longer has the Windows SDK 10.0.26100.0.
 - [ ] On the project's machine: `python tools/build_release.py` gives the `cvn_miner.exe` of `SHA256SUMS_windows.txt`.
-- [ ] Unpack the Windows package into an empty folder and start `LaunchMinerDevnet.bat`. Before the block it should wait for Bitcoin block 979721 and say so. This is the first run of the real program with the new launcher.
+- [ ] Unpack the Windows package into an empty folder and start `LaunchMinerDevnet.bat`. It should start from Bitcoin block 979721 at once and find Atlanta. This is the first run of the real program with the new launcher.
 - [ ] Tell the miners the hour, and that they need release candidate 16. What the Go pool owes on the old chain is not paid on the new one (Nikola's decision): say so in the same message.
-- [ ] Find the hour. Bitcoin's height is on any block explorer; a block comes about every ten minutes, so a day ahead the hour can be told to within an hour or two and no closer. A node that is waiting says in its log how many blocks are to go and roughly how many minutes.
+- [ ] Choose the hour yourself: Bitcoin no longer sets it. Anyone who starts release candidate 16 before then mines on the new network with Atlanta as its only seed, and the other seeds take those blocks from it when they move.
 
 ## Each seed
 
-Do **one seed first**, and Atlanta is the one to choose: it has the Rust program already and is the smallest machine. Look at it for a few minutes (the last step below) before doing the other five.
+Atlanta was done first and is the pattern. Its service file existed already; on the other five it is new.
 
 As root on the seed:
 
@@ -101,7 +103,7 @@ As root on the seed:
   curl -m 10 http://127.0.0.1:28081/tip
   ```
 
-  Before the block the log says `Waiting for Bitcoin block 979721`, with the blocks to go. When Bitcoin reaches it, the node waits until two block explorers agree on its header, then names the block it started from, and `/tip` answers.
+  The log says `Starting at block #0` (or the block the new chain has reached) and that mining is switched off. The first block is `55fe6b93bffb6840243b3975d393e7bc2287aecda2a93acc32e0664853e875ef`, Atlanta's: a `[FIRST BLOCK]` warning names this node's and the others'. While other machines are still on the old chain the log is loud with `shares no block with our chain, not even the first` and that warning. Both are right, and both stop when every machine has moved. Read the memory again after some minutes: at the moment of starting it says nothing (9 MB on Atlanta).
 
 The Go program's folder (`/opt/cvn_node`), its data folder and its service file are left as they are.
 
@@ -129,12 +131,11 @@ A pool of this program has never run on a server. This is its first run, and the
 
 - [ ] Miners change nothing but their program: the port (28083) and the login are the same.
 
-## At the hour
+## When all have moved
 
-- [ ] Bitcoin block 979721 is mined, and each machine's log names it. Atlanta found its block in about two seconds, but that block was weeks old; how long a node takes to hear of a block just mined has not been timed.
-- [ ] **All seven machines started from the same block.** A node compares its first block with the seeds' every five minutes and says so in its log, plainly and repeatedly, if they differ. Read each log for it.
+- [ ] **All seven machines started from the same block**, `55fe6b93...`. A node compares its first block with the seeds' every five minutes and says so in its log, plainly and repeatedly, if they differ. The `[FIRST BLOCK]` warnings have stopped on every machine.
 - [ ] Block 1 of the new chain is mined (by the pool, or by anyone mining alone) and `/tip` on every seed shows it.
-- [ ] **Until the Bitcoin block is six deep, about an hour, the first block is not settled.** Once in a few hundred times Bitcoin replaces a block moments after it appears. A node watches for that and says how to move over; blocks mined from the replaced one are void. Do not announce that the network is up until Bitcoin is at 979727.
+- [ ] Then announce that the network is up. Bitcoin block 979721 is long settled, so there is nothing to wait for on Bitcoin's side.
 - [ ] Start a miner on the project's Windows machine from the package with `LaunchMinerDevnet.bat`, alone and then at the pool.
 - [ ] Open the wallet in a window with `LaunchWalletDevnet.bat` and read a balance.
 
@@ -152,7 +153,6 @@ There is no going back to the old chain as a network once the miners have moved:
 
 - **One seed misbehaves on the new program.** Stop it (`systemctl disable --now cvn-seed-devnet-rust`) and leave it down; five seeds carry the network. Keep its log.
 - **The new network must be given up within the first hours** (a fault in one of the three rules, say). On every machine stop the Rust service and `systemctl enable --now cvn-seed-devnet` (on Chicago `cvn-pool-devnet` and its timer). The old chain is still in the old folders, at the block it had when it was stopped, with the old pool's record. Tell the miners to start their old program again.
-- **Bitcoin replaced block 979721.** The nodes say so and say how to move over. Do as the message says, on every machine.
 
 ## Afterwards
 

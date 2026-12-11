@@ -6884,6 +6884,18 @@ In the order they are meant to be done.
     followed at this restart: the old chain's coins end with it, and
     what the Go pool owed is not paid on the new chain (Nikola, 12
     December 2026).
+    **The height was already past.** Bitcoin block 979721 was mined on
+    11 December 2026 at 20:54 UTC, minutes before the height was given
+    and taken to be a day and a half off; nobody looked. It was found
+    when Atlanta was moved to release candidate 16 at 22:58 UTC and did
+    not wait: it started at once from the new first block
+    (`55fe6b93...`), alone, and said of the five Go seeds and Chicago
+    that they share no block with it, "not even the first", which is
+    right. Nikola kept the height. So nothing waits for Bitcoin, the
+    first block was settled before any node had it, and the network
+    begins when the machines are moved. The release's notes at the tag
+    say they were written before the block was mined, which is wrong;
+    mended in the file after the tag.
 
 ### After the change-over, and not before
 
