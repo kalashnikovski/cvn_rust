@@ -1188,6 +1188,46 @@ pub fn read_texts_leniently(data: &[u8], names: &[&'static str]) -> Vec<String> 
     found
 }
 
+/// A value of the plain kinds, as it stands in a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Plain {
+    Text(String),
+    /// A number, as it is written.
+    Number(String),
+    /// Anything else: a list, an object, or yes or no.
+    Other,
+}
+
+/// Reads what an object holds under the names given, as the Go program's
+/// `json.Unmarshal` into a record finds its fields: a name is matched
+/// whatever its capitals, a later field of a name replaces an earlier one,
+/// `null` leaves a field as it was, and fields of other names are passed
+/// over. Whether each value is of the kind the reader wants is the
+/// reader's to say. Anything but an object refuses the whole.
+pub fn read_plain_fields(
+    data: &[u8],
+    names: &[&'static str],
+) -> Result<Vec<Option<Plain>>, JsonError> {
+    let mut reader = Reader::new(data)?;
+    if reader.kind() != Kind::Object {
+        return Err(JsonError::WrongKind("object"));
+    }
+    let mut found = vec![None; names.len()];
+    reader.fields(|reader, name| {
+        let Some(place) = names.iter().position(|field| names_field(name, field)) else {
+            return Ok(());
+        };
+        match reader.kind() {
+            Kind::Null => {}
+            Kind::Text => found[place] = Some(Plain::Text(reader.text())),
+            Kind::Number => found[place] = Some(Plain::Number(reader.number().to_string())),
+            _ => found[place] = Some(Plain::Other),
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
 /// A value written again as the Go program writes one it kept as raw JSON:
 /// without the blank space between its parts, and with the three
 /// characters a web page could misread, and the two line separators,

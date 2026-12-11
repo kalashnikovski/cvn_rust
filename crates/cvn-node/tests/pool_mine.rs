@@ -12,9 +12,12 @@ use std::time::{Duration, Instant};
 
 use cvn_node::start::fast_miner::{OfTheMachine, Times};
 use cvn_node::start::pool_mine::{
-    AtThePool, FAILURES_BORNE, Figures, PoolMinerState, REPEAT_AFTER, SPEED_FRESHNESS, hashes_text,
-    pool_miner_report, run_pool_miner_once, supervise_pool_miner,
+    AtThePool, FAILURES_BORNE, Figures, PAGE_AT_MOST, PAGE_WITHIN, PoolAccount, PoolFacts,
+    PoolMinerState, REPEAT_AFTER, SPEED_FRESHNESS, hashes_text, pool_account_at,
+    pool_facts_problem, pool_miner_report, pool_page_address_of, pool_says, read_pool_facts,
+    run_pool_miner_once, supervise_pool_miner,
 };
+use cvn_wallet::nodes::{Answer, Web};
 
 const TAKEN: &str = "[2026-12-12 10:00:05.120]  cpu      accepted (1/0) diff 2500 (31 ms)";
 const SPEED: &str =
@@ -165,29 +168,344 @@ fn the_report_gives_the_speed_and_the_shares() {
     let state = PoolMinerState::default();
     let now = Instant::now();
     assert_eq!(
-        pool_miner_report(&state, now),
+        pool_miner_report(&state, None, now),
         "Not connected to the pool at the moment; the fast miner keeps trying · shares taken 0"
     );
     state.read(USE_POOL, now);
-    assert_eq!(pool_miner_report(&state, now), "Connected · shares taken 0");
+    assert_eq!(
+        pool_miner_report(&state, None, now),
+        "Connected · shares taken 0"
+    );
     state.read(SPEED, now);
     state.read(TAKEN, now);
-    assert_eq!(pool_miner_report(&state, now), "1234 H/s · shares taken 1");
+    assert_eq!(
+        pool_miner_report(&state, None, now),
+        "1234 H/s · shares taken 1"
+    );
     state.read("rejected (1/1) \"stale\"", now);
     assert_eq!(
-        pool_miner_report(&state, now),
+        pool_miner_report(&state, None, now),
         "1234 H/s · shares taken 1, too late 1"
     );
     state.read("rejected (1/2) \"bad\"", now);
     assert_eq!(
-        pool_miner_report(&state, now),
+        pool_miner_report(&state, None, now),
         "1234 H/s · shares taken 1, too late 1, refused 1"
     );
     // A speed no longer fresh is not shown as the speed.
     assert_eq!(
-        pool_miner_report(&state, now + SPEED_FRESHNESS),
+        pool_miner_report(&state, None, now + SPEED_FRESHNESS),
         "Connected · shares taken 1, too late 1, refused 1"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Reading the pool's page
+// ---------------------------------------------------------------------------
+
+/// A pool's page that gives one answer, and keeps what it was asked.
+struct OnePage {
+    status: u16,
+    body: String,
+    whole: bool,
+    asked: Mutex<Vec<String>>,
+}
+
+impl OnePage {
+    fn saying(body: &str) -> OnePage {
+        OnePage {
+            status: 200,
+            body: body.to_string(),
+            whole: true,
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl Web for OnePage {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        assert_eq!((within, at_most), (PAGE_WITHIN, PAGE_AT_MOST));
+        self.asked.lock().unwrap().push(url.to_string());
+        Some(Answer {
+            status: self.status,
+            body: self.body.clone().into_bytes(),
+            whole: self.whole,
+        })
+    }
+
+    fn post_json(
+        &self,
+        _url: &str,
+        _body: &[u8],
+        _within: Duration,
+        _at_most: u64,
+    ) -> Result<Answer, String> {
+        Err("nothing is handed to a pool's page".to_string())
+    }
+}
+
+/// Nobody answers.
+struct NoPage;
+
+impl Web for NoPage {
+    fn get(&self, _url: &str, _within: Duration, _at_most: u64) -> Option<Answer> {
+        None
+    }
+
+    fn post_json(
+        &self,
+        _url: &str,
+        _body: &[u8],
+        _within: Duration,
+        _at_most: u64,
+    ) -> Result<Answer, String> {
+        Err("nobody answers".to_string())
+    }
+}
+
+const AT: &str = "http://pool.example.org:28081";
+
+/// A Go pool's page, in part: the fields a miner reads and some it does
+/// not, with the empty lists as the Go program writes them.
+const GO_PAGE: &str = r#"{"network":"devnet","pool_address":"CVN_pool","fee_percent":0,"work_port":28083,"window_blocks":2,"share_seconds":30,"height":812,"network_difficulty":51234,"miners_connected":3,"speed_hashes_per_second":12345.5,"speed":"12.35 kH/s","blocks_found":7,"confirm_blocks":100,"minimum_payment":"1","payment_fee":"0.001","smallest_payment":"0.002","pay_any_amount_after_hours":12,"payments":null,"blocks":null,"addresses":null,"time":1796000000}
+"#;
+
+// Go: `poolPageAddressOf`: the page is on the pool's machine, on the port
+// every node of the network answers questions on.
+#[test]
+fn the_pools_page_is_on_the_pools_machine_at_the_nodes_port() {
+    for (target, page) in [
+        ("pool.example.org:28083", "http://pool.example.org:28081"),
+        ("203.0.113.20:4444", "http://203.0.113.20:28081"),
+        ("[2001:db8::5]:28083", "http://[2001:db8::5]:28081"),
+    ] {
+        assert_eq!(pool_page_address_of(target, 28081), page);
+    }
+}
+
+// Go: `poolPageRead` into `poolFacts`, `poolFactsProblem`, and the lines
+// of `RunPoolMiner` that begin "The pool says".
+#[test]
+fn what_a_pool_says_of_itself_is_read_from_its_page_and_shown() {
+    let web = OnePage::saying(GO_PAGE);
+    let facts = read_pool_facts(&web, AT).expect("the pool's facts");
+    assert_eq!(
+        *web.asked.lock().unwrap(),
+        ["http://pool.example.org:28081/pool.json"]
+    );
+    assert_eq!(
+        facts,
+        PoolFacts {
+            network: "devnet".to_string(),
+            pool_address: "CVN_pool".to_string(),
+            fee_percent: 0,
+            miners: 3,
+            speed: 12345.5,
+            blocks_found: 7,
+            minimum_payment: "1".to_string(),
+            confirm_blocks: 100,
+            smallest_payment: "0.002".to_string(),
+            pay_any_amount_after_hours: 12,
+        }
+    );
+    assert_eq!(pool_facts_problem(&facts, "devnet"), None);
+    assert_eq!(
+        pool_says(&facts, "CVN_mine"),
+        [
+            " The pool says: 3 miner(s) connected, 12.35 kH/s, 7 block(s) found so far. It takes no fee",
+            "                and pays every address it owes 1 CVN or more.",
+            "                An address it has not paid for 12 hours is paid whatever it is owed, from 0.002 CVN up.",
+        ]
+    );
+
+    // A pool of an earlier version says less, and one that keeps a part
+    // says so.
+    let older = PoolFacts {
+        fee_percent: 2,
+        smallest_payment: String::new(),
+        pay_any_amount_after_hours: 0,
+        ..facts.clone()
+    };
+    let lines = pool_says(&older, "CVN_mine");
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].ends_with("It keeps 2% of each block"), "{lines:?}");
+
+    // The pool's own address: a pool run by this program takes no work
+    // for it, and the owner is told before the fast miner is.
+    let lines = pool_says(&facts, "CVN_pool");
+    assert_eq!(lines.len(), 5);
+    assert!(lines[3].contains("the pool's own address"), "{lines:?}");
+}
+
+// Go: `poolFactsProblem`. What the pool calls its network is shown
+// plainly: it comes from somewhere else.
+#[test]
+fn a_pool_of_another_network_is_refused() {
+    let page = GO_PAGE.replace("\"devnet\"", "\"main\\u001b[2Jnet\\u202e\"");
+    let facts = read_pool_facts(&OnePage::saying(&page), AT).expect("the pool's facts");
+    assert_eq!(
+        pool_facts_problem(&facts, "devnet").as_deref(),
+        Some(
+            "That pool is on the network \"main [2Jnet\" and this program was started for \"devnet\".\n   Start again with --network and the pool's network, and a mining address of that network."
+        )
+    );
+}
+
+// Go: `poolPageRead`: only an answer of 200 that is the whole of a record
+// is read.
+#[test]
+fn a_page_that_is_no_pools_gives_nothing() {
+    assert_eq!(
+        read_pool_facts(&NoPage, AT),
+        Err("it did not answer".to_string())
+    );
+    let mut not_there = OnePage::saying("{\"error\":\"this node is not a pool\"}\n");
+    not_there.status = 404;
+    assert_eq!(
+        read_pool_facts(&not_there, AT),
+        Err("it answered 404".to_string())
+    );
+    let mut cut_short = OnePage::saying(GO_PAGE);
+    cut_short.whole = false;
+    assert!(read_pool_facts(&cut_short, AT).is_err());
+    for no_record in [
+        "",
+        "<html>",
+        "[]",
+        "null",
+        // A field of the wrong kind refuses the whole, as the Go
+        // program's reader does.
+        r#"{"network":7}"#,
+        r#"{"network":"devnet","miners_connected":"3"}"#,
+        r#"{"network":"devnet","blocks_found":1.5}"#,
+        r#"{"network":"devnet","blocks_found":[1]}"#,
+    ] {
+        assert_eq!(
+            read_pool_facts(&OnePage::saying(no_record), AT),
+            Err("its answer is not a pool's page".to_string()),
+            "{no_record}"
+        );
+    }
+    // A name is matched whatever its capitals, and what is not said is
+    // nought, as the Go program reads a record.
+    let sparse = read_pool_facts(
+        &OnePage::saying(r#"{"Network":"devnet","extra":{"a":[1]}}"#),
+        AT,
+    )
+    .expect("a sparse record");
+    assert_eq!(sparse.network, "devnet");
+    assert_eq!((sparse.miners, sparse.speed), (0, 0.0));
+}
+
+// The Go program prints whatever figures a page gives.
+#[test]
+fn figures_no_pool_could_have_are_not_believed() {
+    for (name, figure) in [
+        ("miners_connected", "-5"),
+        ("blocks_found", "-1"),
+        ("fee_percent", "250"),
+        ("fee_percent", "-1"),
+        ("confirm_blocks", "-100"),
+        ("pay_any_amount_after_hours", "-12"),
+        ("speed_hashes_per_second", "1e300"),
+        ("speed_hashes_per_second", "-1"),
+    ] {
+        let page = format!("{{\"network\":\"devnet\",\"{name}\":{figure}}}");
+        assert_eq!(
+            read_pool_facts(&OnePage::saying(&page), AT),
+            Err("its figures are none a pool could have".to_string()),
+            "{page}"
+        );
+    }
+    // A number too large to be one at all is no record.
+    assert!(
+        read_pool_facts(
+            &OnePage::saying(r#"{"network":"devnet","speed_hashes_per_second":1e999}"#),
+            AT
+        )
+        .is_err()
+    );
+    // What it says in words is shown plainly and cut short.
+    let facts = PoolFacts {
+        minimum_payment: format!("1\u{1b}[2J{}", "9".repeat(200)),
+        ..PoolFacts::default()
+    };
+    let lines = pool_says(&facts, "CVN_mine");
+    assert!(!lines[1].contains('\u{1b}'), "{lines:?}");
+    assert!(lines[1].len() < 100, "{lines:?}");
+}
+
+// Go: `poolAccountAt`.
+#[test]
+fn what_a_pool_says_of_one_address_is_read_from_its_page() {
+    let answer = |address: &str, owed: &str| {
+        format!(
+            "{{\"address\":\"{address}\",\"window_work\":100,\"window_percent\":25,\"last_share\":0,\"earned\":\"3\",\"in_block\":\"1\",\"in_block_units\":100000000,\"in_block_waiting\":\"0.5\",\"in_block_waiting_units\":50000000,\"owed\":\"1.5\",\"pending\":\"0.25\",\"paid\":\"0.25\",\"earned_units\":300000000,\"owed_units\":{owed},\"pending_units\":25000000,\"paid_units\":25000000}}\n"
+        )
+    };
+    let web = OnePage::saying(&answer("CVN_mine", "150000000"));
+    let account = pool_account_at(&web, AT, "CVN_mine").expect("the account");
+    assert_eq!(
+        *web.asked.lock().unwrap(),
+        ["http://pool.example.org:28081/pool.json?address=CVN_mine"]
+    );
+    assert_eq!(
+        account,
+        PoolAccount {
+            in_block_units: 100_000_000,
+            in_block_waiting_units: 50_000_000,
+            owed_units: 150_000_000,
+            pending_units: 25_000_000,
+            paid_units: 25_000_000,
+        }
+    );
+
+    // An answer for another address, or with a figure below nought, is
+    // none; and so is no answer.
+    assert_eq!(pool_account_at(&web, AT, "CVN_other"), None);
+    let below = OnePage::saying(&answer("CVN_mine", "-1"));
+    assert_eq!(pool_account_at(&below, AT, "CVN_mine"), None);
+    assert_eq!(pool_account_at(&NoPage, AT, "CVN_mine"), None);
+    let mut refused = OnePage::saying(&answer("CVN_mine", "1"));
+    refused.status = 400;
+    assert_eq!(pool_account_at(&refused, AT, "CVN_mine"), None);
+
+    // What is no address still makes a question that can be asked.
+    let odd = OnePage::saying("{}");
+    assert_eq!(pool_account_at(&odd, AT, "not an address&x=1"), None);
+    assert_eq!(
+        *odd.asked.lock().unwrap(),
+        ["http://pool.example.org:28081/pool.json?address=not%20an%20address%26x%3D1"]
+    );
+}
+
+// Go: `poolMinerReport`, the part about the address.
+#[test]
+fn the_report_says_what_the_pool_has_for_this_address() {
+    let state = PoolMinerState::default();
+    let now = Instant::now();
+    state.read(USE_POOL, now);
+    let mut account = PoolAccount {
+        in_block_units: 100_000_000,
+        in_block_waiting_units: 50_000_000,
+        owed_units: 150_000_000,
+        pending_units: 25_000_000,
+        paid_units: 0,
+    };
+    assert_eq!(
+        pool_miner_report(&state, Some(&account), now),
+        "Connected · shares taken 0 · blocks have paid this address 1.5 CVN (0.5 of it in blocks still waiting to be sure); the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
+    );
+    account.in_block_waiting_units = 0;
+    assert_eq!(
+        pool_miner_report(&state, Some(&account), now),
+        "Connected · shares taken 0 · blocks have paid this address 1 CVN; the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
+    );
+    // Two figures that are each as large as a figure can be do not wrap
+    // round to a debt.
+    account.in_block_units = i64::MAX;
+    account.in_block_waiting_units = i64::MAX;
+    assert!(!pool_miner_report(&state, Some(&account), now).contains("address -"));
 }
 
 // ---------------------------------------------------------------------------

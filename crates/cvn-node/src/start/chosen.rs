@@ -589,7 +589,7 @@ pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
 /// name whose last part is all digits is no name, since no name on the
 /// internet ends so (number 107 in `PARITY.md`). A true IPv4 number is
 /// read as a number before this is asked.
-fn looks_like_host_name(host: &str) -> bool {
+pub(crate) fn looks_like_host_name(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
     }

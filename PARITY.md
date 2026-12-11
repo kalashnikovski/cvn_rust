@@ -2683,6 +2683,33 @@ opposite, so the Rust reader of messages has to be written to behave this way.
 156. The paying command counts a payment as sent whenever the pool's
     answer to the signed transfer is not an error (`RunPoolPay`), whether
     or not the answer names that transfer.
+157. A pool's figures for programs (`/pool.json`) write a list that was
+    never added to as `null`: a pool with no payments yet says
+    `"payments":null`, and so for its blocks, its addresses, the parts of
+    a block and the lines of a payment. A program in a language that
+    takes `null` for no list at all trips over it. The Go program's own
+    miner reads none of these lists.
+158. `/pool.json?address=` answers for one address with `"last_share":0`
+    whenever it is asked (`addPoolPages` hands `pageAddress` a nought),
+    though the list of all addresses on the same page gives the time of
+    each address's newest share.
+159. The pool's page says a block's part is waiting while the block is
+    "not yet 100 deep" in words that are written out, whatever the
+    pool's own figure is (`poolConfirmDepth`, which the same page gives
+    as `confirm_blocks` and uses in its first paragraph). Every published
+    network's figure is 100, so the page is right on each of them; a
+    network with another figure would be told two different numbers.
+160. The pool's page repeats the name a visitor reached it by in the
+    commands it shows (`poolNameFor`). A number of the long kind (IPv6)
+    is written without its brackets in both, so the command for the fast
+    miner reads `xmrig -o 2001:db8::5:28083`, which no program reads as
+    that machine and that port.
+161. A miner prints what a pool's page says of the pool as the page gives
+    it (`RunPoolMiner`): the count of miners and of blocks with `%d` and
+    the speed with `%.2f`. A page that is not an honest pool's can have
+    it print "-5 miner(s) connected", "keeps 250% of each block", or a
+    speed three hundred digits long. The texts of the same page are cut
+    short and made plain (`shownPlainly`); the numbers are not looked at.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2861,6 +2888,11 @@ the Go program did then.
 | 154 | mended | A login with the pool's own address is refused: "that is the pool's own address: log in with a CVN wallet address of your own" (`work_server.rs`). |
 | 155 | mended | The command signs nothing for a pool on another network, gives the payments back, and says which network each is on (`pay_out` in `start\pool_pay.rs`). |
 | 156 | mended | A payment is sent only when the pool answers with the identifier of the transfer that was signed; any other answer is "not sent" (`pay_out`). |
+| 157 | mended | A list with nothing in it is written `[]` (`list` in `pool_page.rs` of `cvn-node`). A Go miner reads either form; so does this program's. |
+| 158 | mended | One address is answered for with the time of its newest share in the window, as the list gives it (`standing` in `lib.rs` of `cvn-pool`). |
+| 159 | mended | The sentence gives the pool's own figure (`html` in `pool_page.rs`). |
+| 160 | mended | A number of the long kind goes in brackets where a port follows it: `xmrig -o [2001:db8::5]:28083` (`PoolName::with_port` in `pool_page.rs`). `--pool-mine` takes it bare, and is shown it bare. |
+| 161 | mended | A page whose figures no pool could have is not believed, and the owner is told nothing is known of the pool: a count below nought, a fee outside 0 to 100, a speed below nought or above 10^15 hashes a second (`read_pool_facts` in `start\pool_mine.rs`). Mining goes on, as it does when the page does not answer. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

@@ -1395,3 +1395,547 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert!(body.contains("\"released\":\"0\""), "{body}");
     assert_eq!(world.ask("POST", "/release", AS_JSON, "{}").0, 400);
 }
+
+// ---------------------------------------------------------------------------
+// The pool's pages
+// ---------------------------------------------------------------------------
+
+use cvn_node::pages::Pages;
+use cvn_node::pool_page::{LOGO, PoolPages, PoolShown, pool_name_for};
+use cvn_node::races::Races;
+use cvn_node::start::pool_mine::{
+    PoolAccount, pool_account_at, pool_facts_problem, pool_miner_report, read_pool_facts,
+};
+use cvn_node::web::Response;
+
+/// The port the pool's pages say miners connect to, in these tests.
+const WORK_PORT: i64 = 28083;
+
+/// The node's pages, with the pool's among them.
+fn pages_of(pool: &Pool, pools_address: &str, depth: i64, shares: ShareSettings) -> Pages {
+    let pages = Pages::new(
+        Arc::clone(&pool.node.keeper),
+        Arc::new(Races::new()),
+        Vec::new(),
+        Box::new(|| None),
+    );
+    pages.set_pool(Arc::new(PoolPages::new(PoolShown {
+        record: Arc::clone(&pool.record),
+        keeper: Arc::clone(&pool.node.keeper),
+        switches: Arc::clone(&pool.switches),
+        pools_address: pools_address.to_string(),
+        work_port: WORK_PORT,
+        depth,
+        paying: Settings::default(),
+        shares,
+    })));
+    pages
+}
+
+fn page_asked_as(pages: &Pages, method: &str, target: &str, host: &str) -> Response {
+    let raw = format!("{method} {target} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    let request = request_from_bytes(raw.as_bytes(), "203.0.113.9:40000").expect("a request");
+    pages.answer(&request, &mut BodyInMemory(Vec::new()))
+}
+
+fn page(pages: &Pages, target: &str) -> Response {
+    page_asked_as(pages, "GET", target, "pool.example.org:28081")
+}
+
+fn text_of(response: &Response) -> String {
+    String::from_utf8_lossy(&response.body).into_owned()
+}
+
+fn header_of(response: &Response, name: &str) -> String {
+    String::from_utf8_lossy(response.header(name).unwrap_or_default()).into_owned()
+}
+
+fn json_of(response: &Response) -> Value {
+    serde_json::from_slice(&response.body)
+        .unwrap_or_else(|error| panic!("{error}: {}", text_of(response)))
+}
+
+/// Anna does a quarter of the work and Bert the rest, and Anna finds
+/// block 1, which pays both of them itself. The answer that was the block
+/// is a share of Anna's too, so of the work since she has two parts in
+/// five. Both miners stay connected for as long as they are held.
+fn a_pool_with_one_block() -> (Pool, String, String, [Miner; 2]) {
+    let pool = Pool::serving();
+    let (anna, bert) = (address_of("anna"), address_of("bert"));
+    let mut first = Miner::logged_in(&pool, &anna);
+    assert_eq!(first.submit(100), None);
+    let mut second = Miner::logged_in(&pool, &bert);
+    for nonce in [100, 101, 102] {
+        assert_eq!(second.submit(nonce), None);
+    }
+    first.fresh_work();
+    assert_eq!(first.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    (pool, anna, bert, [first, second])
+}
+
+// Go: `readPoolPage` and the `/pool.json` of `addPoolPages`. The names and
+// their order are the Go program's, so that what reads a Go pool's page
+// reads this one.
+#[test]
+fn the_pools_page_for_programs_gives_the_record_in_figures() {
+    let (pool, anna, bert, _miners) = a_pool_with_one_block();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let total: i64 = reward_of(&pool, 1).iter().map(|(_, units)| units).sum();
+
+    let answer = page(&pages, "/pool.json");
+    assert_eq!(answer.status, 200);
+    assert_eq!(header_of(&answer, "Content-Type"), "application/json");
+    assert_eq!(header_of(&answer, "Access-Control-Allow-Origin"), "*");
+    let body = text_of(&answer);
+    assert!(
+        body.starts_with(&format!(
+            "{{\"network\":\"devnet\",\"pool_address\":\"{}\",\"fee_percent\":0,\"work_port\":{WORK_PORT},\"window_blocks\":2,\"share_seconds\":30,\"height\":1,\"network_difficulty\":",
+            pools_address()
+        )),
+        "{body}"
+    );
+    assert!(body.ends_with("}\n"), "{body}");
+    let said = json_of(&answer);
+    for (name, figure) in [
+        ("miners_connected", 2),
+        ("blocks_found", 1),
+        ("blocks_waiting", 1),
+        ("blocks_confirmed", 0),
+        ("blocks_lost", 0),
+        ("confirm_blocks", 7),
+        ("owed_units", 0),
+        ("in_block_units", 0),
+        ("in_block_waiting_units", total),
+        ("pay_any_amount_after_hours", 12),
+        ("payments_settled", 0),
+        ("transfers_not_in_record", 0),
+        ("window_work", 5 * ASKED),
+        ("addresses_not_shown", 0),
+        ("time", support::NOW),
+    ] {
+        assert_eq!(said[name], figure, "{name} in {body}");
+    }
+    for (name, text) in [
+        ("minimum_payment", "1"),
+        ("payment_fee", "0.001"),
+        ("smallest_payment", "0.002"),
+        ("in_block_floor", "0.01"),
+        ("owed", "0"),
+    ] {
+        assert_eq!(said[name], text, "{name} in {body}");
+    }
+    assert_eq!(
+        said["in_block_waiting"],
+        cvn_core::amount::format_units(total)
+    );
+
+    // The block, still waiting, and who it paid.
+    let block = &said["blocks"][0];
+    assert_eq!(block["height"], 1);
+    assert_eq!(block["finder"], anna.as_str());
+    assert_eq!(block["state"], "waiting");
+    assert_eq!(block["counts_at_height"], 8);
+    assert_eq!(block["reward_units"], total);
+    assert_eq!(block["parts"][0]["address"], bert.as_str());
+    assert_eq!(block["parts"][0]["units"], total - total / 4);
+    assert_eq!(block["parts"][0]["in_block"], true);
+    assert_eq!(block["parts"][1]["address"], anna.as_str());
+
+    // The miners, most work first.
+    let first = &said["addresses"][0];
+    assert_eq!(first["address"], bert.as_str());
+    assert_eq!(first["window_work"], 3 * ASKED);
+    assert_eq!(first["window_percent"], 60);
+    assert_eq!(first["last_share"], support::NOW);
+    assert_eq!(first["in_block_waiting_units"], total - total / 4);
+    assert_eq!(said["addresses"][1]["window_percent"], 40);
+
+    // A list with nothing in it is a list (the Go program writes `null`,
+    // number 157 in `PARITY.md`).
+    assert!(body.contains("\"payments\":[]"), "{body}");
+}
+
+// Go: the `?address=` of `/pool.json`, which answers for one address
+// whether or not the page has room to list it.
+#[test]
+fn the_pools_page_answers_for_one_address() {
+    let (pool, anna, _, _miners) = a_pool_with_one_block();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let total: i64 = reward_of(&pool, 1).iter().map(|(_, units)| units).sum();
+
+    let answer = page(&pages, &format!("/pool.json?address={anna}"));
+    assert_eq!(answer.status, 200);
+    let body = text_of(&answer);
+    assert!(
+        body.starts_with(&format!(
+            "{{\"address\":\"{anna}\",\"window_work\":200,\"window_percent\":40,\"last_share\":"
+        )),
+        "{body}"
+    );
+    let said = json_of(&answer);
+    assert_eq!(said["in_block_waiting_units"], total / 4);
+    assert_eq!(said["in_block_units"], 0);
+    assert_eq!(said["owed_units"], 0);
+    // The Go program always answers nought here (number 158).
+    assert_eq!(said["last_share"], support::NOW, "{body}");
+
+    // An address the pool has never heard of has nothing, and is no fault.
+    let nobody = page(
+        &pages,
+        &format!("/pool.json?address={}", address_of("nobody")),
+    );
+    assert_eq!(nobody.status, 200);
+    assert_eq!(json_of(&nobody)["window_work"], 0);
+    assert_eq!(json_of(&nobody)["last_share"], 0);
+
+    let refused = page(&pages, "/pool.json?address=CVN_nonsense");
+    assert_eq!(refused.status, 400);
+    assert_eq!(
+        text_of(&refused),
+        "{\"error\":\"that is not a CVN wallet address\"}\n"
+    );
+}
+
+// Go: the `/pool` of `addPoolPages` and `poolPageTemplate`. The emblem is
+// this program's own.
+#[test]
+fn the_pools_page_for_people_shows_the_emblem_the_figures_and_how_to_mine_here() {
+    let (pool, anna, bert, _miners) = a_pool_with_one_block();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+
+    let answer = page(&pages, "/pool");
+    assert_eq!(answer.status, 200);
+    assert_eq!(
+        header_of(&answer, "Content-Type"),
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(header_of(&answer, "X-Content-Type-Options"), "nosniff");
+    // No script, and nothing from anywhere else: the emblem is the pool's
+    // own.
+    assert_eq!(
+        header_of(&answer, "Content-Security-Policy"),
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    let body = text_of(&answer);
+    assert!(body.starts_with("<!doctype html>\n"), "{body}");
+    assert!(body.ends_with("</html>\n"), "{body}");
+    assert!(!body.contains("<script"), "{body}");
+    for part in [
+        "<title>CVN pool (devnet)</title>",
+        "<link rel=\"icon\" type=\"image/png\" href=\"pool/logo.png\">",
+        "<img src=\"pool/logo.png\" width=\"56\" height=\"56\" alt=\"Covenant Standard emblem\">",
+        "<h1>CVN pool</h1>",
+        "Network: <b>devnet</b>. This pool takes no fee.",
+        "counted back over the work of 2 blocks.",
+        "each part of 0.01 CVN or more is paid in the block",
+        "A block has room for 50 addresses.",
+        "owed 1 CVN or more",
+        "not been paid in the last 12 hours",
+        "0.002 CVN or more",
+        "a fee of 0.001 CVN",
+        "once 7 more blocks stand on it",
+        "<tr><th>Miners connected</th><td>2</td></tr>",
+        "<tr><th>Blocks found</th><td>1 (0 count, 1 waiting, 0 lost)</td></tr>",
+        "<tr><th>Chain height</th><td>1</td></tr>",
+        "--pool-mine pool.example.org</code>",
+        "xmrig -o pool.example.org:28083 -u CVN_YOUR_ADDRESS -a rx/0 --keepalive</code>",
+        // The Go program writes "100 deep" whatever the pool's own figure
+        // is (number 159).
+        "blocks not yet 7 deep",
+        "<td>waiting until #8</td>",
+        "<summary>2 address(es)</summary>",
+        ", paid in the block</div>",
+        "<p class=\"quiet\">None yet.</p>",
+        "<a href=\"pool.json\">pool.json</a>",
+    ] {
+        assert!(body.contains(part), "the page lacks {part:?}:\n{body}");
+    }
+    assert!(
+        body.contains(&format!(
+            "<td><code>{bert}</code></td><td class=\"n\">300</td><td class=\"n\">60.00%</td>"
+        )),
+        "{body}"
+    );
+    assert!(body.contains(&format!("<code>{anna}</code>")), "{body}");
+
+    // Reached by number, the commands give the number.
+    let by_number = text_of(&page_asked_as(&pages, "GET", "/pool", "203.0.113.5:28081"));
+    assert!(by_number.contains("--pool-mine 203.0.113.5</code>"));
+    // A number of the long kind goes in brackets where a port follows it.
+    // The Go program writes `xmrig -o 2001:db8::5:28083` (number 160).
+    let long = text_of(&page_asked_as(
+        &pages,
+        "GET",
+        "/pool",
+        "[2001:db8::5]:28081",
+    ));
+    assert!(long.contains("--pool-mine 2001:db8::5</code>"), "{long}");
+    assert!(long.contains("xmrig -o [2001:db8::5]:28083 "), "{long}");
+    // A name that is not one is not repeated on the page.
+    for host in [
+        "pool_example:28081",
+        "-pool.example.org",
+        "256.1.1.1",
+        "a'b",
+    ] {
+        let body = text_of(&page_asked_as(&pages, "GET", "/pool", host));
+        assert!(body.contains("--pool-mine THIS-POOL</code>"), "{host}");
+        assert!(body.contains("xmrig -o THIS-POOL:28083 "), "{host}");
+    }
+    // And one that could do harm on a page never reaches it: the node
+    // refuses the request at the door.
+    for host in ["<script>alert(1)</script>", "pool example", "a b:28081"] {
+        let raw = format!("GET /pool HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        assert!(
+            request_from_bytes(raw.as_bytes(), "203.0.113.9:40000").is_err(),
+            "{host}"
+        );
+    }
+}
+
+// Go: `poolNameFor`.
+#[test]
+fn the_name_on_the_page_is_the_one_the_visitor_came_by_if_it_is_plainly_a_name() {
+    for (host, bare, with_port) in [
+        (
+            "pool.example.org:28081",
+            "pool.example.org",
+            "pool.example.org:28083",
+        ),
+        (
+            "pool.example.org",
+            "pool.example.org",
+            "pool.example.org:28083",
+        ),
+        ("203.0.113.5:28081", "203.0.113.5", "203.0.113.5:28083"),
+        ("[::1]:28081", "::1", "[::1]:28083"),
+        ("[::1]", "::1", "[::1]:28083"),
+        ("", "THIS-POOL", "THIS-POOL:28083"),
+        ("-pool.example.org", "THIS-POOL", "THIS-POOL:28083"),
+        ("pool_example", "THIS-POOL", "THIS-POOL:28083"),
+    ] {
+        let name = pool_name_for(host);
+        assert_eq!(name.bare, bare, "{host:?}");
+        assert_eq!(name.with_port(28083), with_port, "{host:?}");
+    }
+}
+
+// The emblem is a page of the pool's own: a small picture that a browser
+// may keep for a day. The Go program's page has none.
+#[test]
+fn the_pool_serves_its_emblem_and_a_node_that_is_no_pool_does_not() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let answer = page(&pages, "/pool/logo.png");
+    assert_eq!(answer.status, 200);
+    assert_eq!(header_of(&answer, "Content-Type"), "image/png");
+    assert_eq!(header_of(&answer, "Cache-Control"), "public, max-age=86400");
+    assert_eq!(header_of(&answer, "X-Content-Type-Options"), "nosniff");
+    assert_eq!(answer.body, LOGO);
+    assert!(LOGO.starts_with(b"\x89PNG\r\n\x1a\n"));
+    // 128 dots each way, and small enough to send with every first visit.
+    assert_eq!(&LOGO[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
+    assert!(LOGO.len() < 40_000);
+
+    // A node that is no pool answers as for any page it does not have.
+    let plain = Pages::new(
+        Arc::clone(&pool.node.keeper),
+        Arc::new(Races::new()),
+        Vec::new(),
+        Box::new(|| None),
+    );
+    let (emblem, nothing) = (page(&plain, "/pool/logo.png"), page(&plain, "/nothing.png"));
+    assert_eq!(emblem.status, nothing.status);
+    assert_eq!(emblem.body, nothing.body);
+    assert_eq!(page(&plain, "/pool").status, 404);
+    assert_eq!(
+        text_of(&page(&plain, "/pool.json")),
+        "{\"error\":\"this node is not a pool\"}\n"
+    );
+}
+
+// The pool's pages only read. The Go program answers `POST /pool.json` like
+// `GET /pool.json` (number 74 in `PARITY.md`).
+#[test]
+fn the_pools_pages_are_only_read() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    for target in ["/pool.json", "/pool", "/pool/logo.png"] {
+        for method in ["POST", "PUT", "DELETE"] {
+            let refused = page_asked_as(&pages, method, target, "pool.example.org");
+            assert_eq!(refused.status, 405, "{method} {target}");
+            assert_eq!(
+                header_of(&refused, "Allow"),
+                "GET, HEAD",
+                "{method} {target}"
+            );
+            assert!(refused.body.is_empty(), "{method} {target}");
+        }
+        assert_eq!(
+            page_asked_as(&pages, "HEAD", target, "pool.example.org").status,
+            200
+        );
+    }
+}
+
+// Go: `currentPoolPage`, "taken at most every few seconds, however often
+// they are asked for".
+#[test]
+fn the_record_is_read_for_the_page_at_most_every_few_seconds() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let work = |pages: &Pages| json_of(&page(pages, "/pool.json"))["window_work"].clone();
+    assert_eq!(work(&pages), 0);
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(work(&pages), 0, "the reading of a moment ago is given");
+    pool.node.clock.move_on(Duration::from_secs(4));
+    assert_eq!(work(&pages), 0);
+    pool.node.clock.move_on(Duration::from_secs(2));
+    assert_eq!(work(&pages), ASKED);
+}
+
+// Go: `readPoolPage`, the payments, and what the pool's address holds.
+#[test]
+fn the_pools_page_shows_what_is_owed_and_the_payments() {
+    let world = PayingPool::serving();
+    let pool = &world.pool;
+    let anna = address_of("anna");
+    let pages = pages_of(
+        pool,
+        &world.node.pools_address,
+        DEPTH,
+        ShareSettings {
+            in_block_floor_units: i64::MAX / 4,
+            ..share_settings()
+        },
+    );
+    let mut miner = Miner::logged_in(pool, &anna);
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let owed = reward_of(pool, 1)[0].1;
+    cvn_pool::chain::settle(&pool.record, &world.node, DEPTH);
+
+    let said = json_of(&page(&pages, "/pool.json"));
+    assert_eq!(said["blocks_confirmed"], 1);
+    assert_eq!(said["owed_units"], owed);
+    assert_eq!(said["earned_units"], owed);
+    assert_eq!(said["held_units"], owed * (1 + DEPTH));
+    assert_eq!(said["addresses"][0]["owed_units"], owed);
+    assert_eq!(
+        said["blocks"][DEPTH as usize]["parts"][0]["in_block"],
+        false
+    );
+
+    let (answer, screen) = world.pay_with(&world.private_key);
+    assert_eq!(answer, 0, "{screen}");
+    pool.node.clock.move_on(Duration::from_secs(6));
+    let answer = page(&pages, "/pool.json");
+    let said = json_of(&answer);
+    let fee = Settings::default().payment_fee_units;
+    assert_eq!(said["owed_units"], 0);
+    assert_eq!(said["pending_units"], owed);
+    let payment = &said["payments"][0];
+    assert_eq!(payment["serial"], 1);
+    assert_eq!(payment["state"], "sent");
+    assert_eq!(payment["addresses"], 1);
+    assert_eq!(payment["units"], owed);
+    assert_eq!(payment["fee_units"], fee);
+    assert_eq!(
+        payment["tx_id"],
+        pool.record.payment(1).expect("the payment").txid.as_str()
+    );
+    assert_eq!(
+        payment["lines"].to_string(),
+        format!(
+            "[{{\"address\":\"{anna}\",\"debit\":{owed},\"receives\":{}}}]",
+            owed - fee
+        )
+    );
+    let body = text_of(&page(&pages, "/pool"));
+    assert!(
+        body.contains("<td class=\"n\">1</td><td>") && body.contains("</td><td>sent</td>"),
+        "{body}"
+    );
+    assert!(body.contains(", owed</div>"), "{body}");
+}
+
+// ---------------------------------------------------------------------------
+// A miner reads the pool's page
+// ---------------------------------------------------------------------------
+
+/// The way to a pool's pages without a wire between.
+struct ToThePages<'a>(&'a Pages);
+
+impl Web for ToThePages<'_> {
+    fn get(&self, url: &str, _within: Duration, _at_most: u64) -> Option<Answer> {
+        let target = url.strip_prefix("http://pool.example.org:28081")?;
+        let answer = page(self.0, target);
+        Some(Answer {
+            status: answer.status,
+            body: answer.body,
+            whole: true,
+        })
+    }
+
+    fn post_json(
+        &self,
+        _url: &str,
+        _body: &[u8],
+        _within: Duration,
+        _at_most: u64,
+    ) -> Result<Answer, String> {
+        Err("nothing is handed to a pool's page".to_string())
+    }
+}
+
+// Go: `TestAMinerReadsThePoolsPage`: what this program's miner reads is
+// what this program's pool writes.
+#[test]
+fn a_miner_reads_the_pools_page() {
+    let (pool, anna, _, _miners) = a_pool_with_one_block();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let total: i64 = reward_of(&pool, 1).iter().map(|(_, units)| units).sum();
+    let web = ToThePages(&pages);
+    let at = "http://pool.example.org:28081";
+
+    let facts = read_pool_facts(&web, at).expect("the pool's facts");
+    assert_eq!(facts.network, "devnet");
+    assert_eq!(facts.pool_address, pools_address());
+    assert_eq!(
+        (
+            facts.fee_percent,
+            facts.miners,
+            facts.blocks_found,
+            facts.confirm_blocks
+        ),
+        (0, 2, 1, 7)
+    );
+    assert_eq!(facts.minimum_payment, "1");
+    assert_eq!(facts.smallest_payment, "0.002");
+    assert_eq!(facts.pay_any_amount_after_hours, 12);
+    assert_eq!(pool_facts_problem(&facts, "devnet"), None);
+    assert!(
+        pool_facts_problem(&facts, "mainnet").is_some_and(|problem| problem.contains("\"devnet\""))
+    );
+
+    let account = pool_account_at(&web, at, &anna).expect("anna's account at the pool");
+    assert_eq!(
+        account,
+        PoolAccount {
+            in_block_units: 0,
+            in_block_waiting_units: total / 4,
+            owed_units: 0,
+            pending_units: 0,
+            paid_units: 0,
+        }
+    );
+    let line = pool_miner_report(
+        &cvn_node::start::pool_mine::PoolMinerState::default(),
+        Some(&account),
+        Instant::now(),
+    );
+    assert!(line.contains("still waiting to be sure"), "{line}");
+    assert_eq!(pool_account_at(&web, at, "not an address"), None);
+}

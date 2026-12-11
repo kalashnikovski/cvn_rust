@@ -44,6 +44,13 @@ pub trait Web {
     /// Nothing if the node could not be reached or did not answer in time.
     fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer>;
 
+    /// Asks for a page where it is and nowhere it points to: an answer
+    /// that sends the asker elsewhere is no answer. A way that never
+    /// follows such an answer need not say more than [`Web::get`].
+    fn get_where_asked(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        self.get(url, within, at_most)
+    }
+
     /// Hands a JSON text in, and reads at most `at_most` bytes of the
     /// answer. If the node could not be reached, why.
     fn post_json(

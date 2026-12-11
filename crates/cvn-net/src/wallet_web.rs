@@ -78,6 +78,13 @@ pub fn get(url: &str, within: Duration, at_most: u64) -> Option<Answer> {
     get_with(proxies(), url, within, at_most)
 }
 
+/// Asks for a page where it is and nowhere it points to: an answer that
+/// sends the asker elsewhere is no answer. A miner asks a pool's page so
+/// (Go: `poolMinerPages`, whose `CheckRedirect` follows nothing).
+pub fn get_where_asked(url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+    get_following(proxies(), url, within, at_most, 0)
+}
+
 /// [`get`], with what the environment says about proxies handed in.
 pub fn get_with(
     proxies: &ProxySettings,
@@ -85,11 +92,23 @@ pub fn get_with(
     within: Duration,
     at_most: u64,
 ) -> Option<Answer> {
+    get_following(proxies, url, within, at_most, SENT_ON_AT_MOST)
+}
+
+/// [`get_with`], following an answer that sends the asker elsewhere
+/// `sent_on_at_most` times and no further.
+fn get_following(
+    proxies: &ProxySettings,
+    url: &str,
+    within: Duration,
+    at_most: u64,
+    sent_on_at_most: u32,
+) -> Option<Answer> {
     let until = Instant::now() + within;
     let mut url = url.to_string();
     // Each address on the way is looked at afresh: one may be asked of the
     // proxy by hand and the next straight, as Go's client decides for each.
-    for followed in 0..=SENT_ON_AT_MOST {
+    for followed in 0..=sent_on_at_most {
         let through = proxies.proxy_for(&url);
         let Some(proxy) = through
             .as_deref()
@@ -97,7 +116,7 @@ pub fn get_with(
         else {
             // The library follows what is left of the nine itself.
             let left = until.checked_duration_since(Instant::now())?;
-            let may_follow = SENT_ON_AT_MOST - followed;
+            let may_follow = sent_on_at_most - followed;
             let response = client(through.as_deref(), left, may_follow)?
                 .get(&url)
                 .call()

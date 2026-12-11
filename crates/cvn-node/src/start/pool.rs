@@ -40,6 +40,7 @@ use super::run::{Program, Running};
 use super::voice::Voice;
 use crate::anchor_wait::argument_value;
 use crate::pool_node::PoolNode;
+use crate::pool_page::{PoolPages, PoolShown};
 use crate::web::Serving;
 use crate::work_server::{PoolSide, WorkSaid, WorkServer, WorkSettings};
 
@@ -305,10 +306,22 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
     ));
 
     let depth = confirm_depth(network);
+    // The pool's pages, among those the node answers other nodes on.
+    let paying = Settings::default();
+    running.pages.set_pool(Arc::new(PoolPages::new(PoolShown {
+        record: Arc::clone(&record),
+        keeper: Arc::clone(keeper),
+        switches: Arc::clone(&running.switches),
+        pools_address: pools_address.clone(),
+        work_port: places.stratum_port,
+        depth,
+        paying: paying.clone(),
+        shares: ShareSettings::default(),
+    })));
     let pool = Arc::new(PoolRunning {
         record,
         server,
-        paying: Arc::new(Paying::new(Settings::default(), &pools_address, depth)),
+        paying: Arc::new(Paying::new(paying, &pools_address, depth)),
         node: PoolNode {
             keeper: Arc::clone(keeper),
             switches: Arc::clone(&running.switches),

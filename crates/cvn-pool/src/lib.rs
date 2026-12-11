@@ -346,13 +346,16 @@ pub struct View {
     pub in_block: i64,
     /// The same, by blocks still waiting.
     pub waiting_in_block: i64,
+    /// How many payments have been settled, of all there ever were.
+    pub payments_settled: usize,
 }
 
 /// The work of each address in the window, kept until the next share.
 /// Anybody may ask the pool's page for an address's work, as often as they
 /// like.
 struct Worked {
-    by_address: BTreeMap<String, i64>,
+    /// Each address's work, and when its newest share came.
+    by_address: BTreeMap<String, (i64, i64)>,
     next_seq: u64,
     shares: usize,
     window_work: i64,
@@ -828,6 +831,19 @@ impl PoolRecord {
     /// What the record says of one address, and its work in the window a
     /// block found now would be shared over.
     pub fn account(&self, address: &str, network_difficulty: i64) -> (Account, i64) {
+        let standing = self.standing(address, network_difficulty);
+        (standing.account, standing.work)
+    }
+
+    /// One address as the pool's page shows it: its work in the window a
+    /// block found now would be shared over, when its newest share in
+    /// that window came, its account, and what blocks still waiting have
+    /// paid it.
+    ///
+    /// Go: the page asked for one address always says its last share came
+    /// at nought, though the list of all addresses gives the time (number
+    /// 158 in `PARITY.md`).
+    pub fn standing(&self, address: &str, network_difficulty: i64) -> AddressWork {
         let mut state = self.state();
         let window_work = window_work(network_difficulty);
         let fresh = state.worked.as_ref().is_some_and(|worked| {
@@ -837,26 +853,40 @@ impl PoolRecord {
         });
         if !fresh {
             let (parts, _) = split(state.shares.iter().rev(), state.newest(), window_work, 0);
+            let mut last: BTreeMap<&str, i64> = BTreeMap::new();
+            for share in state.shares.iter().rev() {
+                if last.len() >= parts.len() {
+                    break;
+                }
+                last.entry(&share.address).or_insert(share.at);
+            }
+            let by_address = parts
+                .into_iter()
+                .map(|part| {
+                    let at = last.get(part.address.as_str()).copied().unwrap_or(0);
+                    (part.address, (part.work, at))
+                })
+                .collect();
             state.worked = Some(Worked {
-                by_address: parts
-                    .into_iter()
-                    .map(|part| (part.address, part.work))
-                    .collect(),
+                by_address,
                 next_seq: state.next_seq,
                 shares: state.shares.len(),
                 window_work,
             });
         }
-        let work = state
+        let (work, last_share) = state
             .worked
             .as_ref()
             .and_then(|worked| worked.by_address.get(address))
             .copied()
-            .unwrap_or(0);
-        (
-            state.accounts.get(address).copied().unwrap_or_default(),
+            .unwrap_or((0, 0));
+        AddressWork {
+            address: address.to_string(),
             work,
-        )
+            last_share,
+            account: state.accounts.get(address).copied().unwrap_or_default(),
+            waiting_in_block: state.waiting_in_blocks().get(address).copied().unwrap_or(0),
+        }
     }
 
     /// What the blocks still waiting have paid one address themselves.
@@ -950,6 +980,7 @@ impl PoolRecord {
             waiting_in_block: waiting
                 .values()
                 .fold(0i64, |sum, units| sum.saturating_add(*units)),
+            payments_settled: state.payments_settled,
         }
     }
 }

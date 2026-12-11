@@ -22,6 +22,7 @@ pub mod own_damage;
 pub mod pages;
 pub mod pass;
 pub mod pool_node;
+pub mod pool_page;
 pub mod proofs;
 pub mod races;
 pub mod said;

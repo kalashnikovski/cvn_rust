@@ -4363,9 +4363,45 @@ fn a_password_file_others_can_read_is_not_used() {
 /// is the CVN edition of the fast miner and is no program, so that it
 /// cannot be started.
 fn stage_at_a_pool(args: &[&str], settings: Option<&str>, with_fast_miner: bool) -> Stage {
+    stage_at_a_pool_that_says(args, settings, with_fast_miner, None)
+}
+
+/// The same, at a pool whose page gives `page` to whatever it is asked. It
+/// notes what it was asked.
+fn stage_at_a_pool_that_says(
+    args: &[&str],
+    settings: Option<&str>,
+    with_fast_miner: bool,
+    page: Option<(&str, Arc<Mutex<Vec<String>>>)>,
+) -> Stage {
     use cvn_node::start::fast_miner::Times;
+    use cvn_node::start::wallet::WalletWorld;
+    use cvn_wallet::nodes::{Answer, Web};
+
+    struct Says(String, Arc<Mutex<Vec<String>>>);
+    impl Web for Says {
+        fn get(&self, url: &str, _: Duration, _: u64) -> Option<Answer> {
+            self.1.lock().unwrap().push(url.to_string());
+            Some(Answer {
+                status: 200,
+                body: self.0.clone().into_bytes(),
+                whole: true,
+            })
+        }
+        fn post_json(&self, _: &str, _: &[u8], _: Duration, _: u64) -> Result<Answer, String> {
+            Err("nothing is handed to a pool's page".to_string())
+        }
+    }
+
     let settings = settings.map(str::to_string);
+    let page = page.map(|(body, asked)| (body.to_string(), asked));
     stage_changed(args, false, move |program| {
+        if let Some((body, asked)) = &page {
+            program.wallet_world = WalletWorld {
+                web: Arc::new(Says(body.clone(), Arc::clone(asked))),
+                ..WalletWorld::nobody_there()
+            };
+        }
         if let Some(settings) = &settings {
             std::fs::write(program.folder.join("miner_config.json"), settings)
                 .expect("a settings file");
@@ -4430,6 +4466,9 @@ fn a_machine_told_to_mine_at_a_pool_starts_no_node_and_runs_the_fast_miner_there
         ),
         format!(" Fast miner:    {}\n", miner.display()),
         " No node runs on this machine and no chain is kept. The pool builds the blocks.\n All of this machine's mining is for the pool: it does not mine for itself as well.\n".to_string(),
+        // Nobody answers for the pool's page in this test. That stops
+        // nothing: the page is for the owner to read.
+        format!(" The pool's page at http://pool.example.org:28081/pool did not answer, so nothing is known of the pool yet.\n{rule}\n"),
         "🚨 The fast miner stopped 3 times in a row within seconds of starting (".to_string(),
         format!(
             "   Mining at a pool cannot go on without it. Start it by hand to see what it says:\n   {} -o pool.example.org:28083 -u {address} -a rx/0\n",
@@ -4489,6 +4528,81 @@ fn one_line_in_the_settings_file_joins_a_pool_whatever_miner_was_chosen() {
     assert!(
         screen.contains(" The built-in miner cannot work for a pool, so the fast miner is used.\n"),
         "{screen}"
+    );
+}
+
+// Go: `RunPoolMiner`, from `pageAddress := poolPageAddressOf(target)` to the
+// second rule: what the pool says of itself is read from its page, on the
+// port every node of the network answers on, and printed before the fast
+// miner is started.
+#[test]
+fn what_the_pool_says_of_itself_is_printed_before_mining_begins() {
+    let address = test_address("a miner at a pool");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let page = r#"{"network":"devnet","pool_address":"CVN_pool","fee_percent":0,"miners_connected":3,"speed_hashes_per_second":12345.5,"blocks_found":7,"minimum_payment":"1","confirm_blocks":100,"smallest_payment":"0.002","pay_any_amount_after_hours":12,"payments":null}"#;
+    let stage = stage_at_a_pool_that_says(
+        &[
+            "--network",
+            "devnet",
+            "--pool-mine",
+            "pool.example.org:4444",
+            "--miner-address",
+            &address,
+        ],
+        None,
+        true,
+        Some((page, Arc::clone(&asked))),
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    let rule = "=".repeat(68);
+    assert!(
+        screen.contains(&format!(
+            " All of this machine's mining is for the pool: it does not mine for itself as well.\n The pool says: 3 miner(s) connected, 12.35 kH/s, 7 block(s) found so far. It takes no fee\n                and pays every address it owes 1 CVN or more.\n                An address it has not paid for 12 hours is paid whatever it is owed, from 0.002 CVN up.\n Its page:      http://pool.example.org:28081/pool\n{rule}\n"
+        )),
+        "{screen}"
+    );
+    // The page is asked for on the network's port, whatever port the
+    // pool hands out work on.
+    assert_eq!(
+        asked.lock().unwrap().first().map(String::as_str),
+        Some("http://pool.example.org:28081/pool.json")
+    );
+}
+
+// Go: `poolFactsProblem`, `if facts.Network != Params.Name`: the program
+// ends before the fast miner is started.
+#[test]
+fn a_pool_of_another_network_is_not_mined_at() {
+    let address = test_address("a miner at a pool");
+    let stage = stage_at_a_pool_that_says(
+        &[
+            "--network",
+            "devnet",
+            "--pool-mine",
+            "pool.example.org",
+            "--miner-address",
+            &address,
+        ],
+        None,
+        true,
+        Some((r#"{"network":"mainnet"}"#, Arc::default())),
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert!(
+        screen.contains("🚨 That pool is on the network \"mainnet\" and this program was started for \"devnet\".\n   Start again with --network and the pool's network, and a mining address of that network.\n"),
+        "{screen}"
+    );
+    assert!(!screen.contains("The fast miner stopped"), "{screen}");
+    assert!(
+        !stage.log.text().contains("The fast miner is not running"),
+        "{}",
+        stage.log.text()
     );
 }
 

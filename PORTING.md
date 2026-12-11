@@ -164,7 +164,7 @@ program is refused as "not ported" any more.
 | `security_harness.go` (`VerifyIncomingWireBlock`) | `mesh.rs` of `cvn-net` | The first look at a block that came from another node. Not `blockCarriesBadWork`, which needs the chain and is asked of the node |
 | `blockchain_core.go` (`processWireBlockFrom`, `placeWireBlock`, `ProcessIncomingNetworkBlock`), `block_relay.go` (`placeAfterItsParentFrom`, the checker of `queueIncomingTransfer`), `security_harness.go` (`blockCarriesBadWork`), the end of `SaveBlockToStorageInternal` and `latestTipID` in `database_core.go` | `arrivals.rs` of `cvn-node`, with `difficulty_asked_of` and `work_is_false` in `chain.rs` and `tip_id` in `cvn-store` | All of it. What it asks of networking is behind a small trait, with the mesh behind that. That a stored block is passed on is a call the node's `Others::block_stored` has to make (follow-up 15) |
 | `sync_pass.go` | `sync.rs` of `cvn-net`; `pass.rs`, `download.rs` of `cvn-node` | All of it but starting the web server (`serveHTTP`) and the recount of balances for web requests (`recountBalancesIfStale`), which are the HTTP side's. Whom a node asks and how it asks is in `cvn-net`. The pass, what starts one, the download when a node starts and settling it are in `cvn-node`. The loop that tries to settle every two minutes is there; it is started in `start\run.rs`, as is the web server |
-| `http_api.go`, `block_races.go` | `pages.rs`, `web.rs`, `urls.rs`, `races.rs` of `cvn-node` | Every page, and a web server that answers as the Go library's does. The servers are started on a node's ports in `start\run.rs`. Not a pool's pages |
+| `http_api.go`, `block_races.go` | `pages.rs`, `web.rs`, `urls.rs`, `races.rs` of `cvn-node` | Every page, and a web server that answers as the Go library's does. The servers are started on a node's ports in `start\run.rs`. A pool's pages are in `pool_page.rs` |
 | `database_core.go` (the running balances), `recountBalancesIfStale` of `sync_pass.go` | `balances.rs`, `keeper.rs` of `cvn-node` | All of it |
 | `own_damage.go` (the rest) | `own_damage.rs` of `cvn-node` | Telling the owner once in ten minutes for each kind of trouble, waiting ten minutes before the same thing is tried again, and a block dated just ahead of the clock |
 | `proof_ahead.go`, and the two tables of `randomXVerify` in `pow.go` | `proofs.rs` of `cvn-node` | All of it but the spare machines, which the Rust engine has no need of: any number of threads may ask it at once. How many cores may be used is handed in |
@@ -174,7 +174,8 @@ program is refused as "not ported" any more.
 | `main.go`, and the rest of `chain_params.go` (`SelectNetwork`, `applyDevnetOverrides`, `applySeedOverride`, `requestedNetworkName`, a network's ports and file names), `listen_host.go`, `ShowGenesis` and the sentences of `checkStoredGenesis` in `genesis.go`, the sentences of `InitBoltEngine` | `start\run.rs`, `start\places.rs`, `start\chosen.rs` of `cvn-node`, and the crate `cvn-miner` | The whole of `Run` as far as it starts a node: the order of the checks and where each ends the program, a new wallet, showing a network's start, the wait for the anchor, the chain file, every port, every loop, and the miner. What is not ported is refused there in one sentence |
 | `join_check.go` | `start\join_check.rs` of `cvn-node` | All of it. Ending the program when the others are on another chain is in `start\run.rs` |
 | `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address |
-| The rest of `pool_mine.go` (`poolMinerState`, `shownPlainly`, `hashesText`, `poolMinerReport`, `RunPoolMiner`, `supervisePoolMiner`, `runPoolMinerOnce`) | `start\pool_mine.rs` of `cvn-node`, `shown_plainly` in `local.rs` of `cvn-pool` | Mining at a pool: the fast miner started at the pool with this machine's address, read, reported on and kept running. Not what the pool's page says of the pool and of the address (`poolFacts`, `poolAccountAt`): that comes with the pool's pages |
+| The rest of `pool_mine.go` (`poolMinerState`, `shownPlainly`, `hashesText`, `poolMinerReport`, `RunPoolMiner`, `supervisePoolMiner`, `runPoolMinerOnce`) | `start\pool_mine.rs` of `cvn-node`, `shown_plainly` in `local.rs` of `cvn-pool` | Mining at a pool: the fast miner started at the pool with this machine's address, read, reported on and kept running, and what the pool's page says of the pool and of the address (`poolFacts`, `poolFactsProblem`, `poolPageAddressOf`, `poolPageRead`, `poolAccountAt`) |
+| `pool_page.go` | `pool_page.rs` of `cvn-node`, the pool's three pages in `pages.rs`, `standing` in `lib.rs` of `cvn-pool` | All of it: `/pool`, `/pool.json` and `/pool.json?address=`, read from the record at most every five seconds. The names in `/pool.json` and their order are the Go program's. The page for people has the project's emblem at its head, served at `/pool/logo.png`, which the Go program's has not |
 | `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. A pool's window shows how many miners it has and their speed together |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
 | `rxMiner`, `prepareRxMiner`, `newMiningDataset`, `enoughMemoryForFullMining`, `randomXMine`, `randomXMiningMode` of `pow.go`, `memory_windows.go`, `memory_linux.go`, `memory_other.go` | `miner.rs` and `dataset.rs` of `cvn-randomx`, `RandomX::mine` in `pow.rs`, `machine.rs` and `main.rs` of `cvn-miner` | The engine a miner hashes with: the whole dataset for the key in use where the machine has the memory, and the low-memory form where it has not. Large pages for the table and `pinMiningThread` since 11 December 2026 ("Made faster", step 3), and programs turned into machine code, in the new `made.rs`, since the same day (step 4) |
@@ -5132,11 +5133,8 @@ that was told nothing.
 **Not yet, and where it comes:**
 
 - What a pool says of itself and of an address on its page
-  (`/pool.json`), and so the lines "The pool says: ..." at the start of
-  mining at a pool, the check that the pool is on this machine's
-  network, and the second half of the line printed each minute: with the
-  pool's pages (step five). Until then a machine that mines at a pool
-  learns what it is owed from the pool's operator or the chain.
+  (`/pool.json`) came with the pool's pages on 12 December 2026: see
+  "The pool's pages: what was ported", below.
 - `split` held against the Go program's `poolSplit` by an answer file is
   still owed (see "The pool's record: how it was checked").
 
@@ -5198,6 +5196,114 @@ Not shown by any of it: a real fast miner at a real pool over an hour (the
 difficulty a miner settles at, the keep-alive), a pool with hundreds of
 miners, and the Linux half of the password file's permissions, which the
 GitHub run builds and tries and this machine does not.
+
+### The pool's pages: what was ported
+
+The fifth and last step of the pool, on 12 December 2026: the pages a
+pool shows (`pool_page.go`), and the half of mining at a pool that reads
+them (`poolFacts`, `poolFactsProblem`, `poolPageAddressOf`,
+`poolPageRead` and `poolAccountAt` of `pool_mine.go`).
+
+**The pool's side.** `pool_page.rs` of `cvn-node` reads the pool's record
+and the chain, and `pages.rs` answers with it on the port every node
+answers other nodes on:
+
+- `/pool.json` gives every figure of the pool for a program. Its names
+  and their order are the Go program's `poolPage`, `poolPageBlock`,
+  `poolPagePart`, `poolPageAddress` and `poolPagePayment`, with the
+  fields the Go program leaves out when they are empty left out the same
+  (`counts_at_height`, `tx_id`, `mined_at_height`, `from_chain`,
+  `beyond`). What reads a Go pool's page reads this one.
+- `/pool.json?address=CVN_...` answers for one address, whether or not
+  the page has room to list it; what is no address is answered 400.
+- `/pool` is the page for a person: the Go program's page, sentence for
+  sentence, but for what is listed below.
+- The record is read at most every five seconds, however often the pages
+  are asked for (`PAGE_KEPT_FOR`).
+- A node that is not a pool answers as before: 404 and "this node is not
+  a pool".
+
+**The emblem.** Nikola asked for the CVN emblem on the pool's pages. It
+is `crates\cvn-node\assets\cvn-logo.png`, the emblem of the project's
+site (`site/logo.png` in the Go repository) made 128 dots each way, 26
+kilobytes, and built into the program. A pool serves it at
+`/pool/logo.png`, which a browser may keep for a day; the page shows it
+beside its heading and names it as the picture for its tab. The page
+still carries no script and loads nothing from anywhere else: its rule
+for browsers (`Content-Security-Policy`) lets pictures come from the pool
+itself and from nowhere else. On a node that is not a pool the path
+leads where any path without a page leads, as in the Go program.
+
+**Not as the Go program does, on purpose:**
+
+- The five odd things 157 to 161 in `PARITY.md`: a list with nothing in
+  it is `[]` and not `null`; one address is answered for with the time of
+  its newest share; the page's sentence about blocks still waiting gives
+  the pool's own figure and not a written-out 100; an IPv6 name goes in
+  brackets in the fast miner's command; and a miner does not believe a
+  page whose figures no pool could have.
+- The pool's pages only read: asked with `POST`, `PUT` or `DELETE` they
+  answer 405 and say how they may be asked, as every page of this
+  program that only reads does (number 74).
+- The commands on the page name this program: `./cvn_miner` on Linux,
+  where the Go program's page says `./cvn_node`. `LaunchMiner.bat` is the
+  same in both.
+- A name that could do harm on a page (`<script>`, a blank) never
+  reaches the page: this program's web server refuses a request with
+  such a `Host` at the door, as the Go library's does.
+
+**The miner's side.** `start\pool_mine.rs` of `cvn-node` now asks the
+pool's page, at the pool's machine on the network's port for pages:
+
+- Before mining begins it prints what the pool says of itself ("The pool
+  says: ..."), and where its page is. A pool on another network ends the
+  program before the fast miner is started. A page that does not answer
+  stops nothing, as in the Go program.
+- Each minute's line ends with what the pool has recorded for this
+  machine's address: what blocks have paid it, what the pool owes it,
+  what is on its way and what has been paid.
+- The page is asked for where the pool is and nowhere it points to: an
+  answer that sends the asker elsewhere is no answer (`get_where_asked`
+  in `wallet_web.rs` of `cvn-net`, and on the trait `Web` of
+  `cvn-wallet`). An answer is read as the Go program's reader reads one
+  into a record: a name whatever its capitals, nothing said is nought,
+  and a field of the wrong kind refuses the whole (`read_plain_fields`
+  in `json.rs` of `cvn-core`).
+- One line of this program's own: when the mining address is the pool's
+  own address the owner is warned, since a pool run by this program
+  takes no work for it (number 154). It is a warning and stops nothing,
+  because a pool run by the Go program does take it.
+
+### The pool's pages: how it was checked
+
+Tests were written before the code they try and seen to fail first.
+
+- `crates\cvn-node\tests\pool_by_hand.rs`, 9 more tests (35 in all),
+  with a real node, a real record and real miners under the pages: every
+  figure of `/pool.json` after a block two miners shared, and the names
+  in the Go program's order; one address; the page for people, with the
+  emblem, the figures and the commands, reached by name, by number and
+  by a number of the long kind; the name on the page; the emblem itself
+  and a node that is no pool; the pages asked the wrong way; the reading
+  kept for five seconds; what is owed and a payment sent; and this
+  program's miner reading this program's pool (the Go test
+  `TestAMinerReadsThePoolsPage`).
+- `crates\cvn-node\tests\pool_mine.rs`, 7 more tests (13, and the two
+  stand-ins): where the page is; a Go pool's page read, with its `null`
+  lists; a pool of another network; a page that is no pool's, in every
+  way tried; figures no pool could have; one address's account; and the
+  minute's line.
+- `crates\cvn-node\tests\start_by_hand.rs`, 2 more tests: what the pool
+  says is printed before mining begins, asked for on the network's port
+  whatever port the pool hands out work on; and a pool of another
+  network is not mined at.
+- The emblem was looked at in a browser on a page with the pool's style,
+  light: it stands beside the heading, 56 dots each way.
+
+Not shown by any of it: the pages of a pool with hundreds of addresses
+and payments under a real load, the page in a dark browser, and a Rust
+miner reading a real Go pool's page over the network (the Go page's
+fields were read from a copy written out by hand from `pool_page.go`).
 
 ### Built on Nikola's word on 4 December 2026
 

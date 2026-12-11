@@ -50,6 +50,10 @@ impl Web for OverHttp {
         cvn_net::wallet_web::get(url, within, at_most).map(answer)
     }
 
+    fn get_where_asked(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        cvn_net::wallet_web::get_where_asked(url, within, at_most).map(answer)
+    }
+
     fn post_json(
         &self,
         url: &str,

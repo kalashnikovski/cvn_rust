@@ -16,7 +16,8 @@ window, which is a program of its own (`wallet-window`). Each part has the
 tests that hold it to the Go program. It starts the fast miner (the CVN
 edition of XMRig) by itself when that is unpacked beside it. It runs a
 pool (`--pool`, paid out with `--pool-pay`) and mines at one
-(`--pool-mine HOST`); the pool's pages are still to come. On Windows five launcher files start it by double-clicking:
+(`--pool-mine HOST`), and a pool shows its figures on `/pool` and
+`/pool.json`. On Windows five launcher files start it by double-clicking:
 `LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
 development network), `LaunchWallet.bat` and `LaunchWalletDevnet.bat`.
 
@@ -74,8 +75,6 @@ which this program cannot do yet.
 | `wallet-window` | The wallet in a window, built with Tauri. It has a workspace and a lock file of its own, so that nothing a window needs enters the node's |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, and the one that writes the notices |
-
-Still to come: the pool's pages (`/pool` and `/pool.json`).
 
 ## Running the tests
 

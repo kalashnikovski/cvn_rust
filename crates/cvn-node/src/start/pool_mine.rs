@@ -24,8 +24,9 @@
 //! Only the fast miner can mine at a pool. The built-in miner takes its
 //! work from the node in the same program and does not speak to pools.
 //!
-//! Not here yet: what the pool says of itself and of this machine's
-//! address on its page (`/pool.json`). That comes with the pool's pages.
+//! What the pool says of itself, and of this machine's address, is read
+//! from its page (`/pool.json`, see `pool_page.rs`) and shown as the
+//! pool's own words: nothing is done with those figures.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
@@ -35,8 +36,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use cvn_core::amount::{format_units, quoted};
 use cvn_core::hash::lowercase_as_go;
+use cvn_core::json::{Plain, read_plain_fields};
+use cvn_net::hosts::{join_host_port, split_host_port};
 use cvn_pool::local::shown_plainly;
+use cvn_wallet::nodes::Web;
 
 use super::chosen::{Miner, SettingsFile, resolve_miner_address};
 use super::fast_miner::{
@@ -273,10 +278,265 @@ pub fn hashes_text(speed: f64) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Reading the pool's page
+// ---------------------------------------------------------------------------
+
+/// How long a pool's page is waited for, and how much of an answer is read
+/// (Go: `poolMinerPages` and the limit in `poolPageRead`).
+pub const PAGE_WITHIN: Duration = Duration::from_secs(8);
+pub const PAGE_AT_MOST: u64 = 16 << 20;
+
+/// The fastest a pool is believed to be, in hashes a second: far more
+/// than all the machines there are could do.
+const SPEED_AT_MOST: f64 = 1e15;
+
+/// What a pool says of itself on its page (Go: `poolFacts`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PoolFacts {
+    pub network: String,
+    pub pool_address: String,
+    pub fee_percent: i64,
+    pub miners: i64,
+    pub speed: f64,
+    pub blocks_found: i64,
+    pub minimum_payment: String,
+    pub confirm_blocks: i64,
+    /// A pool of an earlier version does not say these two.
+    pub smallest_payment: String,
+    pub pay_any_amount_after_hours: i64,
+}
+
+/// What a pool says of one address, in units (Go: the fields of
+/// `poolPageAddress` the miner's line uses).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PoolAccount {
+    pub in_block_units: i64,
+    pub in_block_waiting_units: i64,
+    pub owed_units: i64,
+    pub pending_units: i64,
+    pub paid_units: i64,
+}
+
+/// Where a pool's page is: on the same machine as its work port, on the
+/// port every node of the network answers questions on (Go:
+/// `poolPageAddressOf`).
+pub fn pool_page_address_of(target: &str, sync_port: u16) -> String {
+    let host = split_host_port(target).map_or(target, |(host, _)| host);
+    format!("http://{}", join_host_port(host, &sync_port.to_string()))
+}
+
+/// Asks a pool's page for one answer (Go: `poolPageRead`). The page is
+/// asked for where the pool is and nowhere it points to.
+fn pool_page_read(web: &dyn Web, url: &str) -> Result<Vec<u8>, String> {
+    let answer = web
+        .get_where_asked(url, PAGE_WITHIN, PAGE_AT_MOST)
+        .ok_or("it did not answer")?;
+    if answer.status != 200 {
+        return Err(format!("it answered {}", answer.status));
+    }
+    if !answer.whole {
+        return Err("its answer was longer than any pool's".to_string());
+    }
+    Ok(answer.body)
+}
+
+/// A text a record may hold: nothing said gives an empty one, and a value
+/// of another kind refuses the whole answer, as the Go program's reader
+/// does.
+fn text_of(value: &Option<Plain>) -> Option<String> {
+    match value {
+        None => Some(String::new()),
+        Some(Plain::Text(text)) => Some(text.clone()),
+        Some(_) => None,
+    }
+}
+
+/// A whole number likewise: nothing said gives nought, and a number with
+/// a fraction or an exponent is none.
+fn whole_of(value: &Option<Plain>) -> Option<i64> {
+    match value {
+        None => Some(0),
+        Some(Plain::Number(written)) => written.parse().ok(),
+        Some(_) => None,
+    }
+}
+
+fn fraction_of(value: &Option<Plain>) -> Option<f64> {
+    match value {
+        None => Some(0.0),
+        Some(Plain::Number(written)) => written.parse().ok().filter(|read: &f64| read.is_finite()),
+        Some(_) => None,
+    }
+}
+
+/// Reads what a pool says of itself from its page, or says why nothing
+/// was read.
+///
+/// Go: whatever figures the page gives are printed as they are, so a page
+/// that is not a pool's can have this program print a speed three hundred
+/// digits long, or "-5 miner(s) connected". Here a page whose figures no
+/// pool could have is not believed (number 161 in `PARITY.md`).
+pub fn read_pool_facts(web: &dyn Web, page_address: &str) -> Result<PoolFacts, String> {
+    let body = pool_page_read(web, &format!("{page_address}/pool.json"))?;
+    let unreadable = || "its answer is not a pool's page".to_string();
+    let found = read_plain_fields(
+        &body,
+        &[
+            "network",
+            "pool_address",
+            "fee_percent",
+            "miners_connected",
+            "speed_hashes_per_second",
+            "blocks_found",
+            "minimum_payment",
+            "confirm_blocks",
+            "smallest_payment",
+            "pay_any_amount_after_hours",
+        ],
+    )
+    .map_err(|_| unreadable())?;
+    let read = || {
+        Some(PoolFacts {
+            network: text_of(&found[0])?,
+            pool_address: text_of(&found[1])?,
+            fee_percent: whole_of(&found[2])?,
+            miners: whole_of(&found[3])?,
+            speed: fraction_of(&found[4])?,
+            blocks_found: whole_of(&found[5])?,
+            minimum_payment: text_of(&found[6])?,
+            confirm_blocks: whole_of(&found[7])?,
+            smallest_payment: text_of(&found[8])?,
+            pay_any_amount_after_hours: whole_of(&found[9])?,
+        })
+    };
+    let facts = read().ok_or_else(unreadable)?;
+    let believable = (0..=100).contains(&facts.fee_percent)
+        && facts.miners >= 0
+        && facts.blocks_found >= 0
+        && facts.confirm_blocks >= 0
+        && facts.pay_any_amount_after_hours >= 0
+        && (0.0..=SPEED_AT_MOST).contains(&facts.speed);
+    if !believable {
+        return Err("its figures are none a pool could have".to_string());
+    }
+    Ok(facts)
+}
+
+/// Why this program cannot mine at a pool that describes itself so, if it
+/// cannot (Go: `poolFactsProblem`).
+pub fn pool_facts_problem(facts: &PoolFacts, network: &str) -> Option<String> {
+    (facts.network != network).then(|| {
+        format!(
+            "That pool is on the network {} and this program was started for {}.\n   Start again with --network and the pool's network, and a mining address of that network.",
+            quoted(&shown_plainly(&facts.network, 40)),
+            quoted(network)
+        )
+    })
+}
+
+/// What is printed of a pool before mining begins: what it says of
+/// itself, in its own words made safe to show (Go: the lines of
+/// `RunPoolMiner` that begin "The pool says").
+pub fn pool_says(facts: &PoolFacts, miner_address: &str) -> Vec<String> {
+    let fee = if facts.fee_percent > 0 {
+        format!("keeps {}% of each block", facts.fee_percent)
+    } else {
+        "takes no fee".to_string()
+    };
+    let mut lines = vec![
+        format!(
+            " The pool says: {} miner(s) connected, {}, {} block(s) found so far. It {fee}",
+            facts.miners,
+            hashes_text(facts.speed),
+            facts.blocks_found
+        ),
+        format!(
+            "                and pays every address it owes {} CVN or more.",
+            shown_plainly(&facts.minimum_payment, 24)
+        ),
+    ];
+    if !facts.smallest_payment.is_empty() && (1..=24).contains(&facts.pay_any_amount_after_hours) {
+        lines.push(format!(
+            "                An address it has not paid for {} hours is paid whatever it is owed, from {} CVN up.",
+            facts.pay_any_amount_after_hours,
+            shown_plainly(&facts.smallest_payment, 24)
+        ));
+    }
+    // A pool run by this program takes no work for its own address
+    // (number 154 in `PARITY.md`); one run by the Go program does.
+    if !miner_address.is_empty() && facts.pool_address == miner_address {
+        lines.push(format!(
+            " {WARNING}{AS_PICTURE} Your address is the pool's own address. A pool run by the Rust program takes no work"
+        ));
+        lines.push(
+            "                for its own address: give this machine an address of its own if the pool refuses it."
+                .to_string(),
+        );
+    }
+    lines
+}
+
+/// An address as it stands in a question to a page.
+fn in_a_question(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Asks the pool what it has recorded for one address. The figures are
+/// the pool's own, shown as such; nothing is done with them. Nothing if
+/// the pool did not answer, or answered for another address, or with a
+/// figure below nought (Go: `poolAccountAt`).
+pub fn pool_account_at(
+    web: &dyn Web,
+    page_address: &str,
+    miner_address: &str,
+) -> Option<PoolAccount> {
+    let url = format!(
+        "{page_address}/pool.json?address={}",
+        in_a_question(miner_address)
+    );
+    let body = pool_page_read(web, &url).ok()?;
+    let found = read_plain_fields(
+        &body,
+        &[
+            "address",
+            "in_block_units",
+            "in_block_waiting_units",
+            "owed_units",
+            "pending_units",
+            "paid_units",
+        ],
+    )
+    .ok()?;
+    let units = |place: usize| whole_of(&found[place]).filter(|units| *units >= 0);
+    if text_of(&found[0])? != miner_address {
+        return None;
+    }
+    Some(PoolAccount {
+        in_block_units: units(1)?,
+        in_block_waiting_units: units(2)?,
+        owed_units: units(3)?,
+        pending_units: units(4)?,
+        paid_units: units(5)?,
+    })
+}
+
 /// The line printed now and then while mining at a pool: this machine's
-/// speed and its shares (Go: `poolMinerReport`, without what the pool says
-/// of the address, which comes with the pool's pages).
-pub fn pool_miner_report(state: &PoolMinerState, now: Instant) -> String {
+/// speed and its shares, and what the pool says of its address (Go:
+/// `poolMinerReport`).
+pub fn pool_miner_report(
+    state: &PoolMinerState,
+    account: Option<&PoolAccount>,
+    now: Instant,
+) -> String {
     let figures = state.figures(now);
     let first = match figures.speed {
         _ if !figures.connected => {
@@ -292,7 +552,32 @@ pub fn pool_miner_report(state: &PoolMinerState, now: Instant) -> String {
     if figures.refused > 0 {
         shares.push_str(&format!(", refused {}", figures.refused));
     }
-    format!("{first} · {shares}")
+    let mut line = format!("{first} · {shares}");
+    if let Some(account) = account {
+        // What blocks have paid is on the chain as soon as each block is.
+        // The pool counts a block as sure only once it is deep enough, so
+        // for the first hour or so all of it is still waiting.
+        let by_blocks = account
+            .in_block_units
+            .saturating_add(account.in_block_waiting_units);
+        line.push_str(&format!(
+            " · blocks have paid this address {} CVN",
+            format_units(by_blocks)
+        ));
+        if account.in_block_waiting_units > 0 {
+            line.push_str(&format!(
+                " ({} of it in blocks still waiting to be sure)",
+                format_units(account.in_block_waiting_units)
+            ));
+        }
+        line.push_str(&format!(
+            "; the pool owes it {} CVN, has {} CVN on its way and has paid {} CVN",
+            format_units(account.owed_units),
+            format_units(account.pending_units),
+            format_units(account.paid_units)
+        ));
+    }
+    line
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +799,27 @@ pub fn run_pool_miner(program: &Program, chosen: &Chosen, asked: &PoolMine) -> i
     voice.print(
         " All of this machine's mining is for the pool: it does not mine for itself as well.",
     );
+
+    let web = Arc::clone(&program.wallet_world.web);
+    let page_address = pool_page_address_of(target, chosen.net.sync_port);
+    match read_pool_facts(web.as_ref(), &page_address) {
+        Err(why) if why == "it did not answer" => voice.print(&format!(
+            " The pool's page at {page_address}/pool did not answer, so nothing is known of the pool yet."
+        )),
+        Err(why) => voice.print(&format!(
+            " The pool's page at {page_address}/pool gave nothing to go by ({why}), so nothing is known of the pool yet."
+        )),
+        Ok(facts) => {
+            if let Some(problem) = pool_facts_problem(&facts, &chosen.network.name) {
+                voice.print(&format!("🚨 {problem}"));
+                return 1;
+            }
+            for line in pool_says(&facts, &miner_address) {
+                voice.print(&line);
+            }
+            voice.print(&format!(" Its page:      {page_address}/pool"));
+        }
+    }
     voice.print(&rule);
 
     let state = Arc::new(PoolMinerState::default());
@@ -528,6 +834,7 @@ pub fn run_pool_miner(program: &Program, chosen: &Chosen, asked: &PoolMine) -> i
     });
     {
         let (voice, stop) = (Arc::clone(voice), Arc::clone(&asked.stop));
+        let (page_address, miner_address) = (page_address.clone(), miner_address.clone());
         let _ = std::thread::Builder::new()
             .name("pool miner's report".to_string())
             .spawn(move || {
@@ -537,9 +844,10 @@ pub fn run_pool_miner(program: &Program, chosen: &Chosen, asked: &PoolMine) -> i
                     waited += LOOK_EVERY;
                     if waited >= REPORT_EVERY {
                         waited = Duration::ZERO;
+                        let account = pool_account_at(web.as_ref(), &page_address, &miner_address);
                         voice.log(&format!(
                             "{PICK}{AS_PICTURE} [POOL] {}",
-                            pool_miner_report(&state, Instant::now())
+                            pool_miner_report(&state, account.as_ref(), Instant::now())
                         ));
                     }
                 }

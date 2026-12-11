@@ -22,8 +22,9 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+use cvn_core::address::looks_like_address;
 use cvn_core::block::block_size_bytes;
 use cvn_core::json::{number, quoted};
 use cvn_core::wallet::{sort_spendable, spendable_coins_to_json};
@@ -34,6 +35,7 @@ use cvn_net::room::{RateLimiters, address_key};
 use cvn_net::sync::{SYNC_BATCH_MAX_BYTES, blocks_for_batch};
 
 use crate::keeper::Keeper;
+use crate::pool_page::{LOGO, PoolPages};
 use crate::races::Races;
 use crate::urls::{clean_path, hex_escape_non_ascii, html_escape, segments};
 use crate::web::{
@@ -76,6 +78,8 @@ const SYNC_PAGES: &[&[&str]] = &[
     &["audit"],
     &["pool.json"],
     &["pool"],
+    // The emblem on a pool's page. The Go program has no such page.
+    &["pool", "logo.png"],
 ];
 
 /// The one page of the second set.
@@ -259,6 +263,8 @@ pub struct Pages {
     miner_address: RwLock<String>,
     /// Reads the block explorer's page, if it is there to be read.
     explorer: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
+    /// The pool's pages, on a node that runs a pool (Go: `addPoolPages`).
+    pool: OnceLock<Arc<PoolPages>>,
 }
 
 /// Reads the block explorer's page, `explorer.html`. It is looked for in
@@ -296,7 +302,14 @@ impl Pages {
             block_pages: Places::new(BLOCK_PAGES_AT_ONCE, BLOCK_PAGES_PER_ADDRESS, 0),
             miner_address: RwLock::new(String::new()),
             explorer,
+            pool: OnceLock::new(),
         }
+    }
+
+    /// Makes this node's pages those of a pool too. It is done once, when
+    /// the pool starts.
+    pub fn set_pool(&self, pool: Arc<PoolPages>) {
+        let _ = self.pool.set(pool);
     }
 
     /// Sets the address this node mines to.
@@ -402,16 +415,81 @@ impl Pages {
             4 => self.transfer_handed_in(request, body),
             5 => self.coins_of_an_address(request),
             6 => self.balance_of_an_address(request),
+            _ => self.pool_page(page, request),
+        }
+    }
+
+    /// The pool's pages: its figures for a program, its page for a
+    /// person, and the emblem on that page (Go: `addPoolPages`). A node
+    /// that is not a pool says so.
+    fn pool_page(&self, page: usize, request: &Request) -> Response {
+        let Some(pool) = self.pool.get() else {
+            return match page {
+                7 => {
+                    let mut response = self.json(404, "*");
+                    response.body = object(&[("error", quoted("this node is not a pool"))]);
+                    response
+                }
+                8 => {
+                    let mut response = Response::new(200);
+                    error(&mut response, 404, "This node is not a pool.");
+                    response
+                }
+                // The emblem is a pool's page only: without a pool the
+                // path is like any other that leads to no page.
+                _ => self.first_page(request),
+            };
+        };
+        // A pool's pages only read (number 74 in `PARITY.md`).
+        if !only_reads(request) {
+            let response = if page == 7 {
+                self.json(200, "*")
+            } else {
+                Response::new(200)
+            };
+            return asked_the_wrong_way(response, READ_ONLY);
+        }
+        match page {
             7 => {
-                // On a node that runs a pool: the pool's record. This node
-                // runs none.
-                let mut response = self.json(404, "*");
-                response.body = object(&[("error", quoted("this node is not a pool"))]);
+                let mut response = self.json(200, "*");
+                // `?address=CVN_...` answers for one address, whether or
+                // not it is among those the page has room to list.
+                let address = request.address.query_value(b"address");
+                if address.is_empty() {
+                    response.body = pool.json();
+                    return response;
+                }
+                match std::str::from_utf8(&address) {
+                    Ok(address) if looks_like_address(address) => {
+                        response.body = pool.address_json(address);
+                    }
+                    _ => {
+                        response.status = 400;
+                        response.body =
+                            object(&[("error", quoted("that is not a CVN wallet address"))]);
+                    }
+                }
+                response
+            }
+            8 => {
+                let mut response = Response::new(200);
+                response.set("Content-Type", "text/html; charset=utf-8");
+                // The page carries no script and loads nothing from
+                // anywhere else: its emblem is this node's own.
+                response.set(
+                    "Content-Security-Policy",
+                    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                );
+                response.set("X-Content-Type-Options", "nosniff");
+                response.body = pool.html(&request.host);
                 response
             }
             _ => {
                 let mut response = Response::new(200);
-                error(&mut response, 404, "This node is not a pool.");
+                response.set("Content-Type", "image/png");
+                response.set("Cache-Control", "public, max-age=86400");
+                response.set("X-Content-Type-Options", "nosniff");
+                response.body = LOGO.to_vec();
                 response
             }
         }
