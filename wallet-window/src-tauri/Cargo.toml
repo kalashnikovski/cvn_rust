@@ -1,12 +1,8 @@
-# The wallet in a window: a program of its own, in a workspace of its own.
-#
-# The empty `[workspace]` below is what keeps it apart. This folder has its
-# own `Cargo.lock`, and nothing a window needs (Tauri, the web view, and the
-# hundreds of crates under them) enters the lock file of the node and the
-# miner two folders up. The wallet's rules are not here either: they are in
-# `crates/cvn-wallet`, written once for the text wallet and the window.
-[workspace]
-
+# The wallet in a window: a program of its own, and a member of the
+# workspace two folders up, whose lock file is its lock file too (the
+# workspace's `Cargo.toml` says why). The wallet's rules are not here: they
+# are in `crates/cvn-wallet`, written once for the text wallet and the
+# window.
 [package]
 name = "cvn-wallet-window"
 version = "0.1.0"
@@ -49,11 +45,3 @@ tempfile = "3"
 tauri = { version = "2", features = ["test"] }
 # Figures in the answer file are read exactly.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
-
-# As the node's workspace builds: the libraries fully optimised, so that
-# signing and the lock on a saved key take no longer in a build for trying.
-[profile.dev.package."*"]
-opt-level = 3
-
-[profile.release]
-strip = true

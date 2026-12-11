@@ -85,16 +85,17 @@ With the compiler `rust-toolchain.toml` names (Rust 1.100.1, which `rustup` fetc
 Two tests work out thousands of RandomX hashes and one reads the machine's
 own network settings; they run only when asked for, with `-- --ignored`.
 
-The wallet window is built and tested from its own folder:
+The wallet window is a member of the same workspace and is left out of a
+command that names no package, because Tauri, which draws it, is not
+built on Linux here. Name it to test or build it, on Windows:
 
-    cd wallet-window/src-tauri
-    cargo test
-    cargo build --release
+    cargo test -p cvn-wallet-window
+    cargo build --release -p cvn-wallet-window
 
 Its screen is kept built in `wallet-window/dist`, so cargo alone builds the
 program. After a change to the screen (`wallet-window/src`), build it again
 in `wallet-window` with `npm install --legacy-peer-deps` and `npm run build`. Until
-it is built again, `cargo test` there fails.
+it is built again, the window's tests fail.
 
 ## Building a release
 
@@ -108,9 +109,9 @@ the folders the sources and cargo are in by fixed names, and on Windows
 has the linker leave its date out, so that the same sources give the same
 file. `--check` builds a second time from a copy of the sources in another
 folder and fails if the two builds differ; the release workflow and the
-tests on every push do that. The wallet window is the exception: its file
-depends on the full name of the folder the sources are in (the script says
-why), so its second build is made in the same folder. It prints each program's SHA-256, to compare
+tests on every push do that, for the node and for the wallet window. (In
+release candidate 15 the window's file still depended on the folder's
+name: it was a package apart then. It joined the workspace for this.) It prints each program's SHA-256, to compare
 with a release's `SHA256SUMS` files. [Installation_Guide.md](Installation_Guide.md),
 section 3, says what that comparison shows and what it does not.
 

@@ -2,11 +2,11 @@
 
 The Rust writing of Covenant Standard (CVN) is published under the MIT licence (see `LICENSE`). It contains, or is built with, the work of others listed here. Each is used under its own licence.
 
-This file is written by `tools/make_notices.py` from the two lock files. It names each crate that a build for these systems uses: `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`. It gives the licence its authors publish each crate under. The texts of those licences are in `THIRD_PARTY_LICENSES.md`, written by the same script from the source of each crate, and they must travel with any program built from this repository. The count of crates for each system:
+This file is written by `tools/make_notices.py` from the lock file. It names each crate that a build for these systems uses: `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`. It gives the licence its authors publish each crate under. The texts of those licences are in `THIRD_PARTY_LICENSES.md`, written by the same script from the source of each crate, and they must travel with any program built from this repository. The count of crates for each system:
 
-- `x86_64-pc-windows-msvc` (Windows on a 64-bit Intel or AMD processor): 90 crates for the node, miner and text wallet, 295 for the wallet window
-- `x86_64-unknown-linux-gnu` (Linux on a 64-bit Intel or AMD processor): 99 crates for the node, miner and text wallet, 336 for the wallet window
-- `aarch64-unknown-linux-gnu` (Linux on a 64-bit ARM processor): 99 crates for the node, miner and text wallet, 336 for the wallet window
+- `x86_64-pc-windows-msvc` (Windows on a 64-bit Intel or AMD processor): 95 crates for the node, miner and text wallet, 299 for the wallet window
+- `x86_64-unknown-linux-gnu` (Linux on a 64-bit Intel or AMD processor): 101 crates for the node, miner and text wallet, 337 for the wallet window
+- `aarch64-unknown-linux-gnu` (Linux on a 64-bit ARM processor): 101 crates for the node, miner and text wallet, 337 for the wallet window
 
 No system is left out.
 
@@ -28,7 +28,7 @@ No system is left out.
 
 ### The node, the miner and the text wallet
 
-102 crates over all the systems above, at the versions `Cargo.lock` names. By licence:
+107 crates over all the systems above, at the versions `Cargo.lock` names. The node and the wallet window share that lock file, and cargo counts the features of both together, so this list may name a crate that only the window is built with (`serde` and `serde_derive` are such); it leaves out none the node is built with. By licence:
 
 - (MIT OR Apache-2.0) AND Unicode-3.0: 1
 - Apache-2.0 AND ISC: 1
@@ -40,7 +40,7 @@ No system is left out.
 - CDLA-Permissive-2.0: 1
 - ISC: 2
 - MIT: 9
-- MIT OR Apache-2.0: 57
+- MIT OR Apache-2.0: 62
 - MIT/Apache-2.0: 2
 - Unlicense OR MIT: 1
 
@@ -119,7 +119,9 @@ No system is left out.
 - `rustls-webpki` 0.103.17: ISC (https://github.com/rustls/webpki)
 - `schannel` 0.1.30: MIT (https://github.com/steffengy/schannel-rs)
 - `sec1` 0.8.1: Apache-2.0 OR MIT (https://github.com/RustCrypto/formats)
+- `serde` 1.0.229: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
 - `serde_core` 1.0.229: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
+- `serde_derive` 1.0.229: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
 - `serde_json` 1.0.154: MIT OR Apache-2.0 (https://github.com/serde-rs/json)
 - `sha2` 0.11.3: MIT OR Apache-2.0 (https://github.com/RustCrypto/hashes)
 - `shlex` 2.0.1: MIT OR Apache-2.0 (https://github.com/comex/rust-shlex)
@@ -140,7 +142,10 @@ No system is left out.
 - `utf8-zero` 0.8.1: MIT OR Apache-2.0 (https://github.com/algesten/utf8-zero)
 - `webpki-roots` 1.0.12: CDLA-Permissive-2.0 (https://github.com/rustls/webpki-roots)
 - `windows-link` 0.2.1: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
+- `windows-sys` 0.52.0: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
 - `windows-sys` 0.61.2: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
+- `windows-targets` 0.52.6: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
+- `windows_x86_64_msvc` 0.52.6: MIT OR Apache-2.0 (https://github.com/microsoft/windows-rs)
 - `wnaf` 0.14.1: Apache-2.0 OR MIT (https://github.com/RustCrypto/elliptic-curves)
 - `zerocopy` 0.8.66: BSD-2-Clause OR Apache-2.0 OR MIT (https://github.com/google/zerocopy)
 - `zerocopy-derive` 0.8.66: BSD-2-Clause OR Apache-2.0 OR MIT (https://github.com/google/zerocopy)
@@ -149,7 +154,7 @@ No system is left out.
 
 ### The wallet in a window, in addition
 
-The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.lock`. A build of it uses 366 crates over all the systems above. 101 of them, at the same version, are also in the list above. The other 265 are here; most come with Tauri, which draws the window. By licence:
+The window is a package of the same workspace (`wallet-window/src-tauri`), built by a command of its own from the same `Cargo.lock`. A build of it uses 370 crates over all the systems above. 107 of them, at the same version, are also in the list above. The other 263 are here; most come with Tauri, which draws the window. By licence:
 
 - 0BSD OR MIT OR Apache-2.0: 1
 - Apache-2.0: 1
@@ -164,7 +169,7 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - CC0-1.0 OR MIT-0 OR Apache-2.0: 1
 - ISC: 1
 - MIT: 74
-- MIT OR Apache-2.0: 101
+- MIT OR Apache-2.0: 99
 - MIT OR Apache-2.0 OR Zlib: 2
 - MIT OR Zlib OR Apache-2.0: 2
 - MIT/Apache-2.0: 4
@@ -343,9 +348,7 @@ The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.
 - `scopeguard` 1.2.0: MIT OR Apache-2.0 (https://github.com/bluss/scopeguard)
 - `selectors` 0.41.0: MPL-2.0 (https://github.com/servo/stylo)
 - `semver` 1.0.28: MIT OR Apache-2.0 (https://github.com/dtolnay/semver)
-- `serde` 1.0.229: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
 - `serde-untagged` 0.1.9: MIT OR Apache-2.0 (https://github.com/dtolnay/serde-untagged)
-- `serde_derive` 1.0.229: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
 - `serde_derive_internals` 0.29.1: MIT OR Apache-2.0 (https://github.com/serde-rs/serde)
 - `serde_repr` 0.1.21: MIT OR Apache-2.0 (https://github.com/dtolnay/serde-repr)
 - `serde_spanned` 1.1.3: MIT OR Apache-2.0 (https://github.com/toml-rs/toml)

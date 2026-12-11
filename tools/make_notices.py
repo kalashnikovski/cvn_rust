@@ -1,14 +1,15 @@
-"""Writes THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md from the two lock files.
+"""Writes THIRD_PARTY_NOTICES.md and THIRD_PARTY_LICENSES.md from the lock file.
 
-Run it from the top of the repository after any change to a Cargo.lock:
+Run it from the top of the repository after any change to `Cargo.lock`:
 
     python tools/make_notices.py
 
 It asks cargo which crates a build uses and under which licence each is
 published (`cargo metadata`, which builds nothing and, with `--locked
---offline`, fetches nothing). The node's workspace and the wallet window's
-are asked apart, because they are built apart: nothing the window needs is
-in the node.
+--offline`, fetches nothing). The node and the wallet window share one
+workspace and one lock file since 12 December 2026, and are still built
+apart: the crates of each are those its own packages lead to, and nothing
+the window alone needs is in the node.
 
 It does this for each system in SYSTEMS. Cargo can name the crates of a
 system only when their sources are in the local cargo registry. If they are
@@ -65,8 +66,10 @@ SYSTEM_NAMES = {
     "x86_64-unknown-linux-gnu": "Linux on a 64-bit Intel or AMD processor",
     "aarch64-unknown-linux-gnu": "Linux on a 64-bit ARM processor",
 }
-NODE_MANIFEST = TOP / "Cargo.toml"
-WINDOW_MANIFEST = TOP / "wallet-window" / "src-tauri" / "Cargo.toml"
+MANIFEST = TOP / "Cargo.toml"
+# The package the wallet window is built from. Every other member of the
+# workspace belongs to the node, the miner and the text wallet.
+WINDOW_PACKAGE = "cvn-wallet-window"
 
 # A file in a crate's source is a licence file if its name starts like this.
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense|unicode-license)", re.IGNORECASE)
@@ -144,22 +147,48 @@ BY_HAND = {
 FEATURES = {}  # (name, version) -> the features it is built with, over every system asked
 
 
-def ask(manifest, system):
-    """cargo metadata for one manifest and one system: (packages, error text)."""
+def ask(system):
+    """cargo metadata for one system: (the node's packages, the window's, error text).
+
+    A program's packages are those its own members of the workspace lead
+    to, through dependencies of every kind. cargo answers for the whole
+    workspace at once, with every feature any member switches on, so a
+    crate the two programs share may lead on to a crate that only one of
+    them is built with: `serde` is named under the node because the window
+    has a shared crate use it. A list can so name a crate too many, and
+    never one too few. (`cargo tree`, which works a program's features out
+    by itself, was tried on 12 December 2026 and named too few: licence
+    texts `check_notices.py` looks for went missing.)
+    """
     asked = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--offline",
-         "--filter-platform", system, "--manifest-path", str(manifest)],
+         "--filter-platform", system, "--manifest-path", str(MANIFEST)],
         capture_output=True, text=True, encoding="utf-8",
     )
     if asked.returncode != 0:
-        return None, asked.stderr
+        return None, None, asked.stderr
     answer = json.loads(asked.stdout)
+    leads_to = {node["id"]: node["dependencies"] for node in answer["resolve"]["nodes"]}
+    by_id = {package["id"]: package for package in answer["packages"]}
+    members = set(answer["workspace_members"])
+    window_roots = {i for i in members if by_id[i]["name"] == WINDOW_PACKAGE}
+    if len(window_roots) != 1:
+        sys.exit(f"the workspace has no one package named {WINDOW_PACKAGE}")
+
+    def reached(roots):
+        seen, todo = set(), list(roots)
+        while todo:
+            at = todo.pop()
+            if at not in seen:
+                seen.add(at)
+                todo.extend(leads_to.get(at, []))
+        return [by_id[i] for i in sorted(seen)]
     # The features each crate is built with, so that a folder a feature
     # switches on can be told from one that is not built (NOT_BUILT).
     switched_on = {node["id"]: node["features"] for node in answer["resolve"]["nodes"]}
     for package in answer["packages"]:
         FEATURES.setdefault((package["name"], package["version"]), set()).update(switched_on.get(package["id"], []))
-    return answer["packages"], ""
+    return reached(members - window_roots), reached(window_roots), ""
 
 
 def crates(packages):
@@ -360,11 +389,10 @@ def licences_file(everything):
 used = []     # (system, node packages, window packages)
 left_out = []
 for index, system in enumerate(SYSTEMS):
-    node_packages, node_error = ask(NODE_MANIFEST, system)
-    window_packages, window_error = ask(WINDOW_MANIFEST, system)
-    if node_packages is None or window_packages is None:
+    node_packages, window_packages, error = ask(system)
+    if node_packages is None:
         if index == 0:
-            sys.exit(f"cargo metadata failed for {system}:\n{node_error}{window_error}")
+            sys.exit(f"cargo metadata failed for {system}:\n{error}")
         left_out.append(system)
         continue
     used.append((system, crates(node_packages), crates(window_packages)))
@@ -406,7 +434,7 @@ text = f"""# Third-party notices
 
 The Rust writing of Covenant Standard (CVN) is published under the MIT licence (see `LICENSE`). It contains, or is built with, the work of others listed here. Each is used under its own licence.
 
-This file is written by `tools/make_notices.py` from the two lock files. It names each crate that a build for these systems uses: {covered}. It gives the licence its authors publish each crate under. The texts of those licences are in `THIRD_PARTY_LICENSES.md`, written by the same script from the source of each crate, and they must travel with any program built from this repository. The count of crates for each system:
+This file is written by `tools/make_notices.py` from the lock file. It names each crate that a build for these systems uses: {covered}. It gives the licence its authors publish each crate under. The texts of those licences are in `THIRD_PARTY_LICENSES.md`, written by the same script from the source of each crate, and they must travel with any program built from this repository. The count of crates for each system:
 
 {per_system}
 
@@ -430,7 +458,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 
 ### The node, the miner and the text wallet
 
-{len(node)} crates over all the systems above, at the versions `Cargo.lock` names. By licence:
+{len(node)} crates over all the systems above, at the versions `Cargo.lock` names. The node and the wallet window share that lock file, and cargo counts the features of both together, so this list may name a crate that only the window is built with (`serde` and `serde_derive` are such); it leaves out none the node is built with. By licence:
 
 {counted(node)}
 
@@ -438,7 +466,7 @@ This file is written by `tools/make_notices.py` from the two lock files. It name
 
 ### The wallet in a window, in addition
 
-The window is built from a lock file of its own, `wallet-window/src-tauri/Cargo.lock`. A build of it uses {len(window)} crates over all the systems above. {len(window) - len(only_window)} of them, at the same version, are also in the list above. The other {len(only_window)} are here; most come with Tauri, which draws the window. By licence:
+The window is a package of the same workspace (`wallet-window/src-tauri`), built by a command of its own from the same `Cargo.lock`. A build of it uses {len(window)} crates over all the systems above. {len(window) - len(only_window)} of them, at the same version, are also in the list above. The other {len(only_window)} are here; most come with Tauri, which draws the window. By licence:
 
 {counted(only_window)}
 

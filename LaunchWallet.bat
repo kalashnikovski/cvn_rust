@@ -8,7 +8,7 @@ cd /d "%~dp0"
 rem The program is looked for in this folder first, and then where a build
 rem from the source leaves it.
 set "WALLET=%~dp0cvn_wallet.exe"
-if not exist "%WALLET%" if exist "%~dp0wallet-window\src-tauri\target\release\cvn_wallet.exe" set "WALLET=%~dp0wallet-window\src-tauri\target\release\cvn_wallet.exe"
+if not exist "%WALLET%" if exist "%~dp0target\release\cvn_wallet.exe" set "WALLET=%~dp0target\release\cvn_wallet.exe"
 
 if exist "%WALLET%" (
     start "Covenant Standard Wallet" "%WALLET%" %*

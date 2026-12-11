@@ -39,24 +39,25 @@ jobs:
       - name: The form of the code
         run: cargo fmt --all -- --check
       - name: Lints, with every warning an error
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Every test
-        run: cargo test --workspace --locked
-      # The wallet in a window is a package of its own, with a lock file
-      # of its own, which goes stale whenever a crate it uses gains a
-      # dependency. Tested here, held to that lock file, so that it is
-      # noticed on the push that does it and not when a release is cut.
+        run: cargo test --locked
+      # The wallet in a window is left out of a command that names no
+      # package (the workspace's Cargo.toml says why), so it is named here.
+      # Tauri is not built on Linux in this project.
+      - name: The wallet window's lints
+        if: runner.os == 'Windows'
+        run: cargo clippy -p cvn-wallet-window --all-targets --locked -- -D warnings
       - name: Test the wallet window
         if: runner.os == 'Windows'
-        working-directory: wallet-window/src-tauri
-        run: cargo test --locked
+        run: cargo test -p cvn-wallet-window --locked
       # As a release is built, and twice, in two folders: the two must be
       # the same file, so that anyone can build a release again and
       # compare (tools/build_release.py).
-      - name: Build the program twice and compare
+      - name: Build the programs twice and compare
         shell: bash
         run: |
-          if command -v python3 >/dev/null; then python3 tools/build_release.py --check; else python tools/build_release.py --check; fi
+          if [ "$RUNNER_OS" = Windows ]; then python tools/build_release.py --window --check; else python3 tools/build_release.py --check; fi
 
   # A node on an ARM server must work out the same hashes as a node on any
   # other machine, or it would disagree about which blocks are valid. The

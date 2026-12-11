@@ -16383,9 +16383,12 @@ Used by:
 - `windows-numerics` 0.3.1
 - `windows-result` 0.4.1
 - `windows-strings` 0.5.1
+- `windows-sys` 0.52.0
 - `windows-sys` 0.61.2
+- `windows-targets` 0.52.6
 - `windows-threading` 0.2.1
 - `windows-version` 0.1.7
+- `windows_x86_64_msvc` 0.52.6
 
 ~~~~~~~~
                                  Apache License
@@ -16605,9 +16608,12 @@ Used by:
 - `windows-numerics` 0.3.1
 - `windows-result` 0.4.1
 - `windows-strings` 0.5.1
+- `windows-sys` 0.52.0
 - `windows-sys` 0.61.2
+- `windows-targets` 0.52.6
 - `windows-threading` 0.2.1
 - `windows-version` 0.1.7
+- `windows_x86_64_msvc` 0.52.6
 
 ~~~~~~~~
     MIT License

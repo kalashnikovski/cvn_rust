@@ -114,7 +114,7 @@ To run the project's tests as well, `cargo test` in the source folder. They take
 
 ### Building a release again, to check a download
 
-Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same `cvn_miner` byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
+Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same programs byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
 
 ```
 git clone --branch v5.0.0-rc15 https://github.com/kalashnikovski/cvn_rust
@@ -124,9 +124,9 @@ python tools/build_release.py
 
 On Windows give `git -c core.autocrlf=false clone ...`, as the release is built: some text files are built into the program, and their line endings count. Add `--window` for the wallet in a window. The script prints the SHA-256 of each program it built, in the form of the release's `SHA256SUMS` files, to compare with them. `--check` builds a second time from a copy of the sources in another folder and stops if the two differ; every release is built that way, and so is every push to `main`.
 
-**The wallet in a window is the exception.** It is a package apart from the node's and uses the node's crates from outside its own folder, and cargo then marks what it builds with a figure worked out from the full name of the folder the sources are in. So `cvn_wallet.exe` comes out the same only where the sources are in a folder of the same full name as on GitHub's machine. That is expected to be `D:\a\cvn_rust\cvn_rust`; the log of the release's build says it, in the step that builds the programs. It is built twice in that one folder before a release, which shows that nothing in it depends on the time or on chance, and nothing more. To build that file, clone into a folder of that name.
+**The wallet in a window, in release candidate 15 alone, is an exception.** There it was a package apart from the node's, and cargo marked what it built with a figure worked out from the full name of the folder the sources were in, so the `cvn_wallet.exe` of that release comes out the same only in a folder of the same full name as on GitHub's machine (the log of that release's build says it, in the step that builds the programs). Since 12 December 2026 the window is a member of the node's workspace, with one `Cargo.lock` for both, and its file is the same from any folder, as the node's is; every push and every release builds both in two folders and compares.
 
-**What this shows and what it does not.** That two folders on one machine give the same `cvn_miner` is shown on every build. That your machine gives the same file as GitHub's is not promised: the linker and the system's libraries are not the project's to pin, on Windows the ones of Visual Studio's build tools and on Linux the ones of the distribution, and a different version of either can give a different file from the same sources. A sum that differs is therefore a reason to look, not proof of tampering. GitHub's signed statement (`gh attestation verify FILE --repo kalashnikovski/cvn_rust`) says independently that a file was built by the project's workflow at the tag.
+**What this shows and what it does not.** That two folders on one machine give the same programs is shown on every build. That your machine gives the same file as GitHub's is not promised: the linker and the system's libraries are not the project's to pin, on Windows the ones of Visual Studio's build tools and on Linux the ones of the distribution, and a different version of either can give a different file from the same sources. A sum that differs is therefore a reason to look, not proof of tampering. GitHub's signed statement (`gh attestation verify FILE --repo kalashnikovski/cvn_rust`) says independently that a file was built by the project's workflow at the tag.
 
 **Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the five launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking.
 
@@ -351,11 +351,10 @@ It is a program of its own, `cvn_wallet`, built with Tauri, and has a folder, a 
 Build it, from inside the source folder:
 
 ```
-cd wallet-window/src-tauri
-cargo build --release
+cargo build --release -p cvn-wallet-window
 ```
 
-The program is then `wallet-window\src-tauri\target\release\cvn_wallet.exe` (Windows). Copy it into your own folder, beside `cvn_miner.exe`, and start it there:
+The program is then `target\release\cvn_wallet.exe` (Windows), beside `cvn_miner.exe`. (Until 12 December 2026 it was built from `wallet-window/src-tauri` and left there; a folder `target` still there is an old build and can be deleted.) Copy it into your own folder, beside `cvn_miner.exe`, and start it there:
 
 ```powershell
 .\cvn_wallet.exe --network devnet

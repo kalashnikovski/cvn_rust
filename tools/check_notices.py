@@ -31,7 +31,9 @@ from pathlib import Path
 TOP = Path(__file__).resolve().parent.parent
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense|unicode-license)", re.IGNORECASE)
 SYSTEMS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
-MANIFESTS = [TOP / "Cargo.toml", TOP / "wallet-window" / "src-tauri" / "Cargo.toml"]
+# One workspace holds the node and the wallet window, and one answer names
+# the crates of both.
+MANIFESTS = [TOP / "Cargo.toml"]
 SCREEN_PACKAGES = ["svelte", "@tauri-apps/api"]
 
 

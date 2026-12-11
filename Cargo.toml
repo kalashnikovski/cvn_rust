@@ -1,6 +1,17 @@
 [workspace]
 resolver = "3"
-members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-store", "crates/cvn-wallet"]
+members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-store", "crates/cvn-wallet", "wallet-window/src-tauri"]
+# The wallet in a window is a member, and is left out of a command that
+# names no package: Tauri, which draws it, is not built on Linux here, and
+# a command over the node's crates builds them as it did before the window
+# was a member. Name it to build or test it: `-p cvn-wallet-window`.
+#
+# It is a member, since 12 December 2026, so that its program is the same
+# file whatever folder the sources are in: cargo marks what it builds from
+# a crate outside the workspace with the crate's full folder name, and the
+# window uses four of the crates above. One lock file serves both programs.
+# The crates under Tauri are named in it and built only with the window.
+default-members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-store", "crates/cvn-wallet"]
 
 # The crate's own code is built lightly optimised for tests and the libraries
 # fully, so that tests which mine blocks or check signatures take seconds.
@@ -14,3 +25,7 @@ opt-level = 3
 # for one key is three passes over 256 MiB, and a hash runs millions of steps.
 [profile.dev.package.cvn-randomx]
 opt-level = 3
+
+# The wallet window's program carries no symbols, as it never has.
+[profile.release.package.cvn-wallet-window]
+strip = true

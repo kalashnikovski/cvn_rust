@@ -252,86 +252,39 @@ mod tests {
         }
     }
 
-    /// The crates a lock file names: each with its version and the crates
-    /// it is built from, as the file lists them (a name alone, or a name
-    /// and a version where the file holds two versions of one crate).
-    fn locked(lock: &str) -> Vec<(String, String, Vec<String>)> {
-        let unquoted = |text: &str| text.trim().trim_matches(['"', ',']).to_string();
-        let mut crates: Vec<(String, String, Vec<String>)> = Vec::new();
-        let mut in_the_list = false;
-        for line in lock.lines() {
-            if line == "[[package]]" {
-                crates.push((String::new(), String::new(), Vec::new()));
-                in_the_list = false;
-            } else if let Some(one) = crates.last_mut() {
-                if let Some(name) = line.strip_prefix("name = ") {
-                    one.0 = unquoted(name);
-                } else if let Some(version) = line.strip_prefix("version = ") {
-                    one.1 = unquoted(version);
-                } else if line == "dependencies = [" {
-                    in_the_list = true;
-                } else if line == "]" {
-                    in_the_list = false;
-                } else if in_the_list {
-                    one.2.push(unquoted(line));
-                }
-            }
-        }
-        crates
-    }
-
     /// The wallet was tried with the versions in the node's lock file: what
     /// a web library sends, and how it reads an answer, is held to the Go
-    /// program at exactly those. The window has a lock file of its own, and
-    /// left to itself it would take newer ones. So everything the node's
-    /// library is built from must stand in the window's lock file at the
-    /// version the node's lock file gives it. (A crate the node's lock file
-    /// does not name at all is one a window's crates switch on inside a
-    /// shared crate; it is at no other version, and is let be.)
+    /// program at exactly those. While the window had a lock file of its
+    /// own, a test here compared the two. Since 12 December 2026 the window
+    /// is a member of the node's workspace and one lock file serves both,
+    /// so there is nothing to compare; what must hold is that the window
+    /// stays a member and never gets a lock file of its own again.
     #[test]
     fn the_window_is_built_from_the_crates_the_node_was_tried_with() {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         let read = |path: PathBuf| {
             std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
         };
-        let window = locked(&read(here.join("Cargo.lock")));
-        let node = locked(&read(here.join("../../Cargo.lock")));
-        let find = |listed: &str| {
-            let mut words = listed.split(' ');
-            let (name, version) = (words.next().unwrap_or_default(), words.next());
-            let found: Vec<_> = window
-                .iter()
-                .filter(|one| one.0 == name && version.is_none_or(|version| one.1 == version))
-                .collect();
-            assert_eq!(found.len(), 1, "{listed} in the window's lock file");
-            found[0]
-        };
-        // Everything the node's library is built from, in the window.
-        let mut reached = vec![find("cvn-node")];
-        let mut at = 0;
-        while at < reached.len() {
-            for listed in &reached[at].2 {
-                let one = find(listed);
-                if !reached.iter().any(|seen| std::ptr::eq(*seen, one)) {
-                    reached.push(one);
-                }
-            }
-            at += 1;
-        }
-        assert!(reached.len() > 40, "only {} crates", reached.len());
-        assert!(reached.iter().any(|one| one.0 == "ureq"));
-        let other: Vec<String> = reached
-            .iter()
-            .filter(|one| {
-                let mut theirs = node.iter().filter(|theirs| theirs.0 == one.0).peekable();
-                theirs.peek().is_some() && !theirs.any(|theirs| theirs.1 == one.1)
-            })
-            .map(|one| format!("{} {}", one.0, one.1))
-            .collect();
         assert!(
-            other.is_empty(),
-            "not at the version the node's lock file gives: {other:?}"
+            !here.join("Cargo.lock").exists(),
+            "the window has a lock file of its own again"
         );
+        let own = read(here.join("Cargo.toml"));
+        assert!(
+            !own.lines().any(|line| line.trim() == "[workspace]"),
+            "the window is a workspace of its own again"
+        );
+        let workspace = read(here.join("../../Cargo.toml"));
+        let members = workspace
+            .lines()
+            .find(|line| line.starts_with("members = "))
+            .expect("the workspace names its members");
+        assert!(members.contains("\"wallet-window/src-tauri\""), "{members}");
+        // And the one lock file names the window and the node's library.
+        let lock = read(here.join("../../Cargo.lock"));
+        for name in ["cvn-wallet-window", "cvn-node", "ureq"] {
+            assert!(lock.contains(&format!("name = \"{name}\"")), "{name}");
+        }
     }
 
     #[test]

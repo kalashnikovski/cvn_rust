@@ -31,15 +31,9 @@ second build is made in a folder of another name and another length, and
 must come out the same. It does not show that two machines agree; for
 that, compare with the sums published with a release.
 
-The wallet in a window is the exception, and `--check` says less of it.
-It is a package apart from the node's, and uses the node's crates from
-outside its own folder; cargo then marks everything built from them with
-a figure worked out from the full name of the folder they are in, which no
-setting changes. So its file is the same only where the sources are in a
-folder of the same full name. Its second build is made in the same folder,
-into a second place: that shows that nothing in it depends on the time or
-on chance, and nothing about the folder. To build the file of a release,
-the sources must be where GitHub has them, which a release's notes name.
+The node and the wallet in a window are built by two commands, one after
+the other. Built by one command they would share the features of the
+crates both use, and the node would not be the file it is by itself.
 """
 
 import hashlib
@@ -106,31 +100,22 @@ def settings(sources):
     return env
 
 
-def build_node(sources):
-    """Builds the node in `sources` and gives the program made."""
-    subprocess.run(
-        ["cargo", "build", "--release", "--locked", "-p", "cvn-miner"],
-        cwd=sources,
-        env=settings(sources),
-        check=True,
-    )
-    return sources / "target" / "release" / f"cvn_miner{EXE}"
-
-
-def build_window(second=False):
-    """Builds the wallet window where the sources are and gives the program.
-
-    With `second`, into a place of its own beside the first, from nothing.
-    """
-    tauri = ROOT / "wallet-window" / "src-tauri"
-    target = tauri / "target"
-    env = settings(ROOT)
-    if second:
-        target = target / "a_second_time"
-        shutil.rmtree(target, ignore_errors=True)
-        env["CARGO_TARGET_DIR"] = str(target)
-    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=tauri, env=env, check=True)
-    return target / "release" / f"cvn_wallet{EXE}"
+def build(sources, window):
+    """Builds in `sources` and gives the programs made, by name."""
+    env = settings(sources)
+    packages = [("cvn-miner", f"cvn_miner{EXE}")]
+    if window:
+        packages.append(("cvn-wallet-window", f"cvn_wallet{EXE}"))
+    made = {}
+    for package, program in packages:
+        subprocess.run(
+            ["cargo", "build", "--release", "--locked", "-p", package],
+            cwd=sources,
+            env=env,
+            check=True,
+        )
+        made[program] = sources / "target" / "release" / program
+    return made
 
 
 def sha256(path):
@@ -161,33 +146,29 @@ def main():
         sys.exit(f"not understood: {' '.join(sorted(unknown))}\n{__doc__}")
     window = "--window" in asked
 
-    node, wallet = f"cvn_miner{EXE}", f"cvn_wallet{EXE}"
     print(f"the sources are in {ROOT}", flush=True)
-    sums = {node: sha256(build_node(ROOT))}
-    if window:
-        sums[wallet] = sha256(build_window())
+    sums = {name: sha256(path) for name, path in build(ROOT, window).items()}
 
     if "--check" in asked:
         # A folder of another name and another length than this one.
         again = pathlib.Path(tempfile.mkdtemp(prefix="cvn_rust_built_a_second_time_"))
-        second = {}
+        differing = list(sums)
         try:
             copy_of_sources(again)
-            second[node] = sha256(build_node(again))
+            second = {name: sha256(path) for name, path in build(again, window).items()}
+            differing = [name for name in sums if sums[name] != second[name]]
         finally:
             # Kept where the two differ, so that the files can be compared.
-            if second.get(node) == sums[node]:
+            if not differing:
                 shutil.rmtree(again, ignore_errors=True)
-        if window:
-            second[wallet] = sha256(build_window(second=True))
-        differing = [name for name in sums if sums[name] != second[name]]
         for name in sums:
             same = "the same" if name not in differing else "NOT THE SAME"
-            how = "in two folders" if name == node else "twice in one folder"
-            print(f"{name}: built {how}, {same} ({sums[name]} and {second[name]})")
+            print(f"{name}: built in two folders, {same} ({sums[name]} and {second[name]})")
         if differing:
-            kept = f"\nthe node's second build is kept in {again}" if node in differing else ""
-            sys.exit(f"a release built twice from the same sources must be the same file{kept}")
+            sys.exit(
+                "a release built twice from the same sources must be the same file\n"
+                f"the second build is kept in {again}"
+            )
 
     for name, digest in sums.items():
         print(f"{digest}  {name}")

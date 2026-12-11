@@ -53,23 +53,26 @@ jobs:
       - name: The form of the code
         run: cargo fmt --all -- --check
       - name: Lints, with every warning an error
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Every test
-        run: cargo test --workspace --locked
-      - name: Test the wallet window
-        working-directory: wallet-window/src-tauri
         run: cargo test --locked
+      # The wallet in a window is left out of a command that names no
+      # package (the workspace's Cargo.toml says why), so it is named here.
+      - name: The wallet window's lints
+        run: cargo clippy -p cvn-wallet-window --all-targets --locked -- -D warnings
+      - name: Test the wallet window
+        run: cargo test -p cvn-wallet-window --locked
       # The programs are built by the script anyone can run to build them
-      # again, and built a second time in another folder: a release is
-      # published only if both builds are the same file.
+      # again, and each is built a second time in another folder: a release
+      # is published only if both builds of each are the same file.
       - name: Build the programs twice and compare
         run: python tools/build_release.py --window --check
 
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
-          Copy-Item target/release/cvn_miner.exe, wallet-window/src-tauri/target/release/cvn_wallet.exe -Destination .
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_wallet.exe -Destination .
           # The fast miner: fetched, held to its SHA-256, and unpacked as
           # the folder xmrig-cvn beside the program, where the program
           # looks for it.
@@ -134,7 +137,7 @@ jobs:
       # workflow does: a runner there is too slow for the whole suite.
       - name: Every test
         if: matrix.arch == 'amd64'
-        run: cargo test --workspace --locked
+        run: cargo test --locked
       - name: Known hashes
         if: matrix.arch == 'arm64'
         run: cargo test --locked -p cvn-randomx

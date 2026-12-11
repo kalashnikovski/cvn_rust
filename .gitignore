@@ -3,7 +3,8 @@
 # Chain files and their scratch copies, made by tests or by a node
 *.redb
 *.bak
-# The wallet window: what npm and cargo fetch or build there
+# The wallet window: what npm fetches there, and what cargo built there
+# while the window had a build folder of its own
 /wallet-window/node_modules/
 /wallet-window/src-tauri/target/
 /wallet-window/src-tauri/gen/

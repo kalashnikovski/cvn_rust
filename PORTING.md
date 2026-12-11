@@ -82,10 +82,14 @@ once. The crate uses `cvn-core` and nothing from outside that the node
 did not already use, so the lock file gained no outside crate with it.
 
 `wallet-window`: the wallet in a window, the program `cvn_wallet`. It is
-built with Tauri and is not in the workspace of the seven crates: it has
-a workspace and a lock file of its own (Nikola's word of 5 December
-2026), so that none of the 309 crates a window brings come into the lock
-file of the node and the miner. It holds the screen, which is the Go
+built with Tauri. Until 12 December 2026 it was not in the workspace of
+the node's crates: it had a workspace and a lock file of its own (Nikola's
+word of 5 December 2026), so that none of the 309 crates a window brings
+came into the lock file of the node and the miner. Since then it is a
+member, with one lock file for both, so that its program is the same file
+from any folder (see "How a release is built, so that it can be built
+again"); the crates a window brings are named in the lock file and built
+only with the window. It holds the screen, which is the Go
 program's with one line changed, and what hands each of the screen's
 seven calls to `cvn-wallet` (see "The wallet in a window").
 
@@ -5603,21 +5607,65 @@ and checked releases").
 - **What was seen on the project's machine** (Windows 11, 12 December):
   `cvn_miner.exe` the same from `E:\cvn_rust` and from a folder under
   `Temp`, each time it was tried, with neither folder's name in the file.
-- **The wallet in a window is the same only in a folder of the same full
-  name.** Built in two folders it differed in 3.8 million bytes, with the
-  same text in both. The cause, found by comparing every library of the
-  two builds: the window is a package apart, and `cvn-core`, `cvn-wallet`,
-  `cvn-node` and `cvn-pool` reach it from outside its own folder; cargo
-  marks what it builds from such a crate with a figure worked out from
-  the crate's full folder name (the folders under `target\release\build`
-  had other names in the two builds for exactly these four and for the
-  window's own program), and every name the linker orders by follows from
-  that. No flag changes it. What would: making the window a member of the
-  node's workspace, with one lock file for both, which Nikola decided
-  against when the window was written, and which is put to him again. As
-  it stands, the window's second build is made in the same folder, into
-  `target\a_second_time`, from nothing: the same file both times, which
-  shows that nothing in it depends on the time or on chance.
+- **The wallet in a window was the same only in a folder of the same
+  full name, and release candidate 15 was cut that way.** Built in two
+  folders it differed in 3.8 million bytes, with the same text in both.
+  The cause, found by comparing every library of the two builds: the
+  window was a package apart, with a workspace and a lock file of its
+  own, and `cvn-core`, `cvn-wallet`, `cvn-node` and `cvn-pool` reached it
+  from outside its own folder; cargo marks what it builds from such a
+  crate with a figure worked out from the crate's full folder name (the
+  folders under `target\release\build` had other names in the two
+  builds for exactly these four and for the window's own program), and
+  every name the linker orders by follows from that. No flag changes it.
+  In release candidate 15 its second build was therefore made in the
+  same folder, which showed only that nothing in it depends on the time
+  or on chance.
+- **The window joined the node's workspace on 12 December 2026**, after
+  release candidate 15, on Nikola's word ("Yes, make the change"), who
+  had decided against it on 5 December when the window was written. A
+  trial in scratch copies came first and showed what was hoped. What was
+  done:
+  - `wallet-window/src-tauri` is a member, and is not among the
+    `default-members`: a command that names no package runs over the
+    eight crates of the node, as before, and the window is named
+    (`-p cvn-wallet-window`). Tauri is not built on Linux here.
+  - One `Cargo.lock`. It holds exactly the crates the two files held, at
+    the versions they held them: 484 entries, the union of 151 and 481,
+    none added, none dropped, none moved (cargo chose eleven of the
+    window's afresh at first, and each was set back by name). The
+    window's own lock file is gone.
+  - The window is still stripped (`[profile.release.package.cvn-wallet-window]`
+    in the workspace's `Cargo.toml`; a profile in a member is not read).
+    In a build for trying, its own code is now lightly optimised, as the
+    node's is, where it was not optimised at all.
+  - Its program is left in `target\release`, beside the node's.
+    `LaunchWallet.bat`, the release workflow and the guides follow.
+  - `build_release.py` builds both programs in two folders, by two
+    commands. Built by one command the node comes out another file,
+    because the features of the crates both use are then counted
+    together; that was seen in the trial (`84bf0b0c...` where the node by
+    itself is `ff99a4cd...`).
+  - **Seen on the project's machine:** `cvn_miner.exe` is byte for byte
+    the file it was before the join (`ff99a4cd...`), from both folders;
+    `cvn_wallet.exe` is the same file from both folders.
+  - The notices are written from the one lock file. cargo answers for
+    the workspace at once, with the features of both programs counted
+    together, so the node's list names five crates more than it did
+    (`serde`, `serde_derive`, and three of `windows-sys` 0.52). The first
+    two are the window's alone; the list says so. Working each program's
+    crates out with `cargo tree` was tried and dropped: it named too
+    few, and two licence texts went missing. No text was lost: 248
+    distinct texts as before, and `check_notices.py` finds all 676
+    licence files in them.
+  - The workflows and the gate run the node's lints and tests without
+    `--workspace`, and the window's by name, on Windows.
+  - The window's test that compared its lock file with the node's
+    (`the_window_is_built_from_the_crates_the_node_was_tried_with` in
+    `machine.rs`) had nothing left to compare and failed for want of the
+    file. It now holds that the window has no lock file and no workspace
+    of its own, is a member, and is named in the one lock file with the
+    node's library.
 - **Found on the way, and mended:**
   - The window's `Cargo.lock` had been stale since the pool's first step
     (`3cec471`): `cvn-node` had gained `cvn-pool` and the lock file did
