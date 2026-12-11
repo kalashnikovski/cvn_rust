@@ -1001,6 +1001,31 @@ impl<N: Node> Mesh<N> {
         self.send_to_network(&payload, &announcement);
     }
 
+    /// Sends this node's newest block to whoever sent it a block that
+    /// loses to it by the rule of rivals (see [`Relay::winner_back_to`]).
+    /// `from` is the address the loser came from, as a block that arrives
+    /// carries it.
+    pub fn send_winner_back(self: &Arc<Self>, from: &str, winner: &Block) {
+        let payload = format!("{BLOCK_BROADCAST}{}", winner.to_json());
+        let announcement = if payload.len() > ANNOUNCE_BLOCKS_OVER_BYTES {
+            let short = Announcement {
+                height: winner.height,
+                hash: winner.hash.clone(),
+            };
+            format!("{BLOCK_ANNOUNCE}{}", short.to_json())
+        } else {
+            String::new()
+        };
+        let to_send =
+            self.relay
+                .winner_back_to(from, &winner.hash, &payload, &announcement, |host| {
+                    self.is_refused(host)
+                });
+        for sending in to_send {
+            std::thread::spawn(move || sending.line.send(&sending.message));
+        }
+    }
+
     /// Passes a transfer on.
     pub fn broadcast_transfer(self: &Arc<Self>, transfer: &Transaction) {
         self.send_to_network(&format!("{TX_BROADCAST}{}", transfer.to_json()), "");

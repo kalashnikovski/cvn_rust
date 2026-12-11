@@ -49,6 +49,9 @@ pub struct RealNeighbours {
     pub transfers_passed_on: Mutex<Vec<Transaction>>,
     /// What the owner would be told of the standing of addresses.
     pub said: Mutex<Vec<String>>,
+    /// Each time the winner of two rivals was to be sent back: to whom,
+    /// and the winner's identifier.
+    pub winners_sent_back: Mutex<Vec<(String, String)>>,
 }
 
 impl RealNeighbours {
@@ -59,6 +62,7 @@ impl RealNeighbours {
             blocks_passed_on: Mutex::new(Vec::new()),
             transfers_passed_on: Mutex::new(Vec::new()),
             said: Mutex::new(Vec::new()),
+            winners_sent_back: Mutex::new(Vec::new()),
         }
     }
 
@@ -157,6 +161,10 @@ impl Networking for RealNeighbours {
 
     fn broadcast_transfer(&self, transfer: &Transaction) {
         locked(&self.transfers_passed_on).push(transfer.clone());
+    }
+
+    fn send_winner_back(&self, from: &str, winner: &Block) {
+        locked(&self.winners_sent_back).push((from.to_string(), winner.hash.clone()));
     }
 }
 

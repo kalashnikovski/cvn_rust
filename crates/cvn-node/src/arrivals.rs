@@ -92,6 +92,9 @@ pub trait Networking: Send + Sync {
     );
     /// Passes a block on (Go: `BroadcastNewBlock`).
     fn broadcast_block(&self, block: &Block);
+    /// Sends the newest block to whoever sent a block that lost to it by
+    /// the rule of rivals (Go: `sendWinnerBack`).
+    fn send_winner_back(&self, from: &str, winner: &Block);
     /// Passes a transfer on (Go: `BroadcastNewTransaction`).
     fn broadcast_transfer(&self, transfer: &Transaction);
 }
@@ -154,6 +157,12 @@ impl<N: Node> Networking for MeshSide<N> {
     fn broadcast_block(&self, block: &Block) {
         if let Some(mesh) = self.0.upgrade() {
             mesh.broadcast_block(block);
+        }
+    }
+
+    fn send_winner_back(&self, from: &str, winner: &Block) {
+        if let Some(mesh) = self.0.upgrade() {
+            mesh.send_winner_back(from, winner);
         }
     }
 
@@ -446,6 +455,15 @@ impl Arrivals {
             // rival and the height is counted as a race.
             if sibling_wins(&tip, block) {
                 self.note_race(block.height, tip.height, &tip.hash, &block.hash);
+                // Whoever sent the loser is on it, or was, and would not
+                // hear of the winner until the next block: it is sent the
+                // winner now (a mend to both programs, 11 December 2026;
+                // see `cvn_net::relay::Relay::winner_back_to`).
+                if !from.is_empty() {
+                    let (neighbours, from) = (Arc::clone(&self.neighbours), from.to_string());
+                    self.keeper
+                        .in_background(move || neighbours.send_winner_back(&from, &tip));
+                }
                 return Placing::LostToTheNewest;
             }
             let Some((adopted, verdict, newest_changed)) = self.take_the_place_of(&tip, block)

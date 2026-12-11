@@ -262,6 +262,11 @@ impl Networking for Neighbourhood {
             .unwrap()
             .push(transfer.id.clone());
     }
+
+    fn send_winner_back(&self, _from: &str, _winner: &Block) {
+        // These tests look at what is placed and passed on, not at what is
+        // sent back to one address (`arrivals_by_hand.rs` does).
+    }
 }
 
 /// The rest of the node as far as arrivals ask of it. No other node is

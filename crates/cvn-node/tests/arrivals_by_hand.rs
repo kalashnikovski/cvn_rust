@@ -1217,6 +1217,9 @@ impl Networking for CountsWhatItIsAsked {
     fn broadcast_transfer(&self, transfer: &Transaction) {
         self.inner.broadcast_transfer(transfer);
     }
+    fn send_winner_back(&self, from: &str, winner: &Block) {
+        self.inner.send_winner_back(from, winner);
+    }
 }
 
 /// The rest of a node with nobody to catch up from, which does when a block
@@ -1841,5 +1844,51 @@ fn a_parent_is_held_only_if_the_chain_holds_it_at_the_height_below() {
     assert!(
         a_pass_was_asked_for(&keeper),
         "the block was not dealt with as one that fits nowhere"
+    );
+}
+
+// A mend to both programs (11 December 2026). Go: `placeWireBlock` dropped a
+// rival that lost to the newest block and said nothing to whoever sent it,
+// and a block is passed on only once, so a node on the losing block heard no
+// more until the next block was found (seen on the development network on 6
+// December 2026: 50 seconds on the losing block). Whoever sent the loser is
+// now sent the winner. Nothing is asked of networking for a loser that came
+// from nobody known.
+#[test]
+fn the_winner_is_sent_back_to_whoever_sent_the_block_that_lost_to_it() {
+    const SENDER: &str = "203.0.113.90";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let keeper = Arc::clone(&mined.node.keeper);
+    let Arriving { arrivals, near } = arriving(&keeper);
+    let (loser, winner) = a_loser_and_a_winner(&mut mined, timestamp);
+    mined.node.hold(&winner);
+    let _ = keeper.take_said();
+
+    assert_eq!(
+        arrivals.place_wire_block(&loser, SENDER),
+        Placing::LostToTheNewest
+    );
+    keeper.wait_for_background();
+    assert_eq!(keeper.tip().hash, winner.hash, "the newest block");
+    assert_eq!(
+        *near.winners_sent_back.lock().unwrap(),
+        vec![(SENDER.to_string(), winner.hash.clone())],
+        "what was sent back, and to whom"
+    );
+    assert!(
+        near.blocks_passed_on.lock().unwrap().is_empty(),
+        "the winner was passed on to everyone"
+    );
+    assert!(!near.is_banned(SENDER), "the sender of a sound rival");
+
+    assert_eq!(
+        arrivals.place_wire_block(&loser, ""),
+        Placing::LostToTheNewest
+    );
+    keeper.wait_for_background();
+    assert_eq!(
+        near.winners_sent_back.lock().unwrap().len(),
+        1,
+        "a loser from nobody known was answered"
     );
 }

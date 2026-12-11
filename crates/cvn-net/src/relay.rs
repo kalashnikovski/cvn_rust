@@ -27,6 +27,9 @@ use crate::talk::{Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST};
 /// The size above which a block is announced and fetched. Below it the
 /// block itself is sent.
 pub const ANNOUNCE_BLOCKS_OVER_BYTES: usize = 16 * 1024;
+/// How many addresses are remembered as having been sent the winning block
+/// (see [`Relay::winner_back_to`]). Past it the memory is begun afresh.
+pub const WINNERS_SENT_BACK_KEPT: usize = 1024;
 /// How long a node waits for a block it asked for before asking someone
 /// else who announced it.
 pub const BLOCK_FETCH_PATIENCE: Duration = Duration::from_secs(4);
@@ -114,6 +117,9 @@ struct Tables {
     /// in all.
     kept: HashMap<String, usize>,
     kept_in_all: usize,
+    /// Address -> the winning block last sent back to it (see
+    /// [`Relay::winner_back_to`]).
+    won_against: HashMap<String, String>,
 }
 
 /// What to do about a block that was announced.
@@ -324,6 +330,56 @@ impl Relay {
             })
             .collect();
         (reached, to_send)
+    }
+
+    /// What to send to whoever sent this node a block that loses to its
+    /// newest block by the rule of rivals: the winner, down the connections
+    /// open with that address and nowhere else. `from` is the address as
+    /// [`address_key`] gives it.
+    ///
+    /// The loser is dropped, and until 11 December 2026 nothing more was
+    /// said: a block is passed on only once, so a node that held the losing
+    /// block went on holding it, and mining on it, until the next block was
+    /// found (seen on the development network on 6 December 2026, where a
+    /// node sat on the losing block for 50 seconds). Mended in both programs
+    /// (Go: `sendWinnerBack`).
+    ///
+    /// An address is answered once for one winner, so that sending the same
+    /// loser over and over earns nothing. A node that sent a block and hung
+    /// up is told by the next block.
+    pub fn winner_back_to(
+        &self,
+        from: &str,
+        winner: &str,
+        payload: &str,
+        announcement: &str,
+        is_refused: impl Fn(&str) -> bool,
+    ) -> Vec<ToSend> {
+        if from.is_empty() {
+            return Vec::new();
+        }
+        {
+            let mut tables = self.tables();
+            if tables.won_against.len() >= WINNERS_SENT_BACK_KEPT {
+                tables.won_against.clear();
+            }
+            if tables
+                .won_against
+                .get(from)
+                .is_some_and(|sent| sent == winner)
+            {
+                return Vec::new();
+            }
+            tables
+                .won_against
+                .insert(from.to_string(), winner.to_string());
+        }
+        // Everyone else's connections are passed over as those of an
+        // address that is shut out are.
+        self.over_open_connections(payload, announcement, |host| {
+            crate::room::address_key(host) != from || is_refused(host)
+        })
+        .1
     }
 
     // ----------------------------------------------------------------------

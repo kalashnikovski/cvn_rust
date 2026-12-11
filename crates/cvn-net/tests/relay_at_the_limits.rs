@@ -1757,3 +1757,74 @@ fn the_wait_is_started_again_when_a_copy_proves_no_good_after_the_wait_has_ended
     assert!(!alone.forget_announced_block_arrived(&hash(2)));
     assert!(!alone.forget_announced_block_arrived(&hash(3)));
 }
+
+// A mend to both programs (11 December 2026). A node that held the winner of
+// two rival blocks dropped the loser sent to it and said nothing, and a
+// block is passed on only once, so the node on the losing block heard no
+// more until the next block was found (seen on the development network on 6
+// December 2026: 50 seconds on the losing block). The winner now goes back
+// down the connections open with whoever sent the loser, and nowhere else,
+// and once for one winner. Go: `sendWinnerBack` in `block_relay.go`.
+#[test]
+fn the_winner_goes_back_down_the_lines_of_whoever_sent_the_loser_and_once() {
+    let relay = Relay::new();
+    let (theirs, _far) = one_line();
+    let (theirs_too, _far_too) = one_line();
+    let (anothers, _far_other) = one_line();
+    assert!(relay.register_subscriber(&theirs, "10.0.0.9"));
+    relay.register_uplink(&theirs_too, "10.0.0.9");
+    assert!(relay.register_subscriber(&anothers, "10.0.0.10"));
+    // The node at 10.0.0.9 gave one name on both its lines, so it is known
+    // to be one node, and is sent the block down one of them.
+    relay.note_identity(theirs.id(), b"the-node-at-9");
+    relay.note_identity(theirs_too.id(), b"the-node-at-9");
+
+    let from = address_key("10.0.0.9");
+    let to_send = relay.winner_back_to(&from, &hash(7), "the winner", "", |_| false);
+    assert_eq!(to_send.len(), 1, "one node, one sending");
+    assert!(
+        to_send[0].line.id() == theirs.id() || to_send[0].line.id() == theirs_too.id(),
+        "it went down a line of somebody else's"
+    );
+    assert_eq!(to_send[0].message, "the winner");
+
+    // The same sender is not answered twice for the same winner.
+    assert!(
+        relay
+            .winner_back_to(&from, &hash(7), "the winner", "", |_| false)
+            .is_empty(),
+        "answered a second time for the same winner"
+    );
+    // For another winner it is.
+    assert_eq!(
+        relay
+            .winner_back_to(&from, &hash(8), "another winner", "", |_| false)
+            .len(),
+        1
+    );
+    // Nobody known sent it, or whoever sent it is shut out: nothing goes.
+    assert!(
+        relay
+            .winner_back_to("", &hash(9), "a winner", "", |_| false)
+            .is_empty()
+    );
+    assert!(
+        relay
+            .winner_back_to(&address_key("10.0.0.10"), &hash(9), "a winner", "", |_| {
+                true
+            })
+            .is_empty()
+    );
+    // A line whose far end understands announcements is sent the short form
+    // of a large block.
+    relay.note_connection_announces(anothers.id());
+    let to_send = relay.winner_back_to(
+        &address_key("10.0.0.10"),
+        &hash(10),
+        "a large winner",
+        "its announcement",
+        |_| false,
+    );
+    assert_eq!(to_send.len(), 1);
+    assert_eq!(to_send[0].message, "its announcement");
+}
