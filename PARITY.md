@@ -2632,6 +2632,19 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     minutes is forgotten.
 145. The hundredth copy of a pool's record made within one second takes
     the name of the ninety-ninth, and is moved onto it (`writeBackup`).
+146. A block the pool found is counted with no identifier for its reward
+    when the chain's block at its height shows no reward that pays anybody
+    (`poolSettle` gives `decide` an empty one). Its parts are then owed and
+    the record holds no coin for them, so the record no longer adds up and
+    every copy of it fails its check. A block with the same hash has the
+    same reward, so this cannot come about on a sound chain file.
+147. The pool's owner is told of transfers the record does not know only
+    when there are more of them waiting than before the reading
+    (`poolReadChain` counts them before and after). When one goes, its
+    block replaced, and another comes at the same reading, nothing is
+    said, though no payment is prepared while the new one waits.
+148. Taking a transfer into the record (`adoptTransfer`) adds what it paid
+    to the accounts plainly. Sums no chain could hold would wrap round.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2799,6 +2812,9 @@ the Go program did then.
 | 143 | mended | A share without an address is refused (`add_share`). |
 | 144 | mended | The work to keep stops at the largest number there is. |
 | 145 | mended | When a hundred copies bear the names of one second, no further copy is kept in it and the pool is told. |
+| 146 | mended | A block that paid the pool's address is not counted while the chain's block at its height shows no reward: it stays waiting and the owner is told why (`settle` in `chain.rs` of `cvn-pool`). |
+| 147 | mended | The owner is told whenever a transfer waits that did not wait before the reading (`read_chain`). |
+| 148 | mended | A transfer whose sums an account cannot hold is not taken in, nothing is written, and the owner is told (`adopt_transfer`). |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

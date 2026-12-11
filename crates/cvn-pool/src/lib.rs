@@ -30,8 +30,10 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
+pub mod chain;
 pub mod check;
 pub mod coding;
+pub mod payments;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -51,15 +53,20 @@ pub(crate) const BLOCKS: Definition = TableDefinition::new("blocks");
 pub(crate) const ACCOUNTS: Definition = TableDefinition::new("accounts");
 pub(crate) const COINS: Definition = TableDefinition::new("coins");
 pub(crate) const META: Definition = TableDefinition::new("meta");
+pub(crate) const PAYMENTS: Definition = TableDefinition::new("payments");
 
-/// The five tables of a pool's record.
-pub(crate) const TABLES: [Definition; 5] = [SHARES, BLOCKS, ACCOUNTS, COINS, META];
+/// The six tables of a pool's record.
+pub(crate) const TABLES: [Definition; 6] = [SHARES, BLOCKS, ACCOUNTS, COINS, META, PAYMENTS];
 
 /// The name under which a record says what kind of file it is, and what it
 /// says. A chain file has tables called `blocks` and `meta` too, and must
 /// never be taken for a pool's record and written into.
 pub(crate) const KIND: &[u8] = b"kind";
 pub(crate) const KIND_IS: &[u8] = b"cvn pool record 1";
+
+/// The name under which a record says how far it has read the chain for
+/// its own address's transfers (see [`chain`]): a height, in eight bytes.
+pub(crate) const READ_TO: &[u8] = b"read_to";
 
 /// How many blocks' worth of work a reward is shared over.
 pub const WINDOW_BLOCKS: i64 = 2;
@@ -365,6 +372,25 @@ struct State {
     coins: BTreeMap<String, Coin>,
     added: u64,
     worked: Option<Worked>,
+    /// Paying out (see [`payments`]): the payments under way and the
+    /// newest finished ones, oldest first; the number the next payment
+    /// gets; how many have settled in all; and the transfer of every
+    /// payment that has one, with the payment's number.
+    payments: Vec<payments::Payment>,
+    next_payment: u64,
+    payments_settled: usize,
+    payment_tx: BTreeMap<String, u64>,
+    /// Reading the chain (see [`chain`]): the lowest height of any block
+    /// in the file; how far the chain had been read when the file last
+    /// said; whether it has been read in this run, how far, and the block
+    /// read at each recent height; and the transfers found that the record
+    /// does not know.
+    first_block: i64,
+    read_to: i64,
+    read_begun: bool,
+    read_memory: i64,
+    read_blocks: BTreeMap<i64, String>,
+    unknown: BTreeMap<String, chain::UnknownTransfer>,
 }
 
 impl State {
@@ -423,6 +449,8 @@ pub struct PoolRecord {
     /// When the record was opened, in seconds since 1970.
     opened: i64,
     state: Mutex<State>,
+    /// One reading of the chain runs at a time.
+    reading: Mutex<()>,
 }
 
 impl PoolRecord {
@@ -458,25 +486,30 @@ impl PoolRecord {
         // A file that is there is opened and never made anew, so that one
         // of another kind is not written over.
         let is_new = !std::fs::metadata(path).is_ok_and(|file| file.len() > 0);
-        let database = if is_new {
-            let database = Database::create(path).map_err(of_database)?;
-            begin(&database).map_err(|error| cannot(error.to_string()))?;
-            database
-        } else {
-            Database::open(path).map_err(of_database)?
-        };
-        let state = read(&database).map_err(|refusal| match refusal {
+        let refused = |refusal: Refusal| match refusal {
             Refusal::AnotherKind(reason) => cannot(reason),
             Refusal::Damaged(reason) => OpenError::Damaged {
                 path: path_text.clone(),
                 reason,
             },
-        })?;
+        };
+        let database = if is_new {
+            Database::create(path).map_err(of_database)?
+        } else {
+            let database = Database::open(path).map_err(of_database)?;
+            // Asked before anything is written into the file.
+            says_it_is_a_record(&database).map_err(refused)?;
+            database
+        };
+        // A record made before a table was added is given it.
+        begin(&database).map_err(|error| cannot(error.to_string()))?;
+        let state = read(&database).map_err(refused)?;
         Ok(PoolRecord {
             path: path.to_path_buf(),
             database,
             opened: now,
             state: Mutex::new(state),
+            reading: Mutex::new(()),
         })
     }
 
@@ -639,6 +672,9 @@ impl PoolRecord {
                 "block #{} is in the pool's record already",
                 block.height
             )));
+        }
+        if state.first_block == 0 || block.height < state.first_block {
+            state.first_block = block.height;
         }
         state.blocks.push(block.clone());
         state.found += 1;
@@ -912,7 +948,8 @@ impl PoolRecord {
     }
 }
 
-/// Gives a new file the record's tables and has it say what it is.
+/// Gives a file the record's tables, where it lacks any, and has it say
+/// what it is.
 fn begin(database: &Database) -> Result<(), redb::Error> {
     let writing = database.begin_write()?;
     for table in TABLES {
@@ -932,27 +969,43 @@ enum Refusal {
 /// One entry of a table, taken into what is being read.
 type Take<'a> = &'a mut dyn FnMut(&mut State, &[u8], &[u8]) -> Result<(), String>;
 
+fn unreadable(error: impl std::fmt::Display) -> Refusal {
+    Refusal::Damaged(format!("the file could not be read through: {error}"))
+}
+
+/// Whether a file says of itself that it is a pool's record.
+fn says_it_is_a_record(database: &Database) -> Result<(), Refusal> {
+    let reading = database.begin_read().map_err(unreadable)?;
+    let says = reading.open_table(META).ok().and_then(|meta| {
+        meta.get(KIND)
+            .ok()
+            .flatten()
+            .map(|kind| kind.value().to_vec())
+    });
+    if says.as_deref() != Some(KIND_IS) {
+        return Err(Refusal::AnotherKind(
+            "the file does not say that it is a pool's record".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// How far a record's file says the chain was read, or nought where it
+/// does not say or what it says is no height.
+pub(crate) fn read_to_in(meta: &impl ReadableTable<&'static [u8], &'static [u8]>) -> i64 {
+    meta.get(READ_TO)
+        .ok()
+        .flatten()
+        .and_then(|height| <[u8; 8]>::try_from(height.value()).ok())
+        .map(i64::from_be_bytes)
+        .filter(|height| *height >= 0)
+        .unwrap_or(0)
+}
+
 /// Reads all a record holds.
 fn read(database: &Database) -> Result<State, Refusal> {
-    fn unreadable(error: impl std::fmt::Display) -> Refusal {
-        Refusal::Damaged(format!("the file could not be read through: {error}"))
-    }
+    says_it_is_a_record(database)?;
     let reading = database.begin_read().map_err(unreadable)?;
-    let not_a_record =
-        || Refusal::AnotherKind("the file does not say that it is a pool's record".to_string());
-    let says = reading
-        .open_table(META)
-        .ok()
-        .and_then(|meta| {
-            meta.get(KIND)
-                .ok()
-                .flatten()
-                .map(|kind| kind.value().to_vec())
-        })
-        .ok_or_else(not_a_record)?;
-    if says != KIND_IS {
-        return Err(not_a_record());
-    }
     let mut state = State {
         shares: VecDeque::new(),
         next_seq: 0,
@@ -965,11 +1018,24 @@ fn read(database: &Database) -> Result<State, Refusal> {
         coins: BTreeMap::new(),
         added: 0,
         worked: None,
+        payments: Vec::new(),
+        next_payment: 1,
+        payments_settled: 0,
+        payment_tx: BTreeMap::new(),
+        first_block: 0,
+        read_to: 0,
+        read_begun: false,
+        read_memory: 0,
+        read_blocks: BTreeMap::new(),
+        unknown: BTreeMap::new(),
     };
+    if let Ok(meta) = reading.open_table(META) {
+        state.read_to = read_to_in(&meta);
+    }
     let mut each = |table: Definition, take: Take<'_>| -> Result<(), Refusal> {
         let table = reading.open_table(table).map_err(|_| {
             Refusal::Damaged(
-                "parts of the record are missing from the file (shares, blocks, accounts or coins)"
+                "parts of the record are missing from the file (shares, blocks, accounts, payments or coins)"
                     .to_string(),
             )
         })?;
@@ -989,6 +1055,9 @@ fn read(database: &Database) -> Result<State, Refusal> {
     each(BLOCKS, &mut |state, key, value| {
         let block = block_from(key, value).ok_or("a block the pool found cannot be read")?;
         state.found += 1;
+        if state.first_block == 0 || block.height < state.first_block {
+            state.first_block = block.height;
+        }
         match block.state {
             BlockState::Confirmed => state.confirmed += 1,
             BlockState::Lost => state.lost += 1,
@@ -1010,6 +1079,21 @@ fn read(database: &Database) -> Result<State, Refusal> {
         state.coins.insert(coin_key(&coin.txid, coin.index), coin);
         Ok(())
     })?;
+    each(PAYMENTS, &mut |state, key, value| {
+        let payment = coding::payment_from(key, value).ok_or("a payment cannot be read")?;
+        if !payment.txid.is_empty() {
+            state
+                .payment_tx
+                .insert(payment.txid.clone(), payment.serial);
+        }
+        state.next_payment = state.next_payment.max(payment.serial.saturating_add(1));
+        if payment.state == payments::PaymentState::Settled {
+            state.payments_settled += 1;
+        }
+        state.payments.push(payment);
+        Ok(())
+    })?;
+    state.forget_old_payments();
     state.forget_old_blocks();
     Ok(state)
 }

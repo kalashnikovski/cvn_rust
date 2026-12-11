@@ -1,9 +1,9 @@
 //! Whether a file is a whole pool's record, and whether it adds up.
 //!
 //! The check is the Go program's (`checkPoolRecordFile` in
-//! `node/pool_backup.go`), as far as the record goes yet: this record holds
-//! no payments, so nothing may be on its way to anybody or paid by the
-//! pool, and no coin may be set aside.
+//! `node/pool_backup.go`): what the payments say each address has on its
+//! way and has been paid is held against its account, and every coin set
+//! aside against the payment it is set aside for.
 //!
 //! It does not compare the record with the chain: a copy may be checked on
 //! a machine that has no chain. The file is not changed.
@@ -16,8 +16,11 @@ use cvn_store::backup::{BACKUP_FOLDER, chain_file_is_held};
 use cvn_store::check::{Called, open_file_to_read};
 use redb::ReadableTable;
 
-use crate::coding::{account_from, block_from, coin_from, share_from};
-use crate::{ACCOUNTS, BLOCKS, BlockState, COINS, KIND, KIND_IS, META, SHARES};
+use crate::coding::{account_from, block_from, coin_from, coin_key, payment_from, share_from};
+use crate::payments::{Payment, PaymentState};
+use crate::{
+    ACCOUNTS, BLOCKS, BlockState, COINS, Coin, KIND, KIND_IS, META, PAYMENTS, SHARES, read_to_in,
+};
 
 /// How a pool's record, and the program that runs on it, are named.
 pub const POOL_RECORD: Called = Called {
@@ -46,6 +49,9 @@ pub struct Report {
     pub payments_under_way: usize,
     pub coins: usize,
     pub coin_units: i64,
+    /// How far the record had read the chain for the pool's own transfers
+    /// (see [`crate::chain`]), or nought if it does not say.
+    pub read_to: i64,
 }
 
 impl Report {
@@ -103,7 +109,7 @@ pub fn check_record_file(path: impl AsRef<Path>) -> Result<Report, String> {
 }
 
 fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
-    let missing = "parts of the record are missing from the file (shares, blocks, accounts or coins). It is not a usable copy";
+    let missing = "parts of the record are missing from the file (shares, blocks, accounts, payments or coins). It is not a usable copy";
     let unreadable =
         |error: &dyn std::fmt::Display| format!("the file could not be read through: {error}");
     let table = |definition| {
@@ -111,12 +117,13 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
             .open_table(definition)
             .map_err(|_| missing.to_string())
     };
-    let (shares, blocks, accounts, coins, meta) = (
+    let (shares, blocks, accounts, coins, meta, payments) = (
         table(SHARES)?,
         table(BLOCKS)?,
         table(ACCOUNTS)?,
         table(COINS)?,
         table(META)?,
+        table(PAYMENTS)?,
     );
     let says = meta.get(KIND).map_err(|error| unreadable(&error))?;
     if says.as_ref().map(|kind| kind.value()) != Some(KIND_IS) {
@@ -182,8 +189,62 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
         }
     }
 
-    // No payments are kept yet: nothing is on its way, and nothing paid.
-    let (pending, paid) = (0i64, 0i64);
+    // What the payments say each address has on its way and has been paid.
+    let mut pending: BTreeMap<String, i64> = BTreeMap::new();
+    let mut paid: BTreeMap<String, i64> = BTreeMap::new();
+    let mut under_way: BTreeMap<u64, Payment> = BTreeMap::new();
+    let mut taken_from_chain = false;
+    for entry in payments.iter().map_err(|error| unreadable(&error))? {
+        let (key, value) = entry.map_err(|error| unreadable(&error))?;
+        let payment = payment_from(key.value(), value.value()).ok_or("a payment cannot be read")?;
+        let serial = payment.serial;
+        report.payments += 1;
+        if payment.lines.iter().any(|line| {
+            line.address.is_empty()
+                || line.receives < 0
+                || line.debit < line.receives
+                || line.beyond < 0
+                || line.beyond > line.debit
+        }) {
+            return Err(format!(
+                "payment {serial} has a line that does not hang together"
+            ));
+        }
+        // A payment that was sent is handed to the network again from its
+        // transfer until it is mined. Without the transfer it would wait
+        // for ever, with its coins set aside.
+        if payment.state == PaymentState::Sent
+            && (payment.transfer.is_none() || payment.txid.is_empty())
+        {
+            return Err(format!(
+                "payment {serial} was sent, and the record no longer holds its transfer"
+            ));
+        }
+        if payment.state.under_way()
+            && !payment.from_chain
+            && let Some(problem) = outputs_problem(&payment)
+        {
+            return Err(format!("payment {serial} {problem}"));
+        }
+        match payment.state {
+            PaymentState::Prepared | PaymentState::Sent => {
+                report.payments_under_way += 1;
+                for line in &payment.lines {
+                    add(&mut pending, &line.address, line.debit)?;
+                }
+                under_way.insert(serial, payment);
+            }
+            PaymentState::Settled => {
+                taken_from_chain = taken_from_chain || payment.from_chain;
+                for line in &payment.lines {
+                    add(&mut paid, &line.address, line.debit)?;
+                    add(&mut earned, &line.address, line.beyond)?;
+                }
+            }
+            PaymentState::Returned => {}
+        }
+    }
+
     let mut accounted: BTreeSet<String> = BTreeSet::new();
     for entry in accounts.iter().map_err(|error| unreadable(&error))? {
         let (key, value) = entry.map_err(|error| unreadable(&error))?;
@@ -226,6 +287,7 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
                 format_units(by_blocks)
             ));
         }
+        let pending = pending.get(&address).copied().unwrap_or(0);
         if account.pending != pending {
             return Err(format!(
                 "the record says {address} has {} CVN on its way, and the payments under way hold {} for it",
@@ -233,6 +295,7 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
                 format_units(pending)
             ));
         }
+        let paid = paid.get(&address).copied().unwrap_or(0);
         if account.paid != paid {
             return Err(format!(
                 "the record says {address} has been paid {} CVN, and the settled payments paid it {}",
@@ -257,6 +320,8 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
     }
     if let Some((address, _)) = earned
         .iter()
+        .chain(&pending)
+        .chain(&paid)
         .find(|(address, units)| **units != 0 && !accounted.contains(*address))
     {
         return Err(format!(
@@ -264,24 +329,69 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
         ));
     }
 
+    let mut held: BTreeMap<String, Coin> = BTreeMap::new();
     for entry in coins.iter().map_err(|error| unreadable(&error))? {
         let (key, value) = entry.map_err(|error| unreadable(&error))?;
         let coin = coin_from(key.value(), value.value())
             .ok_or("one of the pool's coins cannot be read")?;
-        if coin.held_by != 0 {
-            return Err(format!(
-                "a coin is set aside for payment {}, which is not under way",
-                coin.held_by
-            ));
-        }
         report.coins += 1;
         report.coin_units = report
             .coin_units
             .checked_add(coin.units)
             .ok_or("the coins add up to more than there can be")?;
+        if coin.held_by != 0 {
+            if !under_way.contains_key(&coin.held_by) {
+                return Err(format!(
+                    "a coin is set aside for payment {}, which is not under way",
+                    coin.held_by
+                ));
+            }
+            held.insert(coin_key(&coin.txid, coin.index), coin);
+        }
     }
-    if i128::from(report.coin_units)
-        != i128::from(report.owed_units) + i128::from(report.pending_units)
+    for (serial, payment) in &under_way {
+        let aside: Vec<&Coin> = held
+            .values()
+            .filter(|coin| coin.held_by == *serial)
+            .collect();
+        let aside_units = aside
+            .iter()
+            .fold(0i128, |sum, coin| sum + i128::from(coin.units));
+        let spends = i128::from(payment.debits()) + i128::from(payment.change_units);
+        if aside_units != spends {
+            return Err(format!(
+                "payment {serial} spends {} CVN and has coins of {} set aside for it",
+                units_text(spends),
+                units_text(aside_units)
+            ));
+        }
+        // The coins set aside are exactly the coins it spends, one for
+        // one.
+        for input in &payment.inputs {
+            let is_aside = held
+                .get(&coin_key(&input.txid, input.index))
+                .is_some_and(|coin| coin.held_by == *serial && coin.units == input.units);
+            if !is_aside {
+                return Err(format!(
+                    "payment {serial} spends a coin that is not set aside for it"
+                ));
+            }
+        }
+        if aside.len() != payment.inputs.len() {
+            return Err(format!(
+                "payment {serial} has {} coins set aside for it and spends {}",
+                aside.len(),
+                payment.inputs.len()
+            ));
+        }
+    }
+    report.read_to = read_to_in(&meta);
+    // A record that has taken a payment in from the chain may hold more or
+    // less than it owes: such a payment may have spent coins the record
+    // never knew.
+    if !taken_from_chain
+        && i128::from(report.coin_units)
+            != i128::from(report.owed_units) + i128::from(report.pending_units)
     {
         return Err(format!(
             "the record holds coins of {} CVN, and owes {} with {} on its way",
@@ -291,6 +401,32 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
         ));
     }
     Ok(report)
+}
+
+/// What is wrong with a payment whose outputs are not its lines and its
+/// change, in order. Nothing when they are.
+fn outputs_problem(payment: &Payment) -> Option<&'static str> {
+    let change = usize::from(payment.change_units > 0);
+    if payment.outputs.len() != payment.lines.len() + change {
+        return Some("has outputs that are not its lines and its change");
+    }
+    if payment
+        .lines
+        .iter()
+        .zip(&payment.outputs)
+        .any(|(line, output)| output.recipient != line.address || output.units != line.receives)
+    {
+        return Some("has an output that is not what its line says");
+    }
+    if change == 1
+        && payment
+            .outputs
+            .last()
+            .is_some_and(|output| output.units != payment.change_units)
+    {
+        return Some("has change that is not what it says");
+    }
+    None
 }
 
 /// Adds units to what an address has, refusing a sum no account can hold.

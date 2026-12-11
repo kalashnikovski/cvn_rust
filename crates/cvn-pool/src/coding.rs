@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use crate::payments::{Payment, PaymentLine, PaymentState, Pays, Spent};
 use crate::{Account, BlockState, Coin, FoundBlock, Part, Share};
 
 /// The form entries are written in.
@@ -271,6 +272,121 @@ pub fn coin_from(key: &[u8], bytes: &[u8]) -> Option<Coin> {
     (coin.units > 0 && key == coin_key(&coin.txid, coin.index).as_bytes()).then_some(coin)
 }
 
+/// The name a payment is kept under: its number, so that the payments lie
+/// in the file in the order they were made.
+pub fn payment_key(serial: u64) -> [u8; 8] {
+    serial.to_be_bytes()
+}
+
+pub fn payment_bytes(payment: &Payment) -> Vec<u8> {
+    let state = match payment.state {
+        PaymentState::Prepared => 0,
+        PaymentState::Sent => 1,
+        PaymentState::Settled => 2,
+        PaymentState::Returned => 3,
+    };
+    let mut writer = Writer::new()
+        .byte(state)
+        .i64(payment.prepared_at)
+        .i64(payment.sent_at)
+        .i64(payment.sent_at_height)
+        .i64(payment.fee_units)
+        .i64(payment.change_units)
+        .u64(payment.lines.len() as u64);
+    for line in &payment.lines {
+        writer = writer
+            .text(&line.address)
+            .i64(line.debit)
+            .i64(line.receives)
+            .i64(line.beyond);
+    }
+    writer = writer.u64(payment.inputs.len() as u64);
+    for input in &payment.inputs {
+        writer = writer.text(&input.txid).i64(input.index).i64(input.units);
+    }
+    writer = writer.u64(payment.outputs.len() as u64);
+    for output in &payment.outputs {
+        writer = writer.text(&output.recipient).i64(output.units);
+    }
+    writer = writer.text(&payment.txid).flag(payment.transfer.is_some());
+    if let Some(transfer) = &payment.transfer {
+        writer = writer.text(transfer);
+    }
+    writer
+        .i64(payment.mined_at_height)
+        .text(&payment.mined_in_block)
+        .i64(payment.decided_at_height)
+        .flag(payment.from_chain)
+        .0
+}
+
+/// A payment as it is kept under `key`. The first payment is number 1.
+pub fn payment_from(key: &[u8], bytes: &[u8]) -> Option<Payment> {
+    let serial = u64::from_be_bytes(key.try_into().ok()?);
+    let mut reader = Reader::new(bytes)?;
+    let state = match reader.byte()? {
+        0 => PaymentState::Prepared,
+        1 => PaymentState::Sent,
+        2 => PaymentState::Settled,
+        3 => PaymentState::Returned,
+        _ => return None,
+    };
+    let (prepared_at, sent_at, sent_at_height) = (reader.i64()?, reader.i64()?, reader.i64()?);
+    let (fee_units, change_units) = (reader.i64()?, reader.i64()?);
+    // A transfer holds far fewer of each than this.
+    let count = |reader: &mut Reader| reader.u64().filter(|count| *count <= 100_000);
+    let mut lines = Vec::new();
+    for _ in 0..count(&mut reader)? {
+        lines.push(PaymentLine {
+            address: reader.text()?.to_string(),
+            debit: reader.i64()?,
+            receives: reader.i64()?,
+            beyond: reader.i64()?,
+        });
+    }
+    let mut inputs = Vec::new();
+    for _ in 0..count(&mut reader)? {
+        inputs.push(Spent {
+            txid: reader.text()?.to_string(),
+            index: reader.i64()?,
+            units: reader.i64()?,
+        });
+    }
+    let mut outputs = Vec::new();
+    for _ in 0..count(&mut reader)? {
+        outputs.push(Pays {
+            recipient: reader.text()?.to_string(),
+            units: reader.i64()?,
+        });
+    }
+    let txid = reader.text()?.to_string();
+    let transfer = if reader.flag()? {
+        Some(reader.text()?.to_string())
+    } else {
+        None
+    };
+    let payment = Payment {
+        serial,
+        state,
+        prepared_at,
+        sent_at,
+        sent_at_height,
+        fee_units,
+        change_units,
+        lines,
+        inputs,
+        outputs,
+        txid,
+        transfer,
+        mined_at_height: reader.i64()?,
+        mined_in_block: reader.text()?.to_string(),
+        decided_at_height: reader.i64()?,
+        from_chain: reader.flag()?,
+    };
+    reader.end()?;
+    (serial > 0).then_some(payment)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,5 +467,52 @@ mod tests {
         let bytes = coin_bytes(&coin);
         assert_eq!(coin_from(b"reward:1", &bytes), Some(coin));
         assert_eq!(coin_from(b"reward:2", &bytes), None);
+
+        let payment = Payment {
+            serial: 3,
+            state: PaymentState::Sent,
+            prepared_at: 1,
+            sent_at: 2,
+            sent_at_height: 3,
+            fee_units: 4,
+            change_units: 5,
+            lines: vec![PaymentLine {
+                address: "BEN".to_string(),
+                debit: 27,
+                receives: 25,
+                beyond: 1,
+            }],
+            inputs: vec![Spent {
+                txid: "reward".to_string(),
+                index: 1,
+                units: 40,
+            }],
+            outputs: vec![Pays {
+                recipient: "BEN".to_string(),
+                units: 25,
+            }],
+            txid: "paid".to_string(),
+            transfer: Some("{}".to_string()),
+            mined_at_height: 6,
+            mined_in_block: "h6".to_string(),
+            decided_at_height: 7,
+            from_chain: true,
+        };
+        let bytes = payment_bytes(&payment);
+        assert_eq!(payment_from(&payment_key(3), &bytes), Some(payment.clone()));
+        let unsigned = Payment {
+            transfer: None,
+            ..payment
+        };
+        assert_eq!(
+            payment_from(&payment_key(3), &payment_bytes(&unsigned)),
+            Some(unsigned)
+        );
+        // No payment has the number nought.
+        assert_eq!(payment_from(&payment_key(0), &bytes), None);
+        assert_eq!(
+            payment_from(&payment_key(3), &bytes[..bytes.len() - 1]),
+            None
+        );
     }
 }

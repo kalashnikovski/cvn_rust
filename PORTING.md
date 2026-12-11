@@ -91,8 +91,9 @@ seven calls to `cvn-wallet` (see "The wallet in a window").
 
 The text wallet, the wallet in a window, the speed test and the fast
 miner (the CVN edition of XMRig, started and read by the program) are
-ported. Of the pool, the record of shares and its copies are (the crate
-`cvn-pool`, see "The pool's record"), and no program runs them yet: the
+ported. Of the pool, the record of shares and its copies are, and its
+reading of the chain (the crate `cvn-pool`, see "The pool's record" and
+"The pool's reading of the chain"), and no program runs them yet: the
 pool and mining at a pool are still refused in one sentence (see "The
 start of a node").
 
@@ -135,7 +136,8 @@ start of a node").
 | `tx_rules.go` (the records) | `records.rs` | The records of the coins each block spent, how they are written, and holding one to its block |
 | `own_damage.go` | `chain.rs`, `difficulty.rs` | Telling this node's own damage from a block that breaks a rule, in every place the Go program does, and whether the blocks the difficulty rule reads are there. Telling the owner, and waiting before trying again, are in `cvn-node` (below) |
 | `backup.go` | `check.rs` and `backup.rs` of `cvn-store`, `records.rs`, `start\backups.rs` of `cvn-node` | All of it: the check that a chain file is a whole chain (`checkChainFile`), holding the coins to what was issued, making a backup while the node runs, keeping the newest, putting one back, the three commands and the schedule (see "Backups of the chain") |
-| `pool_ledger.go`, `pool_backup.go` (the check, the copies and putting one back) | `lib.rs`, `coding.rs`, `check.rs`, `backup.rs` of `cvn-pool` | The record a pool keeps and its copies, in a file of this program's own kind. Not the payments, the schedule or the commands, and nothing runs it yet (see "The pool's record") |
+| `pool_ledger.go`, `pool_backup.go` (the check, the copies and putting one back) | `lib.rs`, `coding.rs`, `check.rs`, `backup.rs` of `cvn-pool` | The record a pool keeps and its copies, in a file of this program's own kind. Not the making of payments, the schedule or the commands, and nothing runs it yet (see "The pool's record") |
+| `pool_chain.go`, and `poolSettle` of `pool.go` | `chain.rs`, `payments.rs` of `cvn-pool` | Counting the blocks the pool found once they are deep enough, and reading the chain for transfers from the pool's address that the record does not know (see "The pool's reading of the chain") |
 | `backup_replay.go` | `replay.rs` of `cvn-store` | All of it: the full check, which works a chain file out again from its own blocks. Its proofs of work are worked out ahead on every core, which the Go program's are not (see "Backups of the chain") |
 | `genesis.go` (the stored first block) | `lib.rs` of `cvn-store` | The check that a file's first block is this network's in every part |
 | `nat_traversal.go` | `router\mod.rs`, `router\upnp.rs` of `cvn-net` | All of it: finding the router by UPnP, asking it to forward the two ports, renewing, noticing an internet provider's own address translation, and the sentences the owner reads. Two more ways of asking, which the Go program does not have, are beside it (`router\pcp.rs`, `router\natpmp.rs`) |
@@ -4797,12 +4799,10 @@ does not say so, a chain file for one, is refused and not written into.
 
 **Not yet, and where it comes:**
 
-- Payments. The record has no table of them, so its check holds every
-  account to nothing on its way and nothing paid by the pool, and
-  refuses a coin set aside. The table, the four further things the Go
-  check asks of payments, and "how far the chain was read" (which a copy
-  must not say, `forgetHowFarReadIn`) come with the steps that write
-  them: the reading of the chain and paying out.
+- Payments. The table of them, what the check asks of them, and "how
+  far the chain was read" came with the reading of the chain (the next
+  section). Preparing, signing and sending a payment come with paying
+  out.
 - The schedule of copies (one an hour, and one after payments), and the
   commands `--check-pool-backup` and `--restore-pool-backup`: with the
   program that runs a pool. Until then the program refuses a pool as it
@@ -4811,8 +4811,8 @@ does not say so, a chain file for one, is refused and not written into.
   `pool_inblock.go`): with mining at a pool.
 - A block counted with no identifier for its reward leaves the record
   owing more than its coins, and its check then fails. The Go program's
-  `decide` does the same; whether its caller can give none is looked at
-  with the reading of the chain.
+  `decide` does the same, and its caller can give none (number 146). In
+  this program the caller does not (the next section).
 
 Two things were opened up in `cvn-store` for it, and nothing there does
 otherwise than before: opening a file to be read without changing it now
@@ -4859,6 +4859,73 @@ when the code was there.
 Nothing here was compared with the Go program by an answer file: the Go
 pool's tests need a running pool, and no answer file holds a division.
 That comparison is owed, and is cheapest made of `poolSplit` alone.
+
+### The pool's reading of the chain: what was ported
+
+The second of the five steps, on Nikola's word on 11 December 2026:
+"Start step two of the pool: the pool's reading of the chain. Mend any
+oddities you find and note each one with the fix."
+
+- `chain.rs`: `settle` decides every block the pool found once a hundred
+  blocks stand on it (`poolSettle`): counted if the chain still holds it,
+  lost if another block has its place. `read_chain` reads the blocks not
+  read yet for transfers sent from the pool's address (`poolReadChain`).
+  One the record does not know stops payments at once, and is taken into
+  the record as a settled payment when it is a hundred blocks deep
+  (`adopt_transfer`): what each address received, with its share of the
+  fee, comes off what it is owed and never below nothing, the rest is
+  written down as "beyond", the coins it spent leave the list and what
+  it sent back to the pool joins it, all in one writing. A reading that
+  does not hang together, block upon block, is thrown away. A block that
+  has come to count is counted before any transfer is taken in. The
+  sentences said to the owner are the Go program's.
+- `payments.rs`: a payment and its four states (prepared, sent, settled,
+  returned), as the record keeps it. Only the reading of the chain
+  writes one yet, as settled.
+- The chain is asked through three questions (`Chain`: the newest
+  height, the block at a height, whether the chain is being changed), so
+  the crate needs no node. `SeenBlock::of` takes them from a block.
+- The record got a sixth table, `payments`, and "how far the chain was
+  read" in `meta`, a height in eight bytes. A record made before has the
+  table added when it is opened. The check now holds every account's
+  amounts on their way and paid against the payments, and every coin set
+  aside against its payment, as `checkPoolRecordFile` does.
+- A copy made by this program does not say how far the chain was read,
+  and putting any record back takes it out. The Go program's copy says
+  it and only its restore takes it out. Either way a pool given a copy
+  reads the chain again from the copy's first block.
+
+**Not as the Go program does**, each with its number in `PARITY.md`:
+
+- A block that paid the pool is not counted while the chain shows no
+  reward at its height (146). It cannot come about on a sound file.
+- The owner is told of every transfer that was not waiting before, also
+  when another went at the same reading (147).
+- A transfer whose sums would wrap round is not taken in (148).
+
+**Not yet:** nothing prepares a payment, so the giving back of a payment
+under way that a transfer overtakes (in `adopt_transfer`) is written as
+the Go program has it and no test reaches it. Its tests come with paying
+out. Nothing calls `settle` and `read_chain` yet: the program that runs
+a pool will, every fifteen seconds, in that order.
+
+### The pool's reading of the chain: how it was checked
+
+12 tests in `tests\chain.rs`, written before the code; 34 in the crate.
+Three hold a mend, and each was seen to fail with its mend taken out:
+a block is not counted while the chain shows no reward for it; the owner
+is told of a new transfer when another went at the same reading; and a
+copy does not say how far the chain was read. The others: a block counts
+at a hundred blocks and not before, and not while the chain is being
+changed; a replaced block is lost; a transfer by hand is taken in when
+deep enough, with its fee shared, its coins gone, its change kept and
+the amount beyond what was owed written down, and is found again after
+the record is opened again; one whose block was replaced is forgotten;
+a broken reading is thrown away; a block is counted before a transfer is
+taken in; a new record reads from now and one opened again goes back a
+hundred blocks; a record that says it read further than the chain goes
+reads from its first block; and a record without the payments table is
+opened and given it.
 
 ### Built on Nikola's word on 4 December 2026
 

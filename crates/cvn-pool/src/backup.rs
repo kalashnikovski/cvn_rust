@@ -31,10 +31,10 @@ use std::path::{Path, PathBuf};
 use cvn_store::backup::{
     beside, chain_file_is_held, copy_file, file_sha256, free_suffix, same_file, utc_stamp,
 };
-use redb::{Database, ReadableDatabase, ReadableTable};
+use redb::{Database, ReadableDatabase, ReadableTable, TableHandle};
 
 use crate::check::{Report, check_record_file};
-use crate::{PoolRecord, TABLES};
+use crate::{META, PoolRecord, READ_TO, TABLES};
 
 /// How often a copy is made, in seconds, and how many are kept.
 pub const BACKUP_EVERY_SECONDS: i64 = 3_600;
@@ -193,6 +193,13 @@ impl PoolRecord {
                 let mut into = writing.open_table(table)?;
                 for entry in from.iter()? {
                     let (key, value) = entry?;
+                    // A copy does not say how far the chain had been read.
+                    // A pool that is given it back reads the chain again
+                    // from the copy's first block, so that a payment made
+                    // after the copy cannot be skipped.
+                    if table.name() == META.name() && key.value() == READ_TO {
+                        continue;
+                    }
                     into.insert(key.value(), value.value())?;
                 }
             }
@@ -201,6 +208,16 @@ impl PoolRecord {
         })();
         copied.map_err(|error| said(&error))
     }
+}
+
+/// Takes out of a record's file the height to which the chain had been
+/// read for the pool's own transfers (see [`crate::chain`]).
+fn forget_how_far_read_in(path: &Path) -> Result<(), redb::Error> {
+    let database = Database::open(path)?;
+    let writing = database.begin_write()?;
+    writing.open_table(META)?.remove(READ_TO)?;
+    writing.commit()?;
+    Ok(())
 }
 
 /// Puts a copy in place of a pool's record. The pool must be stopped. The
@@ -262,6 +279,15 @@ pub fn restore_backup(
         let _ = std::fs::remove_file(&partial);
         return Err(format!(
             "the copy could not be put in place; the record is as it was: {error}"
+        ));
+    }
+    // Whatever the copy says of how far the chain had been read is not
+    // believed: the pool reads it again. A snapshot does not say, but a
+    // record's own file, kept by hand and put back, does.
+    if let Err(error) = forget_how_far_read_in(&partial) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!(
+            "the copy could not be made ready; the record is as it was: {error}"
         ));
     }
     let mut kept: Option<PathBuf> = None;
