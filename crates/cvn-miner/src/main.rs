@@ -49,8 +49,13 @@ impl RandomX for Engine {
     fn mining_mode(&self) -> Option<MiningMode> {
         self.1.mode().map(|mode| match mode {
             Mode::FullMemory => MiningMode::FullMemory,
+            Mode::FullMemoryLargePages => MiningMode::FullMemoryLargePages,
             Mode::LowMemory => MiningMode::LowMemory,
         })
+    }
+
+    fn settle_worker(&self, worker: usize) -> bool {
+        self.1.settle_worker(worker)
     }
 
     fn makers_agree(&self, key: &[u8]) -> bool {
@@ -79,6 +84,10 @@ fn miner_with_little_memory() -> Miner {
             free_memory: Box::new(|| Some(0)),
             threads: 1,
             announce: Box::new(|_| {}),
+            large_memory: Box::new(|_| None),
+            large_working_memory: Arc::new(|_| None),
+            tie_thread: Box::new(|_| false),
+            runnable_memory: Arc::new(|_| None),
         },
     )
 }
@@ -198,6 +207,10 @@ fn main() {
                     announcer.announce(line);
                 }
             }),
+            large_memory: Box::new(machine::large_memory),
+            large_working_memory: Arc::new(machine::large_working_memory),
+            tie_thread: Box::new(machine::tie_this_thread_to),
+            runnable_memory: Arc::new(machine::runnable_memory),
         },
     );
     let program = Program {

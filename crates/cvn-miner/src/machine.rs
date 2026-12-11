@@ -260,6 +260,596 @@ pub fn cores() -> usize {
 }
 
 // ---------------------------------------------------------------------------
+// A worker tied to one processor thread
+// ---------------------------------------------------------------------------
+
+/// Ties the thread that calls it to the processor thread of this number,
+/// and says whether it did (Go: `setCurrentThreadCPU`). A machine with
+/// more than 64 processor threads is left alone on Windows, which splits
+/// those into groups this call does not reach.
+#[cfg(windows)]
+pub fn tie_this_thread_to(processor: usize) -> bool {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadAffinityMask};
+    if processor >= 64 {
+        return false;
+    }
+    // SAFETY: the call takes a handle and a number and keeps neither; the
+    // handle is the one the system gives for the calling thread.
+    unsafe { SetThreadAffinityMask(GetCurrentThread(), 1usize << processor) != 0 }
+}
+
+#[cfg(target_os = "linux")]
+pub fn tie_this_thread_to(processor: usize) -> bool {
+    if processor >= libc::CPU_SETSIZE as usize {
+        return false;
+    }
+    // SAFETY: a set of processors is plain bits, for which all noughts is
+    // a set of none; the number is inside the set (looked at above); and
+    // the system reads the set for its true size and keeps nothing.
+    unsafe {
+        let mut only: libc::cpu_set_t = std::mem::zeroed();
+        libc::CPU_SET(processor, &mut only);
+        libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &only) == 0
+    }
+}
+
+/// Elsewhere a thread is left where the system puts it.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn tie_this_thread_to(_processor: usize) -> bool {
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Memory in large pages
+// ---------------------------------------------------------------------------
+
+/// Memory the system gave in large pages, for the items of a mining table.
+/// It is given back when this is let go of.
+#[cfg(any(windows, target_os = "linux"))]
+struct LargePages {
+    at: std::ptr::NonNull<[u64; 8]>,
+    items: usize,
+    /// How many bytes the system gave: the items' bytes, made up to whole
+    /// large pages.
+    #[cfg_attr(windows, allow(dead_code))]
+    bytes: usize,
+}
+
+// SAFETY: the memory is this value's alone from the moment the system
+// gives it until it is given back, and nothing about it belongs to the
+// thread that asked. It is reached only through `&self` and `&mut self`,
+// so the usual rules keep readers and a writer apart.
+#[cfg(any(windows, target_os = "linux"))]
+unsafe impl Send for LargePages {}
+#[cfg(any(windows, target_os = "linux"))]
+unsafe impl Sync for LargePages {}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl cvn_randomx::Memory for LargePages {
+    fn items(&self) -> &[[u64; 8]] {
+        // SAFETY: `at` is where the system gave `bytes` bytes of memory
+        // that can be read and written, all noughts to begin with (any
+        // bits are a number), on a page's boundary; `items` of 64 bytes
+        // each are no more than `bytes` (`large_memory` saw to that); and
+        // the memory lives as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.at.as_ptr(), self.items) }
+    }
+
+    fn items_mut(&mut self) -> &mut [[u64; 8]] {
+        // SAFETY: as above, and `&mut self` says nobody else is reading.
+        unsafe { std::slice::from_raw_parts_mut(self.at.as_ptr(), self.items) }
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl cvn_randomx::Working for LargePages {
+    fn bytes(&mut self) -> &mut [u8] {
+        // SAFETY: the same memory as in `items` above, seen as its bytes:
+        // 64 for each item, which are no more than the system gave, and
+        // any bits are a byte. `&mut self` says nobody else is reading.
+        unsafe { std::slice::from_raw_parts_mut(self.at.as_ptr().cast::<u8>(), self.items * 64) }
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+impl Drop for LargePages {
+    fn drop(&mut self) {
+        // SAFETY: the memory is given back once, to the system that gave
+        // it, by the address it gave; nothing borrowed from `self` is left
+        // when it is dropped.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+            VirtualFree(self.at.as_ptr().cast(), 0, MEM_RELEASE);
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::munmap(self.at.as_ptr().cast(), self.bytes);
+        }
+    }
+}
+
+/// Switches on, for this program, the right to lock pages in memory, if
+/// the account has it. Windows gives large pages to no program that has
+/// not. An account is given the right by an administrator ("Lock pages in
+/// memory" in the Local Security Policy), and has it from its next
+/// signing in; nothing here gives it. Whether it worked shows when the
+/// memory is asked for (Go: `enableLockMemoryPrivilege`).
+#[cfg(windows)]
+fn switch_on_the_right_to_lock_pages() {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LUID};
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let name: Vec<u16> = "SeLockMemoryPrivilege\0".encode_utf16().collect();
+    let mut token: HANDLE = std::ptr::null_mut();
+    let mut right = LUID {
+        LowPart: 0,
+        HighPart: 0,
+    };
+    // SAFETY: everything written to is this function's own; the name ends
+    // in a nought as the system asks; and the token is closed once, only
+    // if it was opened.
+    unsafe {
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        ) == 0
+        {
+            return;
+        }
+        if LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &mut right) != 0 {
+            let asked = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES {
+                    Luid: right,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
+            AdjustTokenPrivileges(
+                token,
+                0,
+                &asked,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+        }
+        CloseHandle(token);
+    }
+}
+
+/// Memory in large pages for this many items of a mining table, all
+/// noughts, or nothing where the system does not give it (Go:
+/// `LargePageAllocator.AllocMemory`). The processor keeps a short list of
+/// where pages are; a table of 2 GiB is half a million ordinary pages and
+/// a thousand large ones, and only the thousand fit the list.
+#[cfg(windows)]
+pub fn large_memory(items: usize) -> Option<Box<dyn cvn_randomx::Memory>> {
+    Some(Box::new(large_pages(items)?))
+}
+
+#[cfg(windows)]
+fn large_pages(items: usize) -> Option<LargePages> {
+    use windows_sys::Win32::System::Memory::{
+        GetLargePageMinimum, MEM_COMMIT, MEM_LARGE_PAGES, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+    };
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(switch_on_the_right_to_lock_pages);
+    // SAFETY: the call takes nothing and gives a number.
+    let page = unsafe { GetLargePageMinimum() };
+    let wanted = items.checked_mul(64)?;
+    if page == 0 || wanted == 0 {
+        return None;
+    }
+    // Large pages are given whole.
+    let bytes = wanted.checked_next_multiple_of(page)?;
+    // SAFETY: the system is asked for new memory anywhere it likes; no
+    // memory of the program's is named.
+    let at = unsafe {
+        VirtualAlloc(
+            std::ptr::null(),
+            bytes,
+            MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES,
+            PAGE_READWRITE,
+        )
+    };
+    let at = std::ptr::NonNull::new(at.cast::<[u64; 8]>())?;
+    Some(LargePages { at, items, bytes })
+}
+
+/// On Linux large pages are given only where some were set aside (Go: the
+/// same call, with the same flags).
+#[cfg(target_os = "linux")]
+pub fn large_memory(items: usize) -> Option<Box<dyn cvn_randomx::Memory>> {
+    Some(Box::new(large_pages(items)?))
+}
+
+#[cfg(target_os = "linux")]
+fn large_pages(items: usize) -> Option<LargePages> {
+    /// The usual size of a large page, which a length asked for must be
+    /// whole numbers of.
+    const LARGE_PAGE: usize = 2 << 20;
+    let wanted = items.checked_mul(64)?;
+    if wanted == 0 {
+        return None;
+    }
+    let bytes = wanted.checked_next_multiple_of(LARGE_PAGE)?;
+    // SAFETY: the system is asked for new memory anywhere it likes,
+    // belonging to no file; no memory of the program's is named.
+    let at = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            bytes,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_HUGETLB | libc::MAP_POPULATE,
+            -1,
+            0,
+        )
+    };
+    if at == libc::MAP_FAILED {
+        return None;
+    }
+    let at = std::ptr::NonNull::new(at.cast::<[u64; 8]>())?;
+    Some(LargePages { at, items, bytes })
+}
+
+/// Elsewhere there is none to be had.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn large_memory(_items: usize) -> Option<Box<dyn cvn_randomx::Memory>> {
+    None
+}
+
+/// Memory of so many bytes in large pages, all noughts, for the 2 MiB a
+/// mining thread hashes in, or nothing where the system does not give it
+/// or the bytes are not whole runs of 64 (Go: the same allocator, asked by
+/// `NewVM` when the dataset got large pages).
+#[cfg(any(windows, target_os = "linux"))]
+pub fn large_working_memory(bytes: usize) -> Option<Box<dyn cvn_randomx::Working>> {
+    if !bytes.is_multiple_of(64) {
+        return None;
+    }
+    Some(Box::new(large_pages(bytes / 64)?))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn large_working_memory(_bytes: usize) -> Option<Box<dyn cvn_randomx::Working>> {
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Memory the processor may run
+// ---------------------------------------------------------------------------
+
+/// Memory the system gave for a mining thread's programs, written out as
+/// the processor's own code, to be run in, seen at two places: at one it
+/// can be written and not run, at the other run and not written. No place
+/// in the program is ever both. A program is written at the first and run
+/// at the second, and the system is asked nothing in between, which is
+/// what makes this the quicker kind (see [`RunnableMemory`] for the other).
+/// Both sights of it are given back when this is let go of.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+struct TwoViews {
+    written_at: std::ptr::NonNull<u8>,
+    run_at: std::ptr::NonNull<u8>,
+    bytes: usize,
+}
+
+// SAFETY: `hold` says yes only when it has written exactly the bytes it
+// was given at `written_at`, which is the same memory `run_at` shows, and
+// `start` is `run_at`, where the system lets the processor run. Nothing
+// but `hold` writes there, and the memory is given back only when the
+// value is let go. The processor is made to forget what it had read of
+// the place before the new bytes, as its makers ask of code written at
+// one address and run at another.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+unsafe impl cvn_randomx::Runnable for TwoViews {
+    fn hold(&mut self, code: &[u8]) -> bool {
+        if code.len() > self.bytes {
+            return false;
+        }
+        // SAFETY: the memory at `written_at` is this value's own, `bytes`
+        // long, which is no less than the code, and can be written; the
+        // code is elsewhere, so the two do not overlap. The instruction
+        // after it is in every processor of this kind, changes nothing
+        // the program keeps, and has the processor finish all it had
+        // begun and begin afresh.
+        #[allow(unused_unsafe)]
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), self.written_at.as_ptr(), code.len());
+            let _ = std::arch::x86_64::__cpuid(0);
+        }
+        true
+    }
+
+    fn start(&self) -> *const u8 {
+        self.run_at.as_ptr()
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+impl Drop for TwoViews {
+    fn drop(&mut self) {
+        // SAFETY: each sight of the memory is given back once, to the
+        // system that gave it, by the address it gave; nothing borrowed
+        // from `self` is left when it is dropped.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::Memory::{MEMORY_MAPPED_VIEW_ADDRESS, UnmapViewOfFile};
+            for at in [self.written_at, self.run_at] {
+                UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS {
+                    Value: at.as_ptr().cast(),
+                });
+            }
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            for at in [self.written_at, self.run_at] {
+                libc::munmap(at.as_ptr().cast(), self.bytes);
+            }
+        }
+    }
+}
+
+/// Memory of so many bytes seen at two places, or nothing where the system
+/// does not give it so.
+#[cfg(all(target_arch = "x86_64", windows))]
+fn two_views(bytes: usize) -> Option<TwoViews> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Memory::{
+        CreateFileMappingW, FILE_MAP_EXECUTE, FILE_MAP_READ, FILE_MAP_WRITE, MapViewOfFile,
+        PAGE_EXECUTE_READWRITE, UnmapViewOfFile,
+    };
+    let size = u32::try_from(bytes).ok().filter(|size| *size != 0)?;
+    // SAFETY: the system is asked for new memory of its own, belonging to
+    // no file and with no name, and for two sights of it wherever it
+    // likes; no memory of the program's is named. What may be done with
+    // the memory at most is said once (written and run), and each sight
+    // is then given less: one to write, one to run. The handle is closed
+    // once, and a sight that was given is given back if the other is not.
+    unsafe {
+        let memory = CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            std::ptr::null(),
+            PAGE_EXECUTE_READWRITE,
+            0,
+            size,
+            std::ptr::null(),
+        );
+        if memory.is_null() {
+            return None;
+        }
+        let written = MapViewOfFile(memory, FILE_MAP_WRITE, 0, 0, bytes);
+        let run = MapViewOfFile(memory, FILE_MAP_READ | FILE_MAP_EXECUTE, 0, 0, bytes);
+        // The sights keep the memory; the handle is not needed again.
+        CloseHandle(memory);
+        match (
+            std::ptr::NonNull::new(written.Value.cast::<u8>()),
+            std::ptr::NonNull::new(run.Value.cast::<u8>()),
+        ) {
+            (Some(written_at), Some(run_at)) => Some(TwoViews {
+                written_at,
+                run_at,
+                bytes,
+            }),
+            _ => {
+                for given in [written, run] {
+                    if !given.Value.is_null() {
+                        UnmapViewOfFile(given);
+                    }
+                }
+                None
+            }
+        }
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+fn two_views(bytes: usize) -> Option<TwoViews> {
+    let length = libc::off_t::try_from(bytes)
+        .ok()
+        .filter(|length| *length != 0)?;
+    // SAFETY: the system is asked for new memory of its own, kept as a
+    // file that has no name anywhere and is this program's alone, and for
+    // two sights of it wherever it likes: one to write, one to run. No
+    // memory of the program's is named, the name handed in ends in a
+    // nought, the file is closed once, and a sight that was given is
+    // given back if the other is not.
+    unsafe {
+        let file = libc::memfd_create(c"cvn mining programs".as_ptr(), libc::MFD_CLOEXEC);
+        if file < 0 {
+            return None;
+        }
+        let sight = |may: libc::c_int| {
+            let at = libc::mmap(std::ptr::null_mut(), bytes, may, libc::MAP_SHARED, file, 0);
+            if at == libc::MAP_FAILED {
+                None
+            } else {
+                std::ptr::NonNull::new(at.cast::<u8>())
+            }
+        };
+        let (written, run) = if libc::ftruncate(file, length) == 0 {
+            (
+                sight(libc::PROT_READ | libc::PROT_WRITE),
+                sight(libc::PROT_READ | libc::PROT_EXEC),
+            )
+        } else {
+            (None, None)
+        };
+        // The sights keep the memory; the file is not needed again.
+        libc::close(file);
+        match (written, run) {
+            (Some(written_at), Some(run_at)) => Some(TwoViews {
+                written_at,
+                run_at,
+                bytes,
+            }),
+            _ => {
+                for given in [written, run].into_iter().flatten() {
+                    libc::munmap(given.as_ptr().cast(), bytes);
+                }
+                None
+            }
+        }
+    }
+}
+
+/// Memory the system gave for a mining thread's programs to be run in,
+/// seen at one place. At any moment it can be written or it can be run,
+/// never both: the system is asked to change it over before a program is
+/// written and again before it is run. That asking stops every thread of
+/// the program for a moment, and with many threads mining it costs about a
+/// fifth of the hashes, so this kind is used only where the system will
+/// not give [`TwoViews`]. It is given back when this is let go of.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+struct RunnableMemory {
+    at: std::ptr::NonNull<u8>,
+    bytes: usize,
+}
+
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+impl RunnableMemory {
+    /// Has the system let the memory be run and not written, or written
+    /// and not run, and says whether it did.
+    fn let_it_be_run(&self, run: bool) -> bool {
+        // SAFETY: the memory named is this value's own, all of it, from
+        // the address the system gave; nothing else of the program's is
+        // touched, and `before` is this function's own.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::Memory::{
+                PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualProtect,
+            };
+            let mut before = 0;
+            let as_asked = if run {
+                PAGE_EXECUTE_READ
+            } else {
+                PAGE_READWRITE
+            };
+            VirtualProtect(self.at.as_ptr().cast(), self.bytes, as_asked, &mut before) != 0
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            let as_asked = if run {
+                libc::PROT_READ | libc::PROT_EXEC
+            } else {
+                libc::PROT_READ | libc::PROT_WRITE
+            };
+            libc::mprotect(self.at.as_ptr().cast(), self.bytes, as_asked) == 0
+        }
+    }
+}
+
+// SAFETY: `hold` says yes only when it has written exactly the bytes it
+// was given at `at`, where `start` points, and the system has then let the
+// memory be run. From then until `hold` is called again the memory cannot
+// be written by anyone, this value included, and it is given back only
+// when the value is let go.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+unsafe impl cvn_randomx::Runnable for RunnableMemory {
+    fn hold(&mut self, code: &[u8]) -> bool {
+        if code.len() > self.bytes || !self.let_it_be_run(false) {
+            return false;
+        }
+        // SAFETY: the memory at `at` is this value's own, `bytes` long,
+        // which is no less than the code; the system has just let it be
+        // written; and the code is elsewhere, so the two do not overlap.
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), self.at.as_ptr(), code.len());
+        }
+        self.let_it_be_run(true)
+    }
+
+    fn start(&self) -> *const u8 {
+        self.at.as_ptr()
+    }
+}
+
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+impl Drop for RunnableMemory {
+    fn drop(&mut self) {
+        // SAFETY: the memory is given back once, to the system that gave
+        // it, by the address it gave; nothing borrowed from `self` is left
+        // when it is dropped.
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+            VirtualFree(self.at.as_ptr().cast(), 0, MEM_RELEASE);
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::munmap(self.at.as_ptr().cast(), self.bytes);
+        }
+    }
+}
+
+/// Memory of so many bytes for a mining thread's programs to be run in as
+/// the processor's own code, or nothing where the system does not give it
+/// (Go: `pageAllocator` with `PageReadWriteExecute`; there one place in
+/// memory can be written and run at once, here none ever can). It is
+/// memory seen at two places where the system gives that, and memory
+/// changed over where it does not.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+pub fn runnable_memory(bytes: usize) -> Option<Box<dyn cvn_randomx::Runnable>> {
+    if let Some(memory) = two_views(bytes) {
+        return Some(Box::new(memory));
+    }
+    Some(Box::new(changed_over(bytes)?))
+}
+
+/// Memory of so many bytes that is changed over between being written and
+/// being run. It is given to be written, and is run only after `hold` has
+/// changed it over.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+fn changed_over(bytes: usize) -> Option<RunnableMemory> {
+    if bytes == 0 {
+        return None;
+    }
+    // SAFETY: the system is asked for new memory anywhere it likes,
+    // belonging to no file; no memory of the program's is named.
+    #[cfg(windows)]
+    let at = unsafe {
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+        };
+        VirtualAlloc(
+            std::ptr::null(),
+            bytes,
+            MEM_COMMIT | MEM_RESERVE,
+            PAGE_READWRITE,
+        )
+    };
+    #[cfg(target_os = "linux")]
+    let at = unsafe {
+        let at = libc::mmap(
+            std::ptr::null_mut(),
+            bytes,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        );
+        if at == libc::MAP_FAILED {
+            std::ptr::null_mut()
+        } else {
+            at
+        }
+    };
+    let at = std::ptr::NonNull::new(at.cast::<u8>())?;
+    Some(RunnableMemory { at, bytes })
+}
+
+/// The code is for one kind of processor, and elsewhere there is no such
+/// memory to be had.
+#[cfg(not(all(target_arch = "x86_64", any(windows, target_os = "linux"))))]
+pub fn runnable_memory(_bytes: usize) -> Option<Box<dyn cvn_randomx::Runnable>> {
+    None
+}
+
+// ---------------------------------------------------------------------------
 // How much memory is free
 // ---------------------------------------------------------------------------
 
@@ -407,6 +997,169 @@ pub fn bind_to_this_program(_child: &std::process::Child) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A thread asks to be tied to a processor thread and is: on Windows
+    // the system says, when a thread is tied again, where it was allowed
+    // before, and that is the one processor thread it was tied to. The
+    // test ties a thread of its own, which ends with it.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_thread_is_tied_to_the_processor_thread_asked_for() {
+        std::thread::spawn(|| {
+            assert!(tie_this_thread_to(0), "the first processor thread");
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadAffinityMask,
+                };
+                // SAFETY: as in `tie_this_thread_to`.
+                let before = unsafe { SetThreadAffinityMask(GetCurrentThread(), 1) };
+                assert_eq!(before, 1, "the thread was allowed elsewhere");
+            }
+            #[cfg(target_os = "linux")]
+            {
+                // SAFETY: as in `cores_allowed`.
+                let allowed = unsafe {
+                    let mut allowed: libc::cpu_set_t = std::mem::zeroed();
+                    assert_eq!(
+                        libc::sched_getaffinity(
+                            0,
+                            std::mem::size_of::<libc::cpu_set_t>(),
+                            &mut allowed
+                        ),
+                        0
+                    );
+                    libc::CPU_COUNT(&allowed)
+                };
+                assert_eq!(allowed, 1, "the thread was allowed elsewhere");
+            }
+            // A processor thread no machine has.
+            assert!(!tie_this_thread_to(usize::MAX));
+            assert!(!tie_this_thread_to(100_000));
+        })
+        .join()
+        .expect("the thread");
+    }
+
+    // Where the system gives large pages, the memory is for as many items
+    // as were asked for, all noughts, and can be written from end to end.
+    // Where it gives none (the account has not the right, or none are set
+    // aside) the test says nothing: that is no fault of the program's.
+    #[test]
+    fn memory_in_large_pages_holds_the_items_asked_for() {
+        // Something over one large page, so that the making up is tried.
+        let items = (2 << 20) / 64 + 5;
+        assert!(large_memory(0).is_none());
+        let Some(mut memory) = large_memory(items) else {
+            println!("this system gave no large pages");
+            return;
+        };
+        assert_eq!(memory.items().len(), items);
+        assert!(memory.items().iter().all(|item| *item == [0u64; 8]));
+        for (number, item) in memory.items_mut().iter_mut().enumerate() {
+            *item = [number as u64; 8];
+        }
+        assert_eq!(memory.items()[0], [0u64; 8]);
+        assert_eq!(memory.items()[items - 1], [(items - 1) as u64; 8]);
+        // Given back and asked for again, it is all noughts again.
+        drop(memory);
+        let again = large_memory(items).expect("large pages a second time");
+        assert!(again.items().iter().all(|item| *item == [0u64; 8]));
+    }
+
+    // The same for the 2 MiB a mining thread hashes in: as many bytes as
+    // were asked for, all noughts, written from end to end. Bytes that
+    // are not whole runs of 64 are not given.
+    #[test]
+    fn memory_in_large_pages_to_hash_in_holds_the_bytes_asked_for() {
+        assert!(large_working_memory(0).is_none());
+        assert!(large_working_memory((2 << 20) + 1).is_none());
+        let Some(mut memory) = large_working_memory(2 << 20) else {
+            println!("this system gave no large pages");
+            return;
+        };
+        assert_eq!(memory.bytes().len(), 2 << 20);
+        assert!(memory.bytes().iter().all(|byte| *byte == 0));
+        memory.bytes().fill(0xa5);
+        assert_eq!(memory.bytes()[0], 0xa5);
+        assert_eq!(memory.bytes()[(2 << 20) - 1], 0xa5);
+    }
+
+    // Memory for programs to be run in holds what it is given and the
+    // processor runs it: a function of six bytes that gives a number, and
+    // then another in its place, which is run and not the first. Where
+    // it is run it can be run and not written, with both kinds of memory;
+    // the kind seen at two places is run at another place than it is
+    // written at. Code longer than the memory is refused, and no memory
+    // at all is not given. A miner is given the kind seen at two places.
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    #[test]
+    fn memory_to_run_code_in_runs_what_it_holds_and_cannot_be_written_where_it_is_run() {
+        use cvn_randomx::Runnable;
+        assert!(runnable_memory(0).is_none());
+        assert!(two_views(0).is_none());
+        assert!(changed_over(0).is_none());
+        let two = two_views(4096).expect("memory seen at two places");
+        assert_ne!(two.written_at, two.run_at);
+        let one = changed_over(4096).expect("memory that is changed over");
+        let given_a_miner = runnable_memory(4096).expect("memory the processor may run");
+        let kinds: [Box<dyn Runnable>; 3] = [Box::new(two), Box::new(one), given_a_miner];
+        for mut memory in kinds {
+            for number in [42u8, 7, 200] {
+                // mov eax, number; ret
+                assert!(memory.hold(&[0xb8, number, 0, 0, 0, 0xc3]));
+                // SAFETY: `hold` said yes, so `start` is where those six
+                // bytes are and may be run. They are a whole function that
+                // takes nothing, touches nothing but the register its
+                // number is given back in, and returns.
+                let given = unsafe {
+                    let function: extern "sysv64" fn() -> u32 = std::mem::transmute(memory.start());
+                    function()
+                };
+                assert_eq!(given, u32::from(number));
+                #[cfg(windows)]
+                {
+                    use windows_sys::Win32::System::Memory::{
+                        MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, VirtualQuery,
+                    };
+                    // SAFETY: the system writes what it knows of the
+                    // memory into `known`, which is this test's own and of
+                    // the size it is told.
+                    let known = unsafe {
+                        let mut known: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+                        let size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
+                        assert_eq!(VirtualQuery(memory.start().cast(), &mut known, size), size);
+                        known
+                    };
+                    assert_eq!(known.Protect, PAGE_EXECUTE_READ);
+                }
+            }
+            assert!(!memory.hold(&[0xc3; 4097]));
+        }
+    }
+
+    // Where the kind seen at two places is written, it can be written and
+    // not run.
+    #[cfg(all(target_arch = "x86_64", windows))]
+    #[test]
+    fn memory_seen_at_two_places_cannot_be_run_where_it_is_written() {
+        use windows_sys::Win32::System::Memory::{
+            MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery,
+        };
+        let two = two_views(4096).expect("memory seen at two places");
+        // SAFETY: the system writes what it knows of the memory into
+        // `known`, which is this test's own and of the size it is told.
+        let known = unsafe {
+            let mut known: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+            let size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
+            assert_eq!(
+                VirtualQuery(two.written_at.as_ptr().cast(), &mut known, size),
+                size
+            );
+            known
+        };
+        assert_eq!(known.Protect, PAGE_READWRITE);
+    }
 
     // Go: `availableMemoryBytes` of `memory_linux.go`.
     #[test]

@@ -1895,6 +1895,10 @@ fn the_speed_test_measures_the_engine_and_starts_no_node() {
         "{}",
         lines[from + 3]
     );
+    // Go: `fmt.Println(" Threads pinned to processor threads: yes")`,
+    // whenever `CVN_NO_PINNING` is not set.
+    assert_eq!(lines[from + 4], " Threads pinned to processor threads: yes");
+    let from = from + 1;
     assert_eq!(lines[from + 4], " Measuring...");
     assert_eq!(lines[from + 5], "-".repeat(68));
     let total: f64 = lines[from + 6]
@@ -1939,6 +1943,9 @@ fn the_speed_test_measures_the_engine_and_starts_no_node() {
 struct MiningEngine {
     mode: cvn_core::pow::MiningMode,
     checked: std::sync::atomic::AtomicUsize,
+    /// The numbers of the workers that asked to be tied to a processor
+    /// thread.
+    settled: Mutex<Vec<usize>>,
 }
 
 impl cvn_core::pow::RandomX for MiningEngine {
@@ -1956,14 +1963,25 @@ impl cvn_core::pow::RandomX for MiningEngine {
     fn mining_mode(&self) -> Option<cvn_core::pow::MiningMode> {
         Some(self.mode)
     }
+
+    fn settle_worker(&self, worker: usize) -> bool {
+        self.settled.lock().expect("a list").push(worker);
+        true
+    }
 }
 
 /// What the speed test says of its mode with an engine mining in one, and
 /// the lines before that one from the count of threads on.
 fn speed_test_mode_lines(mode: cvn_core::pow::MiningMode, light: bool) -> Vec<String> {
+    speed_test_lines_with(mode, if light { "CVN_RANDOMX_LIGHT" } else { "" })
+}
+
+/// The same, with one setting of the environment set, or none.
+fn speed_test_lines_with(mode: cvn_core::pow::MiningMode, set: &'static str) -> Vec<String> {
     let engine = Arc::new(MiningEngine {
         mode,
         checked: std::sync::atomic::AtomicUsize::new(0),
+        settled: Mutex::new(Vec::new()),
     });
     let handed = engine.clone();
     let stage = stage_changed(
@@ -1979,9 +1997,9 @@ fn speed_test_mode_lines(mode: cvn_core::pow::MiningMode, light: bool) -> Vec<St
         false,
         move |program| {
             program.engine = handed;
-            if light {
-                program.getenv = Arc::new(|name| {
-                    if name == "CVN_RANDOMX_LIGHT" {
+            if !set.is_empty() {
+                program.getenv = Arc::new(move |name| {
+                    if name == set {
                         "1".to_string()
                     } else {
                         String::new()
@@ -1997,6 +2015,9 @@ fn speed_test_mode_lines(mode: cvn_core::pow::MiningMode, light: bool) -> Vec<St
     // The engine a miner hashes with is what is measured: the checking
     // hash is never asked for.
     assert_eq!(engine.checked.load(std::sync::atomic::Ordering::SeqCst), 0);
+    // Go: `pinMiningThread(thread)` in each thread of the test. The one
+    // thread asked to be tied, as worker nought.
+    assert_eq!(*engine.settled.lock().expect("a list"), [0]);
     let text = stage.screen.text();
     let lines: Vec<&str> = text.lines().collect();
     let from = lines
@@ -2024,18 +2045,38 @@ fn the_speed_test_measures_the_way_a_miner_hashes_and_names_it() {
     use cvn_core::pow::MiningMode;
     assert_eq!(
         speed_test_mode_lines(MiningMode::FullMemory, false),
-        [" Mode: full-memory   "]
+        [
+            " Mode: full-memory   ",
+            " Threads pinned to processor threads: yes"
+        ]
+    );
+    // Go: `mode = "full-memory, large pages"`.
+    assert_eq!(
+        speed_test_mode_lines(MiningMode::FullMemoryLargePages, false),
+        [
+            " Mode: full-memory, large pages   ",
+            " Threads pinned to processor threads: yes"
+        ]
     );
     assert_eq!(
         speed_test_mode_lines(MiningMode::LowMemory, false),
         [
             " Not enough memory for the full dataset; measuring low-memory mode.",
-            " Mode: low-memory   "
+            " Mode: low-memory   ",
+            " Threads pinned to processor threads: yes"
         ]
+    );
+    // Go: the line of the threads is left out with `CVN_NO_PINNING` set.
+    assert_eq!(
+        speed_test_lines_with(MiningMode::FullMemoryLargePages, "CVN_NO_PINNING"),
+        [" Mode: full-memory, large pages   "]
     );
     assert_eq!(
         speed_test_mode_lines(MiningMode::LowMemory, true),
-        [" Mode: low-memory   "]
+        [
+            " Mode: low-memory   ",
+            " Threads pinned to processor threads: yes"
+        ]
     );
 }
 

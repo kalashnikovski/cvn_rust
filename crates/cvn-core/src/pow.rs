@@ -34,6 +34,9 @@ pub const POW_NONCE_LIMIT: i64 = 1 << 32;
 pub enum MiningMode {
     /// Over the whole dataset, about 2.1 GiB of it made ready for a key.
     FullMemory,
+    /// The same, with the dataset in large pages of memory, which the
+    /// processor finds its way about sooner.
+    FullMemoryLargePages,
     /// With each item of the dataset worked out as it is asked for, as a
     /// block is checked: many times slower.
     LowMemory,
@@ -113,6 +116,17 @@ pub trait RandomX {
     /// `randomXMiningMode`).
     fn mining_mode(&self) -> Option<MiningMode> {
         None
+    }
+
+    /// Ties the thread that calls it, a miner's worker of this number, to
+    /// one processor thread, so that the 2 MiB the worker hashes in stay
+    /// in one core's own memory and do not follow the thread about (Go:
+    /// `pinMiningThread`). It says whether the thread was tied. An engine
+    /// that cannot, or was asked not to, does nothing and says no.
+    ///
+    /// An engine that hands the work to another must hand this on too.
+    fn settle_worker(&self, _worker: usize) -> bool {
+        false
     }
 }
 

@@ -477,6 +477,9 @@ fn the_height_the_network_was_heard_at_is_one_figure_for_the_node_and_the_miner(
 struct MiningEngine {
     mined: Arc<AtomicUsize>,
     checks_agree: Arc<AtomicBool>,
+    /// The numbers of the workers that asked to be tied to a processor
+    /// thread, and how many miner's hashes had been asked for by then.
+    settled: Arc<std::sync::Mutex<Vec<(usize, usize)>>>,
 }
 
 impl RandomX for MiningEngine {
@@ -493,6 +496,14 @@ impl RandomX for MiningEngine {
         std::thread::sleep(Duration::from_millis(1));
         Some([0u8; 32])
     }
+
+    fn settle_worker(&self, worker: usize) -> bool {
+        self.settled
+            .lock()
+            .unwrap()
+            .push((worker, self.mined.load(Ordering::SeqCst)));
+        true
+    }
 }
 
 // Go: `randomXMine(workerID, powKey, blob)` in `miningWorker`, and the
@@ -506,9 +517,11 @@ fn a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_
         Arc::new(AtomicUsize::new(0)),
         Arc::new(AtomicBool::new(false)),
     );
+    let settled = Arc::new(std::sync::Mutex::new(Vec::new()));
     let engine = || MiningEngine {
         mined: Arc::clone(&mined),
         checks_agree: Arc::clone(&checks_agree),
+        settled: Arc::clone(&settled),
     };
     let node = start_node_with(randomx_network(), "cvn_devnet.db", Box::new(engine()), 1);
     let keeper = Arc::clone(&node.keeper);
@@ -516,7 +529,7 @@ fn a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_
     let worker = {
         let (keeper, switches, engine) = (Arc::clone(&keeper), Arc::clone(&switches), engine());
         std::thread::spawn(move || {
-            mining_worker(&keeper, &engine, &switches, &address(), 0, &|_| {});
+            mining_worker(&keeper, &engine, &switches, &address(), 3, &|_| {});
         })
     };
     // Every nonce "has the work" by the miner's hash, and none by the
@@ -541,4 +554,9 @@ fn a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_
     );
     switches.stop.store(true, Ordering::SeqCst);
     worker.join().expect("the worker");
+    // Go: `pinMiningThread(int(workerID))`, once, when the worker first
+    // comes to mine with RandomX: the worker asked to be tied by its own
+    // number, before its first hash, and never again over many blocks'
+    // worth of tries.
+    assert_eq!(*settled.lock().unwrap(), [(3, 0)]);
 }

@@ -10,3 +10,12 @@ thiserror = "2.0.21"
 [dev-dependencies]
 serde_json = "1.0.154"
 sha2 = "0.11.3"
+
+# Memory the processor may run, for trying programs made into its own code.
+# Only the tests ask the system for it here: a miner hands such memory in
+# (see `src/made.rs`).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"

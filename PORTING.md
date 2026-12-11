@@ -27,7 +27,9 @@ file through it.
 checks blocks with. It is the slow form, with 256 MiB of memory for a key
 and about a quarter of a second for a hash alone, or about a tenth of a
 second each for several worked out side by side (follow-up 2). The fast
-form a miner uses is not ported.
+form a miner uses came on 10 and 11 December 2026: the whole dataset,
+and on x86-64 programs made into the processor's own code (see "Made
+faster" under the built-in miner).
 
 `crates\cvn-net`: how a node reaches the network. So far it holds five
 parts. One asks the home router to let other nodes in, and is the first
@@ -121,7 +123,7 @@ in one sentence (see "The start of a node").
 | `fast_miner.go` (`argumentValue`, `miningThreads`) | `anchor_wait.rs`, `built_in_miner.rs` of `cvn-node` | What follows a name on the command line, and how many threads mining may use |
 | `fast_miner.go` (`readMinerConfig`, `minerConfigProblem`, `saveMinerAddress`, `resolveMinerAddress`, `miningSwitchedOff`, `fastMinerUnpacked`, `chosenMiner`) | `start\chosen.rs`, `start\go_json.rs` of `cvn-node` | The settings file, the mining address, whether mining is switched off, and which miner was chosen |
 | The rest of `fast_miner.go` (`fastMinerPlaces`, `locateFastMiner`, `usableFastMiner`, `isCVNEditionBanner`, `fastMinerArguments`, `parseFastMinerSpeed`, `fastMinerMessage`, `fastMinerWaiting`, `fastMinerHashrate`, `StartChosenMiner`, `superviseFastMiner`, `runFastMinerOnce`), `fastminer_windows.go`, `fastminer_linux.go`, `fastminer_other.go` | `start\fast_miner.rs` of `cvn-node`, `start_mining` in `start\run.rs`, and `machine.rs` of `cvn-miner` | The fast miner: finding the CVN edition of XMRig, starting it, reading its speed and its lines into the miner's window, starting it again, and handing the mining back to the built-in miner (see "The fast miner", 7 December 2026) |
-| `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it: the block a miner builds, and one worker step for step. The workers are started in `start\run.rs`. A worker can be told to stop, is not tied to a processor thread, and is handed its RandomX engine |
+| `builtin_miner.go` | `miner.rs`, `built_in_miner.rs` of `cvn-node` | All of it: the block a miner builds, and one worker step for step. The workers are started in `start\run.rs`. A worker can be told to stop and is handed its RandomX engine; it is tied to a processor thread since 11 December 2026 |
 | `stratum.go`, and the limits of `pool.go` (`poolAdmit`, `poolRelease`, `poolNoteBadWork`, `poolStruckOut`) | `work_server.rs` of `cvn-node` | The work server as a node that mines for itself runs it. Not what a pool adds to it |
 | `recovery_words.go`, `recovery_wordlist.go` | `recovery.rs`, `recovery_wordlist.rs` | All of it, the lock on a saved key included (`PasswordLock`: PBKDF2 and AES-GCM) |
 | `mining_readiness.go` | `miner.rs` of `cvn-node` | All of it. Asking the other nodes how far they are, and the loop that looks every five seconds, are in `start\run.rs` |
@@ -164,10 +166,10 @@ in one sentence (see "The start of a node").
 | `pool_mine.go` (`poolMineTarget`, `looksLikeHostName`, and of `poolMineRequested` where it was asked and what was given) | `start\chosen.rs` of `cvn-node` | Reading a pool's address. Mining at the pool is not ported |
 | `dashboard.go`, `terminal_colors.go`, `formatHashrate` of `pow.go`, `announceNetworkStatus` and `noteNetworkEvent` of `nat_traversal.go` | `start\window.rs`, `start\voice.rs`, `start\run.rs` of `cvn-node` | All of it but finding out how many lines the terminal shows (follow-up 18). The speed of the fast miner is shown while it does the work. The speed of a pool is not: the pool is not ported |
 | `runVerifyKeyWarmer`, `warmNextVerifyKey` of `pow.go` | `start\run.rs` of `cvn-node`, `verifier.rs` of `cvn-randomx` | All of it |
-| `rxMiner`, `prepareRxMiner`, `newMiningDataset`, `enoughMemoryForFullMining`, `randomXMine`, `randomXMiningMode` of `pow.go`, `memory_windows.go`, `memory_linux.go`, `memory_other.go` | `miner.rs` and `dataset.rs` of `cvn-randomx`, `RandomX::mine` in `pow.rs`, `machine.rs` and `main.rs` of `cvn-miner` | The engine a miner hashes with: the whole dataset for the key in use where the machine has the memory, and the low-memory form where it has not. Not large pages, not `pinMiningThread`, and not programs turned into machine code (see "The built-in miner hashes over the whole dataset", 10 December 2026) |
+| `rxMiner`, `prepareRxMiner`, `newMiningDataset`, `enoughMemoryForFullMining`, `randomXMine`, `randomXMiningMode` of `pow.go`, `memory_windows.go`, `memory_linux.go`, `memory_other.go` | `miner.rs` and `dataset.rs` of `cvn-randomx`, `RandomX::mine` in `pow.rs`, `machine.rs` and `main.rs` of `cvn-miner` | The engine a miner hashes with: the whole dataset for the key in use where the machine has the memory, and the low-memory form where it has not. Large pages for the table and `pinMiningThread` since 11 December 2026 ("Made faster", step 3), and programs turned into machine code, in the new `made.rs`, since the same day (step 4) |
 | Go's own JSON reader | `json.rs` | Written by hand, see below |
 | Go's own JSON reader, where it reads a settings file into a map and says what is wrong with it | `go_json.rs` | Written by hand from the library of Go 1.27, which the Go program is built with. It was `start\go_json.rs` of `cvn-node` until the wallet needed it too |
-| `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages |
+| `internal\randomx` (the engine) | the crate `cvn-randomx` | The checking form: the memory made from a key, the SuperscalarHash programs, items of the dataset worked out one at a time, the three AES routines, the virtual machine run instruction by instruction, and the four rounding modes. Not the 2 GiB dataset, not programs turned into machine code, not the processor's own AES instructions, not large memory pages: a miner's machine has all four since 10 and 11 December 2026 (the row above), and the checking form still has none |
 
 ## The message reader was written by hand
 
@@ -211,10 +213,12 @@ None of these changes what a block or a transfer is judged to be.
   ones behind a build setting. The Rust engine takes them as a value, so one
   build can be checked against RandomX's official test values and work for
   CVN.
-- **The engine asks nothing special of the processor.** The Go engine sets
+- **The checking engine asks nothing special of the processor.** The Go engine sets
   the processor's rounding switch, uses its AES instructions, and writes
-  machine code as it goes. The Rust engine does none of that: it has no
-  `unsafe` code, and rounds in the four modes by working out exactly what
+  machine code as it goes. The Rust engine does none of that where it
+  checks (a miner's machine does all three since 11 December 2026; see
+  "Made faster" under the built-in miner): it has no
+  `unsafe` code there, and rounds in the four modes by working out exactly what
   ordinary rounding left out. That is why it is slow, and why it gives the
   same hashes on any machine. The Go engine has such a path too, for
   machines where it cannot set the switch; the Rust code follows it and
@@ -358,13 +362,14 @@ one node says to another.
   engine works out for each number, and a block found is checked with
   the checking engine before it is stored, as any other block is. What
   differs:
-  - Large pages of memory are never asked for (`CVN_NO_LARGE_PAGES` is
-    not read), and a worker is not tied to a processor thread
-    (`CVN_NO_PINNING` is not read). Both need calls the engine does not
-    make: it has no `unsafe` code.
-  - Programs are not turned into machine code, and the processor's own
-    AES is not used. These are where the rest of the distance to the
-    fast miner lies.
+  - (Until 11 December 2026 no large pages of memory were asked for
+    and no worker was tied to a processor thread; see "Made faster"
+    below, step 3. The engine had no `unsafe` code at all until that
+    day, and has four blocks since.)
+  - ~~Programs are not turned into machine code.~~ They are since 11
+    December 2026, on x86-64 ("Made faster", step 4). The memory they
+    are run in can be written or run, never both at once; Go's can be
+    both. The setting `CVN_NO_JIT` is this program's alone.
   - A table that was made is tried once against the low-memory form
     before it is used, and let go, with a line saying so, if the two do
     not give one hash. The Go program trusts its library.
@@ -394,6 +399,295 @@ one node says to another.
   compares its hashes with the checking engine's; it takes 2.1 GiB and
   is run by hand (`cargo test -p cvn-randomx --test mining_table --
   --ignored`). It passed on 10 December 2026.
+
+  **Made faster on 11 December 2026, with no hash changed**, in four
+  steps on Nikola's word. All figures are from his machine (Ryzen 9
+  7950X3D, 32 threads) with a node mining the development network
+  beside, old and new builds run in turn.
+
+  | | one hash, one thread | `--randomx-bench --seconds 20` |
+  |---|---|---|
+  | as it stood (`a432cb9`) | 39.7 ms | 587 hashes a second (10 December) |
+  | step 1 | 25.5 ms | 753 |
+  | step 2, plain arithmetic | 14.8 ms | not measured |
+  | step 2, with the processor's help | 10.9 ms | 1,326 and 1,397 |
+
+  Where the time went was measured first: with the rounding left out a
+  hash took 12 ms, and with the instructions left out 4, so the
+  rounding of `float.rs` was more than half of it.
+
+  Step 1, safe Rust alone:
+
+  - `float.rs`: a result rounded to the nearest is given as it is,
+    without working out what the rounding left out. A number too small
+    to hold is found by comparing it, not by taking its bits apart.
+  - `vm.rs`: an instruction changes a register where it is and no
+    longer reads all eight first.
+
+  Step 2:
+
+  - **The choice the processor cannot guess is made without a turn.**
+    Whether a result rounded up, down or towards nought has to be moved
+    is as good as chance. The compiler made a jump of that choice in
+    some builds and not in others, and the processor guessed the jump
+    wrong half the time. This, and not the arithmetic, was most of the
+    rounding's time, and it is why step 1's trials went up and down for
+    no reason that showed in the code. `float.rs` now tells the compiler
+    the choice cannot be guessed (`std::hint::select_unpredictable`).
+    Safe Rust; it took the plain path from 25.5 to 14.8 ms by itself.
+  - **The processor's `fma`** (`execute_with_fma` in `vm.rs`): what a
+    rounding left out of a product is one instruction where it was a
+    call to the C library. Both are exact, so the bits are the same.
+  - **The processor's AES** (`by_the_processor` in `aes.rs`), which
+    does the rounds the tables work out, for the scratchpad's filling
+    and fingerprint and the making of programs.
+  - **The table read is fetched ahead** (`Dataset::fetch_ahead`): where
+    the next run will read is known a run before.
+
+  The processor is asked whether it has `fma` and AES when a machine is
+  made (`Help::found` in the new `processor.rs`), and where it has them
+  not the plain code runs; a machine not of the x86_64 kind runs the
+  plain code and fetches nothing ahead. **Only a miner's machine asks.**
+  A machine that checks (`Vm::new`, which is what `Cache::hash` and the
+  verifier use) has `Help::none()`: a node checks blocks with plain
+  arithmetic as before, and so checks every hash its own miner finds
+  before a block is made of it.
+
+  **The `unsafe`:** three blocks, and the crate now refuses any other
+  (`#![deny(unsafe_code)]` in `lib.rs`). One calls the loop built for
+  `fma` (`Vm::execute`), one calls the AES routines built for AES
+  (`carry_out` in `aes.rs`), one is the fetching ahead
+  (`processor::fetch_ahead`). The first two are sound because a `Help`
+  that says yes can be made only by asking the processor; the third
+  because the instruction reads and writes nothing. Each says so where
+  it stands. `lib.rs` no longer says nothing in the engine is `unsafe`.
+
+  Held by: `tests/rounding_as_before.rs` (the new arithmetic against a
+  copy of the old in all four modes, bit for bit; for results that are
+  no number it does not ask which of their bit patterns comes out,
+  which Rust does not lay down);
+  `a_hash_is_the_same_whatever_is_asked_of_the_processor` (`vm.rs`);
+  `the_processors_aes_gives_the_bytes_the_tables_give` and
+  `bytes_that_are_not_whole_runs_of_64_are_refused_with_help_too`
+  (`aes.rs`); and the whole-table test run by hand, which passed again
+  on 11 December 2026 with the help on. The answer files of the Go
+  program and `side_by_side.rs` pass as before.
+
+  Tried and not kept: the two numbers of a float register kept apart
+  in memory (no faster, measured three times in turn). Step 1's four
+  discarded trials (the mode in a variable of the loop, reads without
+  their checks, splitting in place of `fma`, a turn on the mode) were
+  measured while the compiler's jump came and went, so their figures
+  say nothing; the last of them is in fact how the code now stands.
+  The reads without their checks were not tried again.
+
+  Step 3, large pages and tying workers, as the Go program has them
+  (`newMiningDataset`, `pinMiningThread`):
+
+  - **The table in large pages.** A miner asks its machine for the
+    table's memory in large pages first (`Machine::large_memory`, which
+    `cvn_miner` fills with `machine::large_memory`: `VirtualAlloc` with
+    `MEM_LARGE_PAGES` on Windows after switching on the right "Lock
+    pages in memory" for the program, `mmap` with `MAP_HUGETLB` on
+    Linux). Given none, it goes on to ordinary memory as before.
+    `CVN_NO_LARGE_PAGES` skips the asking. The mode is then named
+    "full memory, large pages", and "full-memory, large pages" by the
+    speed test, as in Go. The program gives itself no right: an account
+    has "Lock pages in memory" from an administrator or has it not.
+  - **A worker tied to a processor thread.** `RandomX::settle_worker`
+    (new, does nothing unless an engine says otherwise) is called once
+    by each worker when it first mines with RandomX, and by each thread
+    of the speed test; `Miner::settle_worker` ties the thread to
+    processor thread `worker % threads` through `Machine::tie_thread`
+    (`SetThreadAffinityMask`, `sched_setaffinity`). `CVN_NO_PINNING`
+    turns it off. The speed test prints " Threads pinned to processor
+    threads: yes" whenever that is not set, as Go does.
+  - The engine itself got no `unsafe` for this: the table's memory is
+    behind a trait (`Memory` in `dataset.rs`), and the calls to the
+    system are in `machine.rs` of `cvn-miner`, where such calls already
+    were. On Windows that is nine places: the tying, the size of a
+    large page, the asking for memory, the two views of the memory as
+    items, its giving back, the switching on of the right, and the two
+    statements that the memory may go from thread to thread. Linux
+    has the same less two (no right to switch on, no size to ask).
+
+  **Step 3 made no difference that could be measured on this
+  machine.** `--randomx-bench --seconds 20`, 32 threads, the same
+  build with the settings changed, a node mining beside: neither
+  1,342, 1,273 and 1,267; large pages alone 1,372; tying alone 1,342;
+  both 1,381, 1,297 and 1,275. One thread, 15 seconds, twice each:
+  neither 78 and 74, large pages 78 and 81, tying 76 and 78, both 78
+  and 76. The spread from run to run is as large as any difference.
+  The system did give the large pages (the mode says so, and
+  `memory_in_large_pages_holds_the_items_asked_for` passed with them).
+  Why it does not show: a hash reads the table 16,384 times and spends
+  its ten thousandths of a second on four million instructions carried
+  out one by one; the reading is a small part. The fast miner, whose
+  instructions cost almost nothing, is where large pages count.
+
+  **The 2 MiB each thread hashes in, in a large page too** (added the
+  same day at Nikola's word; Go: with large pages given for the
+  dataset, "each thread's working memory is requested in large pages
+  too"). A table that got large pages has each thread that hashes over
+  it ask once for its 2 MiB (`Machine::large_working_memory`,
+  `machine::large_working_memory` of `cvn-miner`, the same call as for
+  the table); given none, the thread takes ordinary memory and does
+  not ask again. A machine can now work in memory lent to it
+  (`Vm::over_in`; `Vm` has the kind of its memory as a parameter, and
+  `Vm::over_with` and `Vm::into_scratchpad` are gone). One more
+  `unsafe` place in `machine.rs`: the memory seen as bytes.
+  Measured, 32 threads, 20 seconds, the two builds in turn: table
+  alone 1,344, 1,319 and 1,312; table and working memory 1,383, 1,384
+  and 1,375, about four in a hundred more each time. On one thread
+  nothing: 85 and 86 against 85 and 85. Held by
+  `a_thread_asks_once_for_the_large_memory_it_hashes_in` (`dataset.rs`),
+  `memory_in_large_pages_to_hash_in_holds_the_bytes_asked_for`
+  (`machine.rs`), and the whole-table test by hand, which now also
+  looks that the thread asked once.
+
+  Held by: `a_worker_is_tied_to_the_processor_thread_of_its_number_unless_told_not_to`,
+  `large_pages_are_asked_for_first_and_ordinary_memory_is_tried_when_none_are_given`
+  and, run by hand,
+  `a_table_in_the_large_memory_the_machine_gives_is_used_and_named`
+  (`mining_table.rs`); `a_table_is_not_made_in_memory_of_another_size`
+  (`dataset.rs`); `a_thread_is_tied_to_the_processor_thread_asked_for`
+  and `memory_in_large_pages_holds_the_items_asked_for` (`machine.rs`
+  of `cvn-miner`); the speed test's lines and that each of its threads
+  asks to be tied (`start_by_hand.rs`); and that a worker asks once,
+  by its number, before its first hash
+  (`a_worker_asks_for_a_miners_hash_and_its_block_is_stored_only_if_the_checking_agrees`).
+
+  Step 4, programs made into the processor's own code, as the Go
+  engine has them (`generateCode` of `vm_bytecode_jit_amd64.go` with
+  `vm_run_full` of the `.s` file beside it), at Nikola's word ("how do
+  we get the inbuilt miner to at least around 10kh/s", then "Yes, start
+  step 4"). This is what the three steps before it left undone, and it
+  is where the distance to the Go program's own miner lay.
+
+  | `--randomx-bench --seconds 20`, a node mining beside | 32 threads | 1 thread |
+  |---|---|---|
+  | step 3, programs carried out one instruction at a time (`CVN_NO_JIT=1` on the new build) | 1,531 | 85 |
+  | step 4, code memory changed over around every program (the first form, now the fallback) | 12,395, 12,409 and 11,946 | 682 |
+  | step 4 with memory that can be written and run at once (tried, not kept) | 15,464 and 15,163 | 682 |
+  | **step 4 as it stands, code memory seen at two places** | **15,389 and 15,413** | **690** |
+  | the Go program's own miner, measured the same day | 13,840 | 700 |
+
+  - **The new `made.rs` of `cvn-randomx`.** A program's 256
+    instructions are written out once as x86-64 code, with the
+    machine's registers in the processor's own (Go's allocation: r0 to
+    r7 in r8 to r15, the F, E and A values in xmm0 to xmm11), and the
+    processor runs that 2,048 times: the reading and writing of the
+    working memory, the item of the table, the fetching ahead and the
+    count are in the code too. Rounding is the processor's own, set by
+    `CFROUND` in its setting for floats, so the arithmetic of
+    `float.rs` is not used on this path at all. Every instruction is
+    Go's bytes. Not as in Go: there is no assembly (what Go's entry
+    code does is written out before and after the program, and the
+    whole is one function of the System V kind, called so on Windows
+    too); the processor's setting for floats is the caller's again
+    after every program, where Go leaves it changed until the hash is
+    done (number 9 of the list of what a reviewer saw); and stores of
+    two floats do not ask for a boundary of 16 bytes. Go's padding of
+    jumps for some Intel processors is left out: as Go has it written
+    it pads nothing.
+  - **Only over a table, and only on x86-64.** The checking engine
+    (`Vm::new`, the verifier, `Cache::hash`) is given no such memory
+    and carries every instruction out with plain arithmetic as before;
+    a node still checks every hash its own miner finds that way before
+    a block is made of it, and a table is still tried once against the
+    low-memory form before it is used, now with made code. The
+    low-memory form of a miner is not made faster by this.
+  - **Memory the processor may run** is asked of the machine
+    (`Machine::runnable_memory`, `machine::runnable_memory` of
+    `cvn-miner`), 16 KiB for each thread, once, kept with the 2 MiB it
+    hashes in. **No place in the program can ever be both written and
+    run.** Go's can (`PageReadWriteExecute`). The memory is **seen at
+    two places** (`TwoViews`: `CreateFileMappingW` and two
+    `MapViewOfFile` on Windows, `memfd_create` and two `mmap` on
+    Linux): at one it can be written and not run, at the other run and
+    not written, and a program is written at the first and run at the
+    second with nothing asked of the system in between. After writing,
+    the processor is made to begin afresh (`cpuid`), as its makers ask
+    of code written at one address and run at another. This form was
+    built at Nikola's word ("Build two views") after the first form
+    was measured: memory seen at one place that the system **changes
+    over** before a program is written and again before it is run
+    (`RunnableMemory`: `VirtualProtect`, `mprotect`). The changing
+    over stops every thread for a moment, and with all 32 at it the
+    machine did about a fifth fewer hashes (the table above; on one
+    thread nothing shows). The changed-over form is kept for a system
+    that will not give two views. What the two forms are worth against
+    each other, plainly: with the changed-over form the code cannot be
+    written from anywhere while it runs; with two views it can, by
+    whoever knows the other address. Neither has a place that is both.
+    A machine that gives no such memory at all is told of in one line
+    and mines as in step 3, and so does a thread whose code the system
+    will not have run.
+  - **`CVN_NO_JIT`** (any value) has the miner ask for none. The Go
+    program has no such setting: its machine code is in a build or not.
+
+  **The `unsafe`:** one block more in the engine, the call into the
+  code (`Made::call`), which makes four; and the word `unsafe` on the
+  trait `Runnable`, which is no code but has whoever gives such memory
+  say that what `start` points at is what `hold` was given. In
+  `machine.rs` of `cvn-miner`, for each of the two forms of memory: the
+  asking for it, the copying of the code into it (and for two views
+  the `cpuid` after, for the other the changing over), its giving
+  back, and the statement that it keeps the trait's promise. What the code may touch
+  is settled when it is written, since it runs with no checks of its
+  own: an address in the working memory is cut to 2 MiB by a constant,
+  the stretch of the table it reads is looked at for length first
+  (`Made::run` refuses memory of another size), a register's number is
+  cut to the eight or four there are, and a jump goes only to the
+  start of an instruction written before it. **This is a different
+  kind of risk from the three blocks before it and should be weighed
+  as such**: a wrong byte in `made.rs` is not a wrong hash caught by a
+  test but a program that reads or writes where it should not, or
+  stops dead (one of the three knock-outs below did exactly that). It
+  is in the miner alone.
+
+  Held by, in `made.rs`:
+  `made_code_leaves_what_the_plain_machine_leaves_after_every_program`
+  (six hashes, 48 programs; after each the registers, the rounding
+  mode and all 2 MiB of working memory are the plain machine's, the
+  hash is the checking engine's, every program was run as code, and
+  among them were all 41 kinds of instruction and all four ways of
+  rounding), `the_callers_rounding_is_as_it_was_after_made_code`,
+  `a_machine_whose_code_is_refused_gives_the_hash_the_plain_way`,
+  `nothing_is_run_on_memory_the_code_would_reach_out_of`,
+  `the_longest_program_fits_the_memory_asked_for`; in `dataset.rs`
+  `a_thread_asks_once_for_the_memory_its_programs_are_run_in`; in
+  `miner.rs`
+  `a_tables_threads_ask_for_memory_to_run_programs_in_unless_told_not_to`;
+  in `machine.rs` of `cvn-miner`
+  `memory_to_run_code_in_runs_what_it_holds_and_cannot_be_written_where_it_is_run`
+  (both forms and what a miner is given: three functions held in turn
+  each give their own number, so nothing stale is run) and
+  `memory_seen_at_two_places_cannot_be_run_where_it_is_written`;
+  and the two whole-table tests by hand. The first was seen to fail
+  with each of three bytes of the generator changed in turn (the
+  square root made a product, the rounding setting with one bit
+  turned, a jump nine bytes short), and passes with them put back.
+  The tests of the engine ask the system for runnable memory
+  themselves (`tried_in` in `made.rs`, of the changed-over form, with
+  `windows-sys` and `libc` for tests only), since the engine has no
+  way to ask. So the 48 programs are held against the plain machine in
+  that form; with two views the same generator's code is held by the
+  miner's own trial of its table against the checking engine at every
+  start, and by the speed test's figures above.
+
+  Not known, beside what is said below: how many hashes other
+  processors do; Linux, where none of this was built here (the code is
+  the same bytes, and the tests will run on GitHub's Linux machines);
+  and a machine whose rules forbid a program to run memory it wrote,
+  which should mine as in step 3 with the one line said, and was not
+  to hand.
+
+  Not known: how a processor without `fma` or AES fares (none was to
+  hand; the plain path is what it runs, and that is measured), and
+  Linux, where this was not built here: the `mmap` and
+  `sched_setaffinity` of step 3 have never been compiled.
+
 - **What is not ported is refused in one sentence.** A pool (`--pool`), mining at a pool (`--pool-mine`
   and `mine_at_pool`), paying out from a pool (`--pool-pay`), checking
   and putting back a pool's record, and the tools of test builds each end
@@ -5670,7 +5964,10 @@ In the order they are meant to be done.
       a pool.
     - **Mining after the change-over** (settles the rest of follow-up 2
       for now): the miner built into the node stays the safe, slow one,
-      with no `unsafe` code, and people who want speed run the CVN
+      with no `unsafe` code (on 11 December 2026, at Nikola's word, it
+      was given three small blocks of it, and the whole machine does
+      2.3 times the hashes it did; see "Made faster" under the built-in miner; and later that day, at his word again, the Go engine's machine code,
+      with which it does about 15,400 a second on his machine, see step 4 there), and people who want speed run the CVN
       edition of XMRig against the Rust work server, which the guides
       tell them how to do. The fast miner is not ported. (Changed at
       Nikola's word on 7 December 2026: the program now starts the CVN

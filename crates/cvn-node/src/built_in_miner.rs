@@ -9,11 +9,10 @@
 //! This is `miningWorker` of the Go program's `builtin_miner.go`, step for
 //! step. What it decides before it tries a nonce is in `miner`.
 //!
-//! Five things are not as in the Go program, and none changes a block:
+//! Four things are not as in the Go program, and none changes a block:
 //!
 //! - A worker can be told to stop. The Go program's workers run until the
 //!   program ends.
-//! - A worker is not tied to one processor thread (`pinMiningThread`).
 //! - The RandomX engine is handed in, and asked for a miner's hash
 //!   (`RandomX::mine`). The Go program keeps one engine for all workers,
 //!   over the whole dataset where the machine has the memory; the engine
@@ -174,6 +173,10 @@ pub fn mining_worker(
     let network = keeper.network();
     let clock = &keeper.clock;
     let mut nonce: i64 = worker_id.wrapping_mul(NONCES_PER_WORKER);
+    // Whether the worker has been tied to a processor thread of its own.
+    // It is, once, when it first comes to mine with RandomX (Go:
+    // `pinMiningThread`).
+    let mut settled = false;
     while !switches.stop.load(Ordering::SeqCst) {
         if keeper.is_changing()
             || switches.hold.load(Ordering::SeqCst)
@@ -227,6 +230,10 @@ pub fn mining_worker(
         // once.
         let digest = transactions_digest(network, next_height, &contents);
         let uses_randomx = network.pow_algorithm_at(next_height) == PowAlgorithm::RandomX;
+        if uses_randomx && !settled {
+            settled = true;
+            engine.settle_worker(usize::try_from(worker_id).unwrap_or(0));
+        }
         // The free text in a block's header is empty in every block but the
         // first. Everything but the nonce is fixed from here on.
         let mut candidate = Block {

@@ -1116,11 +1116,27 @@ Not the same, and why:
 - **Asking the other nodes how far they are is handed in.** The Go
   program asks the seeds over the network from inside the check.
 - **A worker can be told to stop.** The Go program's run until it ends.
-- **A worker is not tied to one processor thread**, which the Go
-  program does for the sake of speed.
+- ~~A worker is not tied to one processor thread.~~ It is since 11
+  December 2026, as in the Go program (`RandomX::settle_worker`;
+  `CVN_NO_PINNING` turns it off).
 - **The RandomX engine is handed in.** The checking engine of
   `cvn-randomx` is right and slow: a miner that is to earn anything needs
-  the fast form, which is not ported.
+  the fast form, which a miner's engine has since 10 and 11 December
+  2026 (the whole dataset, and on x86-64 programs made into the
+  processor's own code as in the Go engine).
+- **No place in the memory a miner's programs are run in can be both
+  written and run** (11 December 2026). The Go engine's can. The memory
+  is seen at two places, one to write at and one to run at; where a
+  system will not give that, it is changed over around every program,
+  which costs about a fifth of the hashes with every thread of a large
+  machine mining (`PORTING.md`, "Made faster", step 4).
+- **The processor's setting for floats is put back after every program**
+  a miner runs as machine code. The Go engine leaves it changed until
+  the hash is done.
+- **`CVN_NO_JIT`** (any value) has the miner carry its programs out one
+  instruction at a time. The Go program has no such setting. A machine
+  that gives no memory to run programs in is told so in one line, which
+  the Go program does not have: "⚙️ [RANDOMX] This machine gave no memory to run mining programs in as its processor's own code, so the miner carries them out an instruction at a time, which is several times slower. The node itself is not affected."
 - **A worker whose node cannot read its own chain file waits.** The Go
   worker goes on with whatever difficulty it comes to, and its block is
   refused when it is checked.

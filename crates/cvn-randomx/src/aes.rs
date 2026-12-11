@@ -14,6 +14,7 @@
 use std::sync::LazyLock;
 
 use crate::blake::{blake2b_256, blake2b_512};
+use crate::processor::Help;
 
 /// One AES state: four columns, each a word with its first byte lowest.
 pub type State = [u32; 4];
@@ -235,4 +236,222 @@ pub fn hash_1r(input: &[u8]) -> [u8; 64] {
     let mut out = [0u8; 64];
     write_states(&states, &mut out);
     out
+}
+
+/// One of the three routines, with what it works on.
+enum Job<'a> {
+    Fill1R(&'a mut [u8; 64], &'a mut [u8]),
+    Fill4R(&'a mut [u8; 64], &'a mut [u8]),
+    Hash1R(&'a [u8], &'a mut [u8; 64]),
+}
+
+/// Carries out a routine: by the processor's own rounds of AES where
+/// `help` says it has them, and by the tables above where not. The bytes
+/// are the same.
+fn carry_out(help: Help, job: Job<'_>) {
+    let length = match &job {
+        Job::Fill1R(_, output) | Job::Fill4R(_, output) => output.len(),
+        Job::Hash1R(input, _) => input.len(),
+    };
+    assert!(
+        length.is_multiple_of(64),
+        "the bytes must be whole runs of 64"
+    );
+    #[cfg(target_arch = "x86_64")]
+    if help.aes() {
+        // SAFETY: `by_the_processor` is built for a processor that has the
+        // AES instructions. A `Help` says it has them only when the
+        // processor was asked and said so (`Help::found`); it cannot be
+        // made otherwise.
+        #[allow(unsafe_code)]
+        unsafe {
+            by_the_processor::carry_out(job);
+        }
+        return;
+    }
+    let _ = help;
+    match job {
+        Job::Fill1R(state, output) => fill_1r(state, output),
+        Job::Fill4R(state, output) => fill_4r(state, output),
+        Job::Hash1R(input, out) => *out = hash_1r(input),
+    }
+}
+
+/// [`fill_1r`], by the processor's own AES where `help` says it has it.
+pub fn fill_1r_with(help: Help, state: &mut [u8; 64], output: &mut [u8]) {
+    carry_out(help, Job::Fill1R(state, output));
+}
+
+/// [`fill_4r`], by the processor's own AES where `help` says it has it.
+pub fn fill_4r_with(help: Help, state: &mut [u8; 64], output: &mut [u8]) {
+    carry_out(help, Job::Fill4R(state, output));
+}
+
+/// [`hash_1r`], by the processor's own AES where `help` says it has it.
+pub fn hash_1r_with(help: Help, input: &[u8]) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    carry_out(help, Job::Hash1R(input, &mut out));
+    out
+}
+
+/// The three routines with the rounds done by the processor's AESENC and
+/// AESDEC, which are what the tables above work out.
+#[cfg(target_arch = "x86_64")]
+mod by_the_processor {
+    use std::arch::x86_64::{
+        __m128i, _mm_aesdec_si128, _mm_aesenc_si128, _mm_cvtsi128_si64, _mm_set_epi32,
+        _mm_set_epi64x, _mm_unpackhi_epi64,
+    };
+
+    use super::{Job, KEYS, State};
+
+    /// Sixteen bytes in one of the processor's wide registers.
+    type Lane = __m128i;
+
+    #[target_feature(enable = "aes")]
+    fn lane_of(state: &State) -> Lane {
+        _mm_set_epi32(
+            state[3].cast_signed(),
+            state[2].cast_signed(),
+            state[1].cast_signed(),
+            state[0].cast_signed(),
+        )
+    }
+
+    #[target_feature(enable = "aes")]
+    fn lanes_from(bytes: &[u8; 64]) -> [Lane; 4] {
+        let (halves, _) = bytes.as_chunks::<8>();
+        std::array::from_fn(|i| {
+            _mm_set_epi64x(
+                i64::from_le_bytes(halves[2 * i + 1]),
+                i64::from_le_bytes(halves[2 * i]),
+            )
+        })
+    }
+
+    #[target_feature(enable = "aes")]
+    fn write_lanes(lanes: &[Lane; 4], out: &mut [u8; 64]) {
+        let (halves, _) = out.as_chunks_mut::<8>();
+        for (i, lane) in lanes.iter().enumerate() {
+            halves[2 * i] = _mm_cvtsi128_si64(*lane).to_le_bytes();
+            halves[2 * i + 1] = _mm_cvtsi128_si64(_mm_unpackhi_epi64(*lane, *lane)).to_le_bytes();
+        }
+    }
+
+    #[target_feature(enable = "aes")]
+    pub(super) fn carry_out(job: Job<'_>) {
+        match job {
+            Job::Fill1R(state, output) => fill_1r(state, output),
+            Job::Fill4R(state, output) => fill_4r(state, output),
+            Job::Hash1R(input, out) => hash_1r(input, out),
+        }
+    }
+
+    #[target_feature(enable = "aes")]
+    fn fill_1r(state: &mut [u8; 64], output: &mut [u8]) {
+        let keys = KEYS.generator_1r.each_ref().map(|state| lane_of(state));
+        let mut lanes = lanes_from(state);
+        for chunk in output.as_chunks_mut::<64>().0 {
+            lanes[0] = _mm_aesdec_si128(lanes[0], keys[0]);
+            lanes[1] = _mm_aesenc_si128(lanes[1], keys[1]);
+            lanes[2] = _mm_aesdec_si128(lanes[2], keys[2]);
+            lanes[3] = _mm_aesenc_si128(lanes[3], keys[3]);
+            write_lanes(&lanes, chunk);
+        }
+        write_lanes(&lanes, state);
+    }
+
+    #[target_feature(enable = "aes")]
+    fn fill_4r(state: &mut [u8; 64], output: &mut [u8]) {
+        let keys = KEYS.generator_4r.each_ref().map(|state| lane_of(state));
+        let mut lanes = lanes_from(state);
+        for chunk in output.as_chunks_mut::<64>().0 {
+            for round in 0..4 {
+                lanes[0] = _mm_aesdec_si128(lanes[0], keys[round]);
+                lanes[1] = _mm_aesenc_si128(lanes[1], keys[round]);
+                lanes[2] = _mm_aesdec_si128(lanes[2], keys[4 + round]);
+                lanes[3] = _mm_aesenc_si128(lanes[3], keys[4 + round]);
+            }
+            write_lanes(&lanes, chunk);
+        }
+        write_lanes(&lanes, state);
+    }
+
+    #[target_feature(enable = "aes")]
+    fn hash_1r(input: &[u8], out: &mut [u8; 64]) {
+        let mut lanes = KEYS.hash_state.each_ref().map(|state| lane_of(state));
+        for chunk in input.as_chunks::<64>().0 {
+            let keys = lanes_from(chunk);
+            lanes[0] = _mm_aesenc_si128(lanes[0], keys[0]);
+            lanes[1] = _mm_aesdec_si128(lanes[1], keys[1]);
+            lanes[2] = _mm_aesenc_si128(lanes[2], keys[2]);
+            lanes[3] = _mm_aesdec_si128(lanes[3], keys[3]);
+        }
+        for key in KEYS.hash_keys.each_ref().map(|state| lane_of(state)) {
+            lanes[0] = _mm_aesenc_si128(lanes[0], key);
+            lanes[1] = _mm_aesdec_si128(lanes[1], key);
+            lanes[2] = _mm_aesenc_si128(lanes[2], key);
+            lanes[3] = _mm_aesdec_si128(lanes[3], key);
+        }
+        write_lanes(&lanes, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bytes that look like chance, the same every time.
+    fn made_up(count: usize, seed: u64) -> Vec<u8> {
+        let mut x = seed | 1;
+        (0..count)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
+            .collect()
+    }
+
+    // The processor's rounds of AES give the bytes the tables give. On a
+    // processor without them both ways are the tables, and the test says
+    // nothing.
+    #[test]
+    fn the_processors_aes_gives_the_bytes_the_tables_give() {
+        let help = Help::found();
+        for seed in 1..40u64 {
+            let start: [u8; 64] = made_up(64, seed).try_into().expect("64 bytes");
+            for length in [0usize, 64, 128, 64 * 37, 2176] {
+                let (mut plain_state, mut state) = (start, start);
+                let (mut plain, mut filled) = (vec![0u8; length], vec![0u8; length]);
+                fill_1r(&mut plain_state, &mut plain);
+                fill_1r_with(help, &mut state, &mut filled);
+                assert_eq!(filled, plain, "fill_1r, {length} bytes");
+                assert_eq!(state, plain_state, "the state after fill_1r");
+
+                fill_4r(&mut plain_state, &mut plain);
+                fill_4r_with(help, &mut state, &mut filled);
+                assert_eq!(filled, plain, "fill_4r, {length} bytes");
+                assert_eq!(state, plain_state, "the state after fill_4r");
+
+                let input = made_up(length, seed + 1000);
+                assert_eq!(hash_1r_with(help, &input), hash_1r(&input), "hash_1r");
+            }
+        }
+        // With no help the tables are used, whatever the processor has.
+        let mut state = [7u8; 64];
+        let mut plain_state = state;
+        let (mut plain, mut filled) = ([0u8; 128], [0u8; 128]);
+        fill_1r(&mut plain_state, &mut plain);
+        fill_1r_with(Help::none(), &mut state, &mut filled);
+        assert_eq!(filled, plain);
+    }
+
+    #[test]
+    #[should_panic(expected = "whole runs of 64")]
+    fn bytes_that_are_not_whole_runs_of_64_are_refused_with_help_too() {
+        let mut state = [0u8; 64];
+        fill_1r_with(Help::found(), &mut state, &mut [0u8; 65]);
+    }
 }

@@ -315,6 +315,7 @@ pub fn decide(program: &Program) -> Decided {
             &*program.engine,
             &program.voice,
             !program.env("CVN_RANDOMX_LIGHT").is_empty(),
+            program.env("CVN_NO_PINNING").is_empty(),
         );
         return Decided::Ends(0);
     }
@@ -533,6 +534,10 @@ impl RandomX for SharedEngine {
 
     fn mining_mode(&self) -> Option<cvn_core::pow::MiningMode> {
         self.0.mining_mode()
+    }
+
+    fn settle_worker(&self, worker: usize) -> bool {
+        self.0.settle_worker(worker)
     }
 }
 

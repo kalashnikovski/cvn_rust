@@ -7,13 +7,19 @@
 //! fingerprint of the scratchpad, is hashed into the 32 bytes of the result.
 //!
 //! This is the plain form of the machine: each instruction is looked at and
-//! carried out in turn. It follows the Go program's interpreter.
+//! carried out in turn. It follows the Go program's interpreter. A miner's
+//! machine may have the processor run a program as code of its own instead
+//! ([`crate::made`]), which leaves everything as the plain form leaves it.
+
+use std::ops::DerefMut;
 
 use crate::aes;
 use crate::blake::{blake2b_256, blake2b_512};
 use crate::cache::Cache;
 use crate::dataset::Dataset;
 use crate::float::{self, Rounding};
+use crate::made::{Made, Run};
+use crate::processor::Help;
 use crate::superscalar::reciprocal;
 
 /// The size of the scratchpad, in bytes.
@@ -48,7 +54,7 @@ const MANTISSA_MASK: u64 = (1 << 52) - 1;
 const DYNAMIC_MANTISSA_MASK: u64 = (1 << (52 + 4)) - 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Op {
+pub(crate) enum Op {
     Nop,
     IaddRs,
     IaddM,
@@ -94,16 +100,16 @@ enum Op {
 
 /// One instruction, made ready to carry out.
 #[derive(Debug, Clone, Copy)]
-struct Instruction {
-    op: Op,
-    dst: usize,
-    src: usize,
-    shift: u32,
-    mem_mask: u32,
-    imm: u64,
+pub(crate) struct Instruction {
+    pub(crate) op: Op,
+    pub(crate) dst: usize,
+    pub(crate) src: usize,
+    pub(crate) shift: u32,
+    pub(crate) mem_mask: u32,
+    pub(crate) imm: u64,
     /// Where a branch goes back to: the instruction before the one that
     /// runs next. It may be -1.
-    target: i32,
+    pub(crate) target: i32,
 }
 
 /// A small positive number from 64 made-up bits: its exponent from the top
@@ -129,7 +135,7 @@ fn sign_extend(value: u32) -> u64 {
 }
 
 /// Makes 256 instructions ready from their 8 bytes each.
-fn compile(bytes: &[u8]) -> Vec<Instruction> {
+pub(crate) fn compile(bytes: &[u8]) -> Vec<Instruction> {
     // For each register, the last instruction that changed it: where a
     // branch on that register goes back to.
     let mut last_changed = [-1i32; 8];
@@ -426,12 +432,14 @@ enum Items<'a> {
     Kept(&'a Dataset),
 }
 
-/// A machine for working out hashes under one key.
-pub struct Vm<'a> {
+/// A machine for working out hashes under one key. `S` is the 2 MiB it
+/// works in: memory of its own, or memory lent to it for a hash (see
+/// [`Vm::over_in`]).
+pub struct Vm<'a, S = Vec<u8>> {
     items: Items<'a>,
     /// How many items the extra part of the dataset holds.
     extra_items: u64,
-    scratchpad: Vec<u8>,
+    scratchpad: S,
     /// The 64 bytes the next program is made from.
     seed: [u8; 64],
     registers: Registers,
@@ -439,6 +447,11 @@ pub struct Vm<'a> {
     /// The bytes the last program was made from.
     program_bytes: Vec<u8>,
     programs_run: usize,
+    /// What the machine may ask of the processor.
+    help: Help,
+    /// Memory to have the processor run programs in as code of its own,
+    /// if the machine was given any.
+    made: Option<Made>,
 }
 
 impl<'a> Vm<'a> {
@@ -455,38 +468,71 @@ impl<'a> Vm<'a> {
         Vm::with(Items::Kept(dataset), dataset.extra_items())
     }
 
-    /// The same, working in memory a machine worked in before (see
-    /// [`Vm::into_scratchpad`]) where there is some. A hash fills all of
-    /// it before it reads any, so what it held does not matter.
-    pub fn over_with(dataset: &'a Dataset, scratchpad: Option<Vec<u8>>) -> Self {
-        Vm::with_scratchpad(
-            Items::Kept(dataset),
-            dataset.extra_items(),
-            scratchpad.filter(|kept| kept.len() == SCRATCHPAD_SIZE),
-        )
-    }
-
-    /// The memory the machine worked in, for the next machine of the
-    /// thread to work in.
-    pub fn into_scratchpad(self) -> Vec<u8> {
-        self.scratchpad
-    }
-
     fn with(items: Items<'a>, extra_items: u64) -> Self {
-        Vm::with_scratchpad(items, extra_items, None)
+        Vm::working_in(items, extra_items, vec![0u8; SCRATCHPAD_SIZE])
+    }
+}
+
+impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
+    /// A machine over a table, working in memory that is lent to it: a
+    /// thread keeps the 2 MiB from one hash to the next, and a miner may
+    /// have them from the system in a large page. A hash fills all of the
+    /// memory before it reads any, so what it held does not matter.
+    ///
+    /// # Panics
+    ///
+    /// If the memory is not exactly [`SCRATCHPAD_SIZE`] bytes.
+    pub fn over_in(dataset: &'a Dataset, scratchpad: S) -> Self {
+        assert_eq!(
+            scratchpad.len(),
+            SCRATCHPAD_SIZE,
+            "a machine works in exactly 2 MiB"
+        );
+        Vm::working_in(Items::Kept(dataset), dataset.extra_items(), scratchpad)
     }
 
-    fn with_scratchpad(items: Items<'a>, extra_items: u64, scratchpad: Option<Vec<u8>>) -> Self {
+    fn working_in(items: Items<'a>, extra_items: u64, scratchpad: S) -> Self {
         Vm {
             items,
             extra_items,
-            scratchpad: scratchpad.unwrap_or_else(|| vec![0u8; SCRATCHPAD_SIZE]),
+            scratchpad,
             seed: [0u8; 64],
             registers: Registers::cleared(),
             rounding: Rounding::Nearest,
             program_bytes: vec![0u8; PROGRAM_BYTES],
             programs_run: 0,
+            // A machine that checks works with plain arithmetic alone. A
+            // machine over a table is a miner's, and what it finds is
+            // checked by one of the other kind.
+            help: match items {
+                Items::WorkedOut(_) => Help::none(),
+                Items::Kept(_) => Help::found(),
+            },
+            made: None,
         }
+    }
+
+    /// The same machine, asking of the processor what `help` says and no
+    /// more. Its hashes are the same whatever is given here.
+    pub fn with_help(mut self, help: Help) -> Self {
+        self.help = help;
+        self
+    }
+
+    /// The same machine, which has the processor run its programs as code
+    /// of its own in the memory handed in, where it reads a table and the
+    /// processor is of the kind the code is for. Its hashes are the same
+    /// whatever is given here.
+    pub fn with_made(mut self, made: Option<Made>) -> Self {
+        self.made = made;
+        self
+    }
+
+    /// The memory the machine was given to run programs in, for the next
+    /// machine to have. There is none if none was given, or if the system
+    /// would not have code run in it.
+    pub fn into_made(self) -> Option<Made> {
+        self.made
     }
 
     /// The RandomX hash of some bytes.
@@ -502,7 +548,7 @@ impl<'a> Vm<'a> {
     /// and the scratchpad is filled from it.
     pub fn begin(&mut self, input: &[u8]) {
         self.seed = blake2b_512(input);
-        aes::fill_1r(&mut self.seed, &mut self.scratchpad);
+        aes::fill_1r_with(self.help, &mut self.seed, &mut self.scratchpad);
         self.rounding = Rounding::Nearest;
         self.programs_run = 0;
     }
@@ -512,19 +558,52 @@ impl<'a> Vm<'a> {
     /// registers.
     pub fn run_program(&mut self) {
         let mut running = self.start_program();
-        for _ in 0..PROGRAM_ITERATIONS {
-            let number = self.run_to_the_item(&mut running);
-            match self.items {
-                Items::WorkedOut(cache) => {
-                    let item = cache.dataset_item(number);
-                    self.run_on_from_the_item(&mut running, &item);
-                }
-                Items::Kept(dataset) => {
-                    self.run_on_from_the_item(&mut running, dataset.item(number));
+        if !self.run_made(&running) {
+            for _ in 0..PROGRAM_ITERATIONS {
+                let number = self.run_to_the_item(&mut running);
+                match self.items {
+                    Items::WorkedOut(cache) => {
+                        let item = cache.dataset_item(number);
+                        self.run_on_from_the_item(&mut running, &item);
+                    }
+                    Items::Kept(dataset) => {
+                        self.run_on_from_the_item(&mut running, dataset.item(number));
+                    }
                 }
             }
         }
         self.end_program();
+    }
+
+    /// Has the processor run the program, all its 2,048 times, as code of
+    /// its own, where the machine reads a table and was given memory for
+    /// code. It says whether it did. If not, nothing has changed, and the
+    /// memory is let go: what refused once is not asked 16,000 times more.
+    fn run_made(&mut self, running: &Running) -> bool {
+        let (Items::Kept(dataset), Some(made)) = (self.items, self.made.as_mut()) else {
+            return false;
+        };
+        let first = usize::try_from(running.dataset_offset / 64).unwrap_or(usize::MAX);
+        let ran = dataset.items().get(first..).is_some_and(|items| {
+            made.run(Run {
+                program: &running.program,
+                read_reg: running.read_reg,
+                r: &mut self.registers.r,
+                f: &mut self.registers.f,
+                e: &mut self.registers.e,
+                a: &self.registers.a,
+                e_mask: running.e_mask,
+                scratchpad: &mut self.scratchpad,
+                items,
+                ma: running.ma,
+                mx: running.mx,
+                rounding: &mut self.rounding,
+            })
+        });
+        if !ran {
+            self.made = None;
+        }
+        ran
     }
 
     /// What follows a program's last run: the seed for the next program.
@@ -537,7 +616,7 @@ impl<'a> Vm<'a> {
 
     /// The last step of a hash, after the eighth program.
     pub fn finish(&mut self) -> [u8; 32] {
-        self.seed = aes::hash_1r(&self.scratchpad);
+        self.seed = aes::hash_1r_with(self.help, &self.scratchpad);
         let mut bytes = self.registers.bytes();
         bytes[192..].copy_from_slice(&self.seed);
         blake2b_256(&bytes)
@@ -585,7 +664,7 @@ impl<'a> Vm<'a> {
     /// Makes the next program from the seed, and the registers ready for
     /// its first run.
     fn start_program(&mut self) -> Running {
-        aes::fill_4r(&mut self.seed, &mut self.program_bytes);
+        aes::fill_4r_with(self.help, &mut self.seed, &mut self.program_bytes);
         let entropy: [u64; 16] = std::array::from_fn(|i| {
             u64::from_le_bytes(
                 self.program_bytes[8 * i..8 * i + 8]
@@ -647,6 +726,10 @@ impl<'a> Vm<'a> {
 
         running.mx ^= (self.registers.r[read_reg[2]] ^ self.registers.r[read_reg[3]]) as u32;
         running.mx &= DATASET_ALIGN_MASK as u32;
+        // The run after this one reads its item from where `mx` now says.
+        if let Items::Kept(dataset) = self.items {
+            dataset.fetch_ahead((running.dataset_offset + u64::from(running.mx)) / 64);
+        }
         (running.dataset_offset + u64::from(running.ma)) / 64
     }
 
@@ -676,7 +759,35 @@ impl<'a> Vm<'a> {
         running.sp_addr1 = 0;
     }
 
+    /// Carries out a program's instructions once.
     fn execute(&mut self, program: &[Instruction], e_mask: &[u64; 2]) {
+        #[cfg(target_arch = "x86_64")]
+        if self.help.fma() {
+            // SAFETY: `execute_with_fma` is the same code built for a
+            // processor that multiplies and adds in one step. A `Help`
+            // says it does only when the processor was asked and said so
+            // (`Help::found`); it cannot be made otherwise.
+            #[allow(unsafe_code)]
+            unsafe {
+                self.execute_with_fma(program, e_mask);
+            }
+            return;
+        }
+        self.execute_as_written(program, e_mask);
+    }
+
+    /// The instructions carried out by a processor that multiplies and
+    /// adds in one step: what a rounding left out of a product is then one
+    /// instruction where it was a call to the C library. The result is
+    /// the same to the last bit, for both are exact.
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "fma")]
+    fn execute_with_fma(&mut self, program: &[Instruction], e_mask: &[u64; 2]) {
+        self.execute_as_written(program, e_mask);
+    }
+
+    #[inline(always)]
+    fn execute_as_written(&mut self, program: &[Instruction], e_mask: &[u64; 2]) {
         let mode = |vm: &Self| vm.rounding;
         let mut pc = 0i32;
         while (pc as usize) < program.len() {
@@ -684,65 +795,91 @@ impl<'a> Vm<'a> {
             let address = |vm: &Self, register: usize| {
                 (vm.registers.r[register].wrapping_add(i.imm) as u32) & i.mem_mask
             };
-            let r = self.registers.r;
             match i.op {
                 Op::Nop => {}
                 Op::IaddRs => {
-                    self.registers.r[i.dst] =
-                        r[i.dst].wrapping_add((r[i.src] << i.shift).wrapping_add(i.imm));
+                    self.registers.r[i.dst] = self.registers.r[i.dst]
+                        .wrapping_add((self.registers.r[i.src] << i.shift).wrapping_add(i.imm));
                 }
                 Op::IaddM => {
                     self.registers.r[i.dst] =
-                        r[i.dst].wrapping_add(self.load64(address(self, i.src)));
+                        self.registers.r[i.dst].wrapping_add(self.load64(address(self, i.src)));
                 }
                 Op::IaddMz => {
-                    self.registers.r[i.dst] = r[i.dst].wrapping_add(self.load64(i.imm as u32))
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].wrapping_add(self.load64(i.imm as u32))
                 }
-                Op::IsubR => self.registers.r[i.dst] = r[i.dst].wrapping_sub(r[i.src]),
-                Op::IsubI => self.registers.r[i.dst] = r[i.dst].wrapping_sub(i.imm),
+                Op::IsubR => {
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].wrapping_sub(self.registers.r[i.src])
+                }
+                Op::IsubI => self.registers.r[i.dst] = self.registers.r[i.dst].wrapping_sub(i.imm),
                 Op::IsubM => {
                     self.registers.r[i.dst] =
-                        r[i.dst].wrapping_sub(self.load64(address(self, i.src)));
+                        self.registers.r[i.dst].wrapping_sub(self.load64(address(self, i.src)));
                 }
                 Op::IsubMz => {
-                    self.registers.r[i.dst] = r[i.dst].wrapping_sub(self.load64(i.imm as u32))
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].wrapping_sub(self.load64(i.imm as u32))
                 }
-                Op::ImulR => self.registers.r[i.dst] = r[i.dst].wrapping_mul(r[i.src]),
-                Op::ImulI => self.registers.r[i.dst] = r[i.dst].wrapping_mul(i.imm),
+                Op::ImulR => {
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].wrapping_mul(self.registers.r[i.src])
+                }
+                Op::ImulI => self.registers.r[i.dst] = self.registers.r[i.dst].wrapping_mul(i.imm),
                 Op::ImulM => {
                     self.registers.r[i.dst] =
-                        r[i.dst].wrapping_mul(self.load64(address(self, i.src)));
+                        self.registers.r[i.dst].wrapping_mul(self.load64(address(self, i.src)));
                 }
                 Op::ImulMz => {
-                    self.registers.r[i.dst] = r[i.dst].wrapping_mul(self.load64(i.imm as u32))
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].wrapping_mul(self.load64(i.imm as u32))
                 }
-                Op::ImulhR => self.registers.r[i.dst] = high_unsigned(r[i.dst], r[i.src]),
+                Op::ImulhR => {
+                    self.registers.r[i.dst] =
+                        high_unsigned(self.registers.r[i.dst], self.registers.r[i.src])
+                }
                 Op::ImulhM => {
                     self.registers.r[i.dst] =
-                        high_unsigned(r[i.dst], self.load64(address(self, i.src)));
+                        high_unsigned(self.registers.r[i.dst], self.load64(address(self, i.src)));
                 }
                 Op::ImulhMz => {
-                    self.registers.r[i.dst] = high_unsigned(r[i.dst], self.load64(i.imm as u32))
+                    self.registers.r[i.dst] =
+                        high_unsigned(self.registers.r[i.dst], self.load64(i.imm as u32))
                 }
-                Op::IsmulhR => self.registers.r[i.dst] = high_signed(r[i.dst], r[i.src]),
+                Op::IsmulhR => {
+                    self.registers.r[i.dst] =
+                        high_signed(self.registers.r[i.dst], self.registers.r[i.src])
+                }
                 Op::IsmulhM => {
                     self.registers.r[i.dst] =
-                        high_signed(r[i.dst], self.load64(address(self, i.src)));
+                        high_signed(self.registers.r[i.dst], self.load64(address(self, i.src)));
                 }
                 Op::IsmulhMz => {
-                    self.registers.r[i.dst] = high_signed(r[i.dst], self.load64(i.imm as u32))
+                    self.registers.r[i.dst] =
+                        high_signed(self.registers.r[i.dst], self.load64(i.imm as u32))
                 }
-                Op::InegR => self.registers.r[i.dst] = r[i.dst].wrapping_neg(),
-                Op::IxorR => self.registers.r[i.dst] = r[i.dst] ^ r[i.src],
-                Op::IxorI => self.registers.r[i.dst] = r[i.dst] ^ i.imm,
-                Op::IxorM => self.registers.r[i.dst] = r[i.dst] ^ self.load64(address(self, i.src)),
-                Op::IxorMz => self.registers.r[i.dst] = r[i.dst] ^ self.load64(i.imm as u32),
+                Op::InegR => self.registers.r[i.dst] = self.registers.r[i.dst].wrapping_neg(),
+                Op::IxorR => self.registers.r[i.dst] ^= self.registers.r[i.src],
+                Op::IxorI => self.registers.r[i.dst] ^= i.imm,
+                Op::IxorM => self.registers.r[i.dst] ^= self.load64(address(self, i.src)),
+                Op::IxorMz => self.registers.r[i.dst] ^= self.load64(i.imm as u32),
                 Op::IrorR => {
-                    self.registers.r[i.dst] = r[i.dst].rotate_right((r[i.src] & 63) as u32)
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].rotate_right((self.registers.r[i.src] & 63) as u32)
                 }
-                Op::IrorI => self.registers.r[i.dst] = r[i.dst].rotate_right((i.imm & 63) as u32),
-                Op::IrolR => self.registers.r[i.dst] = r[i.dst].rotate_left((r[i.src] & 63) as u32),
-                Op::IrolI => self.registers.r[i.dst] = r[i.dst].rotate_left((i.imm & 63) as u32),
+                Op::IrorI => {
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].rotate_right((i.imm & 63) as u32)
+                }
+                Op::IrolR => {
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].rotate_left((self.registers.r[i.src] & 63) as u32)
+                }
+                Op::IrolI => {
+                    self.registers.r[i.dst] =
+                        self.registers.r[i.dst].rotate_left((i.imm & 63) as u32)
+                }
                 Op::IswapR => self.registers.r.swap(i.dst, i.src),
                 Op::FswapRf => self.registers.f[i.dst].swap(0, 1),
                 Op::FswapRe => self.registers.e[i.dst].swap(0, 1),
@@ -811,10 +948,11 @@ impl<'a> Vm<'a> {
                         [float::sqrt(e[0], mode(self)), float::sqrt(e[1], mode(self))];
                 }
                 Op::Cfround => {
-                    self.rounding = Rounding::from_bits(r[i.src].rotate_right(i.imm as u32));
+                    self.rounding =
+                        Rounding::from_bits(self.registers.r[i.src].rotate_right(i.imm as u32));
                 }
                 Op::Cbranch => {
-                    let value = r[i.dst].wrapping_add(i.imm);
+                    let value = self.registers.r[i.dst].wrapping_add(i.imm);
                     self.registers.r[i.dst] = value;
                     if value & u64::from(i.mem_mask) == 0 {
                         pc = i.target;
@@ -822,7 +960,7 @@ impl<'a> Vm<'a> {
                 }
                 Op::Istore => {
                     let at = address(self, i.dst) as usize;
-                    let value = r[i.src];
+                    let value = self.registers.r[i.src];
                     self.scratchpad[at..at + 8].copy_from_slice(&value.to_le_bytes());
                 }
             }
@@ -839,29 +977,30 @@ fn high_signed(a: u64, b: u64) -> u64 {
     ((i128::from(a as i64) * i128::from(b as i64)) >> 64) as u64
 }
 
+/// The hash of an input worked out from a key's memory, and the
+/// numbers of the items it read, in their order.
+#[cfg(test)]
+pub(crate) fn hash_and_items_read(cache: &Cache, input: &[u8]) -> ([u8; 32], Vec<u64>) {
+    let mut machine = Vm::new(cache);
+    let mut numbers = Vec::new();
+    machine.begin(input);
+    for _ in 0..PROGRAM_COUNT {
+        let mut running = machine.start_program();
+        for _ in 0..PROGRAM_ITERATIONS {
+            let number = machine.run_to_the_item(&mut running);
+            numbers.push(number);
+            let item = cache.dataset_item(number);
+            machine.run_on_from_the_item(&mut running, &item);
+        }
+        machine.end_program();
+    }
+    (machine.finish(), numbers)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Settings;
-
-    /// The hash of an input worked out from a key's memory, and the
-    /// numbers of the items it read, in their order.
-    fn hash_and_items_read(cache: &Cache, input: &[u8]) -> ([u8; 32], Vec<u64>) {
-        let mut machine = Vm::new(cache);
-        let mut numbers = Vec::new();
-        machine.begin(input);
-        for _ in 0..PROGRAM_COUNT {
-            let mut running = machine.start_program();
-            for _ in 0..PROGRAM_ITERATIONS {
-                let number = machine.run_to_the_item(&mut running);
-                numbers.push(number);
-                let item = cache.dataset_item(number);
-                machine.run_on_from_the_item(&mut running, &item);
-            }
-            machine.end_program();
-        }
-        (machine.finish(), numbers)
-    }
 
     // A miner reads its items from a table of them all. Over a table that
     // holds what the key's memory gives, a machine gives the hash it gives
@@ -891,5 +1030,34 @@ mod tests {
         // the hash: the items are read from it, not worked out.
         let wrong = Dataset::with_only(&cache, &read[1..]);
         assert_ne!(wrong.hash(inputs[0]), hashes[0]);
+    }
+
+    // A miner's machine asks the processor for what it has: its own
+    // multiplying and adding in one step, and its own rounds of AES. The
+    // hash is the same with them and without, over a table and from the
+    // key's memory. (On a processor that has neither, both are the plain
+    // code and the test says nothing.)
+    #[test]
+    fn a_hash_is_the_same_whatever_is_asked_of_the_processor() {
+        let cache = Cache::new(b"a key for the processor", &Settings::cvn()).expect("a cache");
+        let inputs: [&[u8]; 3] = [b"", b"another block", &[201u8; 76]];
+        let mut read = Vec::new();
+        let mut hashes = Vec::new();
+        for input in inputs {
+            let (hash, numbers) = hash_and_items_read(&cache, input);
+            hashes.push(hash);
+            read.extend(numbers);
+        }
+        let table = Dataset::with_only(&cache, &read);
+        for (input, hash) in inputs.iter().zip(&hashes) {
+            for help in [Help::none(), Help::found()] {
+                assert_eq!(Vm::over(&table).with_help(help).hash(input), *hash);
+                assert_eq!(Vm::new(&cache).with_help(help).hash(input), *hash);
+            }
+        }
+        // A machine that checks asks for nothing unless it is told to, and
+        // a miner's asks for what there is.
+        assert_eq!(Vm::new(&cache).help, Help::none());
+        assert_eq!(Vm::over(&table).help, Help::found());
     }
 }

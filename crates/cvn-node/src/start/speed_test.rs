@@ -87,13 +87,15 @@ pub fn speed_test_input(count: u32, thread: u32) -> [u8; 32] {
 }
 
 /// Runs the speed test and prints the result. `low_memory_asked` is
-/// whether `CVN_RANDOMX_LIGHT` is set.
+/// whether `CVN_RANDOMX_LIGHT` is set, and `pinning_asked` whether
+/// `CVN_NO_PINNING` is not.
 pub fn run_speed_test(
     args: &[String],
     cores: usize,
     engine: &(dyn RandomX + Send + Sync),
     voice: &Voice,
     low_memory_asked: bool,
+    pinning_asked: bool,
 ) {
     let threads = bench_argument(args, "--threads", cores.max(1) as i64);
     let seconds = bench_argument(args, "--seconds", SPEED_TEST_SECONDS);
@@ -116,6 +118,7 @@ pub fn run_speed_test(
     // An engine that mines as it checks does so in the low-memory way.
     let mode = match engine.mining_mode() {
         Some(MiningMode::FullMemory) => "full-memory",
+        Some(MiningMode::FullMemoryLargePages) => "full-memory, large pages",
         Some(MiningMode::LowMemory) => {
             if !low_memory_asked {
                 voice.print(" Not enough memory for the full dataset; measuring low-memory mode.");
@@ -128,6 +131,11 @@ pub fn run_speed_test(
         " Mode: {mode}   Set-up time: {}",
         go_duration_in_tenths(started.elapsed())
     ));
+    // The Go program says so whenever it was not told otherwise, whether
+    // or not the system let a thread be tied.
+    if pinning_asked {
+        voice.print(" Threads pinned to processor threads: yes");
+    }
     voice.print(" Measuring...");
 
     let total = AtomicI64::new(0);
@@ -140,6 +148,7 @@ pub fn run_speed_test(
             let spawned = std::thread::Builder::new()
                 .name("speed test".to_string())
                 .spawn_scoped(scope, move || {
+                    engine.settle_worker(thread as usize);
                     let mut count: u32 = 0;
                     while measured_from.elapsed() < length {
                         let input = speed_test_input(count, thread as u32);

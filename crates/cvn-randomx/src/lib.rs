@@ -4,19 +4,26 @@
 //! key, and each item of the dataset is worked out from it when a hash asks
 //! for it. It is slow, a third of a second a hash, and it is all a node
 //! needs to check a block. A miner keeps the whole dataset, 2 GiB of
-//! prepared memory ([`Dataset`], [`Miner`]), and reads its items from that.
-//! Programs turned into machine code, as the fastest miners have them, are
-//! not here.
+//! prepared memory ([`Dataset`], [`Miner`]), and reads its items from that,
+//! and where the processor is of the x86-64 kind has it run each program as
+//! code of its own ([`made`]).
 //!
 //! It is a port of the engine inside the Go program (`internal/randomx`,
-//! itself a copy of `go-randomx` 4.7.0), followed step by step. Nothing in
-//! it is `unsafe`, and it asks nothing of the processor beyond ordinary
-//! arithmetic, so it gives the same hashes on every machine.
+//! itself a copy of `go-randomx` 4.7.0), followed step by step. The
+//! checking engine has nothing `unsafe` in it and asks nothing of the
+//! processor beyond ordinary arithmetic, so it gives the same hashes on
+//! every machine. A miner's machine asks the processor for three things
+//! where it has them, each of which gives the same bytes sooner; they are
+//! told of in [`processor`]. The only `unsafe` there is is there, at the
+//! two places that call into code built for those things, and at the one
+//! call into a program made into the processor's code ([`made`]).
 //!
 //! A RandomX network is told apart from every other by two settings, the
 //! salt its memory is made with and the size of its dataset. Both are in
 //! [`Settings`]. With the published values the hashes are RandomX's own;
 //! with CVN's they are CVN's.
+
+#![deny(unsafe_code)]
 
 pub mod aes;
 pub mod argon2;
@@ -24,14 +31,18 @@ pub mod blake;
 pub mod cache;
 pub mod dataset;
 pub mod float;
+pub mod made;
 pub mod miner;
+pub mod processor;
 pub mod superscalar;
 pub mod verifier;
 pub mod vm;
 
 pub use cache::{Cache, CacheError, makers_agree};
-pub use dataset::Dataset;
+pub use dataset::{Dataset, LargeWorkingMemory, Memory, Working};
+pub use made::{CODE_BYTES, Made, Runnable, RunnableMemory};
 pub use miner::Miner;
+pub use processor::Help;
 pub use superscalar::Maker;
 pub use verifier::Verifier;
 pub use vm::Vm;
