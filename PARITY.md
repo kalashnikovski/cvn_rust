@@ -2710,6 +2710,12 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     it print "-5 miner(s) connected", "keeps 250% of each block", or a
     speed three hundred digits long. The texts of the same page are cut
     short and made plain (`shownPlainly`); the numbers are not looked at.
+162. A node of one core works no proof out ahead when it downloads the
+    chain (`proofsAtOnce` gives nought, `prepareProofs` does nothing):
+    the chain is held still while every proof of one answer is worked
+    out, up to 512, and no page of the node answers meanwhile
+    (`StateMutex`). With Go's engine that is seconds. Nothing another
+    node sees is wrong in it, only late.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2893,6 +2899,7 @@ the Go program did then.
 | 159 | mended | The sentence gives the pool's own figure (`html` in `pool_page.rs`). |
 | 160 | mended | A number of the long kind goes in brackets where a port follows it: `xmrig -o [2001:db8::5]:28083` (`PoolName::with_port` in `pool_page.rs`). `--pool-mine` takes it bare, and is shown it bare. |
 | 161 | mended | A page whose figures no pool could have is not believed, and the owner is told nothing is known of the pool: a count below nought, a fee outside 0 to 100, a speed below nought or above 10^15 hashes a second (`read_pool_facts` in `start\pool_mine.rs`). Mining goes on, as it does when the page does not answer. |
+| 162 | mended | One core works the proofs out ahead as several do, with the chain free: seventeen blocks at a time, the first proof alone and the rest eight side by side (`Proofs::at_once`, `PROOFS_AT_ONCE_ON_ONE_CORE` in `proofs.rs`). With this program's checking engine the Go way kept a seed of one core from answering any page for as long as 512 proofs take, which is minutes (Atlanta, 11 December 2026). No block is judged otherwise. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

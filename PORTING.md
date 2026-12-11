@@ -171,7 +171,7 @@ program is refused as "not ported" any more.
 | `http_api.go`, `block_races.go` | `pages.rs`, `web.rs`, `urls.rs`, `races.rs` of `cvn-node` | Every page, and a web server that answers as the Go library's does. The servers are started on a node's ports in `start\run.rs`. A pool's pages are in `pool_page.rs` |
 | `database_core.go` (the running balances), `recountBalancesIfStale` of `sync_pass.go` | `balances.rs`, `keeper.rs` of `cvn-node` | All of it |
 | `own_damage.go` (the rest) | `own_damage.rs` of `cvn-node` | Telling the owner once in ten minutes for each kind of trouble, waiting ten minutes before the same thing is tried again, and a block dated just ahead of the clock |
-| `proof_ahead.go`, and the two tables of `randomXVerify` in `pow.go` | `proofs.rs` of `cvn-node` | All of it but the spare machines, which the Rust engine has no need of: any number of threads may ask it at once. How many cores may be used is handed in |
+| `proof_ahead.go`, and the two tables of `randomXVerify` in `pow.go` | `proofs.rs` of `cvn-node` | All of it but the spare machines, which the Rust engine has no need of: any number of threads may ask it at once. How many cores may be used is handed in. One core works proofs out ahead too, which Go's does not (follow-up 34, "One core") |
 | `blockchain_core.go` (`placeOnTip`, `placeOnTipJudged`, `runChainLagWatchdog`) | `keeper.rs`, `download.rs` of `cvn-node` | Placing one block on the newest block with the chain held still, and one look of the watchdog. Which nodes the watchdog asks, and the minute between its looks, are in `start\run.rs` |
 | `chain_work.go` (taking blocks off and putting them back, as a node does it) | `keeper.rs` of `cvn-node` | Saying what could not be done, and handing the blocks that came off to the rest of the node. The taking off itself was ported with storage |
 | The tables any part of the Go program can reach, and `main.go` from "Private or public" to where the node begins to ask | `joined.rs` of `cvn-node` | The node joined to its networking: one type answers what networking asks of the node and what the node asks about the other nodes, each answer one call to the part that knows. Nothing is started by it |
@@ -6798,6 +6798,53 @@ In the order they are meant to be done.
     screen and the log. The tests on a named address (39480 and upward)
     are left: a port of one address is not refused for a holder at
     another. To be looked at if it fails again: the screen it now shows.
+
+34. **One core.** The first Linux run of a node, as a seed, was on
+    Atlanta on 11 December 2026 (release candidate 15, one processor,
+    the chain at block 18,791). It started, found the Bitcoin block, was
+    taken as a peer by the five Go seeds and Chicago, and began to
+    download. Two things were found. Its pages did not answer: `/tip`
+    gave nothing in ten seconds. And after seven minutes, the processor
+    busy throughout, the first answer of 512 blocks was not yet stored.
+    Both have one cause. With fewer than two cores no proof was worked
+    out ahead, as in Go (`proofsAtOnce`, `prepareProofs`), so every
+    proof of an answer was worked out with the chain held still, and
+    every page waits for the chain. Go's engine makes that seconds; this
+    program's checking engine takes about a quarter of a second for one
+    proof on the project's machine, and more on a small server. Mended
+    (number 162 in `PARITY.md`): one core works proofs out ahead as
+    several do, seventeen blocks at a time, the first alone and the
+    others eight side by side, on the thread that asked (no thread is
+    started for it, so `--threads 1` is still one thread). The chain is
+    held still only to judge and store those seventeen. Measured on the
+    project's machine with `speed` of `cvn-randomx`: one proof 229 ms,
+    eight side by side 74 ms each, so a group of seventeen comes to
+    about 83 ms a block where it was 229. Not measured: a seed. The
+    full check of a chain file gains the same on one core. Tests in
+    `proofs_by_hand.rs` of `cvn-node`, changed first and seen to fail:
+    `so_many_proofs_are_worked_out_together`,
+    `on_one_core_a_downloads_proofs_are_worked_out_ahead_too`,
+    `on_one_core_the_engine_is_given_eight_proofs_side_by_side`,
+    `nothing_is_worked_out_for_one_block_or_without_random_x`, and the
+    one-core part of the full check's test. No test shows a page
+    answering while a download runs; that is to be seen on a seed.
+
+35. **The checking engine is still slow, and machine code for it is not
+    built.** `speed` shows where a proof's time goes: of 229 ms, the
+    16,384 items of the dataset take all but about a millisecond. The
+    miner's made code runs the eight programs of a hash, which is not
+    where the time is, so it would gain a node nothing. What would is
+    machine code for the programs that make an item (SuperscalarHash):
+    whole-number arithmetic alone, eight programs to a key, made once
+    for the key. It would put `unsafe` code on the path that says what
+    a sound block is, on x86-64 only. Laid out for Nikola on 12 December
+    2026 with how it would be held to the plain engine: every key's
+    eight programs tried against the plain ones before use; a proof
+    that fails by made code worked out again plainly before a block is
+    refused; new blocks on top judged plainly as now, made code for
+    downloads alone; the known hashes, the answer files and every block
+    of a real chain both ways; an outside reading. His word: the
+    one-core mend first, this after the network is begun afresh.
 
 ### After the change-over, and not before
 

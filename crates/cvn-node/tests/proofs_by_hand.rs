@@ -26,7 +26,10 @@ use cvn_core::network::{Network, PowAlgorithm, PowEra};
 use cvn_core::pow::{POW_NONCE_LIMIT, RandomX, judge_proof, pow_blob};
 use cvn_core::wire::Block;
 use cvn_node::Said;
-use cvn_node::proofs::{PROOFS_AT_ONCE_PER_THREAD, Proofs, Wanted};
+use cvn_node::proofs::{
+    PROOFS_AT_ONCE_ON_ONE_CORE, PROOFS_AT_ONCE_PER_THREAD, PROOFS_SIDE_BY_SIDE_ON_ONE_CORE, Proofs,
+    Wanted,
+};
 
 use common::{start_test_chain_with, test_address};
 use node::Mined;
@@ -121,12 +124,18 @@ fn changed(network: &Network, block: &Block, change: impl FnOnce(&mut Block)) ->
 }
 
 /// `proofsAtOnce`: "one go for every core", four proofs to a core, and
-/// nought "where proofs are not worked out ahead at all": on one core, or
-/// on a network that is not mined with RandomX.
+/// nought "where proofs are not worked out ahead at all": on a network that
+/// is not mined with RandomX.
+///
+/// Not as in Go, which works nothing out ahead on one core: here one core
+/// takes seventeen, the first alone and then eight side by side twice (see
+/// `on_one_core_the_engine_is_given_eight_proofs_side_by_side`).
 #[test]
 fn so_many_proofs_are_worked_out_together() {
     assert_eq!(PROOFS_AT_ONCE_PER_THREAD, 4);
-    for (threads, at_once) in [(1, 0), (2, 8), (4, 16), (16, 64)] {
+    assert_eq!(PROOFS_SIDE_BY_SIDE_ON_ONE_CORE, 8);
+    assert_eq!(PROOFS_AT_ONCE_ON_ONE_CORE, 17);
+    for (threads, at_once) in [(0, 17), (1, 17), (2, 8), (4, 16), (16, 64)] {
         let (mined, _, _) = node_two_blocks_in(threads, 2, all_random_x);
         let keeper = &mined.node.keeper;
         assert_eq!(
@@ -193,10 +202,14 @@ fn a_downloads_proofs_are_worked_out_ahead_and_found_ready() {
     assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 1);
 }
 
-/// On one core nothing is worked out ahead: the check asks the engine, and
-/// the store that follows finds the answer the check was given.
+/// On one core the proofs of a download are worked out ahead as on several,
+/// with the chain free, and the check and the store that follow find them
+/// ready. Not as in Go, where one core works each proof out when its block
+/// is checked, with the chain held still for the whole answer: a seed of
+/// one core answered no page for as long as 512 proofs take (found on
+/// Atlanta, 11 December 2026).
 #[test]
-fn on_one_core_each_proof_is_worked_out_when_its_block_is_checked() {
+fn on_one_core_a_downloads_proofs_are_worked_out_ahead_too() {
     let (mined, engine, chain) = node_two_blocks_in(1, 12, all_random_x);
     let keeper = &mined.node.keeper;
     mined.as_only_seed(&StandIn::honest("seed", &chain));
@@ -204,9 +217,54 @@ fn on_one_core_each_proof_is_worked_out_when_its_block_is_checked() {
 
     assert!(keeper.run_one_pass());
     assert_eq!(mined.tip().hash, chain[12].hash);
-    assert_eq!(keeper.proofs.worked_out_ahead(), 0);
-    assert_eq!(keeper.proofs.found_ready(), 0);
+    assert_eq!(
+        keeper.proofs.worked_out_ahead(),
+        10,
+        "one for each block that came"
+    );
+    assert_eq!(
+        keeper.proofs.found_ready(),
+        20,
+        "the check of a block and the store of it each find its proof ready"
+    );
     assert_eq!(engine.asked.load(Ordering::SeqCst) - asked_before, 10);
+}
+
+/// One core is given eight proofs at a time, which the engine works out
+/// side by side in about a third of the time of eight alone (`speed` of
+/// `cvn-randomx`). Seventeen are a whole group for one core: the first
+/// alone, which makes the memory for the key, and then eight twice.
+#[test]
+fn on_one_core_the_engine_is_given_eight_proofs_side_by_side() {
+    for threads in [0, 1] {
+        let engine = ByEach::new(Answers::All);
+        let proofs = Proofs::new(Box::new(engine.clone()), threads);
+        let key = b"a key for one core";
+        // Twenty: a whole group of seventeen, and three of the next.
+        let list = proofs_under(key, &[false; 20]);
+        assert_eq!(proofs.work_out(&list), 20);
+        assert_eq!(proofs.worked_out_ahead(), 20);
+        let sizes: Vec<usize> = engine
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, blobs)| blobs.len())
+            .collect();
+        assert_eq!(sizes, [8, 8, 2], "{threads} cores");
+        assert_eq!(
+            engine.asked.load(Ordering::SeqCst),
+            2,
+            "the first of each group is worked out alone"
+        );
+        for wanted in &list {
+            assert_eq!(
+                proofs.hash(key, &wanted.blob),
+                Some(hash_by_hand(false, key, &wanted.blob))
+            );
+        }
+        assert_eq!(proofs.found_ready(), 20);
+    }
 }
 
 /// The pass takes the blocks of one answer "a few at a time": on two cores,
@@ -233,10 +291,11 @@ fn the_blocks_of_one_answer_are_taken_a_group_at_a_time() {
     assert_eq!(keeper.pauses(), 1);
 }
 
-/// `prepareProofs`: nothing on one core, nothing for fewer than two
-/// blocks, nothing on a network without RandomX.
+/// `prepareProofs`: nothing for fewer than two blocks, nothing on a network
+/// without RandomX. On one core the list is made as on several (not as in
+/// Go).
 #[test]
-fn nothing_is_worked_out_for_one_block_or_on_one_core() {
+fn nothing_is_worked_out_for_one_block_or_without_random_x() {
     let (mined, _, chain) = node_two_blocks_in(4, 6, all_random_x);
     assert_eq!(wanted(&mined, &chain[3..4], NOW), None, "one block");
     assert_eq!(
@@ -244,7 +303,11 @@ fn nothing_is_worked_out_for_one_block_or_on_one_core() {
         Some(2)
     );
     let (mined, _, chain) = node_two_blocks_in(1, 6, all_random_x);
-    assert_eq!(wanted(&mined, &chain[3..6], NOW), None, "one core");
+    assert_eq!(
+        wanted(&mined, &chain[3..6], NOW).map(|list| list.len()),
+        Some(3),
+        "one core"
+    );
     let (mined, _, chain) = node_two_blocks_in(4, 6, |_| {});
     assert_eq!(wanted(&mined, &chain[3..6], NOW), None, "no RandomX");
 }
@@ -999,8 +1062,8 @@ fn a_full_check_has_its_proofs_worked_out_ahead_and_once_each() {
         "a thread that worked a proof out bears another name: {by:?}"
     );
 
-    // With the keeper on one core nothing is worked out ahead, and each
-    // proof is still worked out once.
+    // With the keeper on one core the proofs are worked out ahead too, and
+    // each is still worked out once.
     let engine = NotingEngine::default();
     let proofs = Proofs::new(Box::new(engine.clone()), 1);
     assert_eq!(
@@ -1008,7 +1071,7 @@ fn a_full_check_has_its_proofs_worked_out_ahead_and_once_each() {
         Ok(report)
     );
     assert_eq!(engine.asked.load(Ordering::SeqCst), 12);
-    assert_eq!(proofs.worked_out_ahead(), 0);
+    assert_eq!(proofs.worked_out_ahead(), 12);
     let names = std::fs::read_dir(folder.path())
         .expect("the folder can be read")
         .map(|entry| {

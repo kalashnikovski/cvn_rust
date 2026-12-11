@@ -311,13 +311,19 @@ fn working_ahead_stops_at_a_block_without_the_work() {
         "{prepared} proofs were worked out for a batch that breaks after two blocks"
     );
 
-    // With one core there is nothing to gain, and nothing is done.
+    // Go: with one core there is nothing to gain, and nothing is done.
+    // Here one core has the engine work eight proofs out side by side, so
+    // the same proofs are asked for as on several cores (`PORTING.md`,
+    // "One core"). This engine can work none out, so none is prepared.
     let one_core = Proofs::new(Box::new(NoRandomX), 1);
     let wanted = keeper.with_chain(|chain| one_core.wanted(chain, &batch, keeper.clock.unix()));
+    let several =
+        keeper.with_chain(|chain| keeper.proofs.wanted(chain, &batch, keeper.clock.unix()));
+    assert!(wanted.is_some() && wanted == several);
     let prepared = wanted.map_or(0, |wanted| one_core.work_out(&wanted));
     assert_eq!(
         prepared, 0,
-        "{prepared} proofs were worked out ahead on one core"
+        "{prepared} proofs were worked out by an engine that works none out"
     );
 }
 
