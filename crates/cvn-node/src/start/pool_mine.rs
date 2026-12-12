@@ -187,7 +187,7 @@ impl PoolMinerState {
             known.taken += 1;
             known.connected = true;
             return (known.taken == 1).then(|| {
-                "The pool took this machine's first share. From here on it has a part in the blocks the pool finds.".to_string()
+                "The pool accepted this machine's first share. From here on it has a part in the blocks the pool finds.".to_string()
             });
         }
         if let Some(in_small_letters) = says_rejected(&lower) {
@@ -545,12 +545,12 @@ pub fn pool_miner_report(
         Some(speed) => hashes_text(speed),
         None => "Connected".to_string(),
     };
-    let mut shares = format!("shares taken {}", figures.taken);
+    let mut shares = format!("Accepted Shares {}", figures.taken);
     if figures.late > 0 {
-        shares.push_str(&format!(", too late {}", figures.late));
+        shares.push_str(&format!(", Stale Shares {}", figures.late));
     }
     if figures.refused > 0 {
-        shares.push_str(&format!(", refused {}", figures.refused));
+        shares.push_str(&format!(", Refused Shares {}", figures.refused));
     }
     let mut line = format!("{first} · {shares}");
     if let Some(account) = account {

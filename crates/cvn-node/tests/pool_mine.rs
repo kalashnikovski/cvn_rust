@@ -41,7 +41,7 @@ fn the_first_share_the_pool_takes_is_told_and_the_rest_are_counted() {
     assert_eq!(
         state.read(TAKEN, now),
         Some(
-            "The pool took this machine's first share. From here on it has a part in the blocks the pool finds."
+            "The pool accepted this machine's first share. From here on it has a part in the blocks the pool finds."
                 .to_string()
         )
     );
@@ -169,33 +169,33 @@ fn the_report_gives_the_speed_and_the_shares() {
     let now = Instant::now();
     assert_eq!(
         pool_miner_report(&state, None, now),
-        "Not connected to the pool at the moment; the fast miner keeps trying · shares taken 0"
+        "Not connected to the pool at the moment; the fast miner keeps trying · Accepted Shares 0"
     );
     state.read(USE_POOL, now);
     assert_eq!(
         pool_miner_report(&state, None, now),
-        "Connected · shares taken 0"
+        "Connected · Accepted Shares 0"
     );
     state.read(SPEED, now);
     state.read(TAKEN, now);
     assert_eq!(
         pool_miner_report(&state, None, now),
-        "1234 H/s · shares taken 1"
+        "1234 H/s · Accepted Shares 1"
     );
     state.read("rejected (1/1) \"stale\"", now);
     assert_eq!(
         pool_miner_report(&state, None, now),
-        "1234 H/s · shares taken 1, too late 1"
+        "1234 H/s · Accepted Shares 1, Stale Shares 1"
     );
     state.read("rejected (1/2) \"bad\"", now);
     assert_eq!(
         pool_miner_report(&state, None, now),
-        "1234 H/s · shares taken 1, too late 1, refused 1"
+        "1234 H/s · Accepted Shares 1, Stale Shares 1, Refused Shares 1"
     );
     // A speed no longer fresh is not shown as the speed.
     assert_eq!(
         pool_miner_report(&state, None, now + SPEED_FRESHNESS),
-        "Connected · shares taken 1, too late 1, refused 1"
+        "Connected · Accepted Shares 1, Stale Shares 1, Refused Shares 1"
     );
 }
 
@@ -494,12 +494,12 @@ fn the_report_says_what_the_pool_has_for_this_address() {
     };
     assert_eq!(
         pool_miner_report(&state, Some(&account), now),
-        "Connected · shares taken 0 · blocks have paid this address 1.5 CVN (0.5 of it in blocks still waiting to be sure); the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
+        "Connected · Accepted Shares 0 · blocks have paid this address 1.5 CVN (0.5 of it in blocks still waiting to be sure); the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
     );
     account.in_block_waiting_units = 0;
     assert_eq!(
         pool_miner_report(&state, Some(&account), now),
-        "Connected · shares taken 0 · blocks have paid this address 1 CVN; the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
+        "Connected · Accepted Shares 0 · blocks have paid this address 1 CVN; the pool owes it 1.5 CVN, has 0.25 CVN on its way and has paid 0 CVN"
     );
     // Two figures that are each as large as a figure can be do not wrap
     // round to a debt.
@@ -569,7 +569,7 @@ fn a_fast_miner_that_keeps_ending_is_started_again_and_then_given_up_on() {
             "{lines:?}"
         );
         assert!(
-            lines[1].ends_with(" [POOL] The pool took this machine's first share. From here on it has a part in the blocks the pool finds."),
+            lines[1].ends_with(" [POOL] The pool accepted this machine's first share. From here on it has a part in the blocks the pool finds."),
             "{lines:?}"
         );
         assert!(
