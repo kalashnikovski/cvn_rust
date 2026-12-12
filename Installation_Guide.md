@@ -56,6 +56,62 @@ If you were asked and chose **Allow on device** only after one of these, close t
 
 ---
 
+## The quick way, on Linux
+
+This joins the development network and mines on it with the fast miner, from a release package, with nothing built. It is for a machine with an Intel or AMD processor (x86-64). The package for ARM, `cvn_rust_linux_arm64.tar.gz`, holds no fast miner: there the built-in miner runs, about ten times slower, and steps 2 and 3 fall away.
+
+1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 16's; for a newer release, put its tag in place of `v5.0.0-rc16`.
+
+   ```sh
+   mkdir -p ~/cvn && cd ~/cvn
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc16/cvn_rust_linux_amd64.tar.gz
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc16/SHA256SUMS_linux_amd64.txt
+   sha256sum -c --ignore-missing SHA256SUMS_linux_amd64.txt
+   ```
+
+   It must say `cvn_rust_linux_amd64.tar.gz: OK`. If it does not, delete the file and do not go on.
+2. **Unpack it.** The fast miner is in the package already, in the folder `xmrig-cvn` beside the program, which is where the program looks for it. Nothing has to be downloaded or moved for it.
+
+   ```sh
+   tar -xzf cvn_rust_linux_amd64.tar.gz
+   cd cvn_rust_linux_amd64
+   ls xmrig-cvn/xmrig
+   ```
+
+   The last line prints `xmrig-cvn/xmrig` if the fast miner is there.
+3. **Set large pages aside**, which makes RandomX faster. This reserves about 2.5 GB of memory for mining, so the machine wants 4 GB or more. It is best done soon after the machine has started.
+
+   ```sh
+   sudo sysctl -w vm.nr_hugepages=1280
+   ```
+
+   That lasts until the machine is restarted. To keep it:
+
+   ```sh
+   echo "vm.nr_hugepages=1280" | sudo tee -a /etc/sysctl.conf
+   ```
+
+   Mining works without this step, a little slower. [MINING_GUIDE.md](MINING_GUIDE.md), "Large pages on Linux", says how to tell whether it worked.
+4. **Make a wallet.**
+
+   ```sh
+   ./cvn_miner --generate-wallet
+   ```
+
+   It prints your address, your private key and the 24 recovery words, and saves the address as this machine's mining address. **Write the 24 words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
+5. **Start the node on the development network.** The number is the Bitcoin block the network started from, and the six addresses are its seeds.
+
+   ```sh
+   CVN_DEVNET_ANCHOR_HEIGHT=979721 ./cvn_miner --network devnet --seeds 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+   ```
+
+   It downloads the chain, and when it is level with the seeds it says "Starting the fast miner:" and the window shows the fast miner's speed. Leave it running; `Ctrl+C` stops it.
+6. **Always start it from this folder.** The chain and the mining address are kept in the folder the program is started in.
+
+A line in the window about `msr` is not a fault: the fast miner tries a tuning of the processor that only root may apply, and mines at its ordinary speed without it. To use fewer processor threads, add `--threads 8` (or another number) to the command in step 5. To mine at a pool, add `--pool-mine HOST` ([MINING_GUIDE.md](MINING_GUIDE.md), section 1, says what mining at a pool there is).
+
+**Not tried by the project:** the fast miner started by this program on a Linux machine, and large pages there. The project's seeds run this package on Linux with mining switched off, and the fast miner has been run by this program on Windows. The large-page set-up is the Go program's guide's, where a tester ran it with the Go program.
+
 ## 1. Before you start
 
 - A 64-bit computer running Windows 10 or 11, or Linux. The project has started a node on Windows only. On Linux the tests are run and the program is built on every change, on GitHub's machines, but nobody on the project has run a node there ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.

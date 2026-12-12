@@ -13,7 +13,7 @@ Coins on a test network have no value.
 | Mining by yourself, with the miner built into the node | Yes (about 15,400 hashes a second on a machine of 32 threads). Large pages where the system gives them, and on x86-64 programs turned into machine code, since 11 December 2026 | Machine code on other processors (ARM): there it is about ten times slower |
 | A work server, for mining software of another make to connect to | Yes | |
 | The fast miner (the CVN edition of XMRig, started by the program) | Yes, since 7 December 2026 | A release package holds it already, in the folder `xmrig-cvn`. A build from the source does not: download it from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it beside the program |
-| Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | The Go guide says how to set them up |
+| Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | "Large pages on Linux", in section 2, says how to set them aside there. For Windows the Go guide says how |
 | The speed test, `--randomx-bench` | Yes. It measures the miner built into the program and says which mode it ran in | |
 | Mining at a pool, `--pool-mine HOST` or `"mine_at_pool"` in `miner_config.json` | Yes, since 12 December 2026. It needs the fast miner, and starts no node | Nothing. What the pool's page says of the pool is printed before mining begins, and each minute's line says what the pool has recorded for your address |
 | Running a pool, `--pool`, `--pool-pay` | Yes, since 12 December 2026, with its pages `/pool` and `/pool.json` | A pool of this program begins a record of its own: it cannot read a Go pool's |
@@ -79,6 +79,34 @@ Any other value is refused.
 **If it cannot run.** A fast miner that is not found, cannot be started or is not the CVN edition is said so in one line that ends "Mining with the built-in miner." One that stops is started again after five seconds. After three failed starts in a row, or five stops in ten minutes, the program says "The built-in miner is taking over." and mines by itself, so the machine never sits idle because of this choice.
 
 `--threads N` limits either miner to N processor threads.
+
+### Large pages on Linux
+
+Both miners are faster where the system gives them large pages of memory, and on Linux it gives them only where some have been set aside. 1,280 pages of 2 MB cover the dataset and the working memory of the mining threads, about 2.5 GB:
+
+```sh
+sudo sysctl -w vm.nr_hugepages=1280
+```
+
+To keep the setting when the machine is restarted:
+
+```sh
+echo "vm.nr_hugepages=1280" | sudo tee -a /etc/sysctl.conf
+```
+
+**How to tell it worked.** When mining starts, the window's list shows one of these. The fast miner:
+
+```
+[FAST MINER] randomx allocated 2336 MB (2080+256) huge pages 100% 1168/1168
+```
+
+The built-in miner names its mode "full memory, large pages".
+
+If the fast miner shows `huge pages 0%`, or the built-in miner says "full memory" and no more, the pages were not given. The usual reasons: the machine has run for a long time and its free memory is in small scattered pieces (restart it, set the pages aside again, and start the miner soon after), or less than about 3 GB is free.
+
+The fast miner also tries a tuning of the processor (a line about `msr`). Only root may apply it. Without it the fast miner says so and mines at its ordinary speed; that is not a fault.
+
+This is the set-up the Go program's guide gives, and the fast miner's line above is as that guide shows it. The project has not run the fast miner from this program on a Linux machine.
 
 ---
 
