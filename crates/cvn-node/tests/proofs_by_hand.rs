@@ -856,6 +856,69 @@ fn a_blob_that_ends_as_the_mark_does_is_not_taken_for_the_published_way() {
     assert_eq!(proofs.found_ready(), 2);
 }
 
+/// An engine that gives the right hash when asked for one alone, and
+/// hashes that are all ones when asked for several together: the worst a
+/// fault in the quicker way could do.
+struct WrongTogether {
+    alone: Arc<AtomicUsize>,
+}
+
+impl RandomX for WrongTogether {
+    fn hash(&self, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.alone.fetch_add(1, Ordering::SeqCst);
+        Some(MarkedEngine::answer(false, key, input))
+    }
+
+    fn hash_each(&self, _: bool, _: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        Some(vec![[0xff; 32]; inputs.len()])
+    }
+}
+
+// Several proofs are worked out together by a quicker way than one alone
+// (`made_items` in `cvn-randomx`). An answer of that way that falls short
+// of what its block asks for is not kept: the judging then finds none,
+// works the proof out alone, the plain way, and only that refuses a block.
+// An answer that does not fall short is kept as before.
+#[test]
+fn an_answer_worked_out_ahead_that_falls_short_is_not_kept() {
+    for threads in [1, 3] {
+        let alone = Arc::new(AtomicUsize::new(0));
+        let proofs = Proofs::new(
+            Box::new(WrongTogether {
+                alone: Arc::clone(&alone),
+            }),
+            threads,
+        );
+        // Each asks for more work than all ones is, and no more than the
+        // right hash is: its own right hash is its target.
+        let blobs: [&[u8]; 4] = [b"first", b"second", b"third", b"fourth"];
+        let list: Vec<Wanted> = blobs
+            .iter()
+            .map(|blob| Wanted {
+                target: cvn_core::pow::work_value(&MarkedEngine::answer(false, b"key", blob)),
+                ..wanted_of(false, b"key", blob)
+            })
+            .collect();
+        // The work stops after a group with an answer that falls short,
+        // as it did.
+        proofs.work_out(&list);
+        let asked_alone = alone.load(Ordering::SeqCst);
+        // The judging asks for each. No answer of all ones is given it.
+        for blob in blobs {
+            assert_eq!(
+                proofs.hash(b"key", blob),
+                Some(MarkedEngine::answer(false, b"key", blob)),
+                "{threads} threads"
+            );
+        }
+        // Those that fell short were worked out again, alone.
+        assert!(
+            alone.load(Ordering::SeqCst) > asked_alone,
+            "{threads} threads"
+        );
+    }
+}
+
 // Part 1, F-03: two groups under two keys were kept in one table under the
 // key and the blob run together.
 #[test]
