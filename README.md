@@ -3,13 +3,17 @@
 <img src="wallet-window/src-tauri/icons/icon.png" alt="Covenant Standard" width="96">
 
 This is a second writing of [Covenant Standard](https://github.com/kalashnikovski/cvn_node),
-a proof-of-work chain, in Rust. The program people run today is the Go one in
-that repository. This one is being made to do exactly what that one does,
-part by part, and is not finished.
+a proof-of-work chain, in Rust. It was made to do exactly what the Go
+program in that repository does, part by part, and every part of that
+program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
+says what stands before it takes the Go program's place.
 
-**Release candidate 14 is its first package**, a test release:
-https://github.com/kalashnikovski/cvn_rust/releases. Most people
-still run the Go one, and the seeds do. What is here builds and has run on
+**Release candidate 16 is its newest package**, a test release and its
+third: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
+December 2026 the development network is run by this program alone: it
+was begun afresh that day, and its six seeds and its pool run release
+candidate 16. Nobody outside the project has yet reported running it.
+The CVN Testnet has not started. What is here builds and runs on
 the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
 window, which is a program of its own (`wallet-window`). Each part has the
@@ -58,8 +62,10 @@ runs, and are kept once, in the Go repository: the
 [the facts for writers](https://github.com/kalashnikovski/cvn_node/blob/main/FOR_WRITERS.md),
 [what mining software must do](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_SOFTWARE.md),
 [hosting a seed](https://github.com/kalashnikovski/cvn_node/blob/main/SEED_HOSTS.md)
-and [running a pool](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md),
-which this program cannot do yet.
+and [running a pool](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md).
+This program runs a pool with the same options, but that guide's script
+for setting one up on a server is the Go program's, and there is none
+here.
 
 ## What is here
 
@@ -70,9 +76,10 @@ which this program cannot do yet.
 | `crates/cvn-store` | A node's chain kept in one file, and what a node does when that file is damaged |
 | `crates/cvn-net` | How a node reaches the network: asking the home router to open ports, a message on the wire and the limits on what a stranger may send, what a node remembers of the addresses it deals with, what nodes say to each other, private and public nodes, whom a node catches up from, and where Bitcoin's headers come from |
 | `crates/cvn-node` | The chain a node keeps and how it catches up, the transfers kept waiting, what a node answers over HTTP, the miner and the work server, backups, and the start of a node |
-| `crates/cvn-miner` | The program itself, `cvn_miner`: node, miner and text wallet |
+| `crates/cvn-pool` | A pool's record of shares and its copies, its reading of the chain, and its paying out |
+| `crates/cvn-miner` | The program itself, `cvn_miner`: node, miner, pool and text wallet |
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
-| `wallet-window` | The wallet in a window, built with Tauri. It has a workspace and a lock file of its own, so that nothing a window needs enters the node's |
+| `wallet-window` | The wallet in a window, built with Tauri. It is a member of the same workspace, with one lock file for both, and is built only when it is named |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, the one that writes the notices, and the one that builds a release (`build_release.py`) |
 
@@ -135,8 +142,9 @@ every block the verdict and the identifier the Go program gives it.
 ## How it was written
 
 Like the Go program, this code was designed by the maintainer and written
-with AI. It has been read once by three AI reviewers that wrote none of it
-(`PORTING.md` says what they found and what was done). No independent
+with AI. It has been read twice from outside by AI reviewers that wrote
+none of it (`PORTING.md` says what they found and what was done). The
+three rules above have had no review round of their own. No independent
 person or firm has audited it.
 
 ## Licence

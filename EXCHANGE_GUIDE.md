@@ -2,7 +2,7 @@
 
 This guide is for the engineers of an exchange, or of any service that takes CVN in and pays it out for other people, and who want to know what the Rust node answers.
 
-> **This program has had test releases only, and no exchange should rely on it yet.** The program most people run is the Go one. Its guide is [EXCHANGE_GUIDE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/EXCHANGE_GUIDE.md), and it is the one to follow. This guide says which of the Go guide's calls the Rust node answers, how it answers them, and what is different. It describes the code as it stands. Coins on a test network have no value: do not list or sell them.
+> **This program has had test releases only, and no exchange should rely on it yet.** Since 11 December 2026 the development network is run by this program alone, and the CVN Testnet has not started. The Go program's guide is [EXCHANGE_GUIDE.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/EXCHANGE_GUIDE.md), and it is the one to follow. This guide says which of the Go guide's calls the Rust node answers, how it answers them, and what is different. It describes the code as it stands. Coins on a test network have no value: do not list or sell them.
 
 The Rust node is built to give the same answers as the Go node. The rules of the chain (addresses, amounts, the identifier and signature of a transfer, fees, the seven-year rule) are the Go program's, and a test holds each of them to answers the Go program gave ([PARITY.md](PARITY.md) says what must match). So the **Go guide's sections 3 (addresses), 6.1 to 6.4 (the coins, the transfer, its identifier and signature), 7 (the seven-year rule) and 8 (amounts)** apply here word for word, and are not copied here. The Go repository also holds `exchange_example.py`, a working example of building and signing a transfer: https://github.com/kalashnikovski/cvn_node/blob/main/exchange_example.py. It is not copied into this repository.
 
@@ -116,8 +116,8 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 | `exchange_example.py` | Not copied; use the Go repository's |
 | `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
 | The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried. It is not the page `explorer.html` that a node serves at `/`, which is in this repository and asks nothing but its own node |
-| Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. Nothing in this repository says that two builds give the same bytes |
-| The pool's page and its payments | The pool is not ported |
+| Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. `tools/build_release.py` builds the programs again to compare; [Installation_Guide.md](Installation_Guide.md), section 3, says what that comparison shows and what it does not |
+| The pool's page and its payments | Ported: a node started with `--pool` answers `/pool`, `/pool.json` and `/pool.json?address=`, with the Go program's names in the same order, and pays out with `--pool-pay`. A pool that is still catching up answers "not a pool" in release candidate 16; from the next release it says it is starting |
 | `/supply` and `/network` on the node | The Go node does not answer them either. [PORTING.md](PORTING.md) lists them as wanted |
 
 ---

@@ -8,6 +8,8 @@ A rule of the chain decides which blocks and transfers are valid. How a change t
 
 While the Go program and the Rust program both run on a network, a rule changes in both at the same height or in neither. If one took a block that the other refused, the network would part in two. So nothing in this repository switches a rule on by itself.
 
+Since 11 December 2026 no network has both. The development network is run by the Rust program alone (section 2), and the CVN Testnet has not started.
+
 ## 2. Where a height is written
 
 Every setting of a network is in one place, `crates/cvn-core/src/network.rs`. A rule that begins at a height has a setting there that is either empty or a block height. The mining algorithm has had one from the start (the schedule that says which algorithm applies from which height). Three more were added in December 2026:
@@ -35,5 +37,5 @@ As in the Go program: a node does not tell its owner that a newer release exists
 
 ## Not checked
 
-- Until the development network was begun afresh, no height had been named for any of the three rules outside a test. Whether that network ran well under them is not written here. What a Go node and a Rust node do beside each other at such a height has been tried in tests of this repository only, with a Rust chain on each side.
+- Until the development network was begun afresh on 11 December 2026, no height had been named for any of the three rules outside a test. In that network's first day, with one miner, its six seeds and its pool held the same blocks, and a wallet's balance was the reward times the blocks mined. That is all that has been seen: no block has tried to break one of the rules there, no other program checks a block under them, and they have had no review round of their own from outside. What a Go node and a Rust node do beside each other at such a height has been tried in tests of this repository only, with a Rust chain on each side.
 - The procedure in the Go repository's `UPGRADES.md` has never been used on a public network.

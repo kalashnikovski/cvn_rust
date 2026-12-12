@@ -16,9 +16,12 @@ a test file and changes no rule.
 ## Where this ends
 
 The Rust program replaces the Go one. Nothing joins the two: no shared
-library, no bindings. Until the change-over they run side by side as separate
-programs on the development network, and each must accept every block the
-other makes. After it, the Go program is kept as it stood, as a record.
+library, no bindings. Where a network names no height for the rules the Go
+program does not have, each must accept every block the other makes. Until
+11 December 2026 they ran side by side that way on the development network.
+Since then that network is run by the Rust program alone, with those rules
+from its first mined block, and no Go node follows it. After the
+change-over, the Go program is kept as it stood, as a record.
 
 During the port nothing is improved. Where the Go program does something
 odd, the Rust program does the same odd thing, and the oddity is written down
@@ -1677,7 +1680,7 @@ The same as the Go program, answer for answer:
   to come into use; and only one is made ahead at a time.
 
 What the Rust program does not do yet is under "Changed on purpose" in
-`PORTING.md`: the parts not ported are refused in one sentence, the time
+`PORTING.md`: nothing is refused as "not ported" any more, the time
 shown is UTC, and the height of the terminal is not known.
 
 ## Two rules a network switches on at a height

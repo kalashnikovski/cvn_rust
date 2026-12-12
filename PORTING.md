@@ -95,7 +95,7 @@ seven calls to `cvn-wallet` (see "The wallet in a window").
 
 The text wallet, the wallet in a window, the speed test and the fast
 miner (the CVN edition of XMRig, started and read by the program) are
-ported. So is the pool, but for its pages: the record of shares and its
+ported. So is the pool, its pages included: the record of shares and its
 copies, its reading of the chain, its paying out with the command
 `--pool-pay`, the node that runs a pool (`--pool`) and the machine that
 mines at one (`--pool-mine`, or `"mine_at_pool"` in the settings file).
