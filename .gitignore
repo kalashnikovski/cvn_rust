@@ -18,5 +18,6 @@
 /genesis_anchor_*.txt
 /peers_*.json
 /devnet_height.txt
+/pool_mine_at.txt
 /miner_address_confirmed.txt
 /wallet_key.json

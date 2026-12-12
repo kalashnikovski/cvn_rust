@@ -52,7 +52,7 @@ If you were asked and chose **Allow on device** only after one of these, close t
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 4, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows five launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
+**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 4, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows six launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 
@@ -184,7 +184,7 @@ On Windows give `git -c core.autocrlf=false clone ...`, as the release is built:
 
 **What this shows and what it does not.** That two folders on one machine give the same programs is shown on every build. That two machines do was tried once, on 12 December 2026, with release candidate 15's `cvn_miner.exe`: the project's Windows machine gave another file than GitHub's, by 446 bytes, none of them code, and the whole of it came from the Windows SDK the linker took, which was a newer one. Linked with the same SDK it gave GitHub's file, sum for sum. So the script now pins that too, as `WINDOWS_SDK` at its top (10.0.26100.0), and stops if it is not installed; Visual Studio's installer offers it by that number, and `--any-sdk` links with the machine's own instead. What is still not pinned: the version of Visual Studio's linker on Windows, and the distribution's linker and libraries on Linux, where no second machine has been tried. A sum that differs is therefore a reason to look, not proof of tampering. GitHub's signed statement (`gh attestation verify FILE --repo kalashnikovski/cvn_rust`) says independently that a file was built by the project's workflow at the tag.
 
-**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the five launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking.
+**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the six launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchMinerPool.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking.
 
 PowerShell, on Windows, from inside the source folder:
 
@@ -255,11 +255,12 @@ With no options it starts a **private** node on the **CVN Testnet** and mines to
 
 ### On Windows, by double-clicking
 
-Five files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
+Six files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
 
 - `LaunchMiner.bat` starts a private node that mines. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours.
 - `LaunchMinerPublic.bat` does the same for a public node ("Private or public", below).
 - `LaunchMinerDevnet.bat` joins the development network. It holds the Bitcoin block the network started from (979721) and the six seeds' addresses, and asks for nothing. It keeps the height a folder last started from in `devnet_height.txt`; where that is another height, or a chain is there and no height is kept, it offers to set the old chain aside under another name, which is what to choose after the network has been begun afresh. For a development network of your own, set `CVN_DEVNET_ANCHOR_HEIGHT` before starting it: that height is then used as it is. It starts `LaunchMiner.bat`, so that file must be in the same folder.
+- `LaunchMinerPool.bat` mines at a pool, and starts no node. The first time it asks for the pool's address and which network the pool is on, and keeps both in `pool_mine_at.txt`; from then on it asks for nothing. To mine at another pool, delete that file and start the launcher again. It needs the fast miner (the folder `xmrig-cvn`), and it starts `LaunchMiner.bat`, so that file must be in the same folder.
 - `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet.
 - `LaunchWalletDevnet.bat` opens the wallet in a window on the development network. It names the six seeds itself, so the wallet works with no node running on this machine. It starts `LaunchWallet.bat`, so that file must be in the same folder.
 
