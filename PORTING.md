@@ -6362,6 +6362,12 @@ In the order they are meant to be done.
     asks a router to close what it opened (see "After the change-over",
     14).
 
+    Looked at again on 12 December 2026: Nikola had made two forwards
+    by hand in the router, for ports 18080 and 18081, the CVN
+    Testnet's. There was none for 28080 or 28081, so the forwards made
+    by hand are not why those two stayed open, and number 14 stands.
+    He removed the two for the CVN Testnet's ports that day.
+
     Not tried: a block or a transfer that reaches the node only over a
     connection another node opened (nothing was mined in those
     minutes, and the node has connections of its own to the same
