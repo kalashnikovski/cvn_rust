@@ -2742,6 +2742,12 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     `poolRunning()` is still false). Someone who asks a pool in its
     first seconds, or its first minutes on a long chain, is told it is
     no pool.
+164. A proof worked out ahead for a block being downloaded is kept
+    whether or not it meets what the block asks for (`proof_ahead.go`),
+    and the block is judged by what is kept. Nothing is wrong in it:
+    the Go program has one way of working a hash out. It is listed
+    because the Rust program has two, and keeps only an answer that
+    meets its block's target.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2928,6 +2934,7 @@ the Go program did then.
 | 161 | mended | A page whose figures no pool could have is not believed, and the owner is told nothing is known of the pool: a count below nought, a fee outside 0 to 100, a speed below nought or above 10^15 hashes a second (`read_pool_facts` in `start\pool_mine.rs`). Mining goes on, as it does when the page does not answer. |
 | 162 | mended | One core works the proofs out ahead as several do, with the chain free: seventeen blocks at a time, the first proof alone and the rest eight side by side (`Proofs::at_once`, `PROOFS_AT_ONCE_ON_ONE_CORE` in `proofs.rs`). With this program's checking engine the Go way kept a seed of one core from answering any page for as long as 512 proofs take, which is minutes (Atlanta, 11 December 2026). No block is judged otherwise. |
 | 163 | mended | A node started with `--pool` whose pool has not started yet answers 503 on both pages: `{"error":"this pool is starting: it is catching up with the network"}` and "This pool is starting: it is catching up with the network." (`expect_pool`, `pool_page` in `pages.rs`). A node that is no pool answers as before. The emblem and the port for miners are as they were: not there until the pool is. A miner of this program that reads the page meanwhile says "it answered 503" where it said "it answered 404", and mines on. |
+| 164 | mended | An answer worked out ahead for a download that falls short of what its block asks for is not kept (`together` in `proofs.rs`). The judging that follows then asks for that block's hash alone. The Go program keeps it and refuses the block by it; there the two ways of working a hash out are one. Here several together may be worked out with a key's programs as the processor's own code (`PORTING.md`, follow-up 39), and a block is refused for its proof by the plain way alone. No block is judged otherwise; a block without the work costs one more hash. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

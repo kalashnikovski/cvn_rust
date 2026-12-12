@@ -6853,6 +6853,7 @@ In the order they are meant to be done.
     downloads alone; the known hashes, the answer files and every block
     of a real chain both ways; an outside reading. His word: the
     one-core mend first, this after the network is begun afresh.
+    Built on 12 December 2026: follow-up 39.
 
 36. **The development network begun afresh.** Nikola's word of 12
     December 2026: "Restart totally", and then the Bitcoin height,
@@ -6941,6 +6942,112 @@ In the order they are meant to be done.
     next release is the first), and the page in a browser against a node
     of this program other than as the seeds show it. The page still says
     `http://localhost:18081/` in a comment, the CVN Testnet's port.
+
+39. **A download's proofs are worked out with a key's programs as the
+    processor's own code** (what follow-up 35 laid out). Nikola's word
+    of 12 December 2026: "Do all three overnight: the faster proof
+    checking, the watch of the six seeds across the key change, and the
+    seed and pool set-up scripts for the Rust program written from
+    RESTART_CHECKLIST.md. Commit each step locally and push nothing."
+    `made_items.rs` of `cvn-randomx` writes a key's eight programs
+    (SuperscalarHash) out as x86-64 code: a straight line with no jump
+    and no call, whole-number arithmetic alone, reading and writing
+    nothing but the eight registers it is handed. Nothing in it asks
+    what the processor has. The engine a node checks with is given the
+    machine's memory to run (`checking_engine` in `main.rs` of
+    `cvn-miner`; the memory is the miner's, which is never both written
+    and run).
+
+    How it is held to the plain engine, by the list in 35:
+
+    - *Every key's programs tried before use.* The code is tried when
+      it is made, each program on eight sets of registers (all noughts,
+      all ones, six mixed), against the plain program. Code that leaves
+      anything else is not used (`ItemCode::of`, `agrees`). The memory
+      to run cannot be shared between threads, so the code is made, and
+      tried, afresh for every group of hashes: a fifth of a thousandth
+      of a second.
+    - *A proof that fails by made code is worked out again plainly
+      before a block is refused.* An answer worked out ahead that falls
+      short of its block's target is no longer kept, so the judging
+      finds none and asks for the hash alone (`together` in `proofs.rs`
+      of `cvn-node`; `PARITY.md` 164).
+    - *New blocks judged plainly as now, made code for downloads
+      alone.* Only hashes asked for several together are worked out
+      with the code (`Cache::hash_each`), which is how a node asks for
+      the proofs of blocks it is downloading, and nothing else in the
+      program asks that way. A hash asked for alone (`Cache::hash`) is
+      worked out the plain way, with or without memory to run.
+    - Where there is no code (another kind of processor, no memory
+      given, a refusal, code that does not agree) the hashes are worked
+      out the plain way, side by side as before.
+
+    Measured on the project's Windows machine on 12 December 2026, with
+    the fast miner mining beside it: the 16,384 items of one hash take
+    27 thousandths of a second by the code, against 374 one by one and
+    82 eight at a time the plain way. A hash in a group takes 54
+    thousandths of a second, against 131 side by side the plain way.
+    Side by side with the code was slower (84) than one after another,
+    so with the code the hashes of a group are worked out one after
+    another on each core. A hash alone is as it was, about 360.
+
+    Tests, each written first and seen to fail (but the first two,
+    which passed from the start because the writer of the code was
+    written with them): every kind of step with every pair of
+    registers, on its own; the programs of four keys, made both ways,
+    2,000 sets of registers each, with every kind of step and every
+    register seen; that the trying finds out one wrong register in one
+    program on one set; no code where memory is not given or refuses;
+    the code no longer than the room reckoned; hashes alone and
+    together the same with and without the code, under two keys (one
+    of them the key number 25 in `PARITY.md` names) and both ways of
+    making programs, with the code made for a group and not for a hash
+    alone; the same through `Verifier`, at a hash and for a key made
+    ahead; the miner's own checking engine on this machine; and in
+    `proofs_by_hand.rs`, an engine whose grouped answers are all ones
+    refuses nothing.
+
+    Every block of a real chain both ways: on 12 December 2026 the 514
+    blocks the development network then had were fetched from a seed,
+    and each block's proof was judged sound the plain way
+    (`judge_proof`) and worked out again in groups of eight with the
+    code. All 514 hashes were the same. They are all under the first
+    key; the chain had not reached a key change. The test that did
+    this reads blocks from a file and is not in the repository.
+
+    Not done, and not tried: nothing here has run on Linux, where the
+    seeds are (the project's machine has no Linux at hand; the code's
+    call is made the System V way on both systems, and the memory is
+    the one the miner already runs code in on Linux). No download of a
+    chain has been timed with it, so "about three times slower than
+    the Go program" is not measured again. There has been no outside
+    reading. There is one more `unsafe` block in `cvn-randomx`, the
+    call into the code, and one in its tests. It is in no release.
+    A miner's 2 GiB table is still made the plain way, eight items at
+    a time; the code would make it several times sooner and is not
+    used there.
+
+40. **Two scripts set up a seed and a pool on a Linux server**
+    (`deploy/install_seed.sh`, `deploy/install_pool.sh`,
+    `deploy/README.md`), on the same word of Nikola's as 39. They do
+    what was done by hand on 11 December 2026 and written down in
+    `RESTART_CHECKLIST.md`, for any release and either network: fetch
+    the release's package, check its sum against the release's list,
+    unpack it under `/opt/cvn_rust`, write the service, and stop and
+    disable the Go program's service that holds the same ports. The
+    pool's paying timer is written and not enabled. They delete
+    nothing but their own download folder. **Neither has been run on a
+    server**: only as trial runs (`CVN_INSTALL_DRY_RUN=1`) under Git
+    Bash on Windows, where the seed's service file for height 979721
+    came out as the checklist's. The download, the check of the sum
+    and the unpacking have not run at all. `deploy/README.md`, "Not
+    tried", has the whole list. Two things differ from what is on the
+    servers: the paying service is given `CVN_DEVNET_ANCHOR_HEIGHT` on
+    the development network (Chicago's, written by hand, is not), and
+    the firewall also allows the port the login came in by where that
+    is not 22. The service files must never be given
+    `MemoryDenyWriteExecute`: the code of 39 and the miner's need
+    memory that is run after it was written.
 
 ### After the change-over, and not before
 

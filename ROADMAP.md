@@ -31,7 +31,8 @@ What is ported runs on the development network: on the project's six seeds and i
 
 - [ ] **RandomX fast enough to download a long chain.**
   - *Have:* several proofs are worked out side by side, on a machine of one processor too since release candidate 16. The engine a miner hashes with turns RandomX's programs into machine code since 11 December 2026, on Intel and AMD processors.
-  - *Missing:* the engine a node checks blocks with does not, and takes about a quarter of a second for a proof on the project's machine. A first download of a long chain was about three times slower than the Go program's when it was last measured, early in December 2026. The new development network is short, so this does not yet show.
+  - *Have, in the code and in no release yet:* since 12 December 2026 the proofs of blocks being downloaded are worked out with machine code for the programs that make RandomX's dataset items, on Intel and AMD processors: 54 thousandths of a second a proof on the project's Windows machine, against 131 before. A new block's proof is still worked out the plain way, about a third of a second, on purpose.
+  - *Missing:* it has not run on Linux, where the seeds are, and no download of a long chain has been timed with it. The last measure, early in December 2026, had a first download about three times slower than the Go program's.
 
 ## 3. Before it takes the Go program's place
 
