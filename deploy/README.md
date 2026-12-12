@@ -1,0 +1,100 @@
+# Setting up a server
+
+Two scripts set up a Linux server to run this program as a service: one for a seed, one for a pool. They do what was done by hand on 11 December 2026 and written down in `RESTART_CHECKLIST.md` ("Each seed" and "Chicago, the pool"), for any release and either network.
+
+Read "Not tried" at the end before you use them.
+
+Neither script builds anything. Each fetches a release's package from GitHub, checks its SHA-256 sum against the release's own list, and stops, with nothing changed, unless the check says `OK` for the package.
+
+## A seed: `install_seed.sh`
+
+A seed keeps the chain, checks every block and passes blocks on. It does not mine and needs no wallet.
+
+Copy the script to the server and run it as root:
+
+```sh
+bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+```
+
+The words are: the network, the release's tag, the Bitcoin height the development network starts from, and the machines' addresses with commas between them (no spaces, no port numbers). Every machine must be given the same height. For the CVN Testnet, which has its first block and its seeds in the program, the network and the tag are enough:
+
+```sh
+bash install_seed.sh cvn_testnet TAG
+```
+
+What it does, in order:
+
+1. Installs `curl` and `ufw` if they are missing.
+2. Fetches the package and its list of sums, checks the sum, and unpacks under `/opt/cvn_rust/SHORT_TAG` (`v5.0.0-rc16` gives `/opt/cvn_rust/rc16`). The program is then `/opt/cvn_rust/rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server).
+3. Puts `explorer.html` beside the program if the package does not hold it (release candidate 16's does not) and `/opt/cvn_node/explorer.html` is there. If neither has it, it says plainly that the seed's front page will show one line.
+4. Makes the user `cvn-seed` if there is none, and the data folder: `/var/lib/cvn_seed/devnet_HEIGHT` on the development network, `/var/lib/cvn_seed/cvn_testnet_rust` on the CVN Testnet.
+5. Opens the network's ports in `ufw` (28080 and 28081 on the development network, 18080 and 18081 on the CVN Testnet), with remote login (22) allowed first, and turns the firewall on. The Go installer does the same.
+6. Writes `/etc/systemd/system/cvn-seed-NETWORK-rust.service`.
+7. Stops and disables the Go program's seed, `cvn-seed-NETWORK`, if it is enabled or running, and says so: the two use the same ports.
+8. Enables and starts the new service, and prints what to look at.
+
+## A pool: `install_pool.sh`
+
+A pool is a node that takes miners in, counts their work and records what each is owed. Its blocks pay the miners themselves; only parts too small for a block go to the pool's own address. Make that wallet on a computer of your own and give the script its address.
+
+Copy the script to the server and run it as root:
+
+```sh
+bash install_pool.sh devnet v5.0.0-rc16 CVN_POOL_ADDRESS 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+```
+
+```sh
+bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
+```
+
+It does what the seed's script does, with these differences:
+
+- The user is `cvnpool`, the data folder `/var/lib/cvn_pool/devnet_HEIGHT` (or `/var/lib/cvn_pool/cvn_testnet_rust`), the service `cvn-pool-NETWORK-rust`. The port for miners is opened too: 28083 on the development network, 18083 on the CVN Testnet.
+- It stops and disables the Go pool's paying timer (`cvn-pool-pay-NETWORK.timer`) and the Go pool (`cvn-pool-NETWORK`) if they are enabled or running, and says so. If a paying run of the Go pool is under way at that moment, it changes nothing and asks you to wait.
+- It writes the paying service, `cvn-pool-pay-NETWORK-rust.service`, and its timer, `cvn-pool-pay-NETWORK-rust.timer`. **The timer is written and not enabled.** Wait until a block of the pool's own is a hundred deep. Then run the paying service once by hand and read its log:
+
+  ```sh
+  systemctl start cvn-pool-pay-devnet-rust; journalctl -u cvn-pool-pay-devnet-rust -n 30 --no-pager
+  ```
+
+  Only if that reads well, let it pay by itself (every five hours, or the number of hours given in `CVN_POOL_PAY_HOURS` when the script was run):
+
+  ```sh
+  systemctl enable --now cvn-pool-pay-devnet-rust.timer
+  ```
+
+- The saved key and its password file are looked for where the Go installer keeps them, `/root/cvn_pool_keys/NETWORK` (`wallet_key.json` and `password`). This program reads the Go program's saved key, so one that is there is used as it is. If there is none, the script does not make one: it prints the two steps to save the key with this program's wallet, as the Go installer does. Until they are done the paying service does nothing.
+
+**Before moving a Go pool:** this program does not read a Go pool's record. What the Go pool still owes its miners is not carried over, and the script does not ask. See to that first. The Go pool's record stays in its own folder.
+
+## What they leave alone
+
+- The Go program's folder (`/opt/cvn_node`), its data folders, its pool's record and its service files. Its services are stopped and disabled, never removed. To go back: `systemctl disable --now cvn-seed-NETWORK-rust; systemctl enable --now cvn-seed-NETWORK` (for a pool, `cvn-pool-NETWORK` and `cvn-pool-pay-NETWORK.timer`).
+- Any data folder that exists. A chain file already in the new folder is kept, the scripts say so, and the node goes on from it. Another height's folder is never touched.
+- A program already unpacked under `/opt/cvn_rust`. If it is the program of the package it is kept. If it is not, the script stops and changes nothing.
+- The saved key and password in `/root/cvn_pool_keys`.
+- A paying timer that its owner has enabled: a later run leaves it on.
+
+The one thing they delete is the folder they make for the download, `/opt/cvn_rust/SHORT_TAG/.getting.XXXXXX`. A service file of the same name that said something else is kept beside the new one as `NAME.service.before-DATE`.
+
+Running a script again with the same words is safe. To move to a newer release, run it again with the new tag: the new program is unpacked beside the old one and the service is pointed at it.
+
+## A trial run
+
+To see every command a script would run and every file it would write, without doing any of it, on any machine with `bash` and without being root:
+
+```sh
+CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185
+```
+
+A trial run does not look at the server. Where the real run decides by what it finds (is there a Go seed, is the user there, is the page there), the trial says what it would look at.
+
+## Not tried
+
+- **Neither script has been run on a server.** They were written on 12 December 2026 from `RESTART_CHECKLIST.md` and the Go program's installers, and run only as trial runs (`CVN_INSTALL_DRY_RUN=1`) on a Windows machine, under Git Bash. No command in them that changes a server has ever run.
+- What the trial run showed: both scripts pass `bash -n`; the seed's service file for the development network at height 979721 with the six seeds is the checklist's, line for line. `shellcheck` was not on the machine and was not run.
+- The download, the check of the sum, the unpacking, and what happens when the sum is wrong have not run at all: a trial run only prints them.
+- Nothing has been tried on the CVN Testnet with this program. The folder names there (`cvn_testnet_rust`) are this page's choice, made to keep apart from the Go program's folders; the checklist covers the development network only.
+- The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.
+- The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
+- Running a script a second time on a real server, an `arm64` server, and a server whose remote login is not on port 22. The firewall is turned on with 22 allowed, as the Go installer does it, and with the port the login came in by where `SSH_CONNECTION` names it; under `sudo` that may not be kept, so on such a server allow the port yourself first (`ufw allow PORT/tcp`).

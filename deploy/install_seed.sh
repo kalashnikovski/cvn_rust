@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+# Sets up a CVN seed node of the Rust program on a Linux server, as a service
+# that starts by itself when the server boots and restarts if it stops.
+#
+# A seed keeps the chain, checks every block and passes blocks on. It does
+# not mine, so it needs no wallet.
+#
+# The program is not built here. A release's package is fetched from GitHub
+# and its SHA-256 sum is checked against the release's own list. If the sum
+# does not say OK for the package, nothing is unpacked and nothing is changed.
+#
+# Run as root, once for each network the server should serve:
+#
+#   bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...
+#                                         the development network. It has no
+#                                         seeds of its own and must be given
+#                                         the machines' addresses, and the
+#                                         Bitcoin block it starts from. Every
+#                                         machine must be given the same
+#                                         height.
+#   bash install_seed.sh cvn_testnet TAG  the CVN Testnet, which has its seeds
+#                                         and its first block in the program
+#
+# For example:
+#
+#   bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185
+#
+# The seed runs as a user of its own, cvn-seed. It keeps its chain in
+# /var/lib/cvn_seed/devnet_HEIGHT (or /var/lib/cvn_seed/cvn_testnet_rust),
+# a folder apart from the Go program's. The program is unpacked under
+# /opt/cvn_rust/SHORT_TAG, for example /opt/cvn_rust/rc16.
+#
+# A seed of the Go program (cvn-seed-NETWORK) uses the same ports. If one is
+# enabled or running it is stopped and disabled first, and this script says
+# so. Its folders, its chain and its service file are left as they are.
+#
+# Running it again with the same words is safe: the package is checked again,
+# what is already in place is kept, and the seed is restarted. Nothing is
+# ever deleted but the folder this script makes for the download.
+#
+# To see what it would do without doing any of it, on any machine and without
+# being root:
+#
+#   CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet TAG HEIGHT HOST,HOST,...
+set -euo pipefail
+
+NETWORK="${1:-}"
+TAG="${2:-}"
+HEIGHT="${3:-}"
+SEEDS="${4:-}"
+DRY="${CVN_INSTALL_DRY_RUN:-}"
+REPO=https://github.com/kalashnikovski/cvn_rust
+SEED_USER=cvn-seed                 # the user the seed's node runs as
+GO_DIR=/opt/cvn_node               # the Go program's folder: read, never changed
+
+case "$NETWORK" in
+  cvn_testnet) PORTS=18080:18081; PAGE_PORT=18081; DBFILE=cvn_testnet.db ;;
+  devnet)      PORTS=28080:28081; PAGE_PORT=28081; DBFILE=cvn_devnet.db ;;
+  *) echo "Name the network first: bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...  (or cvn_testnet TAG)"; exit 1 ;;
+esac
+# The tag ends up in an address and in a folder's name: nothing but what a
+# release tag is made of is let through.
+case "$TAG" in
+  ''|*[!A-Za-z0-9.-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16. Got: '$TAG'"; exit 1 ;;
+esac
+# The seeds end up in a service file written by root: nothing but addresses
+# and the commas between them is let through. No port numbers: the program
+# does not read an address that has one.
+case "$SEEDS" in
+  *[!A-Za-z0-9.,-]*) echo "Give the machines' addresses alone, with commas between them and nothing else: HOST,HOST,..."; exit 1 ;;
+esac
+if [ "$NETWORK" = devnet ]; then
+  case "$HEIGHT" in
+    ''|*[!0-9]*|0*) echo "The development network needs the Bitcoin height it starts from, third: a whole number, for example 979721. Got: '$HEIGHT'"; exit 1 ;;
+  esac
+  if [ -z "$SEEDS" ]; then
+    echo "The development network has no seeds of its own. Give the machines' addresses fourth: HOST,HOST,..."; exit 1
+  fi
+  # A new height is a new first block and a new chain, so it has a folder of
+  # its own. The chain of another height is never touched.
+  DATA="/var/lib/cvn_seed/${NETWORK}_$HEIGHT"
+else
+  if [ -n "$HEIGHT" ] || [ -n "$SEEDS" ]; then
+    echo "A Bitcoin height and seeds can only be given for devnet. The CVN Testnet's first block and seeds are fixed in the program."; exit 1
+  fi
+  # Apart from the Go seed's folder, /var/lib/cvn_seed/cvn_testnet.
+  DATA="/var/lib/cvn_seed/${NETWORK}_rust"
+fi
+if [ -z "$DRY" ] && [ "$(id -u)" -ne 0 ]; then
+  echo "Run this as root (or with sudo)."; exit 1
+fi
+
+# The package is named after the kind of processor.
+case "$(uname -m)" in
+  x86_64|amd64)  ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "There is no package for this kind of processor: $(uname -m). The packages are for amd64 and arm64."; exit 1 ;;
+esac
+# v5.0.0-rc16 is kept in /opt/cvn_rust/rc16; a tag with no dash in it, such
+# as v5.0.0, under its whole name.
+SHORT="${TAG##*-}"
+RELEASE="/opt/cvn_rust/$SHORT"
+PACKAGE="cvn_rust_linux_$ARCH.tar.gz"
+SUMS="SHA256SUMS_linux_$ARCH.txt"
+PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
+PROG="$PROG_DIR/cvn_miner"
+FROM="$REPO/releases/download/$TAG"
+
+UNIT="cvn-seed-$NETWORK-rust"
+UNIT_FILE="/etc/systemd/system/$UNIT.service"
+GO_UNIT="cvn-seed-$NETWORK"
+
+# Runs a command. In a trial run it is printed and not run.
+run() {
+  if [ -n "$DRY" ]; then
+    echo "WOULD RUN: $*"
+  else
+    "$@"
+  fi
+}
+# Writes what it is given to a file. In a trial run the file is printed.
+write_file() {
+  if [ -n "$DRY" ]; then
+    echo "WOULD WRITE $1:"
+    echo "----------------------------------------------------------------"
+    cat
+    echo "----------------------------------------------------------------"
+  else
+    cat > "$1.new"
+    chmod 644 "$1.new"
+    mv -f "$1.new" "$1"
+  fi
+}
+# The folder the download is put in. It is the one thing this script deletes.
+TMP=""
+tidy() {
+  if [ -n "$TMP" ] && [ -d "$TMP" ]; then
+    rm -rf "$TMP"
+  fi
+}
+trap tidy EXIT
+
+if [ -n "$DRY" ]; then
+  echo "== A TRIAL RUN: nothing is changed. Every command and every file is printed instead."
+  echo "   Where the real run looks at the server first, the trial says what it would look at."
+fi
+
+# One run at a time on a server.
+if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>/run/cvn_rust_install.lock
+  if ! flock -n 9; then
+    echo "Another install is running on this server. Not changing anything."; exit 1
+  fi
+fi
+
+echo "== Installing what this script needs, if it is missing"
+NEEDED=""
+for tool in curl ufw; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    NEEDED="$NEEDED $tool"
+  fi
+done
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
+elif [ -n "$NEEDED" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -y
+  # shellcheck disable=SC2086  # a list of names, meant to be split
+  apt-get install -y ca-certificates $NEEDED
+fi
+if [ -z "$DRY" ]; then
+  for tool in curl sha256sum tar systemctl ufw install; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "This server has no '$tool', which this script needs. Not changing anything."; exit 1
+    fi
+  done
+fi
+
+echo "== Getting the package of $TAG and checking it"
+# The package is fetched into a folder of its own and checked there. The old
+# seed goes on running meanwhile: if the package cannot be fetched, or its sum
+# is wrong, this stops here and nothing on the server has changed.
+run install -d -o root -g root -m 755 /opt/cvn_rust "$RELEASE"
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
+  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$PACKAGE $FROM/$PACKAGE"
+  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$SUMS $FROM/$SUMS"
+  echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
+  echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
+  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner"
+  echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
+  echo "WOULD STOP if $PROG is there and is not the program of this package"
+  echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
+else
+  TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
+  curl -fL --retry 3 -o "$TMP/$PACKAGE" "$FROM/$PACKAGE"
+  curl -fL --retry 3 -o "$TMP/$SUMS" "$FROM/$SUMS"
+  # The answer is read in English, whatever language the server speaks.
+  CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
+  echo "$CHECKED"
+  if ! printf '%s\n' "$CHECKED" | grep -qxF "$PACKAGE: OK"; then
+    echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
+  fi
+  mkdir "$TMP/unpacked"
+  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner
+  if [ ! -f "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ] || [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ]; then
+    echo "The package does not hold cvn_rust_linux_$ARCH/cvn_miner. Nothing was changed."; exit 1
+  fi
+  if [ -e "$PROG_DIR" ] || [ -L "$PROG_DIR" ]; then
+    # Unpacked by an earlier run, or by hand. It is kept if it is the same
+    # program, and never overwritten: a seed may be running from it.
+    if [ -L "$PROG_DIR" ] || [ ! -f "$PROG" ] || [ -L "$PROG" ]; then
+      echo "$PROG_DIR is there and does not hold the program as a package does. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+    HAVE=$(sha256sum < "$PROG")
+    WANT=$(sha256sum < "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner")
+    if [ "$HAVE" != "$WANT" ]; then
+      echo "$PROG is there and is not the program of the package of $TAG. It is left as it is, and nothing was changed."
+      echo "Look at it. To unpack afresh, move $PROG_DIR aside yourself and run this again."; exit 1
+    fi
+    echo "   $PROG is already there and is the program of this package: kept."
+  else
+    mv -T "$TMP/unpacked/cvn_rust_linux_$ARCH" "$PROG_DIR"
+  fi
+  # The program stays root's: the seed's user can run it and never change it.
+  chown root:root "$PROG_DIR" "$PROG"
+  chmod 755 "$PROG_DIR" "$PROG"
+  # The package and its list of sums are kept beside it, as a record.
+  install -m 644 "$TMP/$PACKAGE" "$TMP/$SUMS" "$RELEASE/"
+fi
+
+echo "== Putting the explorer's page beside the program, if it is not there"
+# Packages after release candidate 16 hold explorer.html; that one does not.
+# A seed set up by the Go installer has the page in /opt/cvn_node. The node
+# reads the file at every call.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if $PROG_DIR/explorer.html is missing and $GO_DIR/explorer.html is there: install -m 644 $GO_DIR/explorer.html $PROG_DIR/explorer.html"
+  echo "WOULD SAY, if both are missing: the seed's front page will show one line."
+elif [ -f "$PROG_DIR/explorer.html" ]; then
+  echo "   $PROG_DIR/explorer.html is there."
+elif [ -f "$GO_DIR/explorer.html" ] && [ ! -L "$GO_DIR/explorer.html" ]; then
+  install -m 644 "$GO_DIR/explorer.html" "$PROG_DIR/explorer.html"
+  echo "   Copied from $GO_DIR/explorer.html."
+else
+  echo "   THE EXPLORER'S PAGE IS MISSING. This package does not hold explorer.html and there is none in $GO_DIR."
+  echo "   The seed works without it, but its front page will show one line: its height, and that the page"
+  echo "   is not beside the program. Put the file at $PROG_DIR/explorer.html whenever you like; no restart is needed."
+fi
+
+echo "== Making the seed's user and folder"
+# The node listens to strangers, so it runs as a user of its own, with a
+# folder of its own to write in. It cannot change the program.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if there is no user $SEED_USER: useradd --system --user-group --home-dir /var/lib/cvn_seed --shell /usr/sbin/nologin $SEED_USER"
+elif ! id -u "$SEED_USER" >/dev/null 2>&1; then
+  useradd --system --user-group --home-dir /var/lib/cvn_seed --shell /usr/sbin/nologin "$SEED_USER"
+fi
+# The folder that holds every network's folder is root's, so that the seed of
+# one network can never make or replace the folder of another. A folder that
+# turns out to be a link to somewhere else is not what this script leaves,
+# and nothing is done through it.
+run install -d -o root -g root -m 755 /var/lib/cvn_seed
+if [ -L "$DATA" ]; then
+  echo "$DATA is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
+fi
+if [ -e "$DATA" ] && [ ! -d "$DATA" ]; then
+  echo "$DATA is there and is not a folder. Look at it before running this again."; exit 1
+fi
+# An existing folder is never emptied. A chain already in it is kept, and the
+# seed goes on from it.
+if [ -f "$DATA/$DBFILE" ]; then
+  echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the seed goes on from it."
+fi
+run install -d -o "$SEED_USER" -g "$SEED_USER" -m 750 "$DATA"
+
+echo "== Opening the network's ports ($PORTS)"
+# Remote login is allowed first, so that turning the firewall on can never
+# lock you out of the server.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: ufw allow 22/tcp"
+  echo "WOULD RUN, if this login came in by another port (the last number in SSH_CONNECTION): ufw allow THAT_PORT/tcp"
+  echo "WOULD RUN: ufw allow $PORTS/tcp"
+  echo "WOULD RUN: ufw --force enable"
+else
+  ufw allow 22/tcp >/dev/null
+  # A server whose remote login is on another port: the port this login came
+  # in by is the last number in SSH_CONNECTION, where sudo has kept it.
+  LOGIN_PORT="${SSH_CONNECTION:-}"
+  LOGIN_PORT="${LOGIN_PORT##* }"
+  case "$LOGIN_PORT" in
+    ''|22|*[!0-9]*) ;;
+    *) ufw allow "$LOGIN_PORT"/tcp >/dev/null
+       echo "   This login came in by port $LOGIN_PORT, which is allowed too." ;;
+  esac
+  ufw allow "$PORTS"/tcp >/dev/null
+  ufw --force enable >/dev/null
+fi
+
+echo "== Installing the service"
+ARGS="--network $NETWORK --no-mining"
+if [ -n "$SEEDS" ]; then
+  ARGS="$ARGS --seeds $SEEDS"
+fi
+# A service file of this name that says something else is copied aside before
+# it is replaced. systemd reads only names that end in .service.
+if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
+  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
+  cp -p "$UNIT_FILE" "$KEPT"
+fi
+# The seed needs little; MemoryMax stops a fault from taking the whole server
+# down. The node may write in its own folder and nowhere else, and can never
+# become another user.
+{
+  cat <<EOF
+[Unit]
+Description=Covenant Standard (CVN) seed node, $NETWORK, Rust
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$SEED_USER
+Group=$SEED_USER
+WorkingDirectory=$DATA
+ExecStart=$PROG $ARGS
+EOF
+  if [ "$NETWORK" = devnet ]; then
+    echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
+  fi
+  cat <<EOF
+Restart=always
+RestartSec=10
+MemoryMax=800M
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=$DATA
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+} | write_file "$UNIT_FILE"
+if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
+  if cmp -s "$KEPT" "$UNIT_FILE"; then
+    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
+  else
+    echo "   The service file said something else before. The old one is kept as $KEPT"
+  fi
+fi
+
+# The Go program's seed uses the same ports, so it goes first. It is stopped
+# and disabled, and nothing of it is deleted.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if the Go program's seed $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
+  echo "WOULD SAY SO if it did."
+elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+  systemctl disable --now "$GO_UNIT"
+  echo "== STOPPED AND DISABLED THE GO PROGRAM'S SEED, $GO_UNIT: it uses the same ports."
+  echo "   Its folder ($GO_DIR), its chain and its service file are left as they are."
+  echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
+fi
+run systemctl daemon-reload
+run systemctl enable "$UNIT"
+run systemctl restart "$UNIT"
+
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: sleep 5; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD STOP with a message if the seed is not running then."
+else
+  sleep 5
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if ! systemctl is-active --quiet "$UNIT"; then
+    echo "The seed did not stay running. The lines above say why; more:  journalctl -u $UNIT -n 50 --no-pager"
+    exit 1
+  fi
+fi
+echo
+if [ -n "$DRY" ]; then
+  echo "The trial run ends here. Nothing was changed. A real run would end by saying:"
+  echo
+fi
+echo "Done. The seed for $NETWORK is running release $TAG of the Rust program and will start by itself after a reboot."
+if [ "$NETWORK" = devnet ]; then
+  echo "  It starts from Bitcoin block $HEIGHT. Every other machine must be given the same height."
+fi
+echo "  Its chain and files:    $DATA (it runs as the user $SEED_USER, not as root)"
+echo "  The program:            $PROG"
+echo "  Stop it:                systemctl stop $UNIT"
+echo "Look at it now:"
+echo "  journalctl -u $UNIT -n 30 --no-pager"
+echo "  systemctl show $UNIT -p MemoryCurrent      (read it again after some minutes; the limit is 800M)"
+echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/tip"

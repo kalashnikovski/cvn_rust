@@ -1,0 +1,545 @@
+#!/usr/bin/env bash
+# Sets up a CVN pool of the Rust program on a Linux server: a node that takes
+# miners in, counts their work, and records what each of them is owed. It
+# starts by itself when the server boots and restarts if it stops.
+#
+# In short:
+#
+#   - The pool's blocks pay the miners themselves. Only parts too small for
+#     a block go to the pool's own address. Make that wallet on a computer
+#     of your own, write its 24 words down, and give this script the
+#     address. The node set up here never holds the key.
+#   - What the pool's address holds for miners is paid on by a paying
+#     service and a timer. This script writes both and DOES NOT ENABLE THE
+#     TIMER. The paying command of this program has not paid on a server
+#     yet. Wait until a block of the pool's own is a hundred deep, run the
+#     paying service once by hand, read its log, and enable the timer then.
+#     The end of this script's output gives the commands.
+#
+# The program is not built here. A release's package is fetched from GitHub
+# and its SHA-256 sum is checked against the release's own list. If the sum
+# does not say OK for the package, nothing is unpacked and nothing is changed.
+#
+# Run as root:
+#
+#   bash install_pool.sh devnet TAG CVN_POOL_ADDRESS BITCOIN_HEIGHT HOST,HOST,...
+#                                         the development network. It has no
+#                                         seeds of its own and must be given
+#                                         the machines' addresses, and the
+#                                         Bitcoin block it starts from. Every
+#                                         machine must be given the same
+#                                         height.
+#   bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
+#                                         the CVN Testnet, which has its seeds
+#                                         and its first block in the program
+#
+# The timer, once enabled, pays every five hours unless another number of
+# hours is named, from 1 to 24:
+#
+#   CVN_POOL_PAY_HOURS=2 bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
+#
+# The pool runs as a user of its own, cvnpool. It keeps its chain and its
+# record in /var/lib/cvn_pool/devnet_HEIGHT (or
+# /var/lib/cvn_pool/cvn_testnet_rust), a folder apart from the Go pool's:
+# this program does not read a Go pool's record, so the folder must hold
+# none. The saved key and its password stay where the Go installer keeps
+# them, /root/cvn_pool_keys/NETWORK: this program reads the Go program's
+# saved key.
+#
+# A pool of the Go program (cvn-pool-NETWORK, and its timer
+# cvn-pool-pay-NETWORK.timer) uses the same ports. If it is enabled or
+# running it is stopped and disabled first, and this script says so. Its
+# folders, its chain, its record and its service files are left as they
+# are. WHAT THE GO POOL STILL OWES ITS MINERS IS NOT CARRIED OVER: see to
+# that before running this.
+#
+# Running it again with the same words is safe: the package is checked again,
+# what is already in place is kept, and the pool is restarted. A timer that
+# has been enabled since stays enabled. Nothing is ever deleted but the
+# folder this script makes for the download.
+#
+# To see what it would do without doing any of it, on any machine and without
+# being root:
+#
+#   CVN_INSTALL_DRY_RUN=1 bash install_pool.sh devnet TAG ADDRESS HEIGHT HOST,...
+set -euo pipefail
+
+NETWORK="${1:-}"
+TAG="${2:-}"
+ADDRESS="${3:-}"
+HEIGHT="${4:-}"
+SEEDS="${5:-}"
+PAY_HOURS="${CVN_POOL_PAY_HOURS:-5}"
+DRY="${CVN_INSTALL_DRY_RUN:-}"
+REPO=https://github.com/kalashnikovski/cvn_rust
+POOL_USER=cvnpool                   # the user the pool's node runs as
+KEYS="/root/cvn_pool_keys/$NETWORK" # the saved key and its password: root only
+
+case "$NETWORK" in
+  cvn_testnet) NODE_PORTS=18080:18081; PAGE_PORT=18081; WORK_PORT=18083; DBFILE=cvn_testnet.db ;;
+  devnet)      NODE_PORTS=28080:28081; PAGE_PORT=28081; WORK_PORT=28083; DBFILE=cvn_devnet.db ;;
+  *) echo "Name the network first: bash install_pool.sh devnet TAG CVN_POOL_ADDRESS BITCOIN_HEIGHT HOST,HOST,...  (or cvn_testnet TAG CVN_POOL_ADDRESS)"; exit 1 ;;
+esac
+# The tag ends up in an address and in a folder's name: nothing but what a
+# release tag is made of is let through.
+case "$TAG" in
+  ''|*[!A-Za-z0-9.-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16. Got: '$TAG'"; exit 1 ;;
+esac
+case "$ADDRESS" in
+  CVN_*) ;;
+  *) echo "Give the pool's address third, exactly as its wallet shows it: CVN_..."; exit 1 ;;
+esac
+case "${ADDRESS#CVN_}" in
+  ''|*[!0-9a-f]*) echo "That is not an address as a wallet shows it: CVN_ followed by digits and the letters a to f. Got: $ADDRESS"; exit 1 ;;
+esac
+if [ "${#ADDRESS}" -ne 52 ]; then
+  echo "That is not an address as a wallet shows it: CVN_ followed by 48 characters. It has ${#ADDRESS} in all. Got: $ADDRESS"; exit 1
+fi
+# The seeds end up in a service file written by root: nothing but addresses
+# and the commas between them is let through. No port numbers: the program
+# does not read an address that has one.
+case "$SEEDS" in
+  *[!A-Za-z0-9.,-]*) echo "Give the machines' addresses alone, with commas between them and nothing else: HOST,HOST,..."; exit 1 ;;
+esac
+if [ "$NETWORK" = devnet ]; then
+  case "$HEIGHT" in
+    ''|*[!0-9]*|0*) echo "The development network needs the Bitcoin height it starts from, fourth: a whole number, for example 979721. Got: '$HEIGHT'"; exit 1 ;;
+  esac
+  if [ -z "$SEEDS" ]; then
+    echo "The development network has no seeds of its own. Give the machines' addresses fifth: HOST,HOST,..."; exit 1
+  fi
+  # A new height is a new first block and a new chain, so it has a folder of
+  # its own, with a record of its own. Another height's is never touched.
+  DATA="/var/lib/cvn_pool/${NETWORK}_$HEIGHT"
+else
+  if [ -n "$HEIGHT" ] || [ -n "$SEEDS" ]; then
+    echo "A Bitcoin height and seeds can only be given for devnet. The CVN Testnet's first block and seeds are fixed in the program."; exit 1
+  fi
+  # Apart from the Go pool's folder, /var/lib/cvn_pool/cvn_testnet.
+  DATA="/var/lib/cvn_pool/${NETWORK}_rust"
+fi
+case "$PAY_HOURS" in
+  ''|*[!0-9]*|0*|???*) echo "The hours between payments must be a whole number from 1 to 24, for example 5. Got: $PAY_HOURS"; exit 1 ;;
+esac
+if [ "$PAY_HOURS" -gt 24 ]; then
+  echo "The hours between payments must be a whole number from 1 to 24, for example 5: a pool pays what it owes within a day. Got: $PAY_HOURS"; exit 1
+fi
+if [ -z "$DRY" ] && [ "$(id -u)" -ne 0 ]; then
+  echo "Run this as root (or with sudo)."; exit 1
+fi
+
+# The package is named after the kind of processor.
+case "$(uname -m)" in
+  x86_64|amd64)  ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "There is no package for this kind of processor: $(uname -m). The packages are for amd64 and arm64."; exit 1 ;;
+esac
+# v5.0.0-rc16 is kept in /opt/cvn_rust/rc16; a tag with no dash in it, such
+# as v5.0.0, under its whole name.
+SHORT="${TAG##*-}"
+RELEASE="/opt/cvn_rust/$SHORT"
+PACKAGE="cvn_rust_linux_$ARCH.tar.gz"
+SUMS="SHA256SUMS_linux_$ARCH.txt"
+PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
+PROG="$PROG_DIR/cvn_miner"
+FROM="$REPO/releases/download/$TAG"
+
+UNIT="cvn-pool-$NETWORK-rust"
+UNIT_FILE="/etc/systemd/system/$UNIT.service"
+PAY_UNIT="cvn-pool-pay-$NETWORK-rust"
+GO_UNIT="cvn-pool-$NETWORK"
+GO_PAY_UNIT="cvn-pool-pay-$NETWORK"
+
+# Runs a command. In a trial run it is printed and not run.
+run() {
+  if [ -n "$DRY" ]; then
+    echo "WOULD RUN: $*"
+  else
+    "$@"
+  fi
+}
+# Writes what it is given to a file. In a trial run the file is printed.
+write_file() {
+  if [ -n "$DRY" ]; then
+    echo "WOULD WRITE $1:"
+    echo "----------------------------------------------------------------"
+    cat
+    echo "----------------------------------------------------------------"
+  else
+    cat > "$1.new"
+    chmod 644 "$1.new"
+    mv -f "$1.new" "$1"
+  fi
+}
+# The folder the download is put in. It is the one thing this script deletes.
+TMP=""
+tidy() {
+  if [ -n "$TMP" ] && [ -d "$TMP" ]; then
+    rm -rf "$TMP"
+  fi
+}
+trap tidy EXIT
+
+if [ -n "$DRY" ]; then
+  echo "== A TRIAL RUN: nothing is changed. Every command and every file is printed instead."
+  echo "   Where the real run looks at the server first, the trial says what it would look at."
+fi
+
+# One run at a time on a server.
+if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
+  exec 9>/run/cvn_rust_install.lock
+  if ! flock -n 9; then
+    echo "Another install is running on this server. Not changing anything."; exit 1
+  fi
+fi
+
+# A paying run of the Go pool that is under way is never cut off: it may be
+# half-way through sending coins.
+if [ -z "$DRY" ] && systemctl is-active --quiet "$GO_PAY_UNIT.service" 2>/dev/null; then
+  echo "The Go pool's paying service, $GO_PAY_UNIT, is running at this moment. Not changing anything."
+  echo "Wait until it has ended (journalctl -u $GO_PAY_UNIT -n 30 --no-pager) and run this again."; exit 1
+fi
+
+echo "== Installing what this script needs, if it is missing"
+NEEDED=""
+for tool in curl ufw; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    NEEDED="$NEEDED $tool"
+  fi
+done
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
+elif [ -n "$NEEDED" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -y
+  # shellcheck disable=SC2086  # a list of names, meant to be split
+  apt-get install -y ca-certificates $NEEDED
+fi
+if [ -z "$DRY" ]; then
+  for tool in curl sha256sum tar systemctl ufw install; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "This server has no '$tool', which this script needs. Not changing anything."; exit 1
+    fi
+  done
+fi
+
+echo "== Getting the package of $TAG and checking it"
+# The package is fetched into a folder of its own and checked there. The old
+# pool goes on running meanwhile: if the package cannot be fetched, or its sum
+# is wrong, this stops here and nothing on the server has changed.
+run install -d -o root -g root -m 755 /opt/cvn_rust "$RELEASE"
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
+  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$PACKAGE $FROM/$PACKAGE"
+  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$SUMS $FROM/$SUMS"
+  echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
+  echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
+  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner"
+  echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
+  echo "WOULD STOP if $PROG is there and is not the program of this package"
+  echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
+else
+  TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
+  curl -fL --retry 3 -o "$TMP/$PACKAGE" "$FROM/$PACKAGE"
+  curl -fL --retry 3 -o "$TMP/$SUMS" "$FROM/$SUMS"
+  # The answer is read in English, whatever language the server speaks.
+  CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
+  echo "$CHECKED"
+  if ! printf '%s\n' "$CHECKED" | grep -qxF "$PACKAGE: OK"; then
+    echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
+  fi
+  mkdir "$TMP/unpacked"
+  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner
+  if [ ! -f "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ] || [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ]; then
+    echo "The package does not hold cvn_rust_linux_$ARCH/cvn_miner. Nothing was changed."; exit 1
+  fi
+  if [ -e "$PROG_DIR" ] || [ -L "$PROG_DIR" ]; then
+    # Unpacked by an earlier run, or by hand. It is kept if it is the same
+    # program, and never overwritten: a pool may be running from it.
+    if [ -L "$PROG_DIR" ] || [ ! -f "$PROG" ] || [ -L "$PROG" ]; then
+      echo "$PROG_DIR is there and does not hold the program as a package does. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+    HAVE=$(sha256sum < "$PROG")
+    WANT=$(sha256sum < "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner")
+    if [ "$HAVE" != "$WANT" ]; then
+      echo "$PROG is there and is not the program of the package of $TAG. It is left as it is, and nothing was changed."
+      echo "Look at it. To unpack afresh, move $PROG_DIR aside yourself and run this again."; exit 1
+    fi
+    echo "   $PROG is already there and is the program of this package: kept."
+  else
+    mv -T "$TMP/unpacked/cvn_rust_linux_$ARCH" "$PROG_DIR"
+  fi
+  # The program stays root's: the pool's user can run it and never change it.
+  chown root:root "$PROG_DIR" "$PROG"
+  chmod 755 "$PROG_DIR" "$PROG"
+  # The package and its list of sums are kept beside it, as a record.
+  install -m 644 "$TMP/$PACKAGE" "$TMP/$SUMS" "$RELEASE/"
+fi
+
+echo "== Putting the explorer's page beside the program, if it is not there"
+# Packages after release candidate 16 hold explorer.html; that one does not.
+# A server set up by the Go installer has the page in /opt/cvn_node. The node
+# reads the file at every call.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if $PROG_DIR/explorer.html is missing and /opt/cvn_node/explorer.html is there: install -m 644 /opt/cvn_node/explorer.html $PROG_DIR/explorer.html"
+  echo "WOULD SAY, if both are missing: the pool's front page will show one line."
+elif [ -f "$PROG_DIR/explorer.html" ]; then
+  echo "   $PROG_DIR/explorer.html is there."
+elif [ -f /opt/cvn_node/explorer.html ] && [ ! -L /opt/cvn_node/explorer.html ]; then
+  install -m 644 /opt/cvn_node/explorer.html "$PROG_DIR/explorer.html"
+  echo "   Copied from /opt/cvn_node/explorer.html."
+else
+  echo "   THE EXPLORER'S PAGE IS MISSING. This package does not hold explorer.html and there is none in /opt/cvn_node."
+  echo "   The pool works without it, but its front page will show one line: its height, and that the page"
+  echo "   is not beside the program. Put the file at $PROG_DIR/explorer.html whenever you like; no restart is needed."
+fi
+
+echo "== Making the pool's user and folders"
+# The node that listens to miners runs as a user of its own, which can read
+# neither root's files nor the saved key.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if there is no user $POOL_USER: useradd --system --user-group --home-dir /var/lib/cvn_pool --shell /usr/sbin/nologin $POOL_USER"
+elif ! id -u "$POOL_USER" >/dev/null 2>&1; then
+  useradd --system --user-group --home-dir /var/lib/cvn_pool --shell /usr/sbin/nologin "$POOL_USER"
+fi
+# A folder that turns out to be a link to somewhere else is not what this
+# script leaves, and nothing is done through it.
+for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
+  if [ -L "$path" ]; then
+    echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
+  fi
+  if [ -e "$path" ] && [ ! -d "$path" ]; then
+    echo "$path is there and is not a folder. Look at it before running this again."; exit 1
+  fi
+done
+# An existing folder is never emptied. A chain and a record already in it
+# are kept, and the pool goes on from them. The folder is not the Go pool's,
+# so a record in it is this program's own.
+if [ -f "$DATA/$DBFILE" ]; then
+  echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
+fi
+if [ -f "$DATA/pool_$NETWORK.db" ]; then
+  echo "   $DATA already holds a pool's record (pool_$NETWORK.db). It is left as it is."
+  echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
+fi
+run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 /var/lib/cvn_pool "$DATA"
+run install -d -o root -g root -m 700 /root/cvn_pool_keys "$KEYS"
+
+echo "== Opening the ports: $NODE_PORTS for the network, $WORK_PORT for miners"
+# Remote login is allowed first, so that turning the firewall on can never
+# lock you out of the server. The port the paying command uses is not
+# opened: it answers on this machine only.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: ufw allow 22/tcp"
+  echo "WOULD RUN, if this login came in by another port (the last number in SSH_CONNECTION): ufw allow THAT_PORT/tcp"
+  echo "WOULD RUN: ufw allow $NODE_PORTS/tcp"
+  echo "WOULD RUN: ufw allow $WORK_PORT/tcp"
+  echo "WOULD RUN: ufw --force enable"
+else
+  ufw allow 22/tcp >/dev/null
+  # A server whose remote login is on another port: the port this login came
+  # in by is the last number in SSH_CONNECTION, where sudo has kept it.
+  LOGIN_PORT="${SSH_CONNECTION:-}"
+  LOGIN_PORT="${LOGIN_PORT##* }"
+  case "$LOGIN_PORT" in
+    ''|22|*[!0-9]*) ;;
+    *) ufw allow "$LOGIN_PORT"/tcp >/dev/null
+       echo "   This login came in by port $LOGIN_PORT, which is allowed too." ;;
+  esac
+  ufw allow "$NODE_PORTS"/tcp >/dev/null
+  ufw allow "$WORK_PORT"/tcp >/dev/null
+  ufw --force enable >/dev/null
+fi
+
+echo "== Installing the pool's service"
+ARGS="--network $NETWORK --pool $ADDRESS"
+if [ -n "$SEEDS" ]; then
+  ARGS="$ARGS --seeds $SEEDS"
+fi
+# A service file of this name that says something else is copied aside before
+# it is replaced. systemd reads only names that end in .service.
+if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
+  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
+  cp -p "$UNIT_FILE" "$KEPT"
+fi
+# The node listens to strangers. It may write in its own folder and nowhere
+# else, and can never become another user.
+{
+  cat <<EOF
+[Unit]
+Description=Covenant Standard (CVN) pool, $NETWORK, Rust
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$POOL_USER
+Group=$POOL_USER
+WorkingDirectory=$DATA
+ExecStart=$PROG $ARGS
+EOF
+  if [ "$NETWORK" = devnet ]; then
+    echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
+  fi
+  cat <<EOF
+Restart=always
+RestartSec=10
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=$DATA
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+} | write_file "$UNIT_FILE"
+if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
+  if cmp -s "$KEPT" "$UNIT_FILE"; then
+    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
+  else
+    echo "   The service file said something else before. The old one is kept as $KEPT"
+  fi
+fi
+
+echo "== Writing the paying service and its timer (every $PAY_HOURS hours). The timer is NOT enabled."
+# Nothing is tried until the pool's key has been saved on this server and
+# its password put beside it: the two ConditionPathExists lines.
+# On the development network the paying command is told the Bitcoin height
+# too, so that the network it reckons with is the pool's own in every part.
+{
+  cat <<EOF
+[Unit]
+Description=Covenant Standard (CVN) pool, $NETWORK, Rust: pay what is owed
+After=$UNIT.service
+ConditionPathExists=$KEYS/wallet_key.json
+ConditionPathExists=$KEYS/password
+
+[Service]
+Type=oneshot
+WorkingDirectory=$KEYS
+ExecStart=$PROG --network $NETWORK --pool-pay --password-file $KEYS/password
+EOF
+  if [ "$NETWORK" = devnet ]; then
+    echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
+  fi
+} | write_file "/etc/systemd/system/$PAY_UNIT.service"
+# The hours are counted from the last payment run, and from fifteen minutes
+# after the server starts: time for the pool to catch up with the network.
+write_file "/etc/systemd/system/$PAY_UNIT.timer" <<EOF
+[Unit]
+Description=Covenant Standard (CVN) pool, $NETWORK, Rust: pay what is owed, every $PAY_HOURS hours
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=${PAY_HOURS}h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# The Go program's pool uses the same ports, so it goes first: its timer,
+# then the pool. Both are stopped and disabled, and nothing of them is
+# deleted. The Go pool's record stays in its own folder.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if the Go pool's timer $GO_PAY_UNIT.timer is enabled or running: systemctl disable --now $GO_PAY_UNIT.timer"
+  echo "WOULD RUN, if the Go pool $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
+  echo "WOULD SAY SO for each it did."
+else
+  if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null || systemctl is-active --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+    systemctl disable --now "$GO_PAY_UNIT.timer"
+    echo "== STOPPED AND DISABLED THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer."
+  fi
+  if systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+    systemctl disable --now "$GO_UNIT"
+    echo "== STOPPED AND DISABLED THE GO PROGRAM'S POOL, $GO_UNIT: it uses the same ports."
+    echo "   Its folder, its chain, its record of what miners are owed and its service files are left as they are."
+    echo "   This program does not read that record: what the Go pool still owed is not carried over."
+    echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
+  fi
+fi
+run systemctl daemon-reload
+run systemctl enable "$UNIT"
+run systemctl restart "$UNIT"
+# The timer is left as it is: off after a first run, and still on if its
+# owner has enabled it since.
+
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN: sleep 8; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD STOP with a message if the pool is not running then."
+else
+  sleep 8
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if ! systemctl is-active --quiet "$UNIT"; then
+    echo "The pool did not stay running. The lines above say why; the commonest cause is an"
+    echo "address that is not written exactly as the wallet shows it for this network."
+    echo "More:  journalctl -u $UNIT -n 50 --no-pager"
+    exit 1
+  fi
+fi
+echo
+if [ -n "$DRY" ]; then
+  echo "The trial run ends here. Nothing was changed. A real run would end by saying:"
+  echo
+fi
+echo "Done. The pool for $NETWORK is running release $TAG of the Rust program and will start by itself after a reboot."
+if [ "$NETWORK" = devnet ]; then
+  echo "  It starts from Bitcoin block $HEIGHT. Every other machine must be given the same height."
+fi
+echo "  Its blocks pay:         the miners themselves; parts too small for a block go to"
+echo "                          $ADDRESS"
+echo "  Miners connect to:      this server, port $WORK_PORT"
+echo "  Its chain and record:   $DATA (it runs as the user $POOL_USER, not as root)"
+echo "  Copies of its record:   $DATA/backups, one an hour. Fetch them to another machine:"
+echo "                          they do not outlive this server."
+echo "  The program:            $PROG"
+echo "Look at it now:"
+echo "  journalctl -u $UNIT -n 30 --no-pager"
+echo "  systemctl show $UNIT -p MemoryCurrent"
+echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/tip"
+echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/pool"
+echo "  (For the first seconds, while the pool is catching up, its page may say this node is not a pool.)"
+echo
+if [ -n "$DRY" ]; then
+  echo "THE PAYING TIMER: a real run says here whether it is off or on, and whether the saved key is there."
+  TIMER_ON=""
+  KEY_THERE=""
+else
+  TIMER_ON=""
+  if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+    TIMER_ON=yes
+  fi
+  KEY_THERE=""
+  if [ -f "$KEYS/wallet_key.json" ] && [ -f "$KEYS/password" ]; then
+    KEY_THERE=yes
+  fi
+fi
+if [ -n "$TIMER_ON" ]; then
+  echo "THE PAYING TIMER IS ON: it was enabled before this run and is left so. Payments go out by"
+  echo "themselves, every $PAY_HOURS hours. The last run:"
+  echo "  journalctl -u $PAY_UNIT -n 30 --no-pager"
+else
+  echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+  echo "The paying command of this program has not paid on a server before. Leave the timer off until"
+  echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
+  echo "could pay, and nothing to judge a first run by."
+  if [ -z "$KEY_THERE" ]; then
+    echo
+    echo "The pool's key is not saved on this server yet (or the trial run did not look). The paying"
+    echo "service does nothing without it. Once, as root:"
+    echo "  1. Save the pool's key, locked with a password of at least 8 characters. In the wallet"
+    echo "     choose 6 (Recovery words and saved key), then c:"
+    echo "       cd $KEYS && $PROG --network $NETWORK --wallet"
+    echo "  2. Put that password in a file only root can read (it is not shown as you type):"
+    echo "       ( umask 077; read -rsp 'Password: ' p; echo; printf '%s\n' \"\$p\" > $KEYS/password )"
+  fi
+  echo
+  echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
+  echo "and read what it says:"
+  echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+  echo "Only if that reads well, let it pay by itself every $PAY_HOURS hours:"
+  echo "  systemctl enable --now $PAY_UNIT.timer"
+fi
