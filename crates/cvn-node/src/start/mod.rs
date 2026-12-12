@@ -20,6 +20,7 @@
 
 pub mod backups;
 pub mod chosen;
+pub mod ending;
 pub mod fast_miner;
 pub mod join_check;
 /// Go's JSON library reading into a map. It is in `cvn-core`, where the

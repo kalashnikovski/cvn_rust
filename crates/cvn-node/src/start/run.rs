@@ -37,6 +37,7 @@ use super::chosen::{
     requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
     settings_problem, unreadable_seeds_lines,
 };
+use super::ending;
 use super::fast_miner::{self, ReportedSpeed, fast_miner_arguments, locate_fast_miner};
 use super::join_check::{Asking, Outcome, join_before_mining};
 use super::places::{self, genesis_shown, listen_address, select_network};
@@ -146,6 +147,12 @@ pub struct Program {
     pub wallet_world: WalletWorld,
     /// What starting the fast miner needs of the machine.
     pub fast_miner: fast_miner::OfTheMachine,
+    /// Has the machine pass on the word to end (Ctrl-C, a closed window, a
+    /// service that is stopped), and wait a moment before the program ends
+    /// for what is to be done first. It is asked only by a node whose
+    /// router forwards its ports, which has them to give back; any other
+    /// program ends as it always did.
+    pub watch_for_the_end: Arc<dyn Fn(Arc<ending::Ending>) + Send + Sync>,
 }
 
 /// What a node is started with.
@@ -1287,19 +1294,39 @@ fn ask_the_router(program: &Arc<Program>, running: &Arc<Running>) {
         setup.listens_on_one_address = !running.plan.chosen.places.listen_host.is_empty();
         setup.asks_its_router = node.joined.near.privacy.asks_its_router();
         setup.disabled = !program.env("CVN_DISABLE_UPNP").is_empty();
-        router::keep_ports_mapped(
+        // Go: the ports are never given back; the router is trusted to let
+        // the hour run out. One did not (`PORTING.md`, follow-up 19), so
+        // from the first time the router forwards the ports the word to
+        // end is listened for, and the end waits for the router to be
+        // asked.
+        let ending = ending::Ending::new();
+        let mut to_give_back = None;
+        router::keep_ports_mapped_and_give_them_back(
             &router::Settings::default(),
             &setup,
-            |said| program.voice.announce(&said.to_string()),
+            |said| {
+                if forwards_the_ports(&said) && to_give_back.is_none() {
+                    to_give_back = Some(ending.work());
+                    (program.watch_for_the_end)(Arc::clone(&ending));
+                }
+                program.voice.announce(&said.to_string());
+            },
             // The router's outside address is this node's own address as
             // others see it; a list of nodes may hand it back.
             |outside| locked(&node.mesh.own).note(outside),
-            |long| {
-                std::thread::sleep(long);
-                true
-            },
+            |long| ending.sleep(long),
         );
+        // Asked, or tried: the program may end.
+        drop(to_give_back);
     });
+}
+
+/// Whether what the owner is told says that the router forwards the ports.
+pub fn forwards_the_ports(said: &router::Said) -> bool {
+    matches!(
+        said,
+        router::Said::Mapped { .. } | router::Said::CarrierGradeNat { .. }
+    )
 }
 
 /// Looks at the settings file every second and, when it has changed,

@@ -121,10 +121,13 @@ static TYPING_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 
 /// What Linux has this program do when it is told to end (Ctrl-C, or
 /// another program's word): if typing is hidden, the terminal is told to
-/// show it again. The program then ends as it would have. Nothing is done
-/// here that may not be done in the middle of anything else.
+/// show it again. The program then ends as it would have, unless its end
+/// waits for something (`tell_of_the_end`): then the word is written down
+/// for the thread that sees to that, which ends the program in a moment. A
+/// second word ends it at once. Nothing is done here that may not be done
+/// in the middle of anything else.
 #[cfg(target_os = "linux")]
-extern "C" fn show_typing_again(told: libc::c_int) {
+extern "C" fn at_the_word_to_end(told: libc::c_int) {
     use std::sync::atomic::Ordering;
     if TYPING_HIDDEN.swap(false, Ordering::SeqCst) {
         // SAFETY: the settings are read into a place of this function's
@@ -137,6 +140,13 @@ extern "C" fn show_typing_again(told: libc::c_int) {
                 libc::tcsetattr(0, libc::TCSANOW, &terminal);
             }
         }
+    }
+    if THE_END_IS_WATCHED.load(Ordering::SeqCst)
+        && TOLD_TO_END_WITH
+            .compare_exchange(0, told, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    {
+        return;
     }
     // SAFETY: the system is told to do what it does of itself, and the
     // program is told the same again.
@@ -170,17 +180,9 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     }
     #[cfg(target_os = "linux")]
     {
-        use std::sync::Once;
         use std::sync::atomic::Ordering;
-        static WATCHED: Once = Once::new();
         TYPING_HIDDEN.store(true, Ordering::SeqCst);
-        let at_the_word = show_typing_again as extern "C" fn(libc::c_int) as libc::sighandler_t;
-        // SAFETY: the function named is this program's own and stays for
-        // as long as the program runs.
-        WATCHED.call_once(|| unsafe {
-            libc::signal(libc::SIGINT, at_the_word);
-            libc::signal(libc::SIGTERM, at_the_word);
-        });
+        heed_the_word_to_end();
     }
     let put_back = move || {
         #[cfg(target_os = "linux")]
@@ -189,6 +191,112 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
     };
     (Box::new(put_back), true)
 }
+
+/// How long the end of the program waits for what is to be done first.
+/// Windows ends a program whose window is closed after five seconds,
+/// whatever it is doing.
+#[cfg_attr(not(any(test, windows, target_os = "linux")), allow(dead_code))]
+const THE_END_WAITS: std::time::Duration = std::time::Duration::from_millis(4500);
+
+/// Has the word to end passed on to `ending`, and the program end only
+/// when what was to be done first is done, or was waited for long enough.
+/// It then ends as it would have.
+///
+/// The Go program has nothing to do at its end, and is ended by the system
+/// in the middle of whatever it is doing. This one is, too, until this is
+/// asked for (`PORTING.md`, follow-up 19).
+#[cfg(windows)]
+pub fn tell_of_the_end(ending: std::sync::Arc<cvn_node::start::ending::Ending>) {
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    if ENDING.set(ending).is_ok() {
+        // SAFETY: the function named is this program's own and stays for
+        // as long as the program runs.
+        unsafe { SetConsoleCtrlHandler(Some(do_what_is_left_to_do), 1) };
+    }
+}
+
+/// What is told when the program is told to end.
+#[cfg(any(windows, target_os = "linux"))]
+static ENDING: std::sync::OnceLock<std::sync::Arc<cvn_node::start::ending::Ending>> =
+    std::sync::OnceLock::new();
+
+/// What Windows has this program do when it is told to end (Ctrl-C, a
+/// closed window, a user who logs off). Windows runs it on a thread of its
+/// own, beside everything else, so it may wait.
+#[cfg(windows)]
+unsafe extern "system" fn do_what_is_left_to_do(_kind: u32) -> i32 {
+    if let Some(ending) = ENDING.get() {
+        ending.tell();
+        ending.wait_for_the_work(THE_END_WAITS);
+    }
+    // Not dealt with: the system goes on to end the program.
+    0
+}
+
+/// On Linux: whether the end waits for anything, and the word the program
+/// was told to end with, or nought while it was told nothing.
+#[cfg(target_os = "linux")]
+static THE_END_IS_WATCHED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static TOLD_TO_END_WITH: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Has Linux call `at_the_word_to_end` when the program is told to end.
+#[cfg(target_os = "linux")]
+fn heed_the_word_to_end() {
+    static HEEDED: std::sync::Once = std::sync::Once::new();
+    let at_the_word = at_the_word_to_end as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    // SAFETY: the function named is this program's own and stays for as
+    // long as the program runs.
+    HEEDED.call_once(|| unsafe {
+        libc::signal(libc::SIGINT, at_the_word);
+        libc::signal(libc::SIGTERM, at_the_word);
+    });
+}
+
+/// On Linux what is done at the word may do next to nothing, so it only
+/// writes the word down. A thread that looks ten times a second passes it
+/// on, waits for what is to be done first, and then has the system end the
+/// program as the word would have.
+#[cfg(target_os = "linux")]
+pub fn tell_of_the_end(ending: std::sync::Arc<cvn_node::start::ending::Ending>) {
+    use std::sync::atomic::Ordering;
+    if ENDING.set(ending).is_err() {
+        return;
+    }
+    let watching = std::thread::Builder::new()
+        .name("the end".to_string())
+        .spawn(|| {
+            let told = loop {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let told = TOLD_TO_END_WITH.load(Ordering::SeqCst);
+                if told != 0 {
+                    break told;
+                }
+            };
+            if let Some(ending) = ENDING.get() {
+                ending.tell();
+                ending.wait_for_the_work(THE_END_WAITS);
+            }
+            // SAFETY: the system is told to do what it does of itself, and
+            // the program is told the same again.
+            unsafe {
+                libc::signal(told, libc::SIG_DFL);
+                libc::raise(told);
+            }
+            // Not come to: the word ends the program.
+            std::process::exit(128 + told);
+        });
+    // With nobody to pass the word on, the program ends at once as before.
+    if watching.is_ok() {
+        THE_END_IS_WATCHED.store(true, Ordering::SeqCst);
+        heed_the_word_to_end();
+    }
+}
+
+/// Elsewhere the program ends as it always did.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn tell_of_the_end(_ending: std::sync::Arc<cvn_node::start::ending::Ending>) {}
 
 /// What Rust's own library counts. It also looks at the share of processor
 /// time a container is limited to.
@@ -1373,5 +1481,105 @@ mod tests {
         assert_eq!(found, "typing shows", "it ended with {ended}");
         // And it ended as a program does at Ctrl-C, not of itself.
         assert!(!ended.success(), "{ended}");
+    }
+
+    // `PORTING.md`, follow-up 19: a node told to end asks its router to
+    // forward its ports no longer, and for that the end has to wait a
+    // moment. The Go program is ended by the system in the middle of
+    // whatever it is doing. To see it this test starts itself again, as
+    // the one above does, has something to do at the end, and is told to
+    // end as a program is: by Ctrl-C on Windows, by the word of another
+    // program on Linux.
+    #[cfg(any(windows, target_os = "linux"))]
+    const TOLD_TO_END_WITH_WORK_LEFT: &str = "CVN_TEST_TOLD_TO_END_WITH_WORK_LEFT";
+
+    /// What the test below runs as a program of its own. Run as a test
+    /// among the others it does nothing.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn told_to_end_with_something_left_to_do() {
+        use cvn_node::start::ending::Ending;
+        let Some(file) = std::env::var_os(TOLD_TO_END_WITH_WORK_LEFT) else {
+            return;
+        };
+        let file = std::path::PathBuf::from(file);
+        #[cfg(windows)]
+        // SAFETY: nothing is handed over but two numbers. A program started
+        // by one that pays Ctrl-C no heed pays it none either, until it
+        // says otherwise.
+        unsafe {
+            windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0);
+        }
+        let ending = Ending::new();
+        let work = ending.work();
+        tell_of_the_end(std::sync::Arc::clone(&ending));
+        {
+            let (ending, file) = (std::sync::Arc::clone(&ending), file.clone());
+            std::thread::spawn(move || {
+                while ending.sleep(std::time::Duration::from_secs(60)) {}
+                // What is done at the end takes a moment.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let _ = std::fs::write(&file, "the work was done");
+                drop(work);
+            });
+        }
+        #[cfg(windows)]
+        // SAFETY: nothing is handed over but two numbers.
+        unsafe {
+            use windows_sys::Win32::System::Console::{CTRL_C_EVENT, GenerateConsoleCtrlEvent};
+            GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);
+        }
+        #[cfg(target_os = "linux")]
+        // SAFETY: this program is told to end, as `kill` tells one.
+        unsafe {
+            libc::kill(libc::getpid(), libc::SIGTERM);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let _ = std::fs::write(&file, "the word did not end the program");
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_program_told_to_end_does_what_is_left_to_do_and_then_ends_as_told() {
+        use std::process::{Command, Stdio};
+        let folder = std::env::temp_dir().join(format!("cvn_told_to_end_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file = folder.join("found.txt");
+        let mut of_its_own = Command::new(std::env::current_exe().expect("this test"));
+        of_its_own
+            .args([
+                "--exact",
+                "machine::tests::told_to_end_with_something_left_to_do",
+                "--nocapture",
+            ])
+            .env(TOLD_TO_END_WITH_WORK_LEFT, &file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x10;
+            of_its_own.creation_flags(CREATE_NEW_CONSOLE).show_window(0);
+        }
+        let began = std::time::Instant::now();
+        let ended = of_its_own
+            .spawn()
+            .expect("the test starts itself again")
+            .wait()
+            .expect("it ends");
+        let took = began.elapsed();
+        let found = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(found, "the work was done", "it ended with {ended}");
+        // It ended as a program does that is told to, not of itself, and
+        // as soon as the work was done.
+        assert!(!ended.success(), "{ended}");
+        assert!(took < THE_END_WAITS, "it took {took:?}");
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(ended.signal(), Some(libc::SIGTERM), "{ended}");
+        }
     }
 }

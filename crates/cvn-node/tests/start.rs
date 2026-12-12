@@ -655,6 +655,7 @@ fn program_in(
         look_up: Arc::new(|_| Vec::new()),
         wallet_world: WalletWorld::nobody_there(),
         fast_miner: cvn_node::start::fast_miner::OfTheMachine::plain(),
+        watch_for_the_end: Arc::new(|_| {}),
     };
     (program, screen, log)
 }

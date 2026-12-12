@@ -257,6 +257,7 @@ fn main() {
             after_start: Arc::new(machine::bind_to_this_program),
             ..cvn_node::start::fast_miner::OfTheMachine::plain()
         },
+        watch_for_the_end: Arc::new(machine::tell_of_the_end),
     };
     std::process::exit(run(Arc::new(program)));
 }

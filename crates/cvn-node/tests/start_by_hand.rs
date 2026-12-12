@@ -151,6 +151,7 @@ fn stage_changed(args: &[&str], on_screen: bool, change: impl FnOnce(&mut Progra
         look_up: Arc::new(|_| Vec::new()),
         wallet_world: cvn_node::start::wallet::WalletWorld::nobody_there(),
         fast_miner: cvn_node::start::fast_miner::OfTheMachine::plain(),
+        watch_for_the_end: Arc::new(|_| {}),
     };
     change(&mut program);
     Stage {
