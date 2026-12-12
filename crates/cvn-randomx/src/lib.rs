@@ -32,6 +32,7 @@ pub mod cache;
 pub mod dataset;
 pub mod float;
 pub mod made;
+pub mod made_items;
 pub mod miner;
 pub mod processor;
 pub mod superscalar;

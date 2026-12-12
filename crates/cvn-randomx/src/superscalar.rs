@@ -546,7 +546,7 @@ fn schedule_mop(
 /// What an instruction does when it is run: one of the ten things the
 /// fourteen kinds of instruction come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Deed {
+pub(crate) enum Deed {
     Sub,
     Xor,
     AddShifted,
@@ -564,11 +564,11 @@ enum Deed {
 /// spread, or a reciprocal). It is 16 bytes, so four fit in a line of the
 /// processor's memory. An instruction that does nothing has no step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Step {
-    deed: Deed,
-    dst: u8,
-    src: u8,
-    value: u64,
+pub(crate) struct Step {
+    pub(crate) deed: Deed,
+    pub(crate) dst: u8,
+    pub(crate) src: u8,
+    pub(crate) value: u64,
 }
 
 impl Step {
@@ -599,7 +599,7 @@ impl Step {
     /// What the step leaves in its register, given what the register and
     /// the other one hold.
     #[inline(always)]
-    fn done_on(&self, dst: u64, src: u64) -> u64 {
+    pub(crate) fn done_on(&self, dst: u64, src: u64) -> u64 {
         match self.deed {
             Deed::Sub => dst.wrapping_sub(src),
             Deed::Xor => dst ^ src,
@@ -806,6 +806,11 @@ impl Program {
             instructions,
             steps,
         })
+    }
+
+    /// The steps the program is run from, in their order.
+    pub(crate) fn steps(&self) -> &[Step] {
+        &self.steps
     }
 
     /// Runs the program on eight registers.
