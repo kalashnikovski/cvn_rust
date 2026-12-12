@@ -197,6 +197,18 @@ impl Miner {
         table.with_runnable_memory(Arc::clone(&self.machine.runnable_memory))
     }
 
+    /// A key's memory as the table is to be filled from it: given the
+    /// machine's memory to run, so that the items are worked out with the
+    /// key's programs as the processor's own code
+    /// ([`crate::made_items`]), unless the setting `CVN_NO_JIT` forbids
+    /// the asking.
+    fn with_items_made(&self, cache: Cache) -> Cache {
+        if !(self.machine.setting)("CVN_NO_JIT").is_empty() {
+            return cache;
+        }
+        cache.with_runnable_memory(Arc::clone(&self.machine.runnable_memory))
+    }
+
     /// The hash if the engine stands ready for this key, made this way.
     fn hash_if_ready(&self, maker: Maker, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         let prepared = self.prepared.read().unwrap_or_else(PoisonError::into_inner);
@@ -247,6 +259,10 @@ impl Miner {
         let Ok(cache) = Cache::made_by(maker, key, &self.settings) else {
             return false;
         };
+        // The table is filled with the key's programs as the processor's
+        // own code where that can be had. What it is tried against below
+        // is a hash worked out the plain way.
+        let cache = self.with_items_made(cache);
         let mut with = None;
         if (self.machine.setting)("CVN_RANDOMX_LIGHT").is_empty() {
             let free = (self.machine.free_memory)();
@@ -309,6 +325,47 @@ mod tests {
 
         fn start(&self) -> *const u8 {
             std::ptr::null()
+        }
+    }
+
+    // The table is filled from a key's memory that was given the machine's
+    // memory to run, so that the items are worked out with the code made
+    // of the key's programs; with `CVN_NO_JIT` set nobody is asked and
+    // there is no code.
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    #[test]
+    fn the_table_is_filled_with_the_code_unless_told_not_to() {
+        use crate::made::tried_in;
+        for (setting, code) in [("", true), ("1", false)] {
+            let asked = Arc::new(Mutex::new(0usize));
+            let heard = Arc::clone(&asked);
+            let miner = Miner::new(
+                Settings::cvn(),
+                Machine {
+                    setting: Box::new(move |name| {
+                        if name == "CVN_NO_JIT" {
+                            setting.to_string()
+                        } else {
+                            String::new()
+                        }
+                    }),
+                    free_memory: Box::new(|| Some(0)),
+                    threads: 1,
+                    announce: Box::new(|_| {}),
+                    large_memory: Box::new(|_| None),
+                    large_working_memory: Arc::new(|_| None),
+                    tie_thread: Box::new(|_| false),
+                    runnable_memory: Arc::new(move |bytes| {
+                        *heard.lock().expect("a count") += 1;
+                        tried_in::Memory::of(bytes)
+                            .map(|memory| Box::new(memory) as Box<dyn Runnable>)
+                    }),
+                },
+            );
+            let cache = Cache::new(b"a key for the miner", &Settings::cvn()).expect("a cache");
+            let cache = miner.with_items_made(cache);
+            assert_eq!(cache.item_code().is_some(), code, "{setting:?}");
+            assert_eq!(*asked.lock().expect("a count") > 0, code, "{setting:?}");
         }
     }
 

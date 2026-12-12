@@ -95,11 +95,19 @@ pub struct Dataset {
 /// Works out the items numbered from `first` on, one for each place in
 /// `items`, on up to `threads` threads. Each is what
 /// [`Cache::dataset_item`] gives for its number.
+///
+/// A thread works them out with the key's programs as the processor's
+/// own code where the cache gives that ([`Cache::item_code`]), which is
+/// several times sooner, and eight at a time the plain way where it does
+/// not.
 pub fn fill(cache: &Cache, first: u64, items: &mut [[u64; 8]], threads: usize) {
     // The threads take the table a stretch at a time, whichever is free
     // taking the next.
     let stretches = Mutex::new(items.chunks_mut(ITEMS_AT_ONCE).enumerate());
     let work = || {
+        // Made once for the thread, and tried against the plain programs
+        // as it is made.
+        let code = cache.item_code();
         let mut numbers = vec![0u64; ITEMS_AT_ONCE];
         loop {
             let taken = stretches
@@ -114,7 +122,14 @@ pub fn fill(cache: &Cache, first: u64, items: &mut [[u64; 8]], threads: usize) {
             for (number, i) in numbers.iter_mut().zip(0u64..) {
                 *number = from.wrapping_add(i);
             }
-            cache.dataset_items(numbers, stretch);
+            match &code {
+                Some(code) => {
+                    for (item, number) in stretch.iter_mut().zip(numbers.iter()) {
+                        *item = cache.dataset_item_made(code, *number);
+                    }
+                }
+                None => cache.dataset_items(numbers, stretch),
+            }
         }
     };
     std::thread::scope(|scope| {

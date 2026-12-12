@@ -538,6 +538,52 @@ mod tests {
         );
     }
 
+    // A miner's table is filled with the code where the key's memory was
+    // given memory to run: each thread makes the code once, and the items
+    // are those the plain way works out.
+    #[test]
+    fn a_stretch_of_the_table_filled_with_the_code_holds_the_plain_items() {
+        let settings = crate::Settings::cvn();
+        let plain = crate::Cache::new(KEYS[3], &settings).expect("a cache");
+        let last = settings.dataset_item_count() - 1;
+        for (first, length, threads) in [
+            (1000u64, 9001usize, 3usize),
+            (last - 99, 100, 8),
+            (0, 17, 1),
+        ] {
+            let (give, count) = counting();
+            let with = plain
+                .remade_by(Maker::AsGo, KEYS[3])
+                .expect("programs")
+                .with_runnable_memory(give);
+            let mut items = vec![[0u64; 8]; length];
+            crate::dataset::fill(&with, first, &mut items, threads);
+            for (i, item) in items.iter().enumerate() {
+                assert_eq!(
+                    *item,
+                    plain.dataset_item(first + i as u64),
+                    "item {i} from {first}"
+                );
+            }
+            let asked = asked(&count);
+            assert!(
+                (1..=threads).contains(&asked),
+                "{asked} asked for memory to run, of {threads} threads"
+            );
+        }
+        // With no memory to run the table is filled the plain way.
+        let none: RunnableMemory = Arc::new(|_| None);
+        let without = plain
+            .remade_by(Maker::AsGo, KEYS[3])
+            .expect("programs")
+            .with_runnable_memory(none);
+        let mut items = vec![[0u64; 8]; 20];
+        crate::dataset::fill(&without, 5, &mut items, 2);
+        for (i, item) in items.iter().enumerate() {
+            assert_eq!(*item, plain.dataset_item(5 + i as u64));
+        }
+    }
+
     // The memory asked for is as long as the code, and the room reckoned
     // for a step is never too little.
     #[test]
