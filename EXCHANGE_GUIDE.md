@@ -49,7 +49,7 @@ All of these are `GET` unless said, on the HTTP port above. Answers are JSON, on
 | `/addresses` | Every address with a balance. It reads every coin, at most once every few seconds |
 | `/peers` | The network's seeds, and nothing else |
 | `/` | A block explorer page, if the file `explorer.html` is in the folder the node was started in or beside the program. It is in this repository and, from the release after release candidate 16, in every package beside the program. Without it the page is one line that gives the height |
-| `/pool`, `/pool.json` | They say this node is not a pool |
+| `/pool`, `/pool.json`, `/pool/stats.json` | They say this node is not a pool |
 | `/status` on the status port | `{"height", "miner_address", "races", "races_blocks", "races_since", "status": "ONLINE", "tip_hash"}`. `miner_address` is filled in only for a request from the node's own machine |
 
 Any other path is answered `404 page not found`. Any page that only reads, asked with a method other than `GET` or `HEAD`, is answered 405 with an `Allow` header. (The Go node answers `POST /tip` like `GET /tip`; the Rust node does not. Every program the project knows of asks with `GET`.)

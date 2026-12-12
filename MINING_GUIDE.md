@@ -16,7 +16,7 @@ Coins on a test network have no value.
 | Large pages, and processor tuning for the fast miner | They are XMRig's own, and what it says of them is shown | "Large pages on Linux", in section 2, says how to set them aside there. For Windows the Go guide says how |
 | The speed test, `--randomx-bench` | Yes. It measures the miner built into the program and says which mode it ran in | |
 | Mining at a pool, `--pool-mine HOST` or `"mine_at_pool"` in `miner_config.json` | Yes, since 12 December 2026. It needs the fast miner, and starts no node | Nothing. What the pool's page says of the pool is printed before mining begins, and each minute's line says what the pool has recorded for your address |
-| Running a pool, `--pool`, `--pool-pay` | Yes, since 12 December 2026, with its pages `/pool` and `/pool.json` | A pool of this program begins a record of its own: it cannot read a Go pool's |
+| Running a pool, `--pool`, `--pool-pay` | Yes, since 12 December 2026, with its pages `/pool` and `/pool.json`, and `/pool/stats.json` for sites that list pools | A pool of this program begins a record of its own: it cannot read a Go pool's |
 
 How to run a pool is in the Go repository's [POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md): the options are the same. Two things differ. Nobody logs in at a pool of this program with the pool's own address, and its `--pool-pay` speaks only to a pool of this program.
 

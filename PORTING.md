@@ -7023,9 +7023,12 @@ In the order they are meant to be done.
     the Go program" is not measured again. There has been no outside
     reading. There is one more `unsafe` block in `cvn-randomx`, the
     call into the code, and one in its tests. It is in no release.
-    A miner's 2 GiB table is still made the plain way, eight items at
-    a time; the code would make it several times sooner and is not
-    used there.
+    Since 13 December 2026 a miner's 2 GiB table is filled with the
+    code too, on Nikola's word "Do 1, 2, 4 and 5" (`fill` in
+    `miner.rs`; `CVN_NO_JIT` leaves it the plain way). A stretch of
+    16,384 items took 27 ms with the code where it took 82 ms eight at
+    a time, on the project's machine. A stretch filled with the code
+    is held to the plain items by a test. It is in no release.
 
 40. **Two scripts set up a seed and a pool on a Linux server**
     (`deploy/install_seed.sh`, `deploy/install_pool.sh`,
@@ -7048,6 +7051,83 @@ In the order they are meant to be done.
     is not 22. The service files must never be given
     `MemoryDenyWriteExecute`: the code of 39 and the miner's need
     memory that is run after it was written.
+
+41. **A node that is told to end asks its router to forward its ports
+    no longer** (number 14 of "After the change-over", and the router
+    of follow-up 19), on Nikola's word of 13 December 2026, "Do 1, 2,
+    4 and 5". The Go program never asks this. It is asked the way the
+    ports were asked for: by UPnP `DeletePortMapping` for each port,
+    at the place the mapping was asked for and without a new search;
+    by PCP a mapping of no time under the number the mapping was asked
+    with, which a router holds a client to; by NAT-PMP a mapping of no
+    time and no outside port (`give_ports_back` in each of
+    `router/upnp.rs`, `pcp.rs`, `natpmp.rs`, and
+    `keep_ports_mapped_and_give_them_back` in `router/mod.rs`). A
+    router is asked twice at the most for a port, and over HTTP for
+    two seconds at the most; one that does not answer leaves the
+    mapping to lapse within its hour, as before, and nothing is said.
+    When it agrees for both ports the owner reads one new sentence,
+    "The router was asked to close ports ... again, and did."
+
+    For this the program has to hear that it is told to end, which it
+    never did: the system ended it in the middle of whatever it was
+    doing, as it ends the Go program. From the first time the router
+    forwards the ports, and not before, the word is listened for
+    (`start/ending.rs`, `tell_of_the_end` in the miner's
+    `machine.rs`), and the end waits for the router to be asked, four
+    and a half seconds at the most: Windows ends a program whose
+    window is closed after five. The program then ends as the word
+    would have ended it. A node whose router forwards nothing, a
+    private node, a seed with a public address, the wallet and a
+    machine mining at a pool are as they were. On Windows the word is
+    Ctrl-C, a closed window, or a user who logs off; on Linux it is
+    Ctrl-C or the word a service is stopped with, and a second word
+    ends the program at once.
+
+    Checked: the stand-in routers of `tests/router.rs` hear the three
+    requests byte for byte, and are not asked when nothing was
+    forwarded; a test on Windows starts itself again, has something to
+    do at the end, sends itself Ctrl-C, and finds the work done and
+    the program ended as by Ctrl-C. **Not tried:** against a real
+    router, Nikola's among them, which is the one that kept the ports.
+    The Linux part has a test of the same kind that has not run: the
+    project's machine has no Linux, and it runs first when this is
+    pushed. A window that is closed, and a log-off, were not tried,
+    only Ctrl-C. A program ended by force (`taskkill /f`, `kill -9`, a
+    power cut) gives nothing back, and cannot.
+
+42. **A pool gives its figures under the names that sites which list
+    pools read** (number 13 of "After the change-over";
+    `endpoint_spec.md` of 2 December 2026, part C), on the same word.
+    `GET /pool/stats.json` answers `coin`, `algo`, `network`,
+    `pool_name`, `stratum_host`, `stratum_port`, `hashrate`,
+    `workers`, `fee`, `min_pay`, `min_pay_units`,
+    `network_difficulty`, `network_hashrate`, `height`, `last_block`,
+    `last_block_time` and `time` (`PoolPages::stats_json` in
+    `pool_page.rs`). `/pool.json` is unchanged. The name is the one
+    the asker reached the pool by, as on the pool's page for people,
+    and empty where that is plainly no name. `min_pay` is a number of
+    CVN and `min_pay_units` the same in whole units. `last_block` is
+    the height of the newest block the pool found that no other block
+    has replaced, and nought where it has found none. The network's
+    speed is worked out as the explorer works it out
+    (`network_speed`): the difficulties of the last 120 blocks added
+    up, over the seconds between the first and the last of them, once
+    for each new block. The Go program has no such page. **Not
+    tried:** no site that lists pools was asked what it reads; the
+    names are the specification's. The page has not been served by a
+    running pool, only by the pool of the tests. `/supply` and
+    `/network` (number 7) are still not in the node.
+
+43. **A launcher for Windows mines at a pool** (`LaunchMinerPool.bat`),
+    on the same word. It asks for the pool's address and its network
+    the first time, keeps both in `pool_mine_at.txt`, and then starts
+    `LaunchMiner.bat --network ... --pool-mine ...`. What is typed or
+    kept goes on a command line, so anything but letters, digits and
+    the marks of a name, a number and a port is refused. Tried by hand
+    with a stand-in for `LaunchMiner.bat`, with addresses of each kind
+    and with text meant to run a command; **not started against a
+    pool**, and not from a release package.
 
 ### After the change-over, and not before
 
@@ -7085,6 +7165,7 @@ The last was found in a trial of the port.
 12. Nothing signs a transfer unattended, so an exchange has only an
     example script. A small signing program is wanted.
 13. A pool's figures under the names trackers read (`/pool/stats.json`).
+    Done on 13 December 2026: follow-up 42.
 14. **A node does not close the ports it had the router open.** It asks
     for an hour and renews every twenty minutes, and a router is trusted
     to let the hour run out once the node is gone. Nikola's router did
@@ -7092,7 +7173,9 @@ The last was found in a trial of the port.
     after the node had stopped, and any node knowing the address could
     call whatever was started there next. Wanted: on an orderly stop,
     ask the router to close them. Found on 6 December 2026; the Go
-    program is the same, so it is no part of the port.
+    program is the same, so it is no part of the port. Done on
+    13 December 2026, and not yet tried against that router:
+    follow-up 41.
 
 Decisions of Nikola's that touch the program's words and guides, to be
 used when the Rust program comes to say them: exchanges are advised to
