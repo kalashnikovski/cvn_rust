@@ -41,14 +41,25 @@ const SEARCH_TARGETS: [&str; 4] = [
     "urn:schemas-upnp-org:service:WANPPPConnection:1",
 ];
 
-/// Finds the router and asks it to forward every one of `ports`. It returns
-/// the router's outside address as the router reports it, or an empty text
-/// if the router does not say.
+/// What a router that forwards the ports by UPnP said, and where it is
+/// asked: that is needed again to have it stop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Granted {
+    /// The router's outside address as the router reports it, or an empty
+    /// text if the router does not say.
+    pub external_ip: String,
+    /// Where the router's WAN connection service is asked.
+    pub control_url: String,
+    /// The name of that service.
+    pub service_type: String,
+}
+
+/// Finds the router and asks it to forward every one of `ports`.
 pub fn map_ports(
     settings: &Settings,
     local_ip: Ipv4Addr,
     ports: &[u16],
-) -> Result<String, UpnpError> {
+) -> Result<Granted, UpnpError> {
     let (control_url, service_type) = discover_gateway(settings, local_ip)?;
     for port in ports {
         add_port_mapping(settings, &control_url, &service_type, *port, local_ip).map_err(
@@ -58,7 +69,38 @@ pub fn map_ports(
             },
         )?;
     }
-    Ok(external_ip(settings, &control_url, &service_type).unwrap_or_default())
+    Ok(Granted {
+        external_ip: external_ip(settings, &control_url, &service_type).unwrap_or_default(),
+        control_url,
+        service_type,
+    })
+}
+
+/// Asks the router to stop forwarding every one of `ports`, and says
+/// whether it agreed for all of them. The router is asked where it was
+/// asked to forward them; it is not searched for again.
+pub fn give_ports_back(
+    settings: &Settings,
+    control_url: &str,
+    service_type: &str,
+    ports: &[u16],
+) -> bool {
+    // Every port is asked for, also after one the router refused.
+    ports.iter().fold(true, |all, port| {
+        // WANIPConnection:1, 2.4.17: any caller, the outside port, TCP.
+        let arguments = format!(
+            "<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>"
+        );
+        let agreed = soap_call(
+            settings,
+            control_url,
+            service_type,
+            "DeletePortMapping",
+            &arguments,
+        )
+        .is_ok_and(|(status, _)| status == 200);
+        all && agreed
+    })
 }
 
 /// Sends a search out on the home network and returns the control URL and

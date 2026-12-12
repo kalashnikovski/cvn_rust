@@ -32,6 +32,9 @@ pub struct Granted {
     pub external_ip: Ipv4Addr,
     /// How long the mappings are kept, in seconds: the shortest of them.
     pub lifetime: u32,
+    /// The number each port's mapping was asked with, in the ports' order.
+    /// A router gives a mapping back only to whoever names its number.
+    pub nonces: Vec<[u8; 12]>,
 }
 
 /// Why PCP gave nothing.
@@ -185,6 +188,7 @@ pub fn map_ports(
 ) -> Result<Granted, PcpError> {
     let mut shortest = u32::MAX;
     let mut external_ip = Ipv4Addr::UNSPECIFIED;
+    let mut nonces = Vec::with_capacity(ports.len());
     for port in ports {
         // The nonce is what lets the router tell a renewal from somebody
         // else's request for the same port, and lets this node tell the
@@ -236,10 +240,33 @@ pub fn map_ports(
         }
         external_ip = address;
         shortest = shortest.min(lifetime);
+        nonces.push(nonce);
     }
     Ok(Granted {
         external_ip,
         lifetime: shortest,
+        nonces,
+    })
+}
+
+/// Gives the mappings of `ports` back, each named by the number it was
+/// asked with, and says whether the router agreed for all of them.
+pub fn give_ports_back(
+    settings: &Settings,
+    gateway: Ipv4Addr,
+    local_ip: Ipv4Addr,
+    ports: &[u16],
+    nonces: &[[u8; 12]],
+) -> bool {
+    if nonces.len() != ports.len() {
+        return false;
+    }
+    // RFC 6887, section 15: a lifetime of nought and no outside port, under
+    // the mapping's own number. Every port is asked for, also after one the
+    // router refused or did not answer for.
+    ports.iter().zip(nonces).fold(true, |all, (port, nonce)| {
+        let agreed = map_tcp(settings, gateway, local_ip, *nonce, *port, 0, 0).is_ok();
+        all && agreed
     })
 }
 

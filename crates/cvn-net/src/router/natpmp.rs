@@ -183,6 +183,22 @@ pub fn map_ports(
     })
 }
 
+/// Gives the mappings of `ports` back, and says whether the router agreed
+/// for all of them.
+pub fn give_ports_back(
+    settings: &Settings,
+    gateway: Ipv4Addr,
+    local_ip: Ipv4Addr,
+    ports: &[u16],
+) -> bool {
+    // RFC 6886, section 3.4: no outside port and a lifetime of nought. Every
+    // port is asked for, also after one the router refused.
+    ports.iter().fold(true, |all, port| {
+        let agreed = map_tcp(settings, gateway, local_ip, *port, 0, 0).is_ok();
+        all && agreed
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

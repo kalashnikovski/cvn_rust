@@ -172,6 +172,27 @@ pub struct Mapped {
     pub external_ip: String,
     /// When to ask again so that the mapping does not lapse.
     pub renew_after: Duration,
+    /// What is needed to have the router stop forwarding them.
+    pub held: Held,
+}
+
+/// What a node keeps of a mapping so that it can give it back: whom it
+/// asked, and what that router knows the mapping by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// By UPnP: where the router's service is asked, and its name.
+    Upnp {
+        control_url: String,
+        service_type: String,
+    },
+    /// By PCP: the router, and the number each port's mapping was asked
+    /// with.
+    Pcp {
+        gateway: Ipv4Addr,
+        nonces: Vec<[u8; 12]>,
+    },
+    /// By NAT-PMP: the router.
+    NatPmp { gateway: Ipv4Addr },
 }
 
 /// Why PCP and NAT-PMP gave nothing.
@@ -296,6 +317,10 @@ fn map_ports_by_fallback(
             way: Way::Pcp,
             external_ip: granted.external_ip.to_string(),
             renew_after: renew_after(granted.lifetime),
+            held: Held::Pcp {
+                gateway,
+                nonces: granted.nonces,
+            },
         }),
         // A router that speaks only the older protocol says so at once. One
         // that says nothing may still speak it: some pass over what they do
@@ -309,6 +334,7 @@ fn map_ports_by_fallback(
                     .map(|ip| ip.to_string())
                     .unwrap_or_default(),
                 renew_after: renew_after(granted.lifetime),
+                held: Held::NatPmp { gateway },
             })
         }
         Err(pcp::PcpError::Failed(error)) => Err(error),
@@ -324,11 +350,15 @@ pub fn map_ports(
     ports: &[u16],
 ) -> Result<Mapped, NotMapped> {
     let upnp = match upnp::map_ports(settings, local_ip, ports) {
-        Ok(external_ip) => {
+        Ok(granted) => {
             return Ok(Mapped {
                 way: Way::Upnp,
-                external_ip,
+                external_ip: granted.external_ip,
                 renew_after: RENEW_INTERVAL,
+                held: Held::Upnp {
+                    control_url: granted.control_url,
+                    service_type: granted.service_type,
+                },
             });
         }
         Err(error) => error,
@@ -337,8 +367,44 @@ pub fn map_ports(
         .map_err(|fallback| NotMapped { upnp, fallback })
 }
 
+/// How many times a request to give a mapping back is sent by PCP or
+/// NAT-PMP, at the most, and how long an exchange over HTTP may take for
+/// it. A program that is ending does not wait long for a router.
+const TRIES_TO_GIVE_BACK: u32 = 2;
+const HTTP_TIMEOUT_TO_GIVE_BACK: Duration = Duration::from_secs(2);
+
+/// Asks the router to stop forwarding `ports`, the way it was asked to
+/// forward them, and says whether it agreed for all of them. A router that
+/// does not answer leaves the mapping to lapse by itself, within the hour
+/// it was asked for.
+///
+/// The Go program never asks this: it trusts the router to let the hour
+/// run out (`PORTING.md`, follow-up 19).
+pub fn give_ports_back(
+    settings: &Settings,
+    local_ip: Ipv4Addr,
+    ports: &[u16],
+    held: &Held,
+) -> bool {
+    let settings = Settings {
+        tries: settings.tries.min(TRIES_TO_GIVE_BACK),
+        http_timeout: settings.http_timeout.min(HTTP_TIMEOUT_TO_GIVE_BACK),
+        ..settings.clone()
+    };
+    match held {
+        Held::Upnp {
+            control_url,
+            service_type,
+        } => upnp::give_ports_back(&settings, control_url, service_type, ports),
+        Held::Pcp { gateway, nonces } => {
+            pcp::give_ports_back(&settings, *gateway, local_ip, ports, nonces)
+        }
+        Held::NatPmp { gateway } => natpmp::give_ports_back(&settings, *gateway, local_ip, ports),
+    }
+}
+
 /// What the person at the screen is told. The sentences are the Go
-/// program's. Each is said once, when things change, and not at every
+/// program's, but for the last, which the Go program has no occasion for. Each is said once, when things change, and not at every
 /// renewal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
@@ -353,6 +419,9 @@ pub enum Said {
     CarrierGradeNat { ports: String, external_ip: String },
     /// The router forwards nothing.
     Unavailable { ports: String, reason: String },
+    /// The node is ending, and the router agreed to forward the ports no
+    /// longer.
+    GivenBack { ports: String },
 }
 
 impl fmt::Display for Said {
@@ -377,6 +446,10 @@ impl fmt::Display for Said {
             Said::Unavailable { ports, reason } => write!(
                 f,
                 "📡 [NAT] Automatic port mapping unavailable ({reason}). Running in outbound relay mode: you still receive blocks and can mine. Forward ports {ports} by hand if you want other nodes to sync from you."
+            ),
+            Said::GivenBack { ports } => write!(
+                f,
+                "📡 [NAT] The router was asked to close ports {ports} again, and did."
             ),
         }
     }
@@ -432,28 +505,68 @@ impl Setup {
 pub fn keep_ports_mapped(
     settings: &Settings,
     setup: &Setup,
+    tell: impl FnMut(Said),
+    own_host: impl FnMut(&str),
+    sleep: impl FnMut(Duration) -> bool,
+) {
+    let _ = keep(settings, setup, tell, own_host, sleep);
+}
+
+/// The same, and when `sleep` says not to go on, the router is asked to
+/// forward the ports no longer, if it ever agreed to forward them. The
+/// owner is told when the router agreed to that too. A node passes a
+/// `sleep` that says no when the program is told to end.
+///
+/// A router is trusted by the Go program to let a mapping run out by
+/// itself. One did not (`PORTING.md`, follow-up 19): the ports stayed
+/// passed to the machine for hours after its node had stopped.
+pub fn keep_ports_mapped_and_give_them_back(
+    settings: &Settings,
+    setup: &Setup,
+    mut tell: impl FnMut(Said),
+    own_host: impl FnMut(&str),
+    sleep: impl FnMut(Duration) -> bool,
+) {
+    let Some((local_ip, held)) = keep(settings, setup, &mut tell, own_host, sleep) else {
+        return;
+    };
+    if give_ports_back(settings, local_ip, &setup.ports, &held) {
+        tell(Said::GivenBack {
+            ports: setup.ports_text(),
+        });
+    }
+}
+
+/// Keeps the ports forwarded until `sleep` says not to go on, and gives
+/// what the last mapping the router agreed to is held by, with this
+/// machine's address: nothing if the router never agreed to one.
+fn keep(
+    settings: &Settings,
+    setup: &Setup,
     mut tell: impl FnMut(Said),
     mut own_host: impl FnMut(&str),
     mut sleep: impl FnMut(Duration) -> bool,
-) {
+) -> Option<(Ipv4Addr, Held)> {
     if setup.listens_on_one_address || !setup.asks_its_router {
-        return;
+        return None;
     }
     if setup.disabled {
         tell(Said::Disabled);
-        return;
+        return None;
     }
-    let Some(local_ip) = setup.local_ip.or_else(detect_local_ipv4) else {
-        return;
-    };
+    let local_ip = setup.local_ip.or_else(detect_local_ipv4)?;
     if !(settings.behind_nat)(IpAddr::V4(local_ip)) {
         tell(Said::PublicAddress(local_ip));
-        return;
+        return None;
     }
     let (mut said_success, mut said_failure) = (false, false);
+    // What the newest mapping is held by. It is kept when a later asking
+    // fails: the router may hold that mapping still.
+    let mut held = None;
     loop {
         let wait = match map_ports(settings, local_ip, &setup.ports) {
             Ok(mapped) => {
+                held = Some(mapped.held.clone());
                 own_host(&mapped.external_ip);
                 if !said_success {
                     (said_success, said_failure) = (true, false);
@@ -482,7 +595,7 @@ pub fn keep_ports_mapped(
             }
         };
         if !sleep(wait) {
-            return;
+            return held.map(|held| (local_ip, held));
         }
     }
 }

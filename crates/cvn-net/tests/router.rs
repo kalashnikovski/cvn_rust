@@ -23,7 +23,7 @@ use std::time::Duration;
 use cvn_net::router::upnp::UpnpError;
 use cvn_net::router::{
     FallbackError, RENEW_INTERVAL, RETRY_INTERVAL, Said, Settings, Setup, Way,
-    is_behind_nat_address, keep_ports_mapped, map_ports,
+    is_behind_nat_address, keep_ports_mapped, keep_ports_mapped_and_give_them_back, map_ports,
 };
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
@@ -257,6 +257,12 @@ impl UpnpRouter {
                             "<s:Envelope><s:Body><u:AddPortMappingResponse/></s:Body></s:Envelope>",
                         ),
                     }
+                } else if soap_action.ends_with("#DeletePortMapping\"") {
+                    answer(
+                        &mut stream,
+                        "200 OK",
+                        "<s:Envelope><s:Body><u:DeletePortMappingResponse/></s:Body></s:Envelope>",
+                    );
                 } else if soap_action.ends_with("#GetExternalIPAddress\"") {
                     match mood {
                         Mood::GrantsWithoutSayingItsAddress => answer(
@@ -1619,6 +1625,237 @@ fn a_router_that_is_itself_behind_another_translation_is_told_of() {
         }]
     );
     assert_eq!(hosts, ["100.72.3.4"]);
+}
+
+// ---------------------------------------------------------------------------
+// Giving the ports back when the node ends
+// ---------------------------------------------------------------------------
+//
+// The Go program never does: it asks for an hour and trusts the router to
+// let the hour run out. A router did not (`PORTING.md`, follow-up 19), so a
+// node that is told to end asks its router to forward the ports no longer,
+// the way it asked it to forward them.
+
+/// Keeps the ports for so many rounds and then, as a node that is ending
+/// does, gives them back. What was said.
+fn keep_and_give_back(settings: &Settings, rounds: usize) -> Vec<Said> {
+    let mut said = Vec::new();
+    let mut waits = 0;
+    keep_ports_mapped_and_give_them_back(
+        settings,
+        &a_public_node(),
+        |line| said.push(line),
+        |_| {},
+        |_| {
+            waits += 1;
+            waits < rounds
+        },
+    );
+    said
+}
+
+fn mapped_and_given_back() -> [Said; 2] {
+    [
+        Said::Mapped {
+            ports: "18080-18081".to_string(),
+            external_ip: OUTSIDE.to_string(),
+        },
+        Said::GivenBack {
+            ports: "18080-18081".to_string(),
+        },
+    ]
+}
+
+#[test]
+fn a_node_that_ends_has_a_upnp_router_forward_its_ports_no_longer() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    assert_eq!(keep_and_give_back(&settings, 2), mapped_and_given_back());
+    let asked = router.asked();
+    let deletions: Vec<&Asked> = asked
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+        .collect();
+    assert_eq!(deletions.len(), 2, "{asked:?}");
+    // They come last, after everything that was asked while the node ran.
+    assert!(
+        asked[asked.len() - 2..]
+            .iter()
+            .all(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+    );
+    for (deletion, port) in deletions.iter().zip(PORTS) {
+        // Asked where the mapping was asked for, as the standard draws it
+        // (WANIPConnection:1, 2.4.17): any caller, the outside port, TCP.
+        assert_eq!(deletion.first_line, "POST /ctl/IPConn HTTP/1.1");
+        assert_eq!(
+            deletion.soap_action,
+            "\"urn:schemas-upnp-org:service:WANIPConnection:1#DeletePortMapping\""
+        );
+        assert_eq!(deletion.content_type, "text/xml; charset=\"utf-8\"");
+        assert!(
+            deletion.body.contains(&format!(
+                "<u:DeletePortMapping xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"><NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol></u:DeletePortMapping>"
+            )),
+            "{}",
+            deletion.body
+        );
+    }
+    // The router is not searched for again to be asked this: once for
+    // each of the two rounds, and no more.
+    let searches = router.searches.lock().expect("the list").len();
+    let router_again = UpnpRouter::start(Mood::Grants);
+    let settings_again = settings_for(&router_again, &fallback);
+    keep_for(&settings_again, &a_public_node(), 2);
+    assert_eq!(
+        searches,
+        router_again.searches.lock().expect("the list").len(),
+        "the router was searched for again to give the ports back"
+    );
+    // Keeping alone, as before, gives nothing back.
+    assert!(
+        router_again
+            .asked()
+            .iter()
+            .all(|request| !request.soap_action.ends_with("#DeletePortMapping\""))
+    );
+}
+
+fn settings_for(router: &UpnpRouter, fallback: &MappingRouter) -> Settings {
+    settings(router.search_address, fallback.address)
+}
+
+#[test]
+fn a_node_that_ends_gives_its_ports_back_by_pcp_under_the_numbers_it_asked_with() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(pcp_grants);
+    let settings = settings(search_address, router.address);
+    assert_eq!(keep_and_give_back(&settings, 1), mapped_and_given_back());
+    let heard = router.heard();
+    assert_eq!(heard.len(), 4, "{heard:?}");
+    for (port, (asked, given_back)) in PORTS.iter().zip(heard[..2].iter().zip(&heard[2..])) {
+        assert_eq!(asked[4..8], 3600u32.to_be_bytes());
+        // RFC 6887, section 15: a lifetime of nought, no outside port, and
+        // the nonce of the mapping, without which a router refuses.
+        assert_eq!(given_back.len(), 60);
+        assert_eq!(given_back[..8], [2, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(given_back[8..24], LOCAL.to_ipv6_mapped().octets());
+        assert_eq!(
+            given_back[24..36],
+            asked[24..36],
+            "the nonce of port {port}"
+        );
+        assert_eq!(given_back[36..40], [6, 0, 0, 0], "TCP");
+        assert_eq!(given_back[40..42], port.to_be_bytes(), "the inside port");
+        assert_eq!(given_back[42..44], [0, 0], "no outside port");
+    }
+}
+
+#[test]
+fn the_numbers_named_by_pcp_are_those_of_the_newest_mapping() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(pcp_grants);
+    let settings = settings(search_address, router.address);
+    // Three rounds: the ports are asked for three times, each time with
+    // new numbers, and given back under the last.
+    assert_eq!(keep_and_give_back(&settings, 3), mapped_and_given_back());
+    let heard = router.heard();
+    assert_eq!(heard.len(), 8, "{heard:?}");
+    assert_eq!(heard[6][24..36], heard[4][24..36]);
+    assert_eq!(heard[7][24..36], heard[5][24..36]);
+    assert_ne!(heard[6][24..36], heard[0][24..36]);
+}
+
+#[test]
+fn a_node_that_ends_gives_its_ports_back_by_nat_pmp() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| natpmp_answer(request, |port| port, 3600));
+    let settings = settings(search_address, router.address);
+    assert_eq!(keep_and_give_back(&settings, 1), mapped_and_given_back());
+    let heard = router.heard();
+    let given_back: Vec<&Vec<u8>> = heard
+        .iter()
+        .filter(|request| request.len() == 12 && request[0] == 0 && request[8..12] == [0; 4])
+        .collect();
+    assert_eq!(given_back.len(), 2, "{heard:?}");
+    for (request, port) in given_back.iter().zip(PORTS) {
+        // RFC 6886, section 3.4: the inside port, no outside port, a
+        // lifetime of nought.
+        assert_eq!(request[..4], [0, 2, 0, 0]);
+        assert_eq!(request[4..6], port.to_be_bytes());
+        assert_eq!(request[6..8], [0, 0]);
+    }
+    // Nothing is asked after them.
+    assert!(
+        heard[heard.len() - 2..]
+            .iter()
+            .all(|request| request[8..12] == [0; 4])
+    );
+}
+
+#[test]
+fn a_router_that_does_not_answer_is_asked_twice_for_each_port_and_nothing_is_said() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    // Grants a mapping, and is silent when asked to take one back.
+    let router = MappingRouter::start(|request| {
+        (request[4..8] != [0; 4])
+            .then(|| pcp_grants(request))
+            .flatten()
+    });
+    let settings = settings(search_address, router.address);
+    let said = keep_and_give_back(&settings, 1);
+    assert_eq!(said, mapped_and_given_back()[..1]);
+    let heard = router.heard();
+    let given_back = heard
+        .iter()
+        .filter(|request| request[4..8] == [0; 4])
+        .count();
+    // Both ports are tried, twice each: a program that is ending does not
+    // wait long, and a mapping not given back lapses within its hour.
+    assert_eq!(given_back, 4, "{heard:?}");
+}
+
+#[test]
+fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::silent();
+    let settings = settings(search_address, router.address);
+    let said = keep_and_give_back(&settings, 1);
+    assert!(matches!(said[..], [Said::Unavailable { .. }]), "{said:?}");
+    let heard_while_asking = router.heard().len();
+    let again = MappingRouter::silent();
+    keep_for(&settings_with(search_address, &again), &a_public_node(), 1);
+    assert_eq!(heard_while_asking, again.heard().len());
+    // A private node, and one with a public address, have nothing to give
+    // back either.
+    let mut said = Vec::new();
+    let private = Setup {
+        asks_its_router: false,
+        ..a_public_node()
+    };
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &private,
+        |line| said.push(line),
+        |_| {},
+        |_| false,
+    );
+    assert_eq!(said, []);
+}
+
+fn settings_with(search_address: SocketAddr, router: &MappingRouter) -> Settings {
+    settings(search_address, router.address)
+}
+
+#[test]
+fn the_owner_is_told_in_one_sentence_that_the_ports_were_closed_again() {
+    assert_eq!(
+        Said::GivenBack {
+            ports: "28080-28081".to_string()
+        }
+        .to_string(),
+        "📡 [NAT] The router was asked to close ports 28080-28081 again, and did."
+    );
 }
 
 #[test]
