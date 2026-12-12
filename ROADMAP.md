@@ -1,6 +1,6 @@
 # Roadmap of the Rust program
 
-Last reviewed against the code: 12 December 2026.
+Last reviewed against the code: 13 December 2026.
 
 This page is about the Rust writing of Covenant Standard (CVN) and nothing else: which parts of the Go program have been written again, which have not, and what stands between this program and taking the Go program's place. What the chain itself is to become is in the Go repository's [ROADMAP.md](https://github.com/kalashnikovski/cvn_node/blob/main/ROADMAP.md), and nothing here changes it.
 
@@ -31,7 +31,7 @@ What is ported runs on the development network: on the project's six seeds and i
 
 - [ ] **RandomX fast enough to download a long chain.**
   - *Have:* several proofs are worked out side by side, on a machine of one processor too since release candidate 16. The engine a miner hashes with turns RandomX's programs into machine code since 11 December 2026, on Intel and AMD processors.
-  - *Have, in the code and in no release yet:* since 12 December 2026 the proofs of blocks being downloaded are worked out with machine code for the programs that make RandomX's dataset items, on Intel and AMD processors: 54 thousandths of a second a proof on the project's Windows machine, against 131 before. A new block's proof is still worked out the plain way, about a third of a second, on purpose.
+  - *Have, in the code and in no release yet:* since 12 December 2026 the proofs of blocks being downloaded are worked out with machine code for the programs that make RandomX's dataset items, on Intel and AMD processors: 54 thousandths of a second a proof on the project's Windows machine, against 131 before. Every proof of the development network's first 514 blocks came out the same both ways. A new block's proof is still worked out the plain way, about a third of a second, on purpose, and only the plain way refuses a block for its proof.
   - *Missing:* it has not run on Linux, where the seeds are, and no download of a long chain has been timed with it. The last measure, early in December 2026, had a first download about three times slower than the Go program's.
 
 ## 3. Before it takes the Go program's place
@@ -42,10 +42,10 @@ What is ported runs on the development network: on the project's six seeds and i
 - [x] **Licence texts in the notices.** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) names every crate and its licence for a build on Windows and on Linux (Intel, AMD and ARM), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) holds the texts. Both are in every package.
 - [ ] **A reading from outside.**
   - *Have:* three AI reviewers that wrote none of the code have read it once, and what they found is mended (`PORTING.md`). In December 2026 a second outside AI review read it in five parts; its findings are being mended one at a time, and `PORTING.md` lists which are done.
-  - *Missing:* a reading of what has been added since, and a review by an independent person or firm. The Go program has not had the second either.
+  - *Missing:* a reading of what has been added since, the machine code of 12 December 2026 among it, which puts `unsafe` code beside the checking of a download's proofs; and a review by an independent person or firm. The Go program has not had the second either.
 - [ ] **The change-over.** The seeds, the miners and the testers of the development network move from the Go program to this one. After it, the Go program is kept as it stood, as a record.
-  - *Have:* the project's own machines have moved. On 11 and 12 December 2026 the six seeds and the pool server were taken from the Go program to release candidate 16, and the Go services on them were switched off. The network was not carried across: it was begun afresh, and the old chain and its coins were left behind. [RESTART_CHECKLIST.md](RESTART_CHECKLIST.md) records each step.
-  - *Missing:* anyone outside the project on the new network. A day or more of it running, across a change of the mining key. A miner at the pool. The CVN Testnet, which has not started.
+  - *Have:* the project's own machines have moved. On 11 and 12 December 2026 the six seeds and the pool server were taken from the Go program to release candidate 16, and the Go services on them were switched off. The network was not carried across: it was begun afresh, and the old chain and its coins were left behind. [RESTART_CHECKLIST.md](RESTART_CHECKLIST.md) records each step. In its first 22 hours the network reached block 1,800 with one miner; the six seeds were read every ten minutes for most of that time and were never more than one block apart, and at block 1,800 all six and the pool held the same block. Two scripts that set up a seed and a pool on a server are in [deploy](deploy/README.md) since 12 December 2026; neither has been run on a server.
+  - *Missing:* anyone outside the project on the new network. A change of the mining key: the first is at block 2,021, which the network had not reached when this page was last reviewed. A miner at the pool, which has had none, and so a pool block and a payment. The CVN Testnet, which has not started.
 
 ## 4. Rules that wait behind a height
 
