@@ -71,7 +71,7 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
           Copy-Item target/release/cvn_miner.exe, target/release/cvn_wallet.exe -Destination .
           # The fast miner: fetched, held to its SHA-256, and unpacked as
           # the folder xmrig-cvn beside the program, where the program
@@ -151,7 +151,7 @@ jobs:
         run: |
           name=cvn_rust_linux_${{ matrix.arch }}
           mkdir -p package/$name
-          cp target/release/cvn_miner README.md RELEASE_NOTES.md Installation_Guide.md MINING_GUIDE.md EXCHANGE_GUIDE.md WHITEPAPER.md LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md package/$name/
+          cp target/release/cvn_miner README.md RELEASE_NOTES.md Installation_Guide.md MINING_GUIDE.md EXCHANGE_GUIDE.md WHITEPAPER.md LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md explorer.html package/$name/
           # The fast miner, on Intel and AMD: fetched, held to its SHA-256,
           # and unpacked as the folder xmrig-cvn beside the program.
           if [ "${{ matrix.arch }}" = amd64 ]; then

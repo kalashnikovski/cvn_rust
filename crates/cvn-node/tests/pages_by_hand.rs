@@ -572,6 +572,95 @@ fn the_explorer_page_is_read_from_beside_the_program() {
     assert_eq!(read.as_deref(), Some(&b"<p>the page</p>"[..]));
 }
 
+/// A file of the repository, from its top folder.
+fn of_the_repository(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{} is not in the repository: {error}", path.display()));
+    // A working copy on Windows may hold the lines as Windows ends them.
+    text.replace("\r\n", "\n")
+}
+
+/// The paths the explorer's page asks its node for.
+fn asked_by_the_explorer(page: &str) -> Vec<String> {
+    let mut paths: Vec<String> = page
+        .split("getJSON(\"")
+        .skip(1)
+        .map(|rest| {
+            let end = rest.find(['"', '?']).expect("the end of a path");
+            rest[..end].to_string()
+        })
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// The explorer's page is in the repository, so that a package can hold it
+/// beside the program. It is the Go program's page as its repository holds
+/// it and as the seeds served it on 12 December 2026, and it is changed
+/// here on purpose or not at all.
+#[test]
+fn the_explorers_page_is_in_the_repository_and_is_the_go_programs() {
+    let page = of_the_repository("explorer.html");
+    assert_eq!(page.len(), 9922);
+    assert_eq!(
+        cvn_core::hash::sha256_hex(page.as_bytes()),
+        "d42398296adff0c2109fad93b82eba88fa35d0a3fe9917c643797eb0e1ffddff"
+    );
+    // It loads nothing from anywhere but the node that serves it.
+    assert!(!page.contains("src=\"http"));
+    assert!(!page.contains("href=\"http"));
+}
+
+/// Everything the page shows it asks of the node that serves it, and the
+/// node answers each of those paths.
+#[test]
+fn every_page_the_explorer_asks_for_is_one_the_node_answers() {
+    let asked = asked_by_the_explorer(&of_the_repository("explorer.html"));
+    assert_eq!(
+        asked,
+        ["/addresses", "/audit", "/block", "/blocks/batch", "/utxos"]
+    );
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    let nowhere = get(&pages, "203.0.113.9:4000", "/no/such/page").status;
+    assert_eq!(nowhere, 404);
+    let address = test_address("someone");
+    for path in asked {
+        let target = match path.as_str() {
+            "/audit" | "/utxos" => format!("{path}?address={address}"),
+            "/blocks/batch" => format!("{path}?start=0"),
+            _ => path.clone(),
+        };
+        assert_eq!(
+            get(&pages, "203.0.113.9:4000", &target).status,
+            200,
+            "{target}"
+        );
+    }
+}
+
+/// Every line of the release's workflow that puts the program into a
+/// package puts the explorer's page beside it: the node looks for the page
+/// there. (A seed moved to release candidate 16 showed one line with its
+/// height, because the package did not hold the page.)
+#[test]
+fn every_package_of_a_release_holds_the_explorers_page_beside_the_program() {
+    let workflow = of_the_repository(".github/workflows/release.yml");
+    let into_a_package: Vec<&str> = workflow
+        .lines()
+        .filter(|line| line.contains("target/release/cvn_miner") && line.contains("package/"))
+        .collect();
+    // One line for Windows, and one for the two Linux packages.
+    assert_eq!(into_a_package.len(), 2, "{into_a_package:?}");
+    for line in into_a_package {
+        assert!(line.contains(" explorer.html"), "{line}");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The web server's limits
 // ---------------------------------------------------------------------------

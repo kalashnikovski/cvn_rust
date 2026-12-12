@@ -2,3 +2,6 @@
 # every download: the command interpreter can lose its place in a batch file
 # that has Unix line endings.
 *.bat text eol=crlf
+# The explorer's page is put into every package as it is here. With Unix
+# line endings on every machine it is one file everywhere, with one sum.
+explorer.html text eol=lf

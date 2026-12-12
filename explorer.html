@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Covenant Standard (CVN) - Block Explorer</title>
+<!--
+  This page is served by a CVN node at its block-download address
+  (for example http://localhost:18081/). Everything it shows is read from
+  that same node: /block, /blocks/batch, /addresses, /audit and /utxos.
+  It shows what the node knows and nothing else.
+-->
+<style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #c9d1d9; margin: 0; padding: 16px; }
+    .container { max-width: 1000px; margin: 24px auto; background: #161b22; padding: 28px; border-radius: 12px; border: 1px solid #30363d; }
+    h1 { color: #58a6ff; font-size: 1.8rem; margin: 0 0 6px 0; }
+    h2 { color: #58a6ff; font-size: 1.15rem; margin: 0 0 12px 0; }
+    p.sub { color: #8b949e; margin: 0 0 24px 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: #21262d; border: 1px solid #30363d; border-radius: 8px; padding: 18px; }
+    .card h3 { margin: 0 0 8px 0; font-size: 0.8rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; }
+    .card .val { font-size: 1.4rem; font-weight: bold; color: #fff; word-break: break-all; }
+    .card .note { font-size: 0.8rem; color: #8b949e; margin-top: 6px; }
+    .panel { background: #21262d; padding: 22px; border-radius: 8px; border: 1px solid #30363d; margin-bottom: 24px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; }
+    th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid #30363d; font-size: 0.9rem; white-space: nowrap; }
+    th { background: #30363d; color: #58a6ff; }
+    td.mono, .mono { font-family: Consolas, Menlo, monospace; }
+    td.dim { color: #8b949e; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 240px; background: #0d1117; border: 1px solid #30363d; padding: 12px; border-radius: 6px; color: #fff; font-family: Consolas, Menlo, monospace; font-size: 0.95rem; }
+    button { background: #238636; color: #fff; border: none; padding: 12px 22px; border-radius: 6px; font-weight: bold; font-size: 0.95rem; cursor: pointer; }
+    #lookup-result { margin-top: 14px; line-height: 1.6; }
+    .error { color: #f85149; }
+</style>
+</head>
+<body>
+<div class="container">
+    <h1>Covenant Standard (CVN)</h1>
+    <p class="sub">Block explorer for the node at <span id="node-address" class="mono"></span>. Refreshes every 5 seconds.</p>
+
+    <div class="grid">
+        <div class="card"><h3>Block height</h3><div id="height" class="val">...</div><div id="tip-age" class="note"></div></div>
+        <div class="card"><h3>Coins held by addresses</h3><div id="held" class="val">...</div><div id="address-count" class="note"></div><div id="set-aside" class="note"></div></div>
+        <div class="card"><h3>Held by the vault</h3><div id="vault" class="val">...</div><div class="note">Paid out to miners a little with every block. Zero on a network without a vault.</div></div>
+    </div>
+
+    <div class="panel">
+        <h2>Latest blocks</h2>
+        <table>
+            <thead><tr><th>Height</th><th>Time</th><th>Seconds after previous</th><th>Transfers</th><th>Difficulty</th><th>Mined by</th><th>Identifier</th></tr></thead>
+            <tbody id="blocks"><tr><td colspan="7" class="dim">Loading...</td></tr></tbody>
+        </table>
+    </div>
+
+    <div class="panel">
+        <h2>Look up an address</h2>
+        <div class="row">
+            <input type="text" id="address-input" placeholder="CVN_..." autocomplete="off" spellcheck="false">
+            <button id="lookup-button" type="button">Show balance</button>
+        </div>
+        <div id="lookup-result"></div>
+    </div>
+</div>
+
+<script>
+    "use strict";
+    var UNITS_PER_CVN = 100000000;
+    var BLOCKS_SHOWN = 15;
+
+    function byId(id) { return document.getElementById(id); }
+
+    function formatCVN(amount) {
+        return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 }) + " CVN";
+    }
+
+    function getJSON(path) {
+        return fetch(path, { cache: "no-store" }).then(function (response) {
+            if (!response.ok) { throw new Error(path + " answered " + response.status); }
+            return response.json();
+        });
+    }
+
+    // Every cell is filled as text, never as HTML, so nothing written into a
+    // block by a miner can change this page.
+    function cell(row, text, className) {
+        var td = document.createElement("td");
+        td.textContent = text;
+        if (className) { td.className = className; }
+        row.appendChild(td);
+    }
+
+    function showBlocks(blocks) {
+        var body = byId("blocks");
+        body.textContent = "";
+        for (var i = blocks.length - 1; i >= 0 && i >= blocks.length - BLOCKS_SHOWN; i--) {
+            var block = blocks[i];
+            var transactions = block.transactions || [];
+            var row = document.createElement("tr");
+            cell(row, "#" + block.current_height);
+            cell(row, block.timestamp ? new Date(block.timestamp * 1000).toLocaleString() : "");
+            cell(row, i > 0 ? String(block.timestamp - blocks[i - 1].timestamp) : "", "dim");
+            cell(row, String(Math.max(0, transactions.length - 1)));
+            cell(row, String(block.difficulty), "dim");
+            cell(row, transactions.length > 0 ? String(transactions[0].witness || "") : "", "mono");
+            cell(row, String(block.block_hash || ""), "mono dim");
+            body.appendChild(row);
+        }
+    }
+
+    function refresh() {
+        getJSON("/block").then(function (tip) {
+            var height = tip.current_height || 0;
+            byId("height").textContent = "#" + height;
+            if (tip.timestamp) {
+                var age = Math.max(0, Math.round(Date.now() / 1000 - tip.timestamp));
+                byId("tip-age").textContent = "Newest block is " + age + " seconds old.";
+            }
+            byId("vault").textContent = formatCVN((tip.vault_units || 0) / UNITS_PER_CVN);
+            // What sweeps have set aside on coins is still their owners'
+            // and is part of the balances above. It is shown apart.
+            var setAside = (tip.held_units || 0) / UNITS_PER_CVN;
+            byId("set-aside").textContent = setAside > 0 ? "Of this, " + formatCVN(setAside) + " is set aside on coins that passed a seven-year date. It is their owners' for seven more years." : "";
+            // One more block than is shown, so the first row has a previous
+            // block to measure its interval from.
+            return getJSON("/blocks/batch?start=" + Math.max(0, height - BLOCKS_SHOWN));
+        }).then(showBlocks).catch(function (error) {
+            byId("height").textContent = "no answer";
+            console.error(error);
+        });
+
+        getJSON("/addresses").then(function (addresses) {
+            var total = 0, count = 0;
+            for (var address in addresses) {
+                if (Object.prototype.hasOwnProperty.call(addresses, address)) { total += addresses[address]; count++; }
+            }
+            byId("held").textContent = formatCVN(total);
+            byId("address-count").textContent = count + " address" + (count === 1 ? "" : "es") + " with a balance.";
+        }).catch(function (error) { console.error(error); });
+    }
+
+    function lookUp() {
+        var address = byId("address-input").value.trim();
+        var result = byId("lookup-result");
+        result.className = "";
+        if (!address) { result.textContent = ""; return; }
+        result.textContent = "Looking...";
+        var query = encodeURIComponent(address);
+        Promise.all([getJSON("/audit?address=" + query), getJSON("/utxos?address=" + query)]).then(function (answers) {
+            var audit = answers[0], coins = answers[1] || [];
+            result.textContent = "";
+            var lines = [
+                "Address: " + address,
+                "Balance: " + formatCVN(audit.balance || 0),
+                "Held as " + coins.length + " separate coin" + (coins.length === 1 ? "" : "s") + " that can be spent now."
+            ];
+            // A fifth set aside on a coin at its seven-year date is part of
+            // the balance, and its owner's until the coin's next date.
+            var setAsideUnits = 0, takeBackBy = 0;
+            coins.forEach(function (coin) {
+                if (coin.held_units > 0) {
+                    setAsideUnits += coin.held_units;
+                    if (coin.sweep_at > 0 && (takeBackBy === 0 || coin.sweep_at < takeBackBy)) { takeBackBy = coin.sweep_at; }
+                }
+            });
+            if (setAsideUnits > 0) {
+                lines.push("Of this, " + formatCVN(setAsideUnits / UNITS_PER_CVN) + " was set aside at a seven-year date. It is still the owner's: spending those coins before the end of block #" + takeBackBy + " takes it back; after that it goes to the vault.");
+            }
+            if (!audit.exists) { lines.push("This node has no record of that address ever holding coins."); }
+            lines.forEach(function (line) {
+                var div = document.createElement("div");
+                div.textContent = line;
+                result.appendChild(div);
+            });
+        }).catch(function () {
+            result.className = "error";
+            result.textContent = "The node did not answer that request.";
+        });
+    }
+
+    byId("node-address").textContent = window.location.host;
+    byId("lookup-button").addEventListener("click", lookUp);
+    byId("address-input").addEventListener("keydown", function (event) { if (event.key === "Enter") { lookUp(); } });
+    refresh();
+    setInterval(refresh, 5000);
+</script>
+</body>
+</html>

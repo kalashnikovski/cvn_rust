@@ -318,7 +318,7 @@ All of these are in the folder you started the program in, except the program it
 | `genesis_anchor_NETWORK.txt` | A launch network's Bitcoin header, written by the program once it is known, or put there by you |
 | `wallet_key.json` | The keys you chose to save, each under a password of its own (text wallet). One key or several |
 | `wallet_renewals.json` | The wallet's note of each renewal sent with no fee. An address and the names of coins, nothing secret |
-| `explorer.html` | If this file is in your folder, or beside the program, a browser asking `http://localhost:18081/` is shown it. It is not in this repository. Without it that page is one line that gives the height |
+| `explorer.html` | If this file is in your folder, or beside the program, a browser asking `http://localhost:18081/` is shown it: a block explorer that shows what this node holds. It is in this repository and, from the release after release candidate 16, in every package beside the program. Without it that page is one line that gives the height |
 
 Your wallet is not in the chain file. Deleting a chain file does not touch your keys.
 

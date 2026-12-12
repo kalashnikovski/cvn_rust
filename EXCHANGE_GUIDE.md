@@ -48,7 +48,7 @@ All of these are `GET` unless said, on the HTTP port above. Answers are JSON, on
 | `POST /transaction` | Hands in a signed transfer (section 4) |
 | `/addresses` | Every address with a balance. It reads every coin, at most once every few seconds |
 | `/peers` | The network's seeds, and nothing else |
-| `/` | A block explorer page, if the file `explorer.html` is in the folder the node was started in or beside the program. It is not in this repository. Without it the page is one line that gives the height |
+| `/` | A block explorer page, if the file `explorer.html` is in the folder the node was started in or beside the program. It is in this repository and, from the release after release candidate 16, in every package beside the program. Without it the page is one line that gives the height |
 | `/pool`, `/pool.json` | They say this node is not a pool |
 | `/status` on the status port | `{"height", "miner_address", "races", "races_blocks", "races_since", "status": "ONLINE", "tip_hash"}`. `miner_address` is filled in only for a request from the node's own machine |
 
@@ -115,7 +115,7 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 |---|---|
 | `exchange_example.py` | Not copied; use the Go repository's |
 | `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
-| The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried, and `explorer.html` is not in this repository |
+| The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried. It is not the page `explorer.html` that a node serves at `/`, which is in this repository and asks nothing but its own node |
 | Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. Nothing in this repository says that two builds give the same bytes |
 | The pool's page and its payments | The pool is not ported |
 | `/supply` and `/network` on the node | The Go node does not answer them either. [PORTING.md](PORTING.md) lists them as wanted |

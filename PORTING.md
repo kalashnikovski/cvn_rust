@@ -6915,6 +6915,27 @@ In the order they are meant to be done.
     tried: the real program asked while it catches up; the test asks the
     pages as the program sets them up.
 
+38. **The explorer's page is in the repository and in every package.**
+    A seed moved to release candidate 16 showed one line with its height
+    at `/`, because the page a node serves there, `explorer.html`, was
+    in the Go repository alone (Atlanta, 11 December 2026; mended on the
+    seeds by copying the file from `/opt/cvn_node`). On Nikola's word of
+    12 December 2026 the page is here, at the top of the repository: the
+    Go repository's file as committed there (`e98cf7c`, last changed in
+    `8a49b1c`), 9,922 bytes, SHA-256 `d4239829...ffddff`, which is byte
+    for byte what the seeds served that day. Nothing in it is changed.
+    The release's workflow puts it beside the program in all three
+    packages, and `.gitattributes` keeps its line endings the same on
+    every machine. Tests in `pages_by_hand.rs` of `cvn-node`, written
+    first and seen to fail: the page is here and has that sum; the five
+    paths it asks its node for (`/block`, `/blocks/batch`, `/addresses`,
+    `/audit`, `/utxos`) are each answered by the node; and every line of
+    the workflow that puts the program into a package names the page.
+    Not tried: a package built by the workflow with the page in it (the
+    next release is the first), and the page in a browser against a node
+    of this program other than as the seeds show it. The page still says
+    `http://localhost:18081/` in a comment, the CVN Testnet's port.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
