@@ -19,6 +19,7 @@ use crate::cache::Cache;
 use crate::dataset::Dataset;
 use crate::float::{self, Rounding};
 use crate::made::{Made, Run};
+use crate::made_items::ItemCode;
 use crate::processor::Help;
 use crate::superscalar::reciprocal;
 
@@ -452,6 +453,9 @@ pub struct Vm<'a, S = Vec<u8>> {
     /// Memory to have the processor run programs in as code of its own,
     /// if the machine was given any.
     made: Option<Made>,
+    /// The key's eight programs as the processor's own code, if the
+    /// machine works its items out and was given the code.
+    item_code: Option<ItemCode>,
 }
 
 impl<'a> Vm<'a> {
@@ -509,6 +513,7 @@ impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
                 Items::Kept(_) => Help::found(),
             },
             made: None,
+            item_code: None,
         }
     }
 
@@ -523,6 +528,14 @@ impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
     /// of its own in the memory handed in, where it reads a table and the
     /// processor is of the kind the code is for. Its hashes are the same
     /// whatever is given here.
+    /// The same machine, working its items out with the code made of its
+    /// key's programs. The code must be that of the cache the machine was
+    /// made from ([`Cache::item_code`]). The hashes are the same.
+    pub fn with_made_items(mut self, code: Option<ItemCode>) -> Self {
+        self.item_code = code;
+        self
+    }
+
     pub fn with_made(mut self, made: Option<Made>) -> Self {
         self.made = made;
         self
@@ -563,7 +576,10 @@ impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
                 let number = self.run_to_the_item(&mut running);
                 match self.items {
                     Items::WorkedOut(cache) => {
-                        let item = cache.dataset_item(number);
+                        let item = match &self.item_code {
+                            Some(code) => cache.dataset_item_made(code, number),
+                            None => cache.dataset_item(number),
+                        };
                         self.run_on_from_the_item(&mut running, &item);
                     }
                     Items::Kept(dataset) => {

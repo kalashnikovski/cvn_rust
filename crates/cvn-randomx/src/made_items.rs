@@ -14,7 +14,7 @@
 //! The code is a straight line. It has no jump, and it reads and writes
 //! nothing but the eight registers it is handed.
 //!
-//! Two things keep a fault here from deciding a block:
+//! Four things keep a fault here from deciding a block:
 //!
 //! - The code for a key is tried when it is made, every program on several
 //!   sets of registers, against the plain way. Code that gives another
@@ -22,6 +22,13 @@
 //! - Where there is no code (a processor of another kind, a system that
 //!   gives no memory to run, a refusal), items are worked out the plain
 //!   way, as before.
+//! - Only hashes asked for several together are worked out with it
+//!   ([`crate::Cache::hash_each`]): the proofs a node works out ahead for
+//!   blocks it is downloading. A hash asked for alone, which is what a
+//!   new block is judged by, is worked out the plain way.
+//! - A node keeps no answer worked out ahead that falls short of what its
+//!   block asks for, so a block is only ever refused for its proof by the
+//!   plain way (`Proofs::work_out` in `cvn-node`).
 //!
 //! The one `unsafe` block is the call into the code, in `ItemCode::call`.
 
@@ -422,6 +429,113 @@ mod tests {
         assert!(ItemCode::of(&programs, &none).is_none());
         let refusing: RunnableMemory = Arc::new(|_| Some(Box::new(Refusing) as Box<dyn Runnable>));
         assert!(ItemCode::of(&programs, &refusing).is_none());
+    }
+
+    /// Gives memory to run, and counts how often it was asked.
+    fn counting() -> (RunnableMemory, Arc<std::sync::atomic::AtomicUsize>) {
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let give: RunnableMemory = Arc::new(move |bytes| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tried_in::Memory::of(bytes).map(|memory| Box::new(memory) as Box<dyn Runnable>)
+        });
+        (give, asked)
+    }
+
+    fn asked(count: &std::sync::atomic::AtomicUsize) -> usize {
+        count.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    // A key's memory given memory to run gives the hashes it gives without,
+    // one at a time and several together, with the programs made either
+    // way. Several together are worked out with the code. One alone is
+    // worked out the plain way and asks for no memory to run: that is the
+    // hash a new block is judged by.
+    #[test]
+    fn hashes_worked_out_with_the_code_are_the_hashes_worked_out_without() {
+        let settings = crate::Settings::cvn();
+        // The second is the key number 25 in `PARITY.md` names: its
+        // programs differ between the two makers.
+        let keys: [&[u8]; 2] = [KEYS[0], b"CVN search for a key, number 2380390"];
+        let inputs: Vec<Vec<u8>> = (0..9u8).map(|i| vec![i; 43 + usize::from(i)]).collect();
+        let inputs: Vec<&[u8]> = inputs.iter().map(Vec::as_slice).collect();
+        for key in keys {
+            let plain = crate::Cache::made_by(Maker::AsGo, key, &settings).expect("a cache");
+            for maker in [Maker::AsGo, Maker::Published] {
+                let plain = plain.remade_by(maker, key).expect("programs");
+                let (give, count) = counting();
+                let with = plain
+                    .remade_by(maker, key)
+                    .expect("programs")
+                    .with_runnable_memory(give);
+                assert!(with.item_code().is_some());
+                let before = asked(&count);
+                for input in &inputs[..2] {
+                    assert_eq!(with.hash(input), plain.hash(input));
+                }
+                assert_eq!(asked(&count), before, "a hash alone made code");
+                let before = asked(&count);
+                assert_eq!(with.hash_each(&inputs), plain.hash_each(&inputs));
+                assert_eq!(with.hash_each(&inputs[..3]), plain.hash_each(&inputs[..3]));
+                assert!(asked(&count) > before, "hashes together made no code");
+                // The programs made the other way keep the memory to run.
+                let other = with.remade_by(maker, key).expect("programs");
+                assert!(other.item_code().is_some());
+            }
+        }
+    }
+
+    // Where the memory to run is not to be had, or refuses, the hashes
+    // are worked out the plain way and are the same.
+    #[test]
+    fn with_no_memory_to_run_the_hashes_are_worked_out_the_plain_way() {
+        let settings = crate::Settings::cvn();
+        let plain = crate::Cache::new(KEYS[1], &settings).expect("a cache");
+        let none: RunnableMemory = Arc::new(|_| None);
+        let with = plain
+            .remade_by(Maker::AsGo, KEYS[1])
+            .expect("programs")
+            .with_runnable_memory(none);
+        assert!(with.item_code().is_none());
+        assert!(plain.item_code().is_none());
+        assert_eq!(with.hash(b"an input"), plain.hash(b"an input"));
+        let inputs: [&[u8]; 3] = [b"one", b"two", b"three"];
+        assert_eq!(with.hash_each(&inputs), plain.hash_each(&inputs));
+    }
+
+    // A verifier given memory to run hands it to every key's memory it
+    // makes, at a hash and ahead of one, and gives the hashes of a
+    // verifier without. One hash alone makes no code; several do.
+    #[test]
+    fn a_verifier_given_memory_to_run_gives_the_same_hashes_sooner() {
+        let key: &[u8] = b"CVN search for a key, number 2380390";
+        let next: &[u8] = b"the key that comes next";
+        let plain = crate::Verifier::new(crate::Settings::cvn());
+        let (give, count) = counting();
+        let with = crate::Verifier::new(crate::Settings::cvn()).with_runnable_memory(give);
+        for maker in [Maker::AsGo, Maker::Published] {
+            assert_eq!(
+                with.hash_as(maker, key, b"a block"),
+                plain.hash_as(maker, key, b"a block")
+            );
+        }
+        assert_eq!(asked(&count), 0, "a hash alone made code");
+        let inputs: [&[u8]; 2] = [b"a block", b"another"];
+        assert_eq!(
+            with.hash_each_as(Maker::Published, key, &inputs),
+            plain.hash_each_as(Maker::Published, key, &inputs)
+        );
+        let after_one_key = asked(&count);
+        assert!(after_one_key >= 1, "no code for a key made at a hash");
+        assert!(with.make_ready(next));
+        assert_eq!(
+            with.hash_each_as(Maker::AsGo, next, &inputs),
+            plain.hash_each_as(Maker::AsGo, next, &inputs)
+        );
+        assert!(
+            asked(&count) > after_one_key,
+            "no code for a key made ahead"
+        );
     }
 
     // The memory asked for is as long as the code, and the room reckoned

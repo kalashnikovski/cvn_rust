@@ -170,6 +170,14 @@ fn end_the_program_on_a_fault() {
     }));
 }
 
+/// The engine blocks are checked with. It is given this machine's memory
+/// to run, so that the proofs worked out ahead for a download have a
+/// key's programs run as the processor's own code where that can be had.
+/// A new block's proof, asked for alone, is worked out the plain way.
+fn checking_engine() -> Verifier {
+    Verifier::new(Settings::cvn()).with_runnable_memory(Arc::new(machine::runnable_memory))
+}
+
 fn main() {
     end_the_program_on_a_fault();
     // The program carries on unchanged if the console cannot be told.
@@ -183,7 +191,7 @@ fn main() {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let clock: Arc<dyn Clock> = Arc::new(MachineClock);
-    let verifier = Arc::new(Verifier::new(Settings::cvn()));
+    let verifier = Arc::new(checking_engine());
     let warmer = Arc::clone(&verifier);
     // The time shown is UTC: Rust's own library does not say how far the
     // machine's time is from it (`PORTING.md`, follow-up 18).
@@ -277,6 +285,32 @@ mod tests {
         assert!(!fault_ends_the_program(Some("web connection")));
         assert!(!fault_ends_the_program(Some("backup check")));
         assert_eq!(ENDED_BY_A_FAULT, 2);
+    }
+
+    // The engine blocks are checked with can have a key's programs as the
+    // processor's own code where this machine gives memory to run, and
+    // gives the hashes the plain engine gives, alone and several together.
+    #[test]
+    fn the_checking_engine_makes_a_keys_programs_into_code() {
+        let key = b"a key the checking engine is asked under";
+        let engine = checking_engine();
+        let plain = Verifier::new(Settings::cvn());
+        assert_eq!(engine.hash(key, b"a block"), plain.hash(key, b"a block"));
+        assert!(engine.hash(key, b"a block").is_some());
+        let inputs: [&[u8]; 3] = [b"a block", b"the next", b"and another"];
+        assert_eq!(
+            engine.hash_each_as(Maker::AsGo, key, &inputs),
+            plain.hash_each_as(Maker::AsGo, key, &inputs)
+        );
+        let memory_is_given = machine::runnable_memory(4096).is_some();
+        assert_eq!(engine.makes_code_for(key), Some(memory_is_given));
+        assert_eq!(plain.makes_code_for(key), Some(false));
+        if cfg!(all(
+            target_arch = "x86_64",
+            any(windows, target_os = "linux")
+        )) {
+            assert!(memory_is_given);
+        }
     }
 
     // A network may name a height from which a RandomX key's programs are

@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::made::RunnableMemory;
 use crate::superscalar::Maker;
 use crate::{Cache, Settings};
 
@@ -102,6 +103,9 @@ impl<C: Clone> Kept<C> {
 /// Works out RandomX hashes under whatever key is asked for.
 pub struct Verifier {
     settings: Settings,
+    /// Gives memory the processor may run, if the verifier was given any
+    /// to give: every key's memory is then made with it.
+    runnable_memory: Option<RunnableMemory>,
     kept: Mutex<Kept<Arc<Cache>>>,
 }
 
@@ -125,8 +129,29 @@ impl Verifier {
     pub fn new(settings: Settings) -> Self {
         Verifier {
             settings,
+            runnable_memory: None,
             kept: Mutex::new(Kept::new()),
         }
+    }
+
+    /// The same verifier, given memory the processor may run. Its hashes
+    /// are the same. Several asked for together
+    /// ([`Verifier::hash_each_as`], as a node asks for a download's
+    /// proofs) are worked out sooner where a key's programs can be made
+    /// into the processor's own code ([`crate::made_items`]). One asked
+    /// for alone, as a new block's is, is worked out the plain way.
+    pub fn with_runnable_memory(mut self, give: RunnableMemory) -> Self {
+        self.runnable_memory = Some(give);
+        self
+    }
+
+    /// Makes the memory and programs for a key.
+    fn make(&self, maker: Maker, key: &[u8]) -> Option<Cache> {
+        let cache = Cache::made_by(maker, key, &self.settings).ok()?;
+        Some(match &self.runnable_memory {
+            Some(give) => cache.with_runnable_memory(Arc::clone(give)),
+            None => cache,
+        })
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept<Arc<Cache>>> {
@@ -153,7 +178,7 @@ impl Verifier {
         }
         // Room is made first, so that no more than two are ever held.
         kept.make_room();
-        let cache = Arc::new(Cache::made_by(maker, key, &self.settings).ok()?);
+        let cache = Arc::new(self.make(maker, key)?);
         kept.keep(key, Arc::clone(&cache));
         Some(cache)
     }
@@ -171,6 +196,19 @@ impl Verifier {
             .iter()
             .find(|(held, _)| held == key)
             .map(|(_, cache)| cache.maker())
+    }
+
+    /// Whether the programs of a key's kept memory can be had as the
+    /// processor's own code on this machine, or nothing if no memory is
+    /// kept for the key. The code is made and tried to find out.
+    pub fn makes_code_for(&self, key: &[u8]) -> Option<bool> {
+        let cache = self
+            .kept()
+            .caches
+            .iter()
+            .find(|(held, _)| held == key)
+            .map(|(_, cache)| Arc::clone(cache))?;
+        Some(cache.item_code().is_some())
     }
 
     /// Makes the memory for a key that is not kept, behind the key in use,
@@ -200,9 +238,7 @@ impl Verifier {
             verifier: self,
             counted: true,
         };
-        let made = Cache::made_by(maker, key, &self.settings)
-            .ok()
-            .map(Arc::new);
+        let made = self.make(maker, key).map(Arc::new);
         let mut kept = self.kept();
         being_made.counted = false;
         kept.done_making(key, made)
