@@ -21,7 +21,7 @@
 //! that is said at the place, with its number in `PARITY.md`.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cvn_core::address::looks_like_address;
@@ -265,7 +265,16 @@ pub struct Pages {
     explorer: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
     /// The pool's pages, on a node that runs a pool (Go: `addPoolPages`).
     pool: OnceLock<Arc<PoolPages>>,
+    /// Whether this node was started as a pool. Its pool is there only once
+    /// it has caught up with the network, and until then it says that it
+    /// is starting, where a node that is no pool says so (number 163 in
+    /// `PARITY.md`).
+    pool_to_come: AtomicBool,
 }
+
+/// What a pool's pages say until the pool has started: it starts once the
+/// node has caught up with the network (number 163 in `PARITY.md`).
+const POOL_IS_STARTING: &str = "pool is starting: it is catching up with the network";
 
 /// Reads the block explorer's page, `explorer.html`. It is looked for in
 /// the folder the node was started in, and then beside the program's own
@@ -303,7 +312,14 @@ impl Pages {
             miner_address: RwLock::new(String::new()),
             explorer,
             pool: OnceLock::new(),
+            pool_to_come: AtomicBool::new(false),
         }
+    }
+
+    /// Tells the pages that this node is to be a pool, before its pool has
+    /// started.
+    pub fn expect_pool(&self) {
+        self.pool_to_come.store(true, Ordering::SeqCst);
     }
 
     /// Makes this node's pages those of a pool too. It is done once, when
@@ -421,10 +437,23 @@ impl Pages {
 
     /// The pool's pages: its figures for a program, its page for a
     /// person, and the emblem on that page (Go: `addPoolPages`). A node
-    /// that is not a pool says so.
+    /// that is not a pool says so, and one whose pool has not started yet
+    /// says that.
     fn pool_page(&self, page: usize, request: &Request) -> Response {
         let Some(pool) = self.pool.get() else {
+            let starting = self.pool_to_come.load(Ordering::SeqCst);
             return match page {
+                7 if starting => {
+                    let mut response = self.json(503, "*");
+                    response.body =
+                        object(&[("error", quoted(&format!("this {POOL_IS_STARTING}")))]);
+                    response
+                }
+                8 if starting => {
+                    let mut response = Response::new(200);
+                    error(&mut response, 503, &format!("This {POOL_IS_STARTING}."));
+                    response
+                }
                 7 => {
                     let mut response = self.json(404, "*");
                     response.body = object(&[("error", quoted("this node is not a pool"))]);

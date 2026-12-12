@@ -2731,6 +2731,14 @@ opposite, so the Rust reader of messages has to be written to behave this way.
     out, up to 512, and no page of the node answers meanwhile
     (`StateMutex`). With Go's engine that is seconds. Nothing another
     node sees is wrong in it, only late.
+163. A pool starts taking miners only once its node has caught up with
+    the network (`startPool` after the first pass). Until then
+    `/pool.json` answers 404 with `{"error":"this node is not a pool"}`
+    and `/pool` answers 404 with "This node is not a pool.", as on a
+    node that was never started as one (`addPoolPages`, where
+    `poolRunning()` is still false). Someone who asks a pool in its
+    first seconds, or its first minutes on a long chain, is told it is
+    no pool.
 
 **On 5 December 2026 Nikola had most of these odd things mended in the Rust
 program. The Go program still does every one of them as written above, and
@@ -2916,6 +2924,7 @@ the Go program did then.
 | 160 | mended | A number of the long kind goes in brackets where a port follows it: `xmrig -o [2001:db8::5]:28083` (`PoolName::with_port` in `pool_page.rs`). `--pool-mine` takes it bare, and is shown it bare. |
 | 161 | mended | A page whose figures no pool could have is not believed, and the owner is told nothing is known of the pool: a count below nought, a fee outside 0 to 100, a speed below nought or above 10^15 hashes a second (`read_pool_facts` in `start\pool_mine.rs`). Mining goes on, as it does when the page does not answer. |
 | 162 | mended | One core works the proofs out ahead as several do, with the chain free: seventeen blocks at a time, the first proof alone and the rest eight side by side (`Proofs::at_once`, `PROOFS_AT_ONCE_ON_ONE_CORE` in `proofs.rs`). With this program's checking engine the Go way kept a seed of one core from answering any page for as long as 512 proofs take, which is minutes (Atlanta, 11 December 2026). No block is judged otherwise. |
+| 163 | mended | A node started with `--pool` whose pool has not started yet answers 503 on both pages: `{"error":"this pool is starting: it is catching up with the network"}` and "This pool is starting: it is catching up with the network." (`expect_pool`, `pool_page` in `pages.rs`). A node that is no pool answers as before. The emblem and the port for miners are as they were: not there until the pool is. A miner of this program that reads the page meanwhile says "it answered 503" where it said "it answered 404", and mines on. |
 
 Number 84 is mended in its first part only, and the capital hex and the
 `null` request are kept as harmless. Numbers 29, 30, 50, 72 and 77 are kept

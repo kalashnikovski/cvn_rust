@@ -6897,6 +6897,24 @@ In the order they are meant to be done.
     say they were written before the block was mined, which is wrong;
     mended in the file after the tag.
 
+37. **A pool that is catching up said it was no pool.** Seen on Chicago
+    on 11 December 2026, the first run of a pool of this program on a
+    server: asked 45 seconds after it started, while it downloaded 104
+    blocks, `/pool.json` answered `{"error":"this node is not a pool"}`.
+    The pool is started once the node has caught up (`start_pool`, at
+    the end of `start` in `start/run.rs`), and its pages are set then;
+    the Go program does the same. Mended on Nikola's word of 12 December
+    2026 (number 163 in `PARITY.md`): the pages are told at the start
+    that a pool is to come (`Pages::expect_pool`), and until it has they
+    answer 503 and say that the pool is starting. Test, written first
+    and seen to fail with 404 where 503 was wanted:
+    `a_pool_that_is_still_catching_up_says_so_and_not_that_it_is_no_pool`
+    in `pool_by_hand.rs` of `cvn-node`. Not changed: the port for
+    miners is still closed until the pool has started, and a miner of
+    this program told 503 by the page says only "it answered 503". Not
+    tried: the real program asked while it catches up; the test asks the
+    pages as the program sets them up.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

@@ -883,6 +883,10 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         Box::new(explorer_page),
     ));
     pages.set_miner_address(&plan.miner_address);
+    if plan.is_pool {
+        // The pool itself starts once the node has caught up.
+        pages.expect_pool();
+    }
 
     // The first set of pages, which other nodes download blocks from. On
     // Windows a second port is tried when the first cannot be had.

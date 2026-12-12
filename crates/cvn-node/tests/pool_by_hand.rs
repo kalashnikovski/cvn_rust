@@ -1755,6 +1755,48 @@ fn the_pool_serves_its_emblem_and_a_node_that_is_no_pool_does_not() {
     );
 }
 
+// A pool begins to take miners only once it has caught up with the
+// network, and until then its node answered as one that is no pool at all
+// (seen on Chicago, 11 December 2026). It says that it is starting (number
+// 163 in `PARITY.md`).
+#[test]
+fn a_pool_that_is_still_catching_up_says_so_and_not_that_it_is_no_pool() {
+    let (pool, pools_address, _, _) = a_pool_with_one_block();
+    let pages = Pages::new(
+        Arc::clone(&pool.node.keeper),
+        Arc::new(Races::new()),
+        Vec::new(),
+        Box::new(|| None),
+    );
+    pages.expect_pool();
+
+    let figures = page(&pages, "/pool.json");
+    assert_eq!(figures.status, 503);
+    assert_eq!(
+        text_of(&figures),
+        "{\"error\":\"this pool is starting: it is catching up with the network\"}\n"
+    );
+    let for_a_person = page(&pages, "/pool");
+    assert_eq!(for_a_person.status, 503);
+    assert_eq!(
+        text_of(&for_a_person),
+        "This pool is starting: it is catching up with the network.\n"
+    );
+    // Asked for one address it says the same, and not that the address
+    // is owed nothing.
+    let one = page(&pages, &format!("/pool.json?address={pools_address}"));
+    assert_eq!(one.status, 503);
+    // The emblem is as on a node with no pool until the pool is there.
+    let (emblem, nothing) = (page(&pages, "/pool/logo.png"), page(&pages, "/nothing.png"));
+    assert_eq!(emblem.status, nothing.status);
+
+    // Once the pool has started its pages are a pool's.
+    let started = pages_of(&pool, &pools_address, 100, ShareSettings::default());
+    started.expect_pool();
+    assert_eq!(page(&started, "/pool.json").status, 200);
+    assert_eq!(page(&started, "/pool").status, 200);
+}
+
 // The pool's pages only read. The Go program answers `POST /pool.json` like
 // `GET /pool.json` (number 74 in `PARITY.md`).
 #[test]
