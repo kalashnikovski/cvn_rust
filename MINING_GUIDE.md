@@ -72,6 +72,10 @@ The option `--miner`, the environment variable `CVN_MINER` and the setting `"min
 
 Any other value is refused.
 
+### Using the fast miner
+
+**How to get it.** A release package for Windows or for Linux on Intel and AMD holds it already, in the folder `xmrig-cvn` beside the program. For a build from the source, or if the folder has gone, download the CVN edition of XMRig from https://github.com/kalashnikovski/cvn-xmrig/releases and unpack it beside the program, so that the folder `xmrig-cvn` holds `xmrig` (`xmrig.exe` on Windows). There is none for ARM.
+
 **Nobody has to choose.** If a folder `xmrig-cvn` holding `xmrig` (`xmrig.exe` on Windows) sits beside the program and you chose nothing, the fast miner is used. It is also found one folder further down (`xmrig-cvn\xmrig-cvn`, where it lands when the download is unpacked into a folder you made first) and beside the program itself. Add `--miner builtin` to mine with the built-in miner all the same. A fast miner kept somewhere else is pointed to with `--xmrig-path FILE` (or the folder it is in), or with `"xmrig_path"` in `miner_config.json`. The program only looks beside its own file, never in the folder you started it from.
 
 **What happens then.** The program asks the file which edition it is (`--version`) and starts it only if it is the CVN edition: the standard XMRig computes a different RandomX and every result it sent would be refused. It says "Starting the fast miner:" with the file's place, the built-in miner stands by, and the window goes on as before, now with the fast miner's speed. What XMRig prints does not reach the screen; the few lines worth seeing (large pages, the dataset, processor tuning, errors, refusals) appear in the window's list under `[FAST MINER]`. The fast miner is stopped when the program ends, however it ends.
