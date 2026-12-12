@@ -1797,13 +1797,135 @@ fn a_pool_that_is_still_catching_up_says_so_and_not_that_it_is_no_pool() {
     assert_eq!(page(&started, "/pool").status, 200);
 }
 
+// `endpoint_spec.md` of 2 December 2026, part C (`PORTING.md`, wanted
+// number 13): sites that list pools read a pool by a handful of common
+// names, and a pool whose names are its own needs a reader written for it.
+// The Go program has no such page.
+#[test]
+fn the_pools_figures_are_given_under_the_names_trackers_read() {
+    let (pool, _anna, _bert, _miners) = a_pool_with_one_block();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let answer = page(&pages, "/pool/stats.json");
+    assert_eq!(answer.status, 200);
+    assert_eq!(header_of(&answer, "Content-Type"), "application/json");
+    assert_eq!(header_of(&answer, "Access-Control-Allow-Origin"), "*");
+    let body = text_of(&answer);
+    assert!(
+        body.starts_with(&format!(
+            "{{\"coin\":\"CVN\",\"algo\":\"RandomX (CVN settings)\",\"network\":\"devnet\",\"pool_name\":\"pool.example.org\",\"stratum_host\":\"pool.example.org\",\"stratum_port\":{WORK_PORT},\"hashrate\":"
+        )),
+        "{body}"
+    );
+    assert!(body.ends_with("}\n"), "{body}");
+    let said = json_of(&answer);
+    // The same figures as the pool's own page for programs gives.
+    let whole = json_of(&page(&pages, "/pool.json"));
+    assert_eq!(said["hashrate"], whole["speed_hashes_per_second"]);
+    assert_eq!(said["workers"], 2);
+    assert_eq!(said["fee"], 0);
+    // An amount twice: as a number of CVN, and in whole units.
+    assert_eq!(said["min_pay"], 1);
+    assert_eq!(said["min_pay_units"], 100_000_000);
+    assert_eq!(said["network_difficulty"], whole["network_difficulty"]);
+    assert_eq!(said["height"], 1);
+    assert_eq!(said["last_block"], 1);
+    assert_eq!(said["last_block_time"], whole["blocks"][0]["time"]);
+    assert_eq!(said["time"], support::NOW);
+    // One block is too few to tell the network's speed by.
+    assert_eq!(said["network_hashrate"], 0);
+    // Nothing of the machine that answers, and no address: only what is
+    // named here.
+    let mut names: Vec<&str> = said
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut wanted = vec![
+        "coin",
+        "algo",
+        "network",
+        "pool_name",
+        "stratum_host",
+        "stratum_port",
+        "hashrate",
+        "workers",
+        "fee",
+        "min_pay",
+        "min_pay_units",
+        "network_difficulty",
+        "network_hashrate",
+        "height",
+        "last_block",
+        "last_block_time",
+        "time",
+    ];
+    wanted.sort_unstable();
+    names.sort_unstable();
+    assert_eq!(names, wanted);
+
+    // A pool that has found no block names none, and one reached by
+    // nothing that is plainly a name gives no name.
+    let fresh = Pool::serving();
+    let pages = pages_of(&fresh, &pools_address(), 7, share_settings());
+    let said = json_of(&page_asked_as(&pages, "GET", "/pool/stats.json", ""));
+    assert_eq!(said["last_block"], 0);
+    assert_eq!(said["last_block_time"], 0);
+    assert_eq!(said["height"], 0);
+    assert_eq!(said["workers"], 0);
+    assert_eq!(said["pool_name"], "");
+    assert_eq!(said["stratum_host"], "");
+
+    // A node that is no pool, and a pool that is still starting, answer
+    // as they do for the pool's own figures.
+    let plain = Pages::new(
+        Arc::clone(&fresh.node.keeper),
+        Arc::new(Races::new()),
+        Vec::new(),
+        Box::new(|| None),
+    );
+    let (stats, figures) = (page(&plain, "/pool/stats.json"), page(&plain, "/pool.json"));
+    assert_eq!(stats.status, 404);
+    assert_eq!(text_of(&stats), text_of(&figures));
+    plain.expect_pool();
+    let (stats, figures) = (page(&plain, "/pool/stats.json"), page(&plain, "/pool.json"));
+    assert_eq!(stats.status, 503);
+    assert_eq!(text_of(&stats), text_of(&figures));
+}
+
+// The network's speed is worked out as the explorer works it out
+// (`endpoint_spec.md`, A2), so that the two never give two figures: the
+// difficulties of the last 120 blocks added up, over the seconds between
+// the first and the last of them.
+#[test]
+fn the_networks_speed_is_the_work_of_the_last_blocks_over_the_time_they_took() {
+    use cvn_node::pool_page::{SPEED_BLOCKS, network_speed};
+    assert_eq!(SPEED_BLOCKS, 120);
+    // Newest first: a difficulty and a date.
+    assert_eq!(
+        network_speed(&[(900, 1_090), (900, 1_045), (900, 1_000)]),
+        30
+    );
+    assert_eq!(network_speed(&[(1_000, 2_007), (500, 2_000)]), 214);
+    // Too few blocks, and blocks that took no time or less.
+    assert_eq!(network_speed(&[]), 0);
+    assert_eq!(network_speed(&[(900, 1_000)]), 0);
+    assert_eq!(network_speed(&[(900, 1_000), (900, 1_000)]), 0);
+    assert_eq!(network_speed(&[(900, 1_000), (900, 1_045)]), 0);
+    // Figures too large for one number's room are added up all the same.
+    assert_eq!(
+        network_speed(&[(i64::MAX, 1_002), (i64::MAX, 1_000)]),
+        i64::MAX
+    );
+}
+
 // The pool's pages only read. The Go program answers `POST /pool.json` like
 // `GET /pool.json` (number 74 in `PARITY.md`).
 #[test]
 fn the_pools_pages_are_only_read() {
     let pool = Pool::serving();
     let pages = pages_of(&pool, &pools_address(), 7, share_settings());
-    for target in ["/pool.json", "/pool", "/pool/logo.png"] {
+    for target in ["/pool.json", "/pool", "/pool/logo.png", "/pool/stats.json"] {
         for method in ["POST", "PUT", "DELETE"] {
             let refused = page_asked_as(&pages, method, target, "pool.example.org");
             assert_eq!(refused.status, 405, "{method} {target}");

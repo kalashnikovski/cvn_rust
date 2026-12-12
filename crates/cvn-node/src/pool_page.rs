@@ -45,6 +45,37 @@ pub const PAGE_PAYMENTS: usize = 30;
 /// How long one reading of the record serves (Go: `poolPageKeptFor`).
 pub const PAGE_KEPT_FOR: Duration = Duration::from_secs(5);
 
+/// How many of the newest blocks the network's speed is worked out from:
+/// an hour and a half of them. The explorer's figure is the same.
+pub const SPEED_BLOCKS: i64 = 120;
+/// What the proof of work is called where pools are listed. The
+/// explorer's word is the same.
+pub const ALGORITHM: &str = "RandomX (CVN settings)";
+/// What stands for the pool's name where the visitor reached it by
+/// nothing that is plainly a name.
+const NO_NAME: &str = "THIS-POOL";
+
+/// The network's speed in hashes a second, from the difficulty and the
+/// date of each of its newest blocks, newest first: their difficulties
+/// added up, over the seconds between the first and the last of them. A
+/// difficulty is the number of hashes a block takes on average. It is
+/// worked out as the explorer works it out, so that the two never give two
+/// figures. Nought where there is nothing to tell it by.
+pub fn network_speed(newest_first: &[(i64, i64)]) -> i64 {
+    let (Some(newest), Some(oldest)) = (newest_first.first(), newest_first.last()) else {
+        return 0;
+    };
+    let seconds = newest.1.saturating_sub(oldest.1);
+    if newest_first.len() < 2 || seconds <= 0 {
+        return 0;
+    }
+    let work: i128 = newest_first
+        .iter()
+        .map(|(difficulty, _)| i128::from(*difficulty))
+        .sum();
+    i64::try_from(work / i128::from(seconds)).unwrap_or(i64::MAX)
+}
+
 /// The project's emblem, 128 dots each way, as the page shows it and as a
 /// browser shows it on the page's tab.
 pub const LOGO: &[u8] = include_bytes!("../assets/cvn-logo.png");
@@ -84,6 +115,9 @@ struct Reading {
 pub struct PoolPages {
     shown: PoolShown,
     kept: Mutex<Option<(Instant, Arc<Reading>)>>,
+    /// The network's speed as of the newest block, by that block's
+    /// identifier: it is worked out once for each block.
+    speed: Mutex<Option<(String, i64)>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +318,7 @@ pub fn pool_name_for(host: &str) -> PoolName {
     let bare = if parse_ip(name).is_some() || looks_like_host_name(name) {
         name.to_string()
     } else {
-        "THIS-POOL".to_string()
+        NO_NAME.to_string()
     };
     PoolName { bare }
 }
@@ -367,7 +401,81 @@ impl PoolPages {
         PoolPages {
             shown,
             kept: Mutex::new(None),
+            speed: Mutex::new(None),
         }
+    }
+
+    /// The network's speed as of the newest block (see `network_speed`).
+    fn network_speed_now(&self) -> i64 {
+        let keeper = &self.shown.keeper;
+        let (height, hash) = keeper.tip_id();
+        let mut kept = self.speed.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, speed)) = kept.as_ref()
+            && *of == hash
+        {
+            return *speed;
+        }
+        // The first block of all is left out: it was not mined against a
+        // difficulty and is dated before mining began.
+        let lowest = height.saturating_sub(SPEED_BLOCKS - 1).max(1);
+        let newest_first: Vec<(i64, i64)> = (lowest..=height)
+            .rev()
+            .filter_map(|height| keeper.block_at(height))
+            .map(|block| (block.difficulty, block.timestamp))
+            .collect();
+        let speed = network_speed(&newest_first);
+        *kept = Some((hash, speed));
+        speed
+    }
+
+    /// `/pool/stats.json`: the pool's figures under the names that sites
+    /// which list pools read, for a visitor who reached the pool as
+    /// `host`. The Go program has no such page; `/pool.json` stays as it
+    /// is, for the pool's own page and its miners.
+    pub fn stats_json(&self, host: &str) -> Vec<u8> {
+        let reading = self.current();
+        let shown = &self.shown;
+        let name = pool_name_for(host).bare;
+        let name = if name == NO_NAME { "" } else { name.as_str() };
+        // The newest block the pool found that no other has replaced.
+        let last = reading
+            .view
+            .blocks
+            .iter()
+            .filter(|block| block.state != BlockState::Lost)
+            .max_by_key(|block| block.height);
+        let mut out = object(&[
+            ("coin", quoted("CVN")),
+            ("algo", quoted(ALGORITHM)),
+            ("network", quoted(&shown.keeper.network().name)),
+            ("pool_name", quoted(name)),
+            ("stratum_host", quoted(name)),
+            ("stratum_port", shown.work_port.to_string()),
+            ("hashrate", number(reading.view.speed)),
+            ("workers", reading.miners.to_string()),
+            ("fee", "0".to_string()),
+            // An amount twice: as a number of CVN, which is what such
+            // sites read, and exactly, in whole units.
+            ("min_pay", format_units(shown.paying.minimum_payment_units)),
+            (
+                "min_pay_units",
+                shown.paying.minimum_payment_units.to_string(),
+            ),
+            ("network_difficulty", reading.network_difficulty.to_string()),
+            ("network_hashrate", self.network_speed_now().to_string()),
+            ("height", reading.height.to_string()),
+            (
+                "last_block",
+                last.map_or(0, |block| block.height).to_string(),
+            ),
+            (
+                "last_block_time",
+                last.map_or(0, |block| block.at).to_string(),
+            ),
+            ("time", reading.at.to_string()),
+        ]);
+        out.push('\n');
+        out.into_bytes()
     }
 
     /// The difficulty a block on `tip` would need at a date.

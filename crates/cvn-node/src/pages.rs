@@ -80,7 +80,16 @@ const SYNC_PAGES: &[&[&str]] = &[
     &["pool"],
     // The emblem on a pool's page. The Go program has no such page.
     &["pool", "logo.png"],
+    // A pool's figures under the names that sites which list pools read.
+    // The Go program has no such page.
+    &["pool", "stats.json"],
 ];
+
+/// The places in that list of a pool's figures for a program, of its page
+/// for a person, and of its figures for sites that list pools.
+const POOL_FIGURES: usize = 7;
+const POOL_FOR_A_PERSON: usize = 8;
+const POOL_FOR_TRACKERS: usize = 10;
 
 /// The one page of the second set.
 const STATUS_PAGES: &[&[&str]] = &[&["status"]];
@@ -443,23 +452,23 @@ impl Pages {
         let Some(pool) = self.pool.get() else {
             let starting = self.pool_to_come.load(Ordering::SeqCst);
             return match page {
-                7 if starting => {
+                POOL_FIGURES | POOL_FOR_TRACKERS if starting => {
                     let mut response = self.json(503, "*");
                     response.body =
                         object(&[("error", quoted(&format!("this {POOL_IS_STARTING}")))]);
                     response
                 }
-                8 if starting => {
+                POOL_FOR_A_PERSON if starting => {
                     let mut response = Response::new(200);
                     error(&mut response, 503, &format!("This {POOL_IS_STARTING}."));
                     response
                 }
-                7 => {
+                POOL_FIGURES | POOL_FOR_TRACKERS => {
                     let mut response = self.json(404, "*");
                     response.body = object(&[("error", quoted("this node is not a pool"))]);
                     response
                 }
-                8 => {
+                POOL_FOR_A_PERSON => {
                     let mut response = Response::new(200);
                     error(&mut response, 404, "This node is not a pool.");
                     response
@@ -471,7 +480,7 @@ impl Pages {
         };
         // A pool's pages only read (number 74 in `PARITY.md`).
         if !only_reads(request) {
-            let response = if page == 7 {
+            let response = if matches!(page, POOL_FIGURES | POOL_FOR_TRACKERS) {
                 self.json(200, "*")
             } else {
                 Response::new(200)
@@ -479,7 +488,12 @@ impl Pages {
             return asked_the_wrong_way(response, READ_ONLY);
         }
         match page {
-            7 => {
+            POOL_FOR_TRACKERS => {
+                let mut response = self.json(200, "*");
+                response.body = pool.stats_json(&request.host);
+                response
+            }
+            POOL_FIGURES => {
                 let mut response = self.json(200, "*");
                 // `?address=CVN_...` answers for one address, whether or
                 // not it is among those the page has room to list.
@@ -500,7 +514,7 @@ impl Pages {
                 }
                 response
             }
-            8 => {
+            POOL_FOR_A_PERSON => {
                 let mut response = Response::new(200);
                 response.set("Content-Type", "text/html; charset=utf-8");
                 // The page carries no script and loads nothing from
