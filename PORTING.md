@@ -7549,10 +7549,24 @@ In the order they are meant to be done.
     release candidate 16, so nothing changes on the development
     network until they are updated. The 256 and the 600 stand as
     they were, and with six seeds and no other public node that is
-    256 private miners who are pushed blocks. A node told `none`
-    still writes "Live block feed open" first, a line before the
-    line that says otherwise: the answer that gives it away comes
-    second.
+    256 private miners who are pushed blocks.
+
+    *The line that was taken back*, mended the same night (tests
+    `7a0472b`, then `cbe4eee`). A node told `none` wrote "Live
+    block feed open" first and the line that says otherwise second,
+    because the word came after the answer and after the far end's
+    `RELAY_FEATURES`. Now a node with no place sends
+    `RELAY_PLACE:none` before its own `RELAY_FEATURES`, so it is
+    the first thing after `RELAY_ACK`; and a node writes "Live
+    block feed open" at the first message after the answer, not at
+    the answer, and not at all when that message is the word. A
+    connection that ends at the answer still gets the line before
+    "closed", as the Go program writes it: the comparison of 1,078
+    answers with the Go program found five such and holds again.
+    The connection is counted as a feed from the answer on, as
+    before; only the line waits. With a far end of an older
+    release, or the Go program, the line comes at its next message,
+    which is its `RELAY_FEATURES` or its answer to the hello.
 
     *What the look every 5 seconds costs a seed*, measured the same
     day on Nikola's word ("Can we measure this to make sure the fix

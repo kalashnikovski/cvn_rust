@@ -30,6 +30,14 @@ If you ran release candidate 15 or earlier, or the Go program, on the developmen
 - **Two scripts set up a seed and a pool on a Linux server** (`deploy/` in the repository). Neither has been run on a server yet.
 - **The guides give the quick way on Linux**, with the fast miner and large pages, and the mining guide has the part "Using the fast miner".
 
+## What is in the repository since this release, and in no package yet
+
+Written on 13 December 2026. None of this is in the packages of release candidate 17; it goes into the next one. None of it changes which blocks are valid.
+
+- **The Windows programs need nothing installed.** `cvn_miner.exe` and `cvn_sign.exe` of release candidates 14 to 17 ask Windows for `vcruntime140.dll`, the Visual C++ runtime. Most machines have it because some other program brought it; one that does not shows "vcruntime140.dll was not found" and the miner does not start. If that happens to you with this release, install Microsoft's "Visual C++ Redistributable" for x64 and start again. The runtime is now linked into both programs, and the tool that builds a release stops if a program still asks for it. The fast miner in the package never needed it. Tried on the project's machine alone, by reading what each program asks for: not yet on a Windows machine that has never had the runtime.
+- **`Check.bat` says whether the miner can start**, on Windows. Double-click it in the package's folder. It looks at the Windows version, the files, room on the drive, memory, whether the programs start, whether port 28080 is free, whether the six seeds answer and whether the clock is right, and marks each `[OK]`, `[NOTE]` or `[PROBLEM]`. It installs and changes nothing.
+- **A miner that a seed has no room to push blocks to is told so, and keeps up anyway.** A node pushes new blocks to 256 others. A private miner that connected after those places were taken was answered like the rest and sent nothing: it wrote "Live block feed open" and learnt of new blocks once a minute. In a trial such a miner had 7 of 57 blocks on the seed's chain where a miner with a place had 31. Now the seed says it has no place, the miner tells its owner in one line, asks for a place again every 15 seconds, and looks for newer blocks every 5 seconds meanwhile: 30 of 63 in the same trial. The asking was measured against one node holding 600 stand-ins for miners and could not be told from no asking at all. **Both ends must run the new program**: the six seeds run release candidate 16, so nothing changes on the development network until they are updated. Tried on one Windows machine over loopback, not on a server or a real line.
+
 ## What is in the packages
 
 | Package | What it holds |
