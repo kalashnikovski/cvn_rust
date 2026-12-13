@@ -7221,6 +7221,72 @@ In the order they are meant to be done.
     by `--pool-pay`, a block of the pool's that another block
     replaced.
 
+48. **A whole download timed with and without the machine code**
+    (what follow-up 39 and the roadmap had as not measured), on
+    13 December 2026 on the project's Windows machine, with the
+    published `cvn_miner.exe` of release candidate 17 (its SHA-256
+    held to the release's list). Each time the program was started in
+    an empty folder as a private node that does not mine, with the six
+    seeds, and timed until its `/tip` gave the height a seed had at
+    the start, about 2,540 blocks; once as it is and once with
+    `CVN_NO_JIT`. The fast miner was mining at the pool on all 32
+    threads throughout.
+
+    | | with the code | the plain way |
+    |---|---|---|
+    | all 32 threads, first pair | 46.6 s | 59.6 s |
+    | all 32 threads, second pair | 55.9 s | 55.6 s |
+    | held to one processor | 206.7 s | 509.4 s |
+
+    With every thread the two cannot be told apart: one pair differs
+    by thirteen seconds and the next by none, so on a machine of many
+    processors the proofs are not what a download waits for. Held to
+    one processor (the affinity of the process set to the first, a
+    second after its start; it still shared that processor with the
+    fast miner) the download with the code took two fifths of the
+    time, 13.1 blocks a second against 5.1 from block 128 to 2,432.
+    The seeds are machines of one processor. **What this does not
+    show:** it is Windows, not a seed's Linux; a process held to one
+    processor still counted 32 and worked its proofs out as for 32;
+    2,540 blocks is a short chain under two keys; each figure is one
+    run, but for the two pairs; and nothing was compared with the Go
+    program, which does not follow this network. The script is not in
+    the repository.
+
+49. **A node answers `/supply` and `/network`** (number 7 of "After
+    the change-over"; `endpoint_spec.md` of 2 December 2026, part A),
+    on Nikola's word of 13 December 2026 ("Start with 1 and 2").
+    `figures_page` and `figures_now` in `pages.rs` of `cvn-node`;
+    number 169 in `PARITY.md`. `/supply` gives the height and date of
+    the newest block, what the schedule has issued through it, the
+    vault, what sweeps have set aside, what circulates and the most
+    there will ever be, each in units and as a text in CVN;
+    `/supply/circulating`, `/supply/total` and `/supply/max` each
+    give one number. Circulating is issued less the vault, Nikola's
+    decision of 2 December 2026. `/network` gives the network's name,
+    the algorithm as a pool's page names it, the newest block, its
+    difficulty, the speed, the block time aimed at and the average of
+    the blocks the speed was told by, what the next block issues and
+    what the vault adds to it, the next height that issues half, and
+    blocks a day. The speed is `network_speed` of `pool_page.rs`, so
+    a node, a pool's page and the explorer give one figure.
+
+    Where it departs from the specification, on purpose:
+    `hashrate_blocks` is how many blocks the speed was told by, which
+    is 120 only once the chain has that many after its first; the
+    reward and the vault's payout are the next block's, not the
+    newest's, since that is what a miner asks; `next_halving_height`
+    is nought when no halving is to come. What was issued is reckoned
+    an epoch at a time (`issued_by_schedule`), and a test holds it to
+    `issued_through`, which goes block by block and is what a backup
+    is checked with. All of it is read with the chain held still and
+    worked out once for a block. Nothing of the machine is told.
+    Tests written first and seen to fail against a stand-in.
+    **Not tried:** no site that lists coins was asked what form it
+    reads; the vault was nought in every test and on the development
+    network, so a payout from it has not been seen on these pages; no
+    running node has served them. It is in no release.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
@@ -7246,7 +7312,7 @@ The last was found in a trial of the port.
 7. **`/supply` and `/network` on the node**, which trackers and exchanges
    ask for. Circulating supply is what was issued less the vault; network
    speed is worked out from the last 120 blocks. The explorer answers both
-   today.
+   today. Done on 13 December 2026: follow-up 49.
 8. A node does not tell its owner that a newer release exists, and does
    not tell other nodes which release it runs. The first half is done
    (follow-up 44); the second waits.
