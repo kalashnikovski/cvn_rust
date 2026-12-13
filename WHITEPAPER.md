@@ -122,7 +122,7 @@ How the published miner fills a block is its own behaviour within that rule, and
 
 ### 9.1 RandomX
 
-Blocks are mined with RandomX, the algorithm Monero has used since 2019. It runs randomly generated programs against a 2 GB table in memory, which is work general-purpose processors are good at and graphics cards and custom chips are not.
+Blocks are mined with RandomX, the algorithm Monero has used since 2019. It runs randomly generated programs against a 2 GB table in memory, which is work general-purpose processors are good at and graphics cards are poor at. Machines built to mine RandomX are on sale for Monero. As they are, they do not mine CVN, for the reason below; whether one could be adapted to is not known (section 13).
 
 Covenant Standard uses RandomX with two of its settings changed, so that software and hardware prepared for another coin do not produce valid CVN work:
 
