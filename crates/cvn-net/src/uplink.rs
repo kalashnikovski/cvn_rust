@@ -494,6 +494,9 @@ impl<N: Node> Mesh<N> {
         announced_id: &str,
     ) -> (bool, bool, Option<Box<dyn std::any::Any + Send>>) {
         let mut was_live = false;
+        // The far end has answered and the owner has not yet been told
+        // that a feed is open.
+        let mut feed_unsaid = false;
         let mut ever_connected = false;
         let Some(line) = self.dial(address, CALL_TO_OPEN_WITHIN) else {
             return (was_live, ever_connected, None);
@@ -609,6 +612,24 @@ impl<N: Node> Mesh<N> {
                 if !locked(&self.limiters).allow(&allowance, Instant::now()) {
                     continue;
                 }
+                if feed_unsaid {
+                    // The first message after the far end's answer. A far
+                    // end with no place for this node says so here, before
+                    // anything else (`Mesh::on_message`), and then the
+                    // owner is told that and not that a feed is open.
+                    // Until 13 December 2026 the line was written at the
+                    // answer, a line before the one that took it back.
+                    feed_unsaid = false;
+                    let no_place = body_of(message, RELAY_PLACE)
+                        .is_some_and(|body| trimmed(body) == PLACE_NONE.as_bytes());
+                    if !no_place {
+                        // The first feed is news; the hundredth is not.
+                        self.say(Said::FeedOpen {
+                            address: address.to_string(),
+                            first: self.uplinks.is_the_first_feed(),
+                        });
+                    }
+                }
 
                 if message.starts_with(RELAY_FEATURES.as_bytes()) {
                     if holds(message, FEATURE_ANNOUNCE)
@@ -650,11 +671,10 @@ impl<N: Node> Mesh<N> {
                     if !was_live {
                         was_live = true;
                         self.uplinks.note_live(address);
-                        // The first feed is news; the hundredth is not.
-                        self.say(Said::FeedOpen {
-                            address: address.to_string(),
-                            first: self.uplinks.is_the_first_feed(),
-                        });
+                        // The owner is told at the next message, when the
+                        // far end has had its chance to say that it has no
+                        // place for this node.
+                        feed_unsaid = true;
                     }
                 } else if let Some(body) = body_of(message, RELAY_PLACE) {
                     // The far end says whether it pushes blocks down this
@@ -755,6 +775,15 @@ impl<N: Node> Mesh<N> {
                 }
             }
         }));
+        if feed_unsaid {
+            // The connection ended at the far end's answer, with nothing
+            // after it. The owner is told it was open before being told
+            // it is closed, as the Go program tells it.
+            self.say(Said::FeedOpen {
+                address: address.to_string(),
+                first: self.uplinks.is_the_first_feed(),
+            });
+        }
 
         room.give(held);
         drop(done);

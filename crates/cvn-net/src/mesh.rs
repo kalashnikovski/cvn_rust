@@ -790,14 +790,16 @@ impl<N: Node> Mesh<N> {
             if says_feature(message, FEATURE_ASK) {
                 self.asks.note_connection_answers_questions(line.id());
             }
-            if holds(message, FEATURE_ANNOUNCE) && self.relay.note_connection_announces(line.id()) {
-                line.send(&format!("{RELAY_FEATURES}{FEATURE_ANNOUNCE}"));
-            }
             // One that understands is told if it asked for blocks and
-            // there was no place for it.
+            // there was no place for it. It is told before anything else
+            // is sent after the answer to its asking, so that it need not
+            // take the connection for a feed even for a moment.
             if says_feature(message, FEATURE_PLACE) {
                 self.relay.note_understands_place(line.id());
                 self.tell_of_its_place(line);
+            }
+            if holds(message, FEATURE_ANNOUNCE) && self.relay.note_connection_announces(line.id()) {
+                line.send(&format!("{RELAY_FEATURES}{FEATURE_ANNOUNCE}"));
             }
             return true;
         }
