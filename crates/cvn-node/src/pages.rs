@@ -94,6 +94,12 @@ const POOL_FOR_TRACKERS: usize = 10;
 /// The one page of the second set.
 const STATUS_PAGES: &[&[&str]] = &[&["status"]];
 
+/// Everything the schedule has issued through the block at `height`.
+pub fn issued_by_schedule(network: &cvn_core::network::Network, height: i64) -> i64 {
+    let _ = (network, height);
+    0
+}
+
 /// Where a request is to be answered.
 enum Found {
     /// It is sent on to a tidier path.

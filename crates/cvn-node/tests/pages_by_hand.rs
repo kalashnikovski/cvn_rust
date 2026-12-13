@@ -2007,3 +2007,169 @@ fn an_address_hands_in_twenty_transfers_at_once_and_then_one_a_second() {
     pages.forget_idle_allowances();
     assert!(pages.allowances_kept() < kept);
 }
+
+/// A node with three blocks mined 45 seconds apart, each by another
+/// address taking all a block may pay.
+fn three_blocks() -> Mined {
+    let mut mined = start_test_node("devnet");
+    let mut at = mined.network().genesis_timestamp + 100;
+    for _ in 0..3 {
+        at += 45;
+        mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+    }
+    mined
+}
+
+// `/supply`: what trackers ask a coin for (`endpoint_spec.md` of
+// 2 December 2026, part A1; number 7 of "After the change-over" in
+// `PORTING.md`). Three blocks of 50 CVN have issued 150. Circulating is
+// issued less the vault, by Nikola's decision of that day. The Go program
+// has no such page.
+#[test]
+fn the_supply_is_what_was_issued_and_circulating_is_that_less_the_vault() {
+    let mined = three_blocks();
+    let pages = pages_of(&mined);
+    let newest = mined.node.keeper.tip();
+    assert_eq!(newest.height, 3);
+    let answer = get(&pages, "203.0.113.5:1", "/supply");
+    assert_eq!(answer.status, 200);
+    assert_eq!(header(&answer, "Content-Type"), "application/json");
+    assert_eq!(header(&answer, "Access-Control-Allow-Origin"), "*");
+    assert_eq!(
+        body(&answer),
+        format!(
+            "{{\"height\":3,\"time\":{},\"issued_units\":15000000000,\"issued\":\"150\",\"vault_units\":0,\"vault\":\"0\",\"set_aside_units\":0,\"set_aside\":\"0\",\"circulating_units\":15000000000,\"circulating\":\"150\",\"max_units\":48672750000000000,\"max\":\"486727500\"}}\n",
+            newest.timestamp
+        )
+    );
+    // The plain forms: one number and nothing else.
+    for (path, number) in [
+        ("/supply/circulating", "150\n"),
+        ("/supply/total", "150\n"),
+        ("/supply/max", "486727500\n"),
+    ] {
+        let answer = get(&pages, "203.0.113.5:1", path);
+        assert_eq!(answer.status, 200, "{path}");
+        assert_eq!(
+            header(&answer, "Content-Type"),
+            "application/json",
+            "{path}"
+        );
+        assert_eq!(body(&answer), number, "{path}");
+    }
+}
+
+// `/network`: what mining calculators ask for (part A2). The speed is the
+// difficulties of the newest blocks added up, at most 120 of them and
+// never the first block of all, over the seconds from the oldest of them
+// to the newest. The reward is the next block's, new coins only.
+#[test]
+fn the_networks_figures_are_those_of_its_newest_blocks() {
+    let mined = three_blocks();
+    let pages = pages_of(&mined);
+    let keeper = &mined.node.keeper;
+    let newest = keeper.tip();
+    let difficulties: i64 = (1..=3)
+        .map(|height| keeper.block_at(height).expect("a block").difficulty)
+        .sum();
+    assert!(newest.difficulty > 0);
+    let halving = mined.network().economics.epoch_blocks + 1;
+    let answer = get(&pages, "203.0.113.5:1", "/network");
+    assert_eq!(answer.status, 200);
+    assert_eq!(header(&answer, "Content-Type"), "application/json");
+    assert_eq!(header(&answer, "Access-Control-Allow-Origin"), "*");
+    assert_eq!(
+        body(&answer),
+        format!(
+            "{{\"network\":\"devnet\",\"algorithm\":\"RandomX (CVN settings)\",\"height\":3,\"block_hash\":\"{}\",\"time\":{},\"difficulty\":{},\"hashrate\":{},\"hashrate_blocks\":3,\"target_block_seconds\":45,\"average_block_seconds\":45.0,\"reward_units\":5000000000,\"reward\":\"50\",\"vault_payout_units\":0,\"next_halving_height\":{halving},\"blocks_per_day\":1920}}\n",
+            newest.hash,
+            newest.timestamp,
+            newest.difficulty,
+            difficulties / 90
+        )
+    );
+}
+
+// A network of one block has no speed to tell.
+#[test]
+fn a_network_of_its_first_block_alone_has_no_speed_and_nothing_issued() {
+    let mined = start_test_node("devnet");
+    let pages = pages_of(&mined);
+    let network = body(&get(&pages, "203.0.113.5:1", "/network"));
+    assert!(
+        network.contains("\"height\":0,") && network.contains("\"hashrate\":0,\"hashrate_blocks\":0,\"target_block_seconds\":45,\"average_block_seconds\":0.0,\"reward_units\":5000000000,"),
+        "{network}"
+    );
+    let supply = body(&get(&pages, "203.0.113.5:1", "/supply"));
+    assert!(
+        supply.contains("\"height\":0,")
+            && supply.contains("\"issued_units\":0,\"issued\":\"0\",")
+            && supply.contains("\"circulating_units\":0,\"circulating\":\"0\","),
+        "{supply}"
+    );
+    assert_eq!(body(&get(&pages, "203.0.113.5:1", "/supply/total")), "0\n");
+}
+
+// The figures follow the chain, and the pages only read.
+#[test]
+fn the_supply_and_the_network_follow_the_chain_and_only_read() {
+    let mut mined = three_blocks();
+    let pages = pages_of(&mined);
+    let before = body(&get(&pages, "203.0.113.5:1", "/supply"));
+    assert_eq!(body(&get(&pages, "203.0.113.5:1", "/supply")), before);
+    let at = mined.node.keeper.tip().timestamp + 45;
+    mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+    let after = body(&get(&pages, "203.0.113.5:1", "/supply"));
+    assert!(
+        after.contains("\"height\":4,") && after.contains("\"issued\":\"200\""),
+        "{after}"
+    );
+    assert_eq!(
+        body(&get(&pages, "203.0.113.5:1", "/supply/circulating")),
+        "200\n"
+    );
+    let network = body(&get(&pages, "203.0.113.5:1", "/network"));
+    assert!(
+        network.contains("\"height\":4,") && network.contains("\"hashrate_blocks\":4,"),
+        "{network}"
+    );
+    for path in [
+        "/supply",
+        "/supply/circulating",
+        "/supply/total",
+        "/supply/max",
+        "/network",
+    ] {
+        let raw =
+            format!("POST {path} HTTP/1.1\r\nHost: node.example\r\nContent-Length: 0\r\n\r\n");
+        let request = request_from_bytes(raw.as_bytes(), "203.0.113.5:1").expect("a request");
+        let answer = pages.answer(&request, &mut BodyInMemory(Vec::new()));
+        assert_eq!(answer.status, 405, "{path}");
+        assert_eq!(header(&answer, "Allow"), "GET, HEAD", "{path}");
+    }
+}
+
+// What has been issued through a height is worked out from the schedule
+// without going through every block, and is what going through every
+// block gives.
+#[test]
+fn what_was_issued_is_reckoned_by_the_schedule_as_block_by_block() {
+    use cvn_core::records::issued_through;
+    use cvn_node::pages::issued_by_schedule;
+
+    let mut network = start_test_node("devnet").network().clone();
+    // A schedule short enough to go through: three halvings of ten blocks.
+    network.economics.epoch_blocks = 10;
+    network.economics.emission_epochs = 3;
+    for height in [-1, 0, 1, 2, 9, 10, 11, 19, 20, 21, 29, 30, 31, 32, 1000] {
+        assert_eq!(
+            issued_by_schedule(&network, height),
+            issued_through(&network, height),
+            "{height}"
+        );
+    }
+    assert_eq!(
+        issued_by_schedule(&network, 30),
+        network.economics.total_supply_units()
+    );
+}
