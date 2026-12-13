@@ -4686,3 +4686,66 @@ fn mining_at_a_pool_needs_the_fast_miner_and_an_address() {
     );
     assert!(!screen.contains(" Pool:  "), "{screen}");
 }
+
+// A pool shows its page on one port and hands out work on another. A
+// miner sent to the page's port would knock there for ever and be told
+// only "JSON decode failed" (seen on 13 December 2026, with release
+// candidate 17 and port 28081). So a port the network keeps for something
+// else is refused before anything starts, with the port to use instead.
+// The Go program takes any port.
+#[test]
+fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
+    use cvn_node::start::places::select_network;
+
+    let getenv = |_: &str| String::new();
+    let devnet = select_network("devnet", &getenv).expect("devnet");
+    assert_eq!(
+        devnet.no_mining_port("173.199.93.189:28081").as_deref(),
+        Some(
+            "173.199.93.189:28081 is where a pool on devnet shows its page, and no mining work is handed out there. A pool on devnet hands out work on port 28083 unless its page names another: give 173.199.93.189:28083, or the address without a port"
+        )
+    );
+    let said = devnet
+        .no_mining_port("pool.example.org:28080")
+        .expect("refused");
+    assert!(
+        said.starts_with("pool.example.org:28080 is where nodes on devnet pass blocks to each other, and no mining work"),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("give pool.example.org:28083, or the address without a port"),
+        "{said}"
+    );
+    let said = devnet
+        .no_mining_port("[2001:db8::5]:28082")
+        .expect("refused");
+    assert!(
+        said.starts_with(
+            "[2001:db8::5]:28082 is where a node on devnet tells its own state, and no mining work"
+        ),
+        "{said}"
+    );
+    assert!(said.contains("give [2001:db8::5]:28083,"), "{said}");
+    // The port pages are served on when the usual one cannot be had.
+    assert!(devnet.no_mining_port("203.0.113.5:29091").is_some());
+    // The usual port, a port of the pool's own choosing, and the ports
+    // another network keeps are all taken.
+    for taken in [
+        "173.199.93.189:28083",
+        "pool.example.org:3333",
+        "pool.example.org:18081",
+        "[2001:db8::5]:28083",
+    ] {
+        assert_eq!(devnet.no_mining_port(taken), None, "{taken}");
+    }
+    let testnet = select_network("cvn_testnet", &getenv).expect("the CVN Testnet");
+    let said = testnet
+        .no_mining_port("pool.example.org:18081")
+        .expect("refused");
+    assert!(
+        said.contains("a pool on cvn_testnet shows its page")
+            && said.contains("pool.example.org:18083"),
+        "{said}"
+    );
+    assert_eq!(testnet.no_mining_port("pool.example.org:28081"), None);
+}

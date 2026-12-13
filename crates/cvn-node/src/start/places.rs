@@ -125,6 +125,15 @@ pub fn select_network(name: &str, getenv: Getenv) -> Result<Chosen, String> {
     })
 }
 
+impl Chosen {
+    /// What the owner is told when the pool's address names a port this
+    /// network keeps for something else, or nothing when it does not.
+    pub fn no_mining_port(&self, target: &str) -> Option<String> {
+        let _ = target;
+        None
+    }
+}
+
 /// Where this node listens for a port (Go: `listenAddress`).
 pub fn listen_address(listen_host: &str, port: u16) -> String {
     if listen_host.contains(':') {
