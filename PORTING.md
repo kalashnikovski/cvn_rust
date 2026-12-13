@@ -7129,6 +7129,35 @@ In the order they are meant to be done.
     and with text meant to run a command; **not started against a
     pool**, and not from a release package.
 
+44. **A program tells its owner that a newer release is out** (the
+    first half of number 8 of "After the change-over"), on Nikola's
+    word of 13 December 2026 ("add 6 from above to this too").
+    `newer_release.rs` of `cvn-node`. A node, and a machine mining at
+    a pool, asks GitHub for the ten newest releases of this program
+    three minutes after it starts and once a day after that
+    (`https://api.github.com/repos/kalashnikovski/cvn_rust/releases?per_page=10`),
+    and says one line, once for a release, when one is newer than
+    itself: a node in its window's list and its log, a pool miner in
+    its log. One who runs a candidate is told of every newer release,
+    one who runs a full release of full releases only; a release
+    still being drafted is passed over. It downloads nothing, changes
+    nothing, and says nothing to other nodes. The question goes the
+    way the wallet's questions go, through a proxy where one is set,
+    and an answer that points elsewhere is not followed. A name that
+    is not of the plain form (`v5.0.0-rc17`, `v5.0.0`) is no
+    release's name, since what is read ends up on the owner's screen.
+    `CVN_NO_RELEASE_CHECK`, set to anything, switches the asking off.
+    The program's name for itself is `THIS_RELEASE`: a test holds it
+    to the first line of `RELEASE_NOTES.md`, and the release workflow
+    builds no package at a tag the program does not call itself by.
+    **What GitHub learns:** that a machine at that address asked for
+    the list, once a day; nothing of the node is sent. Tried against
+    GitHub's real list on 13 December 2026: a program calling itself
+    candidate 15 was told of 16, and candidate 16 of nothing. **Not
+    tried:** a day's running, and through a proxy. The second half of
+    number 8, a node telling other nodes which release it runs,
+    changes what nodes say to each other and still waits.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
@@ -7156,7 +7185,8 @@ The last was found in a trial of the port.
    speed is worked out from the last 120 blocks. The explorer answers both
    today.
 8. A node does not tell its owner that a newer release exists, and does
-   not tell other nodes which release it runs.
+   not tell other nodes which release it runs. The first half is done
+   (follow-up 44); the second waits.
 9. A release that carries a rule change does not count down to its height.
 10. A node left behind by a rule change is told only in part: not which
     release to install, and nothing when a change only forbids something.

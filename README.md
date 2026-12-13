@@ -130,6 +130,11 @@ A router that does not answer UPnP is also asked by PCP and by NAT-PMP. The
 Go program stops at UPnP. `PORTING.md` says why this one addition was made
 and how it is kept apart from the port.
 
+A node, and a machine mining at a pool, asks GitHub once a day which
+releases of this program are out, and says one line when one is newer than
+itself. It downloads nothing. Setting `CVN_NO_RELEASE_CHECK` to anything
+switches the asking off. The Go program never asks.
+
 Three rules are written that the Go program does not have, each behind a
 block height a network names: two mend odd things the Go program does, and
 the third gives a block the root of a tree of its transactions, the first

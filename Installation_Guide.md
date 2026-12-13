@@ -327,6 +327,8 @@ A node is one of two things, chosen each time it starts.
 
 A node started with `--no-mining` serves the network and so is **public** unless you add `--private`. Giving both `--public` and `--private` is refused. A public node asks your router to open the two node ports by UPnP, and, where the router does not answer that, by PCP and NAT-PMP. The Go program stops at UPnP: the other two are added here ([README.md](README.md), "What is here and not in the Go program"). To stop the asking, set the environment variable `CVN_DISABLE_UPNP` to anything. When you stop such a node (Ctrl-C, closing its window, or stopping its service) it asks the router to close the two ports again, and says so in one line if the router agreed; for that the program may take a few seconds to end. The Go program leaves the ports to the router, which closes them within the hour or, on some routers, later. A node that is ended by force asks nothing.
 
+A node, and a machine mining at a pool, asks GitHub three minutes after it starts and once a day after that which releases of this program are out, and tells you in one line when one is newer than the one you run. It downloads and installs nothing: getting the newer release is still yours to do. GitHub sees that your machine asked, and nothing about your node. To stop the asking, set the environment variable `CVN_NO_RELEASE_CHECK` to anything.
+
 ### The other options
 
 | Option | What it does |
