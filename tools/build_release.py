@@ -39,6 +39,15 @@ What it does that a plain `cargo build --release --locked` does not:
     of them code. With `--any-sdk` the machine's own is used, and what is
     built may differ from a release.
 
+  - On Windows a program built the plain way asks, as it starts, for the
+    Visual C++ runtime (`vcruntime140.dll`), which is not part of
+    Windows. The runtime is linked into the program instead
+    (`+crt-static`), so that it starts on a machine that has nothing
+    installed. The runtime's code comes from the Visual C++ build tools
+    of the machine that builds, and their version is not held to one
+    here as the Windows SDK's is: two machines with different build
+    tools may build files that differ in it.
+
 On Windows it also reads, in each program it has built, the list of
 libraries the program asks Windows for as it starts, and stops if one of
 them is of the Visual C++ runtime (`vcruntime140.dll` and its kin). Those
@@ -122,6 +131,10 @@ def settings(sources):
     ]
     if host_is_msvc():
         flags.append("-Clink-arg=/Brepro")
+        # The Visual C++ runtime is linked into the program, so that it is
+        # not asked for when the program starts (the note above says why).
+        # The crates that compile C read this too, and compile it to match.
+        flags.append("-Ctarget-feature=+crt-static")
         if not ANY_SDK:
             libraries = windows_sdk_libraries()
             if libraries is None:
