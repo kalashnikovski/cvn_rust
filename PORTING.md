@@ -7178,6 +7178,33 @@ In the order they are meant to be done.
     key's programs. Follow-up 39's machine code and the miner's table
     filled with it are in release candidate 17.
 
+46. **A port the network keeps for something else is no mining port**
+    (`Chosen::no_mining_port` in `places.rs`, asked in `decide`; number
+    168 in `PARITY.md`). Found on 13 December 2026, the day release
+    candidate 17 came out: Nikola started `LaunchMinerPool.bat` from
+    the Windows package and typed `173.199.93.189:28081`, the port of
+    the pool's page, where mining is on 28083. The program read the
+    pool's page and showed its figures, the fast miner said "JSON
+    decode failed" and "read error: end of file", and from then on the
+    program said once a minute that it was not connected. Nothing said
+    why. Nikola's word: "Yes, add it". Now such an address is refused
+    at the start with what the port is for and the one to give
+    instead. Refused are the network's own ports alone: where pages
+    are served (and the second port for them on Windows), where nodes
+    pass blocks, and where a node tells its state. Another network's
+    ports and any port of a pool's own choosing are taken, since the
+    program cannot know them for wrong. `pool_mine_target`, which is
+    held to the Go program's answers, is not changed; the check comes
+    after it. Tests written first and seen to fail, the last of them
+    through the whole start. **Not mended:** the launcher has already
+    kept the address in `pool_mine_at.txt` when the program refuses
+    it, so the owner has to delete that file, as the launcher says
+    above the refusal. The same run was the first of the launcher
+    against a real pool: it asked, kept and handed on the address and
+    the network as written (follow-up 43 said it had not been started
+    against one). The pool's page said that day that the pool had
+    found 674 blocks. It is in no release.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
