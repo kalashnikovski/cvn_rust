@@ -48,6 +48,7 @@ use super::fast_miner::{
     LINE_LIMIT, OfTheMachine, exit_text, fast_miner_arguments, fast_miner_message,
     locate_fast_miner, parse_fast_miner_speed,
 };
+use super::newer_release::{self, Told};
 use super::places::Chosen;
 use super::run::Program;
 use super::voice::Voice;
@@ -821,6 +822,7 @@ pub fn run_pool_miner(program: &Program, chosen: &Chosen, asked: &PoolMine) -> i
         }
     }
     voice.print(&rule);
+    newer_release::watch_for_newer_releases(program, Told::InTheLog);
 
     let state = Arc::new(PoolMinerState::default());
     let around = Arc::new(AtThePool {

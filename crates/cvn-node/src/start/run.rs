@@ -40,6 +40,7 @@ use super::chosen::{
 use super::ending;
 use super::fast_miner::{self, ReportedSpeed, fast_miner_arguments, locate_fast_miner};
 use super::join_check::{Asking, Outcome, join_before_mining};
+use super::newer_release::{self, Told};
 use super::places::{self, genesis_shown, listen_address, select_network};
 use super::pool::{PoolRunning, run_pool_backup_command, start_pool};
 use super::pool_mine::{PoolMine, run_pool_miner};
@@ -1074,6 +1075,7 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         });
     }
     ask_the_router(program, &running);
+    newer_release::watch_for_newer_releases(program, Told::InTheWindow);
     watch_the_settings_file(program, &running);
     // Whether a private node has begun to call other nodes because the
     // seeds are quiet (Go: `runPrivacyWatch`).

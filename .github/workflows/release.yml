@@ -43,6 +43,12 @@ jobs:
       # built from the same bytes everywhere.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The program names its own release, so that it can tell its owner of
+      # a newer one (newer_release.rs). No package is built whose program
+      # calls itself by another release than the tag it is built at.
+      - name: The program calls itself by this tag
+        shell: bash
+        run: grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
       - name: The Rust toolchain, the one rust-toolchain.toml names
         shell: bash
         run: |
@@ -126,6 +132,12 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The program names its own release, so that it can tell its owner of
+      # a newer one (newer_release.rs). No package is built whose program
+      # calls itself by another release than the tag it is built at.
+      - name: The program calls itself by this tag
+        shell: bash
+        run: grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
       - name: The Rust toolchain, the one rust-toolchain.toml names
         shell: bash
         run: |

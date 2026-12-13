@@ -23,6 +23,7 @@ pub mod chosen;
 pub mod ending;
 pub mod fast_miner;
 pub mod join_check;
+pub mod newer_release;
 /// Go's JSON library reading into a map. It is in `cvn-core`, where the
 /// wallet reads a node's answers with it too.
 pub use cvn_core::go_json;
