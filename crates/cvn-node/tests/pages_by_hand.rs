@@ -2173,3 +2173,209 @@ fn what_was_issued_is_reckoned_by_the_schedule_as_block_by_block() {
         network.economics.total_supply_units()
     );
 }
+
+/// A node whose third block holds its reward and two transfers.
+fn a_block_of_three() -> (Mined, Vec<String>) {
+    let mut mined = start_test_node("devnet");
+    let (ada, ben) = (generate_key_pair(), generate_key_pair());
+    let at = mined.network().genesis_timestamp + 100;
+    let adas = mined
+        .extend_test_chain(at + 45, &ada.address, &[])
+        .transactions[0]
+        .id
+        .clone();
+    let bens = mined
+        .extend_test_chain(at + 90, &ben.address, &[])
+        .transactions[0]
+        .id
+        .clone();
+    let transfers = [
+        signed_test_transfer(mined.network(), &ada, &adas, cvn("49")),
+        signed_test_transfer(mined.network(), &ben, &bens, cvn("48")),
+    ];
+    let block = mined.extend_test_chain(at + 135, &test_address("miner"), &transfers);
+    let ids = block.transactions.iter().map(|tx| tx.id.clone()).collect();
+    (mined, ids)
+}
+
+// `/proof?height=H&tx=ID`: a node shows that a transaction is in one of
+// its blocks, to somebody who does not hold the block. The answer is
+// checked here as that somebody would check it, with nothing of the node:
+// the header's text hashed to the block's identifier, the transaction's
+// digest worked out from the transaction as sent, and the path held to
+// the digest in the header (`transactions_root::holds`). It is a piece of
+// a light client (`PARITY.md`, "The root of a block's transactions"). The
+// Go program has no such page and no such tree.
+#[test]
+fn a_node_shows_that_a_transaction_is_in_a_block_to_one_who_does_not_hold_it() {
+    use cvn_core::block::{block_hash_with_digest, header_encoding};
+    use cvn_core::hash::sha256_hex;
+    use cvn_core::transactions_root::holds;
+    use cvn_core::transfer::content_digest;
+    use cvn_core::wire::{Block, decode_transfer_from_peer};
+
+    let (mined, ids) = a_block_of_three();
+    let pages = pages_of(&mined);
+    let network = mined.network().clone();
+    let held = mined.node.keeper.block_at(3).expect("the block");
+    assert_eq!(ids.len(), 3);
+    for (place, id) in ids.iter().enumerate() {
+        let answer = get(&pages, "203.0.113.5:1", &format!("/proof?height=3&tx={id}"));
+        assert_eq!(answer.status, 200, "{}", body(&answer));
+        assert_eq!(header(&answer, "Content-Type"), "application/json");
+        assert_eq!(header(&answer, "Access-Control-Allow-Origin"), "*");
+        let said: serde_json::Value = serde_json::from_str(&body(&answer)).expect("JSON");
+        assert_eq!(said["height"], 3);
+        assert_eq!(said["tip_height"], 3);
+        assert_eq!(said["tx_id"], id.as_str());
+        assert_eq!(said["place"], place);
+        assert_eq!(said["count"], 3);
+        // The header, hashed by the asker, is the block's identifier.
+        let h = &said["header"];
+        let text_of = |name: &str| h[name].as_str().expect(name).to_string();
+        let number_of = |name: &str| h[name].as_i64().expect(name);
+        let header_only = Block {
+            version: u32::try_from(number_of("version")).expect("a version"),
+            height: number_of("height"),
+            timestamp: number_of("timestamp"),
+            prev_hash: text_of("prev_hash"),
+            difficulty: number_of("difficulty"),
+            guard_matrix: text_of("guard_matrix"),
+            nonce: number_of("nonce"),
+            uncle_hash: text_of("uncle_hash"),
+            uncle_miner: text_of("uncle_miner"),
+            ..Block::default()
+        };
+        let digest = text_of("transactions_digest");
+        let block_hash = said["block_hash"].as_str().unwrap();
+        assert_eq!(block_hash_with_digest(&header_only, &digest), block_hash);
+        assert_eq!(
+            sha256_hex(header_encoding(&header_only, &digest).as_bytes()),
+            block_hash
+        );
+        assert_eq!(block_hash, held.hash);
+        // The transaction as sent, and its digest worked out from it.
+        let sent = serde_json::to_vec(&said["transaction"]).unwrap();
+        let transaction = decode_transfer_from_peer(&sent).expect("the transaction");
+        assert_eq!(transaction.id, *id);
+        let content = content_digest(&network, &transaction);
+        assert_eq!(said["content_digest"], content.as_str());
+        // And the path, from that digest to the digest in the header.
+        let path: Vec<String> = said["path"]
+            .as_array()
+            .expect("a path")
+            .iter()
+            .map(|hash| hash.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(path.len(), 2 - usize::from(place == 2), "place {place}");
+        assert!(holds(&digest, &content, place, 3, &path), "place {place}");
+        // At no other place, and with no other transaction.
+        assert!(!holds(&digest, &content, (place + 1) % 3, 3, &path));
+        assert!(!holds(&digest, &sha256_hex(b"another"), place, 3, &path));
+    }
+    // A block of its reward alone: the path is empty and holds.
+    let reward = &mined.node.keeper.block_at(1).unwrap().transactions[0]
+        .id
+        .clone();
+    let answer = get(
+        &pages,
+        "203.0.113.5:1",
+        &format!("/proof?height=1&tx={reward}"),
+    );
+    let said: serde_json::Value = serde_json::from_str(&body(&answer)).expect("JSON");
+    assert_eq!(said["count"], 1);
+    assert_eq!(said["tip_height"], 3);
+    assert_eq!(said["path"].as_array().map(Vec::len), Some(0));
+    assert!(holds(
+        said["header"]["transactions_digest"].as_str().unwrap(),
+        said["content_digest"].as_str().unwrap(),
+        0,
+        1,
+        &[]
+    ));
+}
+
+#[test]
+fn a_proof_that_cannot_be_given_is_refused_in_words() {
+    let (mined, ids) = a_block_of_three();
+    let pages = pages_of(&mined);
+    let asked = |target: &str| {
+        let answer = get(&pages, "203.0.113.5:1", target);
+        (answer.status, body(&answer))
+    };
+    let said = |words: &str| format!("{{\"error\":\"{words}\"}}\n");
+    let how = "ask with ?height=H&tx=ID: the height of the block, a whole number from nought up, and the transaction's name";
+    for target in [
+        "/proof".to_string(),
+        "/proof?height=3".to_string(),
+        format!("/proof?tx={}", ids[1]),
+        format!("/proof?height=-1&tx={}", ids[1]),
+        format!("/proof?height=three&tx={}", ids[1]),
+        "/proof?height=3&tx=".to_string(),
+        format!("/proof?height=3&tx={}", "a".repeat(257)),
+    ] {
+        assert_eq!(asked(&target), (400, said(how)), "{target}");
+    }
+    assert_eq!(
+        asked(&format!("/proof?height=4&tx={}", ids[1])),
+        (404, said("this node has no block at that height"))
+    );
+    // In another block, or in none.
+    assert_eq!(
+        asked(&format!("/proof?height=2&tx={}", ids[1])),
+        (
+            404,
+            said("the block at that height holds no transaction of that name")
+        )
+    );
+    assert_eq!(
+        asked("/proof?height=3&tx=no-such-transaction"),
+        (
+            404,
+            said("the block at that height holds no transaction of that name")
+        )
+    );
+    // The first block of all has no tree of its transactions.
+    let first = mined.node.keeper.block_at(0).unwrap().transactions[0]
+        .id
+        .clone();
+    assert_eq!(
+        asked(&format!("/proof?height=0&tx={first}")),
+        (
+            404,
+            said(
+                "blocks at that height have no root of their transactions on this network, so there is no proof to give"
+            )
+        )
+    );
+    // The page only reads.
+    let raw =
+        "POST /proof?height=3&tx=x HTTP/1.1\r\nHost: node.example\r\nContent-Length: 0\r\n\r\n";
+    let request = request_from_bytes(raw.as_bytes(), "203.0.113.5:1").expect("a request");
+    let answer = pages.answer(&request, &mut BodyInMemory(Vec::new()));
+    assert_eq!(answer.status, 405);
+    assert_eq!(header(&answer, "Allow"), "GET, HEAD");
+}
+
+// The CVN Testnet names no height for the root, so its blocks have none.
+#[test]
+fn a_network_without_the_root_gives_no_proof() {
+    let mut mined = start_test_node("cvn_testnet");
+    let at = mined.network().genesis_timestamp + 100;
+    let reward = mined
+        .extend_test_chain(at + 45, &test_address("miner"), &[])
+        .transactions[0]
+        .id
+        .clone();
+    let pages = pages_of(&mined);
+    let answer = get(
+        &pages,
+        "203.0.113.5:1",
+        &format!("/proof?height=1&tx={reward}"),
+    );
+    assert_eq!(answer.status, 404);
+    assert_eq!(
+        body(&answer),
+        "{\"error\":\"blocks at that height have no root of their transactions on this network, so there is no proof to give\"}\n"
+    );
+}
