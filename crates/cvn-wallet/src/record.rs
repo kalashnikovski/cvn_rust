@@ -47,6 +47,14 @@ pub(crate) fn write_private(path: &Path, text: &[u8]) -> std::io::Result<()> {
     new_private_file(path)?.write_all(text)
 }
 
+/// Writes a new file that only its owner may open, and never over one
+/// that is there: a file of this name is left as it is and the writing
+/// fails (`std::io::ErrorKind::AlreadyExists`). For a key that has no
+/// other copy yet (`cvn_sign new-key`).
+pub fn write_new_private(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    new_private_file(path)?.write_all(text)
+}
+
 /// Makes a file that only its owner may open. There must be none of its
 /// name.
 #[cfg(not(windows))]
