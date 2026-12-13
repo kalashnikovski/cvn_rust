@@ -48,7 +48,8 @@ jobs:
       # calls itself by another release than the tag it is built at.
       - name: The program calls itself by this tag
         shell: bash
-        run: grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
+        run: |
+          grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
       - name: The Rust toolchain, the one rust-toolchain.toml names
         shell: bash
         run: |
@@ -137,7 +138,8 @@ jobs:
       # calls itself by another release than the tag it is built at.
       - name: The program calls itself by this tag
         shell: bash
-        run: grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
+        run: |
+          grep -q "^pub const THIS_RELEASE: &str = \"$GITHUB_REF_NAME\";" crates/cvn-node/src/start/newer_release.rs
       - name: The Rust toolchain, the one rust-toolchain.toml names
         shell: bash
         run: |
