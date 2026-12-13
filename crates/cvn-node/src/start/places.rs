@@ -128,9 +128,32 @@ pub fn select_network(name: &str, getenv: Getenv) -> Result<Chosen, String> {
 impl Chosen {
     /// What the owner is told when the pool's address names a port this
     /// network keeps for something else, or nothing when it does not.
+    ///
+    /// A pool shows its page on one port and hands out work on another,
+    /// and a miner sent to the wrong one knocks there for ever. The Go
+    /// program takes any port. `target` is the address as
+    /// [`super::chosen::pool_mine_target`] gives it, host and port.
     pub fn no_mining_port(&self, target: &str) -> Option<String> {
-        let _ = target;
-        None
+        let (host, port) = cvn_net::hosts::split_host_port(target)?;
+        let port: u16 = port.parse().ok()?;
+        let name = &self.network.name;
+        let kept_for = if port == self.net.sync_port || port == self.places.sync_fallback_port {
+            format!("where a pool on {name} shows its page")
+        } else if port == self.net.gossip_port {
+            format!("where nodes on {name} pass blocks to each other")
+        } else if port == self.places.status_port {
+            format!("where a node on {name} tells its own state")
+        } else {
+            return None;
+        };
+        let usual = self.places.stratum_port;
+        if i64::from(port) == usual {
+            return None;
+        }
+        let instead = cvn_net::hosts::join_host_port(host, &usual.to_string());
+        Some(format!(
+            "{target} is {kept_for}, and no mining work is handed out there. A pool on {name} hands out work on port {usual} unless its page names another: give {instead}, or the address without a port"
+        ))
     }
 }
 

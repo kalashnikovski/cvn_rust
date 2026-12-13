@@ -380,6 +380,11 @@ pub fn decide(program: &Program) -> Decided {
             Ok(target) => target,
             Err(not_one) => return refuse(not_one),
         };
+        // A port the network keeps for something else: the pool's page,
+        // most likely (number 168 in `PARITY.md`).
+        if let Some(no_mining_port) = chosen.no_mining_port(&target) {
+            return refuse(no_mining_port);
+        }
         // A machine that mines at a pool starts no node: all of its work
         // is the pool's (see `pool_mine.rs`).
         return Decided::Ends(run_pool_miner(

@@ -4748,4 +4748,20 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
         "{said}"
     );
     assert_eq!(testnet.no_mining_port("pool.example.org:28081"), None);
+
+    // And the program says so and starts nothing.
+    let stage = stage_at_a_pool(
+        &["--network", "devnet", "--pool-mine", "173.199.93.189:28081"],
+        None,
+        true,
+    );
+    let Decided::Ends(1) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let screen = stage.screen.text();
+    assert!(
+        screen.contains("🚨 173.199.93.189:28081 is where a pool on devnet shows its page, and no mining work is handed out there."),
+        "{screen}"
+    );
+    assert!(!screen.contains(" MINING AT A POOL"), "{screen}");
 }
