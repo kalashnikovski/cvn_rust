@@ -7287,6 +7287,55 @@ In the order they are meant to be done.
     network, so a payout from it has not been seen on these pages; no
     running node has served them. It is in no release.
 
+50. **A pool address the program refuses is not kept by the launcher**
+    (what follow-up 46 left unmended; number 170 in `PARITY.md`), on
+    Nikola's word of 13 December 2026 ("can you do 4, 5 and 7 next").
+    A `--pool-mine` address that `decide` refuses, for its form or for
+    its port, now ends the program with the answer 3, where every
+    other refusal at the start ends it with 1 as before.
+    `LaunchMiner.bat` hands the program's answer on to whoever called
+    it, and `LaunchMinerPool.bat`, on 3, deletes `pool_mine_at.txt`,
+    says so and asks for the address again. The test of the Go
+    program's answers at the start (`start.rs`) takes 3 for these
+    cases alone and counts them as mended. Test written first and
+    seen to fail. Tried by hand with the built `cvn_miner.exe` on
+    Windows: the page's port was refused, the file was gone and the
+    launcher asked again. **Not tried:** a launcher from a built
+    package; an address the pool itself refuses later (a pool that
+    does not answer is not an answer of 3, and the address is kept,
+    on purpose). It is in no release.
+
+51. **A node shows that a transaction is in a block**
+    (`/proof?height=H&tx=ID`, `proof_of_a_transaction` in `pages.rs`;
+    number 171 in `PARITY.md`), on the same word. The answer holds the
+    block's header as its identifier is made from it, the transaction,
+    its place and how many the block holds, and the hashes that lead
+    from the transaction's digest to the digest in the header
+    (`transaction_path` in `block.rs`;
+    `cvn_core::transactions_root::holds` checks them). So one who
+    holds a block's identifier and nothing else of the block can see
+    that a transfer is in it, which is what a wallet that keeps no
+    chain, or an exchange that asks a node it does not run, needs.
+    It shows what is in a block and nothing about the block: that the
+    block is in the chain has to be known by other means, and
+    `tip_height` is only what this node says. The height is asked for
+    because a node finds no transaction by its name alone. Refused in
+    words: 400 without a height and a name, 404 where the node has no
+    such block, where the block holds no such transaction, and where
+    the network makes no root at that height. The page reads a block
+    and hashes all its transactions, so it takes a place among the
+    pages of blocks (429 and 503 as they give). Tests written first
+    and seen to fail; one of them works the root out again from the
+    answer alone. **A proof can be given only where the header's
+    digest is made from a root** (`transactions_root_from`): that is
+    the development network from block 1. The Go program's
+    development network and `cvn_testnet` have none, so there the page
+    answers 404 for every block, and a network that is to have proofs
+    needs the root in its rules, which is Nikola's to decide.
+    **Not tried:** no running node has served it; no wallet or other
+    program reads it; no proof was asked of a block with many
+    transactions on a real chain. It is in no release.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
