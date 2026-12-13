@@ -79,8 +79,9 @@ pub const LAG_WATCH_WITHOUT_A_FEED: Duration = Duration::from_secs(5);
 /// Whether it is time to compare this node's chain with the others'.
 /// `live` is how many nodes push blocks to this one, and `without_place`
 /// how many said they have no place left to.
-pub fn lag_watch_is_due(since_last: Duration, _live: usize, _without_place: usize) -> bool {
+pub fn lag_watch_is_due(since_last: Duration, live: usize, without_place: usize) -> bool {
     since_last >= LAG_WATCH_EVERY
+        || (live == 0 && without_place > 0 && since_last >= LAG_WATCH_WITHOUT_A_FEED)
 }
 /// How often the next day's checking engine is looked to.
 pub const KEY_WARMER_EVERY: Duration = Duration::from_secs(30);
@@ -1151,9 +1152,22 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         let running = Arc::clone(&running);
         let sync_port = net.sync_port;
         in_background("lag watchdog", move || {
+            let mut looked = Instant::now();
             loop {
-                std::thread::sleep(LAG_WATCH_EVERY);
+                // Woken every five seconds, and the look is taken once a
+                // minute, or every five seconds while no node pushes
+                // blocks to this one and one has said it has no place to.
+                std::thread::sleep(LAG_WATCH_WITHOUT_A_FEED);
                 let node = &running.node;
+                let uplinks = &node.mesh.uplinks;
+                if !lag_watch_is_due(
+                    looked.elapsed(),
+                    uplinks.live_count(),
+                    uplinks.without_place_count(),
+                ) {
+                    continue;
+                }
+                looked = Instant::now();
                 if node.keeper.is_changing() {
                     continue;
                 }
