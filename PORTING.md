@@ -7587,6 +7587,30 @@ In the order they are meant to be done.
     Not covered: the node was not taking in blocks meanwhile, the
     gate was running on the same machine during the first run, and
     it was loopback, Windows, one machine.
+
+    *Eight hours of it*, the night of 13 to 14 December 2026, while
+    Nikola slept (`audit/load_test/soak.py`, `soak.jsonl`). One node
+    of `da52a3c`, public, mining with two threads on a development
+    network of its own, from block 44 to block 664; 600 stand-ins,
+    twenty of them hanging up and coming back every five minutes;
+    the 344 without a place asking `/tip` every 5 seconds after a
+    quiet quarter of an hour. 1.9 million asks, none unanswered.
+    All 600 were connected at every one of the 96 readings, 344 of
+    them told `none`, and every block reached all 256 with a place.
+    Memory 284 MB at the start and 287 at the end; threads 620 and
+    620; handles 1,939 and 1,940. The node used 2.00 processor
+    threads with nobody asking and 2.05 with the asking, the two
+    being the miner's. The slowest answer in a reading was about a
+    quarter of a second most of the time, against 1 to 2
+    thousandths for the middle one, and once nearly a second while
+    the gate ran on the same machine; why the slowest is that slow
+    was not looked into. The middle answer crept from 1.7 to 12
+    thousandths over the night: that was the script, not the node,
+    since a fresh script against the same node, eight hours up,
+    measured 1.4, and one ask alone took 0.4. Four times in the
+    night a stand-in's connection ended without the script hanging
+    up; the node's log says nothing of them and they were not
+    explained.
     **Not tried:** any of it on the development network, on a
     rented server, on Linux, or over a real line: both trials ran
     on the project's machine over loopback, where the limits on the
