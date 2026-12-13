@@ -666,6 +666,7 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
     let cases = answers["programs"].as_array().unwrap();
     assert!(cases.len() >= 40, "{} cases", cases.len());
     let mut mended = 0;
+    let mut refused_addresses = 0;
     for case in cases {
         let note = text(&case["note"]);
         let folder = tempfile::tempdir().expect("a folder for the case");
@@ -716,9 +717,19 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
         }
         assert_eq!(mask(screen.text()), screen_expected, "{note}: the screen");
         assert_eq!(log.text(), text(&case["log"]), "{note}: the log");
+        // The Go program answers 1 for every refusal. For a pool's address
+        // that is none, the Rust program answers 3, so that the launcher
+        // that kept the address can forget it (number 170 in
+        // `PARITY.md`). What it says is the Go program's.
+        let mut answer_expected = case["answer"].as_i64().unwrap();
+        if screen_expected.contains(" is not a pool's address. ") {
+            assert_eq!(answer_expected, 1, "{note}");
+            answer_expected = i64::from(cvn_node::start::run::POOL_ADDRESS_REFUSED);
+            refused_addresses += 1;
+        }
         assert_eq!(
             i64::from(answer),
-            case["answer"].as_i64().unwrap(),
+            answer_expected,
             "{note}: the program's answer"
         );
         let after = std::fs::read(&settings_path)
@@ -751,6 +762,10 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
         }
     }
     assert_eq!(mended, 2);
+    assert!(
+        refused_addresses >= 1,
+        "no case gives what is no pool's address"
+    );
 }
 
 #[test]

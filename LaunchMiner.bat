@@ -97,4 +97,8 @@ copy /y "miner_config.json" "%CONFIRMED%" >nul
 
 :START_MINER
 "%MINER%" %*
-if errorlevel 1 pause
+rem The program's answer is handed on to whatever started this file:
+rem LaunchMinerPool.bat goes by it.
+set "ANSWER=%errorlevel%"
+if not "%ANSWER%"=="0" pause
+exit /b %ANSWER%

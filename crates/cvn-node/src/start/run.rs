@@ -104,8 +104,12 @@ pub const ROUTER_ASKED_AFTER: Duration = Duration::from_millis(500);
 /// Makes the RandomX engine ready for a key.
 pub type MakeReady = Arc<dyn Fn(&[u8], bool) -> bool + Send + Sync>;
 
-/// The program's answer when the pool's address it was given is refused.
-pub const POOL_ADDRESS_REFUSED: i32 = 1;
+/// The program's answer when the pool's address it was given is refused:
+/// what is no address, or names a port the network keeps for something
+/// else. It is an answer of its own so that the launcher that kept the
+/// address can forget it (`LaunchMinerPool.bat`). The Go program answers 1,
+/// as for any refusal (number 170 in `PARITY.md`). 2 is a fault's.
+pub const POOL_ADDRESS_REFUSED: i32 = 3;
 
 /// What a program is handed of the machine it runs on. A test stands in
 /// for any of it.
@@ -381,12 +385,16 @@ pub fn decide(program: &Program) -> Decided {
         }
         let target = match pool_mine_target(&asked.given, chosen.places.stratum_port) {
             Ok(target) => target,
-            Err(not_one) => return refuse(not_one),
+            Err(not_one) => {
+                voice.print(&format!("🚨 {not_one}"));
+                return Decided::Ends(POOL_ADDRESS_REFUSED);
+            }
         };
         // A port the network keeps for something else: the pool's page,
         // most likely (number 168 in `PARITY.md`).
         if let Some(no_mining_port) = chosen.no_mining_port(&target) {
-            return refuse(no_mining_port);
+            voice.print(&format!("🚨 {no_mining_port}"));
+            return Decided::Ends(POOL_ADDRESS_REFUSED);
         }
         // A machine that mines at a pool starts no node: all of its work
         // is the pool's (see `pool_mine.rs`).

@@ -9,7 +9,8 @@ rem
 rem The first time, this file asks for the pool's address and which network
 rem the pool is on. Both are kept in pool_mine_at.txt in this folder, and
 rem from then on it asks for nothing. To mine at another pool, delete that
-rem file and start this one again.
+rem file and start this one again. An address the program refuses is not
+rem kept: it is asked for again.
 rem
 rem Anything you add after the file name is passed on to the miner:
 rem     LaunchMinerPool.bat --threads 8
@@ -114,7 +115,18 @@ echo  To mine at another pool, delete %KEPT_IN% in this folder and start
 echo  this file again.
 echo.
 call "%~dp0LaunchMiner.bat" %NETWORK_OPTION% --pool-mine %POOL% %*
-exit /b
+rem The program answers 3 when it does not take the address for a pool's:
+rem what is no address, or a port that is not for mining. Such an address
+rem is not kept, and another is asked for.
+if not errorlevel 3 exit /b
+if errorlevel 4 exit /b
+del "%KEPT_IN%" >nul 2>&1
+echo.
+echo  The program did not take %POOL% for a pool to mine at, for the reason
+echo  it gave above. That address is no longer kept. Give another.
+set "POOL="
+set "NETWORK="
+goto ASK_POOL
 
 :AS_GIVEN
 call "%~dp0LaunchMiner.bat" %*
