@@ -39,6 +39,13 @@ What it does that a plain `cargo build --release --locked` does not:
     of them code. With `--any-sdk` the machine's own is used, and what is
     built may differ from a release.
 
+On Windows it also reads, in each program it has built, the list of
+libraries the program asks Windows for as it starts, and stops if one of
+them is of the Visual C++ runtime (`vcruntime140.dll` and its kin). Those
+are not part of Windows: a machine has them only if some other program
+brought them, and on one that has not, a program that asks for them does
+not start.
+
 With `--check` it shows that this holds on the machine it runs on: the
 second build is made in a folder of another name and another length, and
 must come out the same. It does not show that two machines agree; for
@@ -54,6 +61,7 @@ import hashlib
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -180,6 +188,55 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def libraries_asked_for(path):
+    """The libraries a Windows program asks for as it starts, by name in
+    small letters: its import table, read from the file."""
+    data = path.read_bytes()
+    header = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[:2] != b"MZ" or data[header : header + 4] != b"PE\0\0":
+        sys.exit(f"{path} is not a Windows program")
+    sections = struct.unpack_from("<H", data, header + 6)[0]
+    optional = header + 24
+    optional_size = struct.unpack_from("<H", data, header + 20)[0]
+    # The table of tables starts 112 bytes into a 64-bit program's
+    # optional header and 96 into a 32-bit one's; imports are the second.
+    wide = struct.unpack_from("<H", data, optional)[0] == 0x20B
+    table = struct.unpack_from("<I", data, optional + (112 if wide else 96) + 8)[0]
+    placed = []
+    for index in range(sections):
+        at = optional + optional_size + 40 * index
+        size, address, kept, offset = struct.unpack_from("<IIII", data, at + 8)
+        placed.append((address, max(size, kept), offset))
+
+    def in_file(address):
+        for start, size, offset in placed:
+            if start <= address < start + size:
+                return address - start + offset
+        sys.exit(f"{path}: its import table points outside the file")
+
+    names = set()
+    if table:
+        entry = in_file(table)
+        while True:
+            name = struct.unpack_from("<I", data, entry + 12)[0]
+            if not name:
+                break
+            start = in_file(name)
+            names.add(data[start : data.index(b"\0", start)].decode("ascii").lower())
+            entry += 20
+    return sorted(names)
+
+
+# The Visual C++ runtime's libraries, by how their names begin. None of
+# them is part of Windows.
+VISUAL_C_RUNTIME = ("vcruntime", "msvcp", "msvcr", "vcomp", "concrt")
+
+
+def runtime_asked_for(path):
+    """The libraries of the Visual C++ runtime that a program asks for."""
+    return [name for name in libraries_asked_for(path) if name.startswith(VISUAL_C_RUNTIME)]
+
+
 def copy_of_sources(to):
     """Copies the files git keeps, as they stand in this folder."""
     listed = subprocess.run(
@@ -209,7 +266,23 @@ def main():
         print(f"linked with the Windows SDK {WINDOWS_SDK}", flush=True)
 
     print(f"the sources are in {ROOT}", flush=True)
-    sums = {name: sha256(path) for name, path in build(ROOT, window).items()}
+    built = build(ROOT, window)
+    sums = {name: sha256(path) for name, path in built.items()}
+
+    if WINDOWS:
+        # Before anything is compared or summed: a program that would not
+        # start on a machine fresh from Windows' own installer is no release.
+        wanting = {name: runtime_asked_for(path) for name, path in built.items()}
+        for name, asked_for in wanting.items():
+            if asked_for:
+                print(f"{name} asks for {', '.join(asked_for)}, which Windows does not have")
+            else:
+                print(f"{name} asks for no library but Windows' own")
+        if any(wanting.values()):
+            sys.exit(
+                "a release's programs start on a Windows machine that has nothing "
+                "installed: the Visual C++ runtime is linked into them, not asked for"
+            )
 
     if "--check" in asked:
         # A folder of another name and another length than this one.
