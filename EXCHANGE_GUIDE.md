@@ -85,7 +85,20 @@ Build and sign it yourself as the Go guide's section 6 says, and hand it in:
 curl -X POST -H "Content-Type: application/json" --data @transfer.json http://127.0.0.1:18081/transaction
 ```
 
-(28081 on the development network.) The Rust node never signs for you. There is no program here that signs unattended: the text wallet (`./cvn_miner --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8). The Go guide's `exchange_example.py` is the example to read.
+(28081 on the development network.) The Rust node never signs for you, and the text wallet (`./cvn_miner --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8).
+
+**A program that signs unattended, `cvn_sign`,** is in this repository from the release after release candidate 17. It is not in the packages yet: build it with `cargo build --release -p cvn-sign`. It opens no connection, so the machine that holds the key needs no network: the coins come from a file and the signed transfer goes to the output.
+
+```
+cvn_sign selftest
+cvn_sign new-key hot.key
+cvn_sign address hot.key
+curl "http://127.0.0.1:18081/utxos?address=CVN_..." > coins.json
+cvn_sign build --network cvn_testnet --key hot.key --coins coins.json --fee 0.001 --pay CVN_...=20 --pay CVN_...=5.5 > transfer.json
+cvn_sign verify --network cvn_testnet transfer.json
+```
+
+It takes the commands of the Go guide's `exchange_example.py` and builds the same transfers to the letter, so what the Go guide's section 6 says of the script holds for it: a key's file is one line of 64 characters and is never shown; the largest coins are spent first; what is left over comes back to the sender as one more coin; change too small to be a coin joins the fee; and fifty payments with change left over are refused. What it spends, pays and leaves as a fee is said beside the output. It ends with 0 when done, 1 when `check` or `verify` says no, and 2 when nothing was done. Keep `transfer.json` until the transfer is in a block: handing the same transfer in twice pays once, and a second one built from other coins pays twice. **No transfer it built has been handed to a node yet** (section 6).
 
 | The node answers | Meaning |
 |---|---|
@@ -117,7 +130,7 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 
 | In the Go guide | In the Rust node |
 |---|---|
-| `exchange_example.py` | Not copied; use the Go repository's |
+| `exchange_example.py` | Not copied. `cvn_sign` (section 4) takes its commands and builds the same transfers |
 | `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
 | The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried. It is not the page `explorer.html` that a node serves at `/`, which is in this repository and asks nothing but its own node |
 | Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. `tools/build_release.py` builds the programs again to compare; [Installation_Guide.md](Installation_Guide.md), section 3, says what that comparison shows and what it does not |
@@ -131,6 +144,7 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 - **No exchange has used the Rust node,** and nobody outside the project has followed this guide.
 - **Its pages were held to the Go node's.** 607 answers of the Go program were put to the Rust pages and none differed. In one real run on the development network, 42 of 43 pages asked of the Rust node and of a seed were the same to the byte. The one that differed was `/block`, which holds a count each node keeps for itself ([PORTING.md](PORTING.md), "What a node answers over HTTP" and "A real run on the development network").
 - **That run had no one mining and nothing sent.** So a block arriving live and being passed on, a change of branch, a transfer handed in, and another node calling the Rust node were not shown. **No transfer from the Rust wallet had been handed to a real node.** No block made by the Rust program had been offered to a Go node.
+- **`cvn_sign` has signed nothing that went into a block.** Its transfers are the ones the Go guide's script builds, to the letter, and that script and the node's own check find them sound. None has been handed to a node.
 - **It was run on Windows only.** Nothing here has been run on Linux by the project.
 
 To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, report it privately first, on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.

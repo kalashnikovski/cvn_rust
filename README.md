@@ -79,6 +79,7 @@ here.
 | `crates/cvn-node` | The chain a node keeps and how it catches up, the transfers kept waiting, what a node answers over HTTP, the miner and the work server, backups, and the start of a node |
 | `crates/cvn-pool` | A pool's record of shares and its copies, its reading of the chain, and its paying out |
 | `crates/cvn-miner` | The program itself, `cvn_miner`: node, miner, pool and text wallet |
+| `crates/cvn-sign` | A program of its own, `cvn_sign`: builds and signs transfers with no connection, for an exchange or anyone who pays out from a program of their own ([EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md), section 4) |
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
 | `wallet-window` | The wallet in a window, built with Tauri. It is a member of the same workspace, with one lock file for both, and is built only when it is named |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |

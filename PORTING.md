@@ -7336,6 +7336,49 @@ In the order they are meant to be done.
     program reads it; no proof was asked of a block with many
     transactions on a real chain. It is in no release.
 
+52. **A small program builds and signs transfers without a connection**
+    (`cvn_sign`, the new crate `crates/cvn-sign`; number 172 in
+    `PARITY.md`), on the same word. It is for an exchange, or anyone
+    who pays out from a program of their own: until now nothing here
+    signed unattended, and `EXCHANGE_GUIDE.md` sent its reader to the
+    Go repository's `exchange_example.py`. It takes that script's
+    commands (`selftest`, `new-key`, `address`, `check`, `build`,
+    `verify`) and builds the same transfers to the letter: two
+    transfers the script built on 13 December 2026 (commit `e451ed9`
+    of the Go repository) with the published test key are in
+    `tests/by_hand.rs`, and the program must give each byte for byte.
+    The coins come from a file, a node's answer to `/utxos`, and the
+    signed transfer goes to the output, so the machine that holds the
+    key needs no network. It uses the rules' own code for everything:
+    `sign_transfer` signs, `check_transfer_standalone` judges,
+    `transaction_to_json` writes. Only the choosing of coins and the
+    change are its own (`build_transfer` in its `lib.rs`), since the
+    wallet pays one address and this pays up to fifty.
+
+    A key's file is never shown, whether it holds a key or not, and a
+    test asks eleven ways for it to be. A key read is wiped from
+    memory after use. A new key is drawn from the operating system
+    and goes to a new file that only its owner may open, on Windows
+    too (`write_new_private` in `record.rs` of `cvn-wallet`, made
+    public for this), and never over a file that is there. Where it
+    departs from the script, on purpose: a network it does not know is
+    refused; a transfer is judged by the node's rules and not by a
+    second writing of them; what was not done is said beside the
+    output and not in it; one coin is "1 coin". Tests written first
+    and seen to fail against a stand-in. Tried by hand on Windows with
+    the built program: a new key, its address, a transfer, and the
+    script found that transfer sound and gave the same address.
+    **Not tried:** no transfer it built has been handed to a node, so
+    none has been in a block; nobody outside has used it; Linux has
+    only GitHub's run of its tests; a coin in the list that names no
+    `output_index` is read as place nought, as the Go wallet's reader
+    reads it, where the script refuses it (a node refuses a transfer
+    that names a coin wrongly). **It is not in the packages:** the
+    release workflow and `tools/build_release.py` build and sum
+    `cvn_miner` alone, and nothing was changed there. Until it is,
+    it is built with `cargo build --release -p cvn-sign`. The date
+    of a transfer is the machine's clock, and no option sets it.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
