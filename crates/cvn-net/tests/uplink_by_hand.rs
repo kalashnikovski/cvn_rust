@@ -2196,3 +2196,78 @@ fn a_node_told_it_has_no_place_says_so_and_asks_again_with_each_hello() {
     );
     drop(far);
 }
+
+// Not the Go program's. A node hears that a feed is open only once the far
+// end has had its chance to say otherwise: the line is written at the
+// first message after the far end's answer, and never if that message
+// says there is no place. Until 13 December 2026 it wrote "Live block
+// feed open" at the answer, a line before the one that said it was not.
+#[test]
+fn a_node_told_at_once_that_it_has_no_place_never_says_a_feed_is_open() {
+    let feed_lines = |mesh: &Mesh<TestNode>| -> Vec<String> {
+        mesh.take_said()
+            .iter()
+            .map(|said| said.to_string())
+            .filter(|line| line.contains("Live block feed open"))
+            .collect()
+    };
+
+    // No place: the answer, then the word.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let mesh = mesh_at(28080);
+    let key: MessageKey = mesh.key.clone();
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    let (mut far, _) = listener.accept().expect("the node calls");
+    heard_within(&mut far, 300);
+    send_frame(&far, &key, b"RELAY_ACK:the-far-node");
+    send_frame(&far, &key, b"RELAY_PLACE:none");
+    send_frame(&far, &key, b"RELAY_FEATURES:announce");
+    assert!(
+        comes_true(|| mesh.uplinks.without_place_count() == 1),
+        "the node did not note that it has no place"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        feed_lines(&mesh),
+        Vec::<String>::new(),
+        "it said a feed was open on a connection it is sent nothing on"
+    );
+    drop(far);
+
+    // A place, or an older program that says nothing of places: the line
+    // is written at the next message, once.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let mesh = mesh_at(28080);
+    let key: MessageKey = mesh.key.clone();
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    let (mut far, _) = listener.accept().expect("the node calls");
+    heard_within(&mut far, 300);
+    send_frame(&far, &key, b"RELAY_ACK:the-far-node");
+    assert!(
+        comes_true(|| mesh.uplinks.live_count() == 1),
+        "the connection is counted from the answer on"
+    );
+    send_frame(&far, &key, b"RELAY_FEATURES:announce");
+    let lines = Mutex::new(Vec::new());
+    assert!(
+        comes_true(|| {
+            let mut lines = lines.lock().expect("the lines");
+            lines.extend(feed_lines(&mesh));
+            !lines.is_empty()
+        }),
+        "it never said that a feed is open"
+    );
+    send_frame(&far, &key, b"RELAY_FEATURES:announce");
+    std::thread::sleep(Duration::from_millis(300));
+    let mut lines = lines.into_inner().expect("the lines");
+    lines.extend(feed_lines(&mesh));
+    assert_eq!(
+        lines,
+        vec![format!(
+            "📡 [RELAY] Live block feed open through {address} (no port forwarding needed to receive blocks)."
+        )]
+    );
+    drop(far);
+}

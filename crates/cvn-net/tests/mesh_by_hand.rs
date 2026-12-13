@@ -1223,6 +1223,17 @@ fn a_node_with_no_place_left_says_so_to_one_that_understands_and_to_no_other() {
         1,
         "it was not told that it has no place: {heard:?}"
     );
+    // It is told before anything else that follows the answer, so that it
+    // need not take the connection for a feed even for a moment.
+    let answer = heard
+        .iter()
+        .position(|message| message.starts_with("RELAY_ACK:"))
+        .expect("the answer");
+    assert_eq!(
+        heard.get(answer + 1).map(String::as_str),
+        Some("RELAY_PLACE:none"),
+        "something came between the answer and the word: {heard:?}"
+    );
 
     // A program that does not say it understands is told nothing new.
     let mut older = TcpStream::connect(&address).expect("a second connection");
