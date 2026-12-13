@@ -7499,6 +7499,72 @@ In the order they are meant to be done.
     hold. `RELEASE_NOTES.md` is still release candidate 17's and says
     none of this: the next release's notes must.
 
+57. **A node with no place left for a subscriber says so, and the
+    subscriber acts on it**, on 13 December 2026, on Nikola's word
+    ("Yes, fix it"), after two trials he asked for the same day.
+
+    *The first trial* ("run simulated miners against a local Rust
+    devnet node set up like a seed"). One node of `f7c8c8a` on a
+    development network of its own, not mining, and up to 1,200
+    stand-ins for private miners, each from an address of its own
+    (127.0.B.C), each doing what `uplink.rs` does: subscribe, say
+    what it understands, hello every 15 seconds. 600 stayed
+    connected (`PLACES`) and every one past that was hung up on at
+    once, with nothing said and nothing in the log. Only the first
+    256 (`MAX_SUBSCRIBERS`) were sent blocks; the other 344 were
+    answered `RELAY_ACK` all the same. The node did not tire: a
+    hello was answered in 0.2 thousandths of a second at every
+    size, it used under a fifth of one processor thread and 280 MB,
+    with a thread to a connection, and a block reached all 256
+    within about 10 thousandths of a second.
+
+    *The second* ("Yes, test it"): real nodes in one program, in
+    `start_by_hand.rs`'s way, on the test network: a seed, a public
+    miner, 255 stand-ins, then a private node that does not mine and
+    a private miner, arriving last. With places free both were in
+    step with the seed every second of 90. With all 256 taken, each
+    wrote "Live block feed open" and was sent nothing. The one that
+    does not mine caught up only when its look at the others' chains
+    came round, once a minute (`LAG_WATCH_EVERY`): up to 34 blocks
+    behind. The miner mined a branch of its own, 39 blocks at that
+    network's difficulty, until the look moved it; 7 of the 57
+    blocks on the seed's chain were its, against 31 of 57 with
+    places free.
+
+    *The mend* (number 173 in `PARITY.md`). Tests first (`ac4e92b`,
+    four, failing), then `0df2ace` and `3840684`. A node says
+    `RELAY_FEATURES:announce,ask,place`. To one that says `place`, a
+    node with no place answers `RELAY_PLACE:none` after its
+    `RELAY_ACK`, once, and `RELAY_PLACE:held` when a place is its
+    own. A node told `none` says so to its owner in one line, does
+    not count the connection as a feed, asks for a place again with
+    each hello, and looks at the others' chains every 5 seconds
+    while no node pushes it blocks (`lag_watch_is_due`). The second
+    trial again, on the mended program: the miner with no place had
+    30 of 63 blocks on the seed's chain, and the node that does not
+    mine was never more than 7 behind.
+
+    **What is not mended.** Only a node of this release tells, and
+    only a node of this release understands: the six seeds run
+    release candidate 16, so nothing changes on the development
+    network until they are updated. The 256 and the 600 stand as
+    they were, and with six seeds and no other public node that is
+    256 private miners who are pushed blocks. A node told `none`
+    still writes "Live block feed open" first, a line before the
+    line that says otherwise: the answer that gives it away comes
+    second. The look every 5 seconds asks each seed for its tip
+    over the web port; what several hundred nodes doing that cost a
+    seed was not measured.
+    **Not tried:** any of it on the development network, on a
+    rented server, on Linux, or over a real line: both trials ran
+    on the project's machine over loopback, where the limits on the
+    web port do not apply. The test network's blocks came every few
+    seconds, so its figures say more about branches than the real
+    network's 45 seconds would. A node connected to several nodes,
+    some with a place for it and some without. A pool.
+    `audit/load_test/` holds the stand-ins (`miners.py`), the
+    figures and the trial's file.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
