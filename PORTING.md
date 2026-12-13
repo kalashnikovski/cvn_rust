@@ -7413,6 +7413,40 @@ In the order they are meant to be done.
     and not in git, and repeats the old claim in its part on mining.
     **Not known:** whether any maker has tried to adapt a machine.
 
+55. **A transfer built by `cvn_sign` went into a block, and `/proof`
+    showed it there**, on 13 December 2026, on Nikola's word ("Try
+    cvn_sign for real on the development network"). What follow-ups
+    51 and 52 said was not tried. `cvn_sign new-key` made a key on
+    the project's Windows machine (kept in `audit/`, never shown);
+    Nikola sent its address 10 CVN from his wallet. A private node of
+    `d339620` that does not mine, caught up with the development
+    network, gave the address's coin at `/utxos`. `cvn_sign build`
+    spent it: 7 CVN to Nikola's mining address, 2.999 CVN back, a fee
+    of 0.001 CVN. `cvn_sign verify` and the Go repository's script
+    both found the transfer sound. The node took it at
+    `POST /transaction` with 201 and "accepted" at 09:21:30 UTC, and
+    within 30 seconds it was the second transaction of block 2,742
+    (`44b89472…cb813c`, found by the pool), the first transfer on this
+    chain that is no reward. A seed gave the same identifier for that
+    block. The trial address then held 2.999 CVN. Handed in a second
+    time the transfer was refused, 400, "is already on the chain".
+
+    `/proof?height=2742&tx=…` answered 200 with the header, place 1
+    of 2, one hash on the path, and the transaction, which was the
+    file handed in to the letter. The header's digest was worked out
+    again from the answer by a few lines of Python that share nothing
+    with the program (leaf, pair, digest, as `transactions_root.rs`
+    writes them), and came out the same; with one digit of the
+    transaction's digest changed it did not. Asked for the block
+    before, the page said 404, "the block at that height holds no
+    transaction of that name". A seed, on release candidate 16,
+    answers 404 for the path: it has no such page.
+    **Not tried:** the header was not hashed again to the block's
+    identifier outside the program, nor the transaction to its
+    content digest; a proof in a block of many transactions; two or
+    more payments, or several coins, on a real chain; Linux. One
+    transfer was made, by the one who wrote the program.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
