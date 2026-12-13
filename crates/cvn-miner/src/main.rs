@@ -174,9 +174,14 @@ fn end_the_program_on_a_fault() {
 /// to run, so that the proofs worked out ahead for a download have a
 /// key's programs run as the processor's own code where that can be had.
 /// A new block's proof, asked for alone, is worked out the plain way.
+/// With the setting `CVN_NO_JIT` it is given none and makes no code, as
+/// the miner makes none: every proof is then worked out the plain way.
 fn checking_engine(setting: &dyn Fn(&str) -> String) -> Verifier {
-    let _ = setting;
-    Verifier::new(Settings::cvn()).with_runnable_memory(Arc::new(machine::runnable_memory))
+    let plain = Verifier::new(Settings::cvn());
+    if !setting("CVN_NO_JIT").is_empty() {
+        return plain;
+    }
+    plain.with_runnable_memory(Arc::new(machine::runnable_memory))
 }
 
 fn main() {
@@ -332,7 +337,6 @@ mod tests {
             }
         });
         assert_eq!(*asked_for.lock().unwrap(), ["CVN_NO_JIT"]);
-        assert_eq!(engine.makes_code_for(key), Some(false));
         let with_code = checking_engine(&|_| String::new());
         let inputs: [&[u8]; 3] = [b"a block", b"the next", b"and another"];
         for maker in [Maker::AsGo, Maker::Published] {
@@ -344,6 +348,8 @@ mod tests {
             engine.hash(key, b"a block"),
             with_code.hash(key, b"a block")
         );
+        // Asked once the key's memory is made: before that nothing is known.
+        assert_eq!(engine.makes_code_for(key), Some(false));
     }
 
     // A network may name a height from which a RandomX key's programs are
