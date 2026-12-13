@@ -25,8 +25,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cvn_core::address::looks_like_address;
+use cvn_core::amount::format_units;
 use cvn_core::block::block_size_bytes;
 use cvn_core::json::{number, quoted};
+use cvn_core::network::Network;
+use cvn_core::records::issued_through;
 use cvn_core::wallet::{sort_spendable, spendable_coins_to_json};
 use cvn_core::wire::{blocks_to_json, decode_transfer_from_peer, transactions_to_json};
 use cvn_net::chain::Chain;
@@ -35,7 +38,7 @@ use cvn_net::room::{RateLimiters, address_key};
 use cvn_net::sync::{SYNC_BATCH_MAX_BYTES, blocks_for_batch};
 
 use crate::keeper::Keeper;
-use crate::pool_page::{LOGO, PoolPages};
+use crate::pool_page::{ALGORITHM, LOGO, PoolPages, SPEED_BLOCKS, network_speed};
 use crate::races::Races;
 use crate::urls::{clean_path, hex_escape_non_ascii, html_escape, segments};
 use crate::web::{
@@ -83,6 +86,13 @@ const SYNC_PAGES: &[&[&str]] = &[
     // A pool's figures under the names that sites which list pools read.
     // The Go program has no such page.
     &["pool", "stats.json"],
+    // What sites that list coins and mining calculators ask for. The Go
+    // program has no such pages (number 169 in `PARITY.md`).
+    &["supply"],
+    &["supply", "circulating"],
+    &["supply", "total"],
+    &["supply", "max"],
+    &["network"],
 ];
 
 /// The places in that list of a pool's figures for a program, of its page
@@ -91,14 +101,16 @@ const POOL_FIGURES: usize = 7;
 const POOL_FOR_A_PERSON: usize = 8;
 const POOL_FOR_TRACKERS: usize = 10;
 
+/// The places in that list of the supply, of its three figures each by
+/// itself, and of the network's figures.
+const SUPPLY: usize = 11;
+const SUPPLY_CIRCULATING: usize = 12;
+const SUPPLY_ISSUED: usize = 13;
+const SUPPLY_AT_MOST: usize = 14;
+const NETWORK: usize = 15;
+
 /// The one page of the second set.
 const STATUS_PAGES: &[&[&str]] = &[&["status"]];
-
-/// Everything the schedule has issued through the block at `height`.
-pub fn issued_by_schedule(network: &cvn_core::network::Network, height: i64) -> i64 {
-    let _ = (network, height);
-    0
-}
 
 /// Where a request is to be answered.
 enum Found {
@@ -285,6 +297,39 @@ pub struct Pages {
     /// is starting, where a node that is no pool says so (number 163 in
     /// `PARITY.md`).
     pool_to_come: AtomicBool,
+    /// The supply and the network's figures as of one block, by that
+    /// block's identifier: worked out once for a block and handed out
+    /// from here until the next.
+    figures: Mutex<Option<(String, Arc<Figures>)>>,
+}
+
+/// The answers of `/supply`, its three plain forms, and `/network`.
+struct Figures {
+    supply: Vec<u8>,
+    circulating: Vec<u8>,
+    issued: Vec<u8>,
+    at_most: Vec<u8>,
+    network: Vec<u8>,
+}
+
+/// Everything the schedule has issued through the block at `height`,
+/// reckoned an epoch at a time. It is what
+/// [`cvn_core::records::issued_through`] gives going through every block,
+/// which a page asked for at every block cannot afford on a long chain.
+pub fn issued_by_schedule(network: &Network, height: i64) -> i64 {
+    let economics = &network.economics;
+    let per_epoch = economics.epoch_blocks;
+    if per_epoch <= 0 {
+        return issued_through(network, height);
+    }
+    let height = height.clamp(0, economics.emission_end_height().max(0));
+    let (whole_epochs, further) = (height / per_epoch, height % per_epoch);
+    // An epoch's reward is that of its first block.
+    let reward_of = |epoch: i64| economics.reward_units_at(epoch.wrapping_mul(per_epoch) + 1);
+    let whole: i64 = (0..whole_epochs).fold(0i64, |issued, epoch| {
+        issued.wrapping_add(reward_of(epoch).wrapping_mul(per_epoch))
+    });
+    whole.wrapping_add(reward_of(whole_epochs).wrapping_mul(further))
 }
 
 /// What a pool's pages say until the pool has started: it starts once the
@@ -328,6 +373,7 @@ impl Pages {
             explorer,
             pool: OnceLock::new(),
             pool_to_come: AtomicBool::new(false),
+            figures: Mutex::new(None),
         }
     }
 
@@ -434,7 +480,7 @@ impl Pages {
         };
         // The pages that only read. The page of one address's balance keeps
         // its own header here, as on its other answers.
-        if matches!(page, 0..=3 | 5 | 6) && !only_reads(request) {
+        if matches!(page, 0..=3 | 5 | 6 | SUPPLY..=NETWORK) && !only_reads(request) {
             let origin = if page == 6 { "" } else { "*" };
             return asked_the_wrong_way(self.json(200, origin), READ_ONLY);
         }
@@ -446,8 +492,132 @@ impl Pages {
             4 => self.transfer_handed_in(request, body),
             5 => self.coins_of_an_address(request),
             6 => self.balance_of_an_address(request),
+            SUPPLY..=NETWORK => self.figures_page(page),
             _ => self.pool_page(page, request),
         }
+    }
+
+    /// `/supply`, its three plain forms, and `/network`
+    /// (`endpoint_spec.md` of 2 December 2026, part A; number 7 of "After
+    /// the change-over" in `PORTING.md`). The Go program has none of them.
+    fn figures_page(&self, page: usize) -> Response {
+        let figures = self.figures_now();
+        let mut response = self.json(200, "*");
+        response.body = match page {
+            SUPPLY => &figures.supply,
+            SUPPLY_CIRCULATING => &figures.circulating,
+            SUPPLY_ISSUED => &figures.issued,
+            SUPPLY_AT_MOST => &figures.at_most,
+            _ => &figures.network,
+        }
+        .clone();
+        response
+    }
+
+    /// The figures as of the newest block, worked out if that block is
+    /// another than the last time.
+    fn figures_now(&self) -> Arc<Figures> {
+        let mut kept = self.figures.lock().unwrap_or_else(PoisonError::into_inner);
+        // Every reading below is of one chain.
+        let _still = self.keeper.read_still();
+        let newest = self.keeper.tip();
+        if let Some((of, figures)) = kept.as_ref()
+            && *of == newest.hash
+        {
+            return Arc::clone(figures);
+        }
+        let network = self.keeper.network();
+        let vault = self.keeper.with_chain(|chain| chain.vault_units());
+        let set_aside = self.keeper.balances.set_aside();
+        let issued = issued_by_schedule(&network, newest.height);
+        // Nikola's decision of 2 December 2026: circulating is what was
+        // issued less the vault, which has no owner and no key. What
+        // sweeps set aside is still its owners'.
+        let circulating = issued.wrapping_sub(vault);
+        let at_most = network.economics.total_supply_units();
+        let amount = |units: i64| quoted(&format_units(units));
+        let alone = |units: i64| format!("{}\n", format_units(units)).into_bytes();
+        let supply = object(&[
+            ("height", newest.height.to_string()),
+            ("time", newest.timestamp.to_string()),
+            ("issued_units", issued.to_string()),
+            ("issued", amount(issued)),
+            ("vault_units", vault.to_string()),
+            ("vault", amount(vault)),
+            ("set_aside_units", set_aside.to_string()),
+            ("set_aside", amount(set_aside)),
+            ("circulating_units", circulating.to_string()),
+            ("circulating", amount(circulating)),
+            ("max_units", at_most.to_string()),
+            ("max", amount(at_most)),
+        ]);
+
+        // The newest blocks, newest first, without the first block of
+        // all: it was not mined against a difficulty and is dated before
+        // mining began.
+        let lowest = newest.height.saturating_sub(SPEED_BLOCKS - 1).max(1);
+        let newest_first: Vec<(i64, i64)> = (lowest..=newest.height)
+            .rev()
+            .filter_map(|height| self.keeper.block_at(height))
+            .map(|block| (block.difficulty, block.timestamp))
+            .collect();
+        let between = newest_first.len().saturating_sub(1);
+        let seconds = match (newest_first.first(), newest_first.last()) {
+            (Some(first), Some(last)) => first.1.saturating_sub(last.1).max(0),
+            _ => 0,
+        };
+        let average = if between > 0 {
+            seconds as f64 / between as f64
+        } else {
+            0.0
+        };
+        // What the next block pays: new coins, and what the vault adds,
+        // each by itself.
+        let next = newest.height.saturating_add(1);
+        let paid = network.account_for_block(next, 0, vault);
+        let per_epoch = network.economics.epoch_blocks;
+        let halving = if per_epoch > 0 {
+            (newest.height / per_epoch)
+                .checked_add(1)
+                .and_then(|epoch| epoch.checked_mul(per_epoch))
+                .and_then(|last_of_this| last_of_this.checked_add(1))
+                .filter(|first_of_next| *first_of_next <= network.economics.emission_end_height())
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let block_seconds = network.economics.block_seconds;
+        let a_day = if block_seconds > 0 {
+            86_400 / block_seconds
+        } else {
+            0
+        };
+        let network_figures = object(&[
+            ("network", quoted(&network.name)),
+            ("algorithm", quoted(ALGORITHM)),
+            ("height", newest.height.to_string()),
+            ("block_hash", quoted(&newest.hash)),
+            ("time", newest.timestamp.to_string()),
+            ("difficulty", newest.difficulty.to_string()),
+            ("hashrate", network_speed(&newest_first).to_string()),
+            ("hashrate_blocks", newest_first.len().to_string()),
+            ("target_block_seconds", block_seconds.to_string()),
+            ("average_block_seconds", format!("{average:.1}")),
+            ("reward_units", paid.reward_units.to_string()),
+            ("reward", amount(paid.reward_units)),
+            ("vault_payout_units", paid.vault_payout_units.to_string()),
+            ("next_halving_height", halving.to_string()),
+            ("blocks_per_day", a_day.to_string()),
+        ]);
+        let figures = Arc::new(Figures {
+            supply,
+            circulating: alone(circulating),
+            issued: alone(issued),
+            at_most: alone(at_most),
+            network: network_figures,
+        });
+        *kept = Some((newest.hash.clone(), Arc::clone(&figures)));
+        figures
     }
 
     /// The pool's pages: its figures for a program, its page for a
