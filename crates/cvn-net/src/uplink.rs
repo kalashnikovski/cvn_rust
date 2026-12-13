@@ -33,8 +33,8 @@ use crate::relay::{parent_to_ask_for, tip_announcement};
 use crate::room::{RoomShare, RoomTaker, address_key};
 use crate::talk::{
     Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, CHAIN_ASK, FEATURE_ANNOUNCE,
-    FEATURES_SAID, PEER_LIST, RELAY_ACK, RELAY_FEATURES, RELAY_SUBSCRIBE, TX_BROADCAST, body_of,
-    holds, trimmed,
+    FEATURES_SAID, PEER_LIST, PLACE_HELD, PLACE_NONE, RELAY_ACK, RELAY_FEATURES, RELAY_PLACE,
+    RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, trimmed,
 };
 use crate::wire::{FrameError, read_frame_within};
 
@@ -84,6 +84,9 @@ struct Tables {
     early_ends: HashMap<String, (u32, Instant)>,
     /// Public nodes learned of from other nodes' lists, each with when.
     candidates: HashMap<String, Instant>,
+    /// Addresses a connection is open to whose far end said that it has
+    /// no place left to push blocks to this node.
+    without_place: std::collections::HashSet<String>,
 }
 
 /// Which nodes this node keeps a connection open to, and which it leaves
@@ -121,7 +124,37 @@ impl Uplinks {
     /// How many nodes this one is connected to that said they have no
     /// place left to push blocks to it.
     pub fn without_place_count(&self) -> usize {
-        0
+        self.tables().without_place.len()
+    }
+
+    /// Whether the far end of the connection to an address said so.
+    pub fn is_without_place(&self, address: &str) -> bool {
+        self.tables().without_place.contains(address)
+    }
+
+    /// The far end of an open connection has said that it has no place
+    /// left to push blocks to this node: the connection is not one that
+    /// brings blocks. It says whether that is news.
+    pub fn note_without_place(&self, address: &str) -> bool {
+        let mut tables = self.tables();
+        match tables.open.get_mut(address) {
+            Some(live) => *live = false,
+            None => return false,
+        }
+        tables.without_place.insert(address.to_string())
+    }
+
+    /// The far end has a place for this node after all. It says whether
+    /// that is news: whether it had said it had none.
+    pub fn note_place_held(&self, address: &str) -> bool {
+        let mut tables = self.tables();
+        if !tables.without_place.remove(address) {
+            return false;
+        }
+        if let Some(live) = tables.open.get_mut(address) {
+            *live = true;
+        }
+        true
     }
 
     /// The addresses a connection is open to, or being opened to.
@@ -228,6 +261,7 @@ impl Uplinks {
     pub fn ended(&self, address: &str, ever_connected: bool, wait: Duration, now: Instant) {
         let mut tables = self.tables();
         tables.open.remove(address);
+        tables.without_place.remove(address);
         if ever_connected {
             // A connection that lasted: what went before is forgotten.
             tables.early_ends.remove(address);
@@ -247,6 +281,7 @@ impl Uplinks {
     pub fn ended_early(&self, address: &str, wait: Duration, doubles: bool, now: Instant) {
         let mut tables = self.tables();
         tables.open.remove(address);
+        tables.without_place.remove(address);
         let ends = tables
             .early_ends
             .entry(address.to_string())
@@ -481,6 +516,7 @@ impl<N: Node> Mesh<N> {
         let (done, is_done) = channel::<()>();
         {
             let (mesh, line, address) = (self.clone(), line.clone(), address.to_string());
+            let asked_as = format!("{RELAY_SUBSCRIBE}{announced_id}");
             std::thread::spawn(move || {
                 loop {
                     match is_done.recv_timeout(UPLINK_PING_EVERY) {
@@ -493,6 +529,11 @@ impl<N: Node> Mesh<N> {
                         // closed.
                         line.close();
                         return;
+                    }
+                    // A far end that had no place for this node is asked
+                    // again: one may have come free.
+                    if mesh.uplinks.is_without_place(&address) {
+                        line.send(&asked_as);
                     }
                     line.send(&mesh.node.hello());
                 }
@@ -613,6 +654,24 @@ impl<N: Node> Mesh<N> {
                         self.say(Said::FeedOpen {
                             address: address.to_string(),
                             first: self.uplinks.is_the_first_feed(),
+                        });
+                    }
+                } else if let Some(body) = body_of(message, RELAY_PLACE) {
+                    // The far end says whether it pushes blocks down this
+                    // connection. Until 13 December 2026 a node was never
+                    // told, and took a connection it was sent nothing on
+                    // for a live feed.
+                    let word = trimmed(body);
+                    if word == PLACE_NONE.as_bytes() {
+                        if self.uplinks.note_without_place(address) {
+                            self.say(Said::NoPlace {
+                                address: address.to_string(),
+                            });
+                        }
+                    } else if word == PLACE_HELD.as_bytes() && self.uplinks.note_place_held(address)
+                    {
+                        self.say(Said::PlaceHeld {
+                            address: address.to_string(),
                         });
                     }
                 } else if let Some(body) = body_of(message, PEER_LIST) {

@@ -49,7 +49,7 @@ pub const FEATURE_ASK: &str = "ask";
 /// whether it holds a place among those blocks are pushed to.
 pub const FEATURE_PLACE: &str = "place";
 /// Everything this node says it understands.
-pub const FEATURES_SAID: &str = "announce,ask";
+pub const FEATURES_SAID: &str = "announce,ask,place";
 
 /// What a node says to one that asked to be pushed blocks and understands
 /// it: whether it holds a place among those they are pushed to.

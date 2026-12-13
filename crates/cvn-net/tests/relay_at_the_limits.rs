@@ -1845,6 +1845,16 @@ fn the_winner_goes_back_down_the_lines_of_whoever_sent_the_loser_and_once() {
 #[test]
 fn a_subscriber_past_the_last_place_is_told_so_once_and_told_when_a_place_is_its_own() {
     let relay = Relay::new();
+    // Every connection of this test through one listening port: 257 pairs
+    // each with a port of its own have failed to open when the machine
+    // was busy with the other tests.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let at = listener.local_addr().expect("its address");
+    let one_line = || {
+        let near = TcpStream::connect(at).expect("a connection to this machine");
+        let (far, _) = listener.accept().expect("the other end");
+        (Line::open(near, &key()), far)
+    };
     let mut holding = Vec::new();
     for _ in 0..MAX_SUBSCRIBERS {
         let (line, far) = one_line();

@@ -751,7 +751,8 @@ fn a_node_opens_a_connection_to_each_node_it_knows_of_and_says_who_it_is() {
             heard_within(&mut far, 400),
             [
                 format!("RELAY_SUBSCRIBE:{}", mesh.instance_id),
-                "RELAY_FEATURES:announce,ask".to_string(),
+                // "place" is this program's own (number 173 in `PARITY.md`).
+                "RELAY_FEATURES:announce,ask,place".to_string(),
                 "PEER_PING:DISCOVERY_REQUEST".to_string(),
             ]
         );
@@ -2166,7 +2167,7 @@ fn a_node_told_it_has_no_place_says_so_and_asks_again_with_each_hello() {
         .collect();
     assert!(
         said.contains(&format!(
-            "📡 [RELAY] {address} has no place free among the nodes it pushes blocks to, and sends this node none. This node asks it for a place again every 15 seconds, and looks for newer blocks every 5 seconds meanwhile."
+            "📡 [RELAY] {address} has no place free among the nodes it pushes blocks to, and sends this node none. This node asks it for a place again every 15 seconds. While no other node sends it blocks, it looks for newer ones every 5 seconds."
         )),
         "{said:?}"
     );

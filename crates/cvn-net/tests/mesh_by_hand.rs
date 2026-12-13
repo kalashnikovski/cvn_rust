@@ -1195,10 +1195,10 @@ fn a_node_with_no_place_left_says_so_to_one_that_understands_and_to_no_other() {
     let address = listening(&mesh);
     let key = mesh.key.clone();
     let mut holding = Vec::new();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let at = listener.local_addr().expect("its address");
     for _ in 0..MAX_SUBSCRIBERS {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
-        let far = TcpStream::connect(listener.local_addr().expect("its address"))
-            .expect("a connection to this machine");
+        let far = TcpStream::connect(at).expect("a connection to this machine");
         let (near, _) = listener.accept().expect("the other end");
         let line = Line::open(near, &key);
         assert!(mesh.relay.register_subscriber(&line, "203.0.113.9"));

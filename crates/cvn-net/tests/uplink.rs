@@ -656,11 +656,23 @@ fn hold_conversation(
                 let mut frames = frames.lock().expect("the frames");
                 (std::mem::take(&mut frames.0), frames.1)
             };
-            compared.check(
-                what("what came up the connection"),
-                heard,
-                texts(step, "heard"),
-            );
+            // The Go program says it understands "announce,ask". This one
+            // says "place" as well, since 13 December 2026: it understands
+            // being told that the far end has no place left to push blocks
+            // to it (number 173 in `PARITY.md`). The Go program lets a
+            // word it does not know pass.
+            let go_says = hex(b"RELAY_FEATURES:announce,ask");
+            let go_heard: Vec<String> = texts(step, "heard")
+                .into_iter()
+                .map(|message| {
+                    if message == go_says {
+                        hex(b"RELAY_FEATURES:announce,ask,place")
+                    } else {
+                        message
+                    }
+                })
+                .collect();
+            compared.check(what("what came up the connection"), heard, go_heard);
             compared.check(what("closed"), closed, flag(step, "closed"));
             compared.check(
                 what("live"),

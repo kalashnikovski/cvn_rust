@@ -46,8 +46,8 @@ use crate::room::{FrameRoom, RateLimiters, RoomShare, RoomTaker, address_key};
 use crate::standing::Standing;
 use crate::talk::{
     Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, CHAIN_ANSWER, FEATURE_ANNOUNCE,
-    FEATURE_ASK, PEER_LIST, PEER_PING, PING_PRIVATE_MARK, RELAY_ACK, RELAY_FEATURES,
-    RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, says_feature, trimmed,
+    FEATURE_ASK, FEATURE_PLACE, PEER_LIST, PEER_PING, PING_PRIVATE_MARK, RELAY_ACK, RELAY_FEATURES,
+    RELAY_PLACE, RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, says_feature, trimmed,
 };
 use crate::uplink::Uplinks;
 use crate::wire::{
@@ -98,6 +98,11 @@ pub enum Said {
     FeedOpen { address: String, first: bool },
     /// Such a connection has closed.
     FeedClosed { address: String },
+    /// A node this one keeps a connection open to has said that every
+    /// place among those it pushes blocks to is taken.
+    NoPlace { address: String },
+    /// Such a node has a place for this one after all.
+    PlaceHeld { address: String },
     /// A block that was announced is asked for, of the node that
     /// announced it.
     AskedFor { height: i64, from: String },
@@ -150,6 +155,14 @@ impl std::fmt::Display for Said {
             Said::FeedClosed { address } => write!(
                 f,
                 "🔌 [RELAY] Live block feed from {address} closed; reconnecting."
+            ),
+            Said::NoPlace { address } => write!(
+                f,
+                "📡 [RELAY] {address} has no place free among the nodes it pushes blocks to, and sends this node none. This node asks it for a place again every 15 seconds. While no other node sends it blocks, it looks for newer ones every 5 seconds."
+            ),
+            Said::PlaceHeld { address } => write!(
+                f,
+                "📡 [RELAY] {address} has a place for this node now. Live block feed open through it."
             ),
             Said::AskedFor { height, from } => write!(
                 f,
@@ -753,6 +766,15 @@ impl<N: Node> Mesh<N> {
         }
     }
 
+    /// Tells the other end of a connection that it has no place among
+    /// those blocks are pushed to, or that it has one after all, where
+    /// there is such news for it ([`Relay::place_news`]).
+    fn tell_of_its_place(&self, line: &Arc<Line>) {
+        if let Some(news) = self.relay.place_news(line.id()) {
+            line.send(&format!("{RELAY_PLACE}{news}"));
+        }
+    }
+
     /// Deals with one message that came down a connection another node
     /// opened, and says whether the connection is to be kept.
     fn on_message(
@@ -770,6 +792,12 @@ impl<N: Node> Mesh<N> {
             }
             if holds(message, FEATURE_ANNOUNCE) && self.relay.note_connection_announces(line.id()) {
                 line.send(&format!("{RELAY_FEATURES}{FEATURE_ANNOUNCE}"));
+            }
+            // One that understands is told if it asked for blocks and
+            // there was no place for it.
+            if says_feature(message, FEATURE_PLACE) {
+                self.relay.note_understands_place(line.id());
+                self.tell_of_its_place(line);
             }
             return true;
         }
@@ -807,7 +835,11 @@ impl<N: Node> Mesh<N> {
                 }
                 self.relay.note_identity(line.id(), subscriber);
             }
+            // Answered as ever, so that a program that knows nothing of
+            // places goes on as before. One that does is told the truth
+            // after it.
             line.send(&format!("{RELAY_ACK}{}", self.instance_id));
+            self.tell_of_its_place(line);
             return true;
         }
         if message.starts_with(PEER_PING.as_bytes()) {

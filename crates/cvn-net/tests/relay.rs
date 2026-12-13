@@ -276,7 +276,13 @@ fn the_figures_and_the_words_are_the_go_programs() {
     let words = &answers["words"];
     assert_eq!(text(words, "feature_announce"), talk::FEATURE_ANNOUNCE);
     assert_eq!(text(words, "feature_ask"), talk::FEATURE_ASK);
-    assert_eq!(text(words, "features_said"), talk::FEATURES_SAID);
+    // One word more than the Go program says, since 13 December 2026: this
+    // program understands being told that the far end has no place left
+    // to push blocks to it (number 173 in `PARITY.md`).
+    assert_eq!(
+        format!("{},{}", text(words, "features_said"), talk::FEATURE_PLACE),
+        talk::FEATURES_SAID
+    );
     assert_eq!(text(words, "wire_prefix"), asks::WIRE_SOURCE_PREFIX);
     assert_eq!(text(words, "busy"), asks::WIRE_BUSY);
     assert_eq!(text(words, "lost"), asks::WIRE_LOST);

@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 
 use crate::chain::Chain;
 use crate::line::{Line, LineId};
-use crate::talk::{Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST};
+use crate::talk::{
+    Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, PLACE_HELD, PLACE_NONE,
+};
 
 /// The size above which a block is announced and fetched. Below it the
 /// block itself is sent.
@@ -110,6 +112,13 @@ struct Tables {
     uplinks: BTreeMap<LineId, Open>,
     /// Connections whose other end understands announcements.
     announces: HashSet<LineId>,
+    /// Connections whose other end understands being told whether it
+    /// holds a place among the subscribers.
+    understands_place: HashSet<LineId>,
+    /// Connections whose other end asked to be pushed blocks and was
+    /// given no place, and those of them that have been told so.
+    without_place: HashSet<LineId>,
+    told_no_place: HashSet<LineId>,
     /// The name the node at the other end gave itself.
     identities: HashMap<LineId, Vec<u8>>,
     fetching: HashMap<String, Fetch>,
@@ -239,38 +248,57 @@ impl Relay {
     /// not taken, and again each time it asks. That is mended here: number
     /// 60 in `PARITY.md`.
     pub fn register_subscriber(&self, line: &Arc<Line>, remote_ip: &str) -> bool {
-        let mut tables = self.tables();
-        let already = tables.subscribers.contains_key(&line.id());
-        let taken = already || tables.subscribers.len() < MAX_SUBSCRIBERS;
-        if taken {
-            tables.subscribers.insert(
-                line.id(),
-                Open {
-                    line: line.clone(),
-                    host: remote_ip.to_string(),
-                },
-            );
-        }
-        taken && !already
+        self.subscribe(line, remote_ip) == Subscription::Taken
     }
 
     /// What became of a connection whose other end asked to have blocks
     /// pushed down it.
+    ///
+    /// Go, and this program until 13 December 2026: one that found every
+    /// place taken was answered like one that got a place, and was sent
+    /// nothing (number 173 in `PARITY.md`).
     pub fn subscribe(&self, line: &Arc<Line>, remote_ip: &str) -> Subscription {
-        if self.register_subscriber(line, remote_ip) {
-            Subscription::Taken
-        } else {
-            Subscription::Held
+        let mut tables = self.tables();
+        if tables.subscribers.contains_key(&line.id()) {
+            return Subscription::Held;
         }
+        if tables.subscribers.len() >= MAX_SUBSCRIBERS {
+            tables.without_place.insert(line.id());
+            return Subscription::NoPlace;
+        }
+        tables.without_place.remove(&line.id());
+        tables.subscribers.insert(
+            line.id(),
+            Open {
+                line: line.clone(),
+                host: remote_ip.to_string(),
+            },
+        );
+        Subscription::Taken
     }
 
     /// Notes that the other end of a connection understands being told
     /// whether it holds a place.
-    pub fn note_understands_place(&self, _line: LineId) {}
+    pub fn note_understands_place(&self, line: LineId) {
+        self.tables().understands_place.insert(line);
+    }
 
     /// What the other end of a connection is to be told about its place,
-    /// if anything.
-    pub fn place_news(&self, _line: LineId) -> Option<&'static str> {
+    /// if anything: [`PLACE_NONE`] once, to one that asked, found every
+    /// place taken and understands; [`PLACE_HELD`] once, when one that was
+    /// told so has a place after all. One that does not understand is
+    /// told nothing: an older program does not know the message.
+    pub fn place_news(&self, line: LineId) -> Option<&'static str> {
+        let mut tables = self.tables();
+        if !tables.understands_place.contains(&line) {
+            return None;
+        }
+        if tables.without_place.contains(&line) {
+            return tables.told_no_place.insert(line).then_some(PLACE_NONE);
+        }
+        if tables.subscribers.contains_key(&line) && tables.told_no_place.remove(&line) {
+            return Some(PLACE_HELD);
+        }
         None
     }
 
@@ -295,6 +323,9 @@ impl Relay {
         let mut tables = self.tables();
         tables.uplinks.remove(&line);
         tables.announces.remove(&line);
+        tables.understands_place.remove(&line);
+        tables.without_place.remove(&line);
+        tables.told_no_place.remove(&line);
         tables.identities.remove(&line);
     }
 
