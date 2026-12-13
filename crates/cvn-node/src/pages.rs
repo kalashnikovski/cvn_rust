@@ -529,7 +529,7 @@ impl Pages {
         let network = self.keeper.network();
         let vault = self.keeper.with_chain(|chain| chain.vault_units());
         let set_aside = self.keeper.balances.set_aside();
-        let issued = issued_by_schedule(&network, newest.height);
+        let issued = issued_by_schedule(network, newest.height);
         // Nikola's decision of 2 December 2026: circulating is what was
         // issued less the vault, which has no owner and no key. What
         // sweeps set aside is still its owners'.
