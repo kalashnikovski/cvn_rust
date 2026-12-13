@@ -87,7 +87,7 @@ curl -X POST -H "Content-Type: application/json" --data @transfer.json http://12
 
 (28081 on the development network.) The Rust node never signs for you, and the text wallet (`./cvn_miner --wallet`) and the wallet in a window need a person at them ([Installation_Guide.md](Installation_Guide.md), section 8).
 
-**A program that signs unattended, `cvn_sign`,** is in this repository from the release after release candidate 17. It is not in the packages yet: build it with `cargo build --release -p cvn-sign`. It opens no connection, so the machine that holds the key needs no network: the coins come from a file and the signed transfer goes to the output.
+**A program that signs unattended, `cvn_sign`,** is in every package from the release after release candidate 17, beside `cvn_miner`, with its SHA-256 in the package's `SHA256SUMS` file. Release candidate 17 does not have it: until the next release, build it with `cargo build --release -p cvn-sign`. It opens no connection, so the machine that holds the key needs no network: the coins come from a file and the signed transfer goes to the output.
 
 ```
 cvn_sign selftest

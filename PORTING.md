@@ -7373,11 +7373,45 @@ In the order they are meant to be done.
     only GitHub's run of its tests; a coin in the list that names no
     `output_index` is read as place nought, as the Go wallet's reader
     reads it, where the script refuses it (a node refuses a transfer
-    that names a coin wrongly). **It is not in the packages:** the
-    release workflow and `tools/build_release.py` build and sum
-    `cvn_miner` alone, and nothing was changed there. Until it is,
-    it is built with `cargo build --release -p cvn-sign`. The date
-    of a transfer is the machine's clock, and no option sets it.
+    that names a coin wrongly). It was not in the packages when this
+    was written; follow-up 53 puts it there. The date of a transfer
+    is the machine's clock, and no option sets it.
+
+53. **`cvn_sign` is built, copied and summed with `cvn_miner`**, on
+    Nikola's word of 13 December 2026 ("Yes, add cvn_sign to the
+    release packages"). `tools/build_release.py` builds it by a
+    command of its own after the node, so that the node is the file
+    it was, and with `--check` builds it twice and compares it as it
+    does the node. The release workflow copies it into the Windows
+    package and both Linux packages, writes its SHA-256 into each
+    `SHA256SUMS` file, and signs for it with the rest. The test
+    workflow runs the same script on every push, so the building and
+    the comparing are tried on GitHub before any tag.
+    Tried on the project's Windows machine: with `--check` both
+    programs came out the same file in two folders. **Not tried:**
+    the packaging steps themselves run only at a tag, and none has
+    been pushed since; the first release with it will show whether
+    they hold. `RELEASE_NOTES.md` is release candidate 17's and does
+    not name it; the next release's notes must.
+
+54. **The design paper no longer says custom chips are poor at
+    RandomX** (`WHITEPAPER.md`, section 9.1), on Nikola's word of 13
+    December 2026 ("Yes, change the sentence in section 9.1"). It
+    said RandomX is work "general-purpose processors are good at and
+    graphics cards and custom chips are not". Machines built to mine
+    it are on sale for Monero (found on 2 December 2026 while the Go
+    repository's page of hard questions was written, which says so in
+    its question 14), so the paper and that page disagreed. The
+    sentence now says graphics cards are poor at it, that such
+    machines exist, that as they are they do not mine CVN because of
+    the two changed settings the next paragraph gives, and that
+    whether one could be adapted is not known. Section 13 already
+    called the matter "an observation about current hardware, not a
+    guarantee" and is unchanged. No rule and no program changed.
+    **Not changed:** the Go repository's copy of the paper, which
+    still has the old sentence; `FAIRNESS.md`, which is Nikola's
+    and not in git, and repeats the old claim in its part on mining.
+    **Not known:** whether any maker has tried to adapt a machine.
 
 ### After the change-over, and not before
 

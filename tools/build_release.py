@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the programs of a release so that they can be built again.
 
-    python tools/build_release.py            the node, miner and text wallet
+    python tools/build_release.py            the node, miner and text wallet,
+                                             and the signing program
     python tools/build_release.py --window   the wallet in a window as well
     python tools/build_release.py --check    build, then build a second time
                                              from a copy of the sources in
@@ -43,9 +44,10 @@ second build is made in a folder of another name and another length, and
 must come out the same. It does not show that two machines agree; for
 that, compare with the sums published with a release.
 
-The node and the wallet in a window are built by two commands, one after
-the other. Built by one command they would share the features of the
-crates both use, and the node would not be the file it is by itself.
+The node, the signing program and the wallet in a window are built by a
+command each, one after the other. Built by one command they would share
+the features of the crates they use, and the node would not be the file
+it is by itself.
 """
 
 import hashlib
@@ -157,7 +159,9 @@ def settings(sources):
 def build(sources, window):
     """Builds in `sources` and gives the programs made, by name."""
     env = settings(sources)
-    packages = [("cvn-miner", f"cvn_miner{EXE}")]
+    # Each by a command of its own (the note above says why), the node
+    # first: the signing program shares crates with it and is built after.
+    packages = [("cvn-miner", f"cvn_miner{EXE}"), ("cvn-sign", f"cvn_sign{EXE}")]
     if window:
         packages.append(("cvn-wallet-window", f"cvn_wallet{EXE}"))
     made = {}
