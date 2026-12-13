@@ -71,14 +71,17 @@ jobs:
         run: cargo test -p cvn-wallet-window --locked
       # The programs are built by the script anyone can run to build them
       # again, and each is built a second time in another folder: a release
-      # is published only if both builds of each are the same file.
+      # is published only if both builds of each are the same file. The
+      # script links the Visual C++ runtime into each program, and stops if
+      # one of them still asks Windows for it (vcruntime140.dll): a release's
+      # programs start on a machine that has nothing installed.
       - name: Build the programs twice and compare
         run: python tools/build_release.py --window --check
 
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchMinerPool.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchMinerPool.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, Check.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
           Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe -Destination .
           # The fast miner: fetched, held to its SHA-256, and unpacked as
           # the folder xmrig-cvn beside the program, where the program

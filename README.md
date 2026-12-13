@@ -25,6 +25,9 @@ pool (`--pool`, paid out with `--pool-pay`) and mines at one
 `LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
 development network), `LaunchMinerPool.bat` (mining at a pool),
 `LaunchWallet.bat` and `LaunchWalletDevnet.bat`.
+`Check.bat` starts nothing: it looks at a Windows machine and says whether
+the miner can start on it and reach the development network, and changes
+nothing ([Installation_Guide.md](Installation_Guide.md), section 5).
 
 ## Why it can be trusted to match
 
