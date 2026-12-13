@@ -174,7 +174,8 @@ fn end_the_program_on_a_fault() {
 /// to run, so that the proofs worked out ahead for a download have a
 /// key's programs run as the processor's own code where that can be had.
 /// A new block's proof, asked for alone, is worked out the plain way.
-fn checking_engine() -> Verifier {
+fn checking_engine(setting: &dyn Fn(&str) -> String) -> Verifier {
+    let _ = setting;
     Verifier::new(Settings::cvn()).with_runnable_memory(Arc::new(machine::runnable_memory))
 }
 
@@ -191,7 +192,7 @@ fn main() {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let clock: Arc<dyn Clock> = Arc::new(MachineClock);
-    let verifier = Arc::new(checking_engine());
+    let verifier = Arc::new(checking_engine(&setting));
     let warmer = Arc::clone(&verifier);
     // The time shown is UTC: Rust's own library does not say how far the
     // machine's time is from it (`PORTING.md`, follow-up 18).
@@ -294,7 +295,7 @@ mod tests {
     #[test]
     fn the_checking_engine_makes_a_keys_programs_into_code() {
         let key = b"a key the checking engine is asked under";
-        let engine = checking_engine();
+        let engine = checking_engine(&|_| String::new());
         let plain = Verifier::new(Settings::cvn());
         assert_eq!(engine.hash(key, b"a block"), plain.hash(key, b"a block"));
         assert!(engine.hash(key, b"a block").is_some());
@@ -312,6 +313,37 @@ mod tests {
         )) {
             assert!(memory_is_given);
         }
+    }
+
+    // An owner who would have the program make no code at all sets
+    // `CVN_NO_JIT`, to anything. The engine blocks are checked with then
+    // makes none either, asks this machine for no memory to run, and
+    // gives the same hashes.
+    #[test]
+    fn with_cvn_no_jit_set_the_checking_engine_makes_no_code() {
+        let key = b"a key the checking engine is asked under";
+        let asked_for = std::sync::Mutex::new(Vec::new());
+        let engine = checking_engine(&|name| {
+            asked_for.lock().unwrap().push(name.to_string());
+            if name == "CVN_NO_JIT" {
+                "1".to_string()
+            } else {
+                String::new()
+            }
+        });
+        assert_eq!(*asked_for.lock().unwrap(), ["CVN_NO_JIT"]);
+        assert_eq!(engine.makes_code_for(key), Some(false));
+        let with_code = checking_engine(&|_| String::new());
+        let inputs: [&[u8]; 3] = [b"a block", b"the next", b"and another"];
+        for maker in [Maker::AsGo, Maker::Published] {
+            let plainly = engine.hash_each_as(maker, key, &inputs);
+            assert!(plainly.is_some());
+            assert_eq!(plainly, with_code.hash_each_as(maker, key, &inputs));
+        }
+        assert_eq!(
+            engine.hash(key, b"a block"),
+            with_code.hash(key, b"a block")
+        );
     }
 
     // A network may name a height from which a RandomX key's programs are
