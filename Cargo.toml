@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-store", "crates/cvn-wallet", "wallet-window/src-tauri"]
+members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-sign", "crates/cvn-store", "crates/cvn-wallet", "wallet-window/src-tauri"]
 # The wallet in a window is a member, and is left out of a command that
 # names no package: Tauri, which draws it, is not built on Linux here, and
 # a command over the node's crates builds them as it did before the window
@@ -11,7 +11,7 @@ members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-
 # a crate outside the workspace with the crate's full folder name, and the
 # window uses four of the crates above. One lock file serves both programs.
 # The crates under Tauri are named in it and built only with the window.
-default-members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-store", "crates/cvn-wallet"]
+default-members = ["crates/cvn-core", "crates/cvn-miner", "crates/cvn-net", "crates/cvn-node", "crates/cvn-pool", "crates/cvn-randomx", "crates/cvn-sign", "crates/cvn-store", "crates/cvn-wallet"]
 
 # The crate's own code is built lightly optimised for tests and the libraries
 # fully, so that tests which mine blocks or check signatures take seconds.

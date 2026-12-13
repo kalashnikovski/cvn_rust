@@ -1,0 +1,27 @@
+[package]
+name = "cvn-sign"
+version = "0.1.0"
+edition = "2024"
+
+# A small program that builds and signs transfers, for an exchange or
+# anyone who pays out from a program of their own. It opens no connection:
+# the coins come from a file (a node's `/utxos` answer) and the signed
+# transfer goes to the output, to be handed to a node's `POST /transaction`
+# from whichever machine the owner chooses. So it can run on a machine
+# with no network at all. It takes the commands of the Go repository's
+# `exchange_example.py` and builds the same transfers, to the letter.
+[[bin]]
+name = "cvn_sign"
+path = "src/main.rs"
+
+[dependencies]
+cvn-core = { path = "../cvn-core" }
+# A new key, and a file only its owner may open.
+cvn-wallet = { path = "../cvn-wallet" }
+# A new key is drawn from the operating system.
+getrandom = "0.3"
+# A key read from its file is wiped from memory once it has been used.
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tempfile = "3"
