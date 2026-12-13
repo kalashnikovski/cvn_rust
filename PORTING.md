@@ -7447,6 +7447,58 @@ In the order they are meant to be done.
     more payments, or several coins, on a real chain; Linux. One
     transfer was made, by the one who wrote the program.
 
+56. **The Windows programs of a release need nothing installed, and
+    `Check.bat` says whether a machine can run the miner**, on 13
+    December 2026, on Nikola's word ("link the Visual C++ runtime
+    into the release programs ... add a check.bat that only checks
+    and reports"). He had asked whether someone who never installed
+    Rust can mine from a package. They can: a package holds built
+    programs. But the list of libraries `cvn_miner.exe` asks Windows
+    for as it starts, read out of release candidate 17's file, names
+    `vcruntime140.dll`, which is not part of Windows; `cvn_sign.exe`
+    asked for it too. `cvn_wallet.exe` did not, and neither does the
+    fast miner (`xmrig.exe` of `cvn-6.26.0-2`, the file the workflow
+    pins) or its driver.
+
+    `tools/build_release.py` now builds the Windows programs with
+    `+crt-static`, and after building reads each program's import
+    table and stops if a name in it begins `vcruntime`, `msvcp`,
+    `msvcr`, `vcomp` or `concrt`. The check was written first and
+    stopped on the programs as they were (`b30d1ea`); with the flag
+    it passes (`329a101`). The release workflow builds by that
+    script, so it has both. Built twice in two folders on the
+    project's machine with `--window --check`, each program came out
+    the same file: `cvn_miner.exe` `075b7798…555cb`, `cvn_sign.exe`
+    `53e5990c…58d7`, `cvn_wallet.exe` `acb59e50…8d69`. `cvn_miner.exe`
+    grew by about 170,000 bytes. Its speed test and `cvn_sign
+    selftest` ran as before.
+
+    `Check.bat` (`ca54e72`) goes into the Windows package beside the
+    launchers. It looks and reports, and installs, downloads and
+    changes nothing; `Installation_Guide.md`, section 5, lists what
+    it looks at. It starts `cvn_miner.exe` with two different
+    networks named, which the program refuses before it opens a file
+    or a connection (number 95 in `PARITY.md`), so nothing is started
+    by the looking. Tried on the project's machine: a whole package,
+    and folders with no fast miner, no miner, a launcher gone, seeds
+    that do not answer, one seed of two, a seeds line that had been
+    changed by hand, files that are not programs, a folder with a
+    blank and brackets in its name, and, with the system folder
+    pointed elsewhere, release candidate 17's miner (it says the
+    runtime is missing) and the new one (it starts).
+    **Not known:** whether GitHub's machine builds the same files as
+    the project's. The runtime's code comes from the Visual C++
+    build tools of the machine that builds, and their version is not
+    pinned as the Windows SDK's is; the next tag is the first trial.
+    **Not tried:** any of it on a machine fresh from Windows'
+    installer, which is the only real test that nothing is needed;
+    Windows 10; `Check.bat` where an antivirus program is stopping a
+    file; a library a program asks for only while it runs, which the
+    import table does not show. `cvn_wallet.exe` still asks for the
+    universal C runtime (`api-ms-win-crt-…`), which Windows 10 and 11
+    hold. `RELEASE_NOTES.md` is still release candidate 17's and says
+    none of this: the next release's notes must.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
