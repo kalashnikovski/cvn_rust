@@ -4749,13 +4749,15 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
     );
     assert_eq!(testnet.no_mining_port("pool.example.org:28081"), None);
 
-    // And the program says so and starts nothing.
+    // And the program says so and starts nothing. It ends with an answer
+    // of its own, 3, by which the launcher knows that the address it kept
+    // is to be forgotten (`LaunchMinerPool.bat`).
     let stage = stage_at_a_pool(
         &["--network", "devnet", "--pool-mine", "173.199.93.189:28081"],
         None,
         true,
     );
-    let Decided::Ends(1) = decide(&stage.program) else {
+    let Decided::Ends(3) = decide(&stage.program) else {
         panic!("a node would be started");
     };
     let screen = stage.screen.text();
@@ -4764,4 +4766,15 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
         "{screen}"
     );
     assert!(!screen.contains(" MINING AT A POOL"), "{screen}");
+    // The same answer for what is no address at all.
+    let stage = stage_at_a_pool(&["--network", "devnet", "--pool-mine", "1.2.3"], None, true);
+    let Decided::Ends(3) = decide(&stage.program) else {
+        panic!("a node would be started, or the answer is another");
+    };
+    assert!(
+        stage.screen.text().contains("is not a pool's address."),
+        "{}",
+        stage.screen.text()
+    );
+    assert_eq!(cvn_node::start::run::POOL_ADDRESS_REFUSED, 3);
 }

@@ -104,6 +104,9 @@ pub const ROUTER_ASKED_AFTER: Duration = Duration::from_millis(500);
 /// Makes the RandomX engine ready for a key.
 pub type MakeReady = Arc<dyn Fn(&[u8], bool) -> bool + Send + Sync>;
 
+/// The program's answer when the pool's address it was given is refused.
+pub const POOL_ADDRESS_REFUSED: i32 = 1;
+
 /// What a program is handed of the machine it runs on. A test stands in
 /// for any of it.
 pub struct Program {
