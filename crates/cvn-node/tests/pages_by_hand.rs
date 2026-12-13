@@ -32,7 +32,7 @@ use cvn_node::web::{
 use cvn_store::Table;
 
 use common::{cvn, generate_key_pair, signed_test_transfer, test_address};
-use node::{Mined, start_test_node};
+use node::{Mined, start_test_node, start_test_node_with};
 use support::NOW;
 
 fn pages_of(mined: &Mined) -> Pages {
@@ -2174,9 +2174,15 @@ fn what_was_issued_is_reckoned_by_the_schedule_as_block_by_block() {
     );
 }
 
-/// A node whose third block holds its reward and two transfers.
+/// A node whose third block holds its reward and two transfers, on a
+/// network that makes a header's digest from the root of a tree from
+/// height 1, as the development network does since it was begun afresh.
+/// (The networks of the tests name no such height, so that their blocks
+/// are the Go program's.)
 fn a_block_of_three() -> (Mined, Vec<String>) {
-    let mut mined = start_test_node("devnet");
+    let mut mined = start_test_node_with("devnet", |network| {
+        network.transactions_root_from = Some(1);
+    });
     let (ada, ben) = (generate_key_pair(), generate_key_pair());
     let at = mined.network().genesis_timestamp + 100;
     let adas = mined
@@ -2304,7 +2310,7 @@ fn a_proof_that_cannot_be_given_is_refused_in_words() {
         (answer.status, body(&answer))
     };
     let said = |words: &str| format!("{{\"error\":\"{words}\"}}\n");
-    let how = "ask with ?height=H&tx=ID: the height of the block, a whole number from nought up, and the transaction's name";
+    let how = "give height, the block's height as a whole number from nought up, and tx, the transaction's name";
     for target in [
         "/proof".to_string(),
         "/proof?height=3".to_string(),

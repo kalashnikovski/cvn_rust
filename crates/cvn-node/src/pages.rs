@@ -26,12 +26,15 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use cvn_core::address::looks_like_address;
 use cvn_core::amount::format_units;
-use cvn_core::block::block_size_bytes;
+use cvn_core::block::{block_size_bytes, is_tx_fork_height, transaction_path, transactions_digest};
 use cvn_core::json::{number, quoted};
 use cvn_core::network::Network;
 use cvn_core::records::issued_through;
+use cvn_core::transfer::content_digest;
 use cvn_core::wallet::{sort_spendable, spendable_coins_to_json};
-use cvn_core::wire::{blocks_to_json, decode_transfer_from_peer, transactions_to_json};
+use cvn_core::wire::{
+    blocks_to_json, decode_transfer_from_peer, transaction_to_json, transactions_to_json,
+};
 use cvn_net::chain::Chain;
 use cvn_net::hosts::{is_loopback, parse_ip, split_host_port};
 use cvn_net::room::{RateLimiters, address_key};
@@ -93,6 +96,9 @@ const SYNC_PAGES: &[&[&str]] = &[
     &["supply", "total"],
     &["supply", "max"],
     &["network"],
+    // That a transaction is in a block, for one who does not hold the
+    // block. The Go program has no such page (number 171 in `PARITY.md`).
+    &["proof"],
 ];
 
 /// The places in that list of a pool's figures for a program, of its page
@@ -108,6 +114,12 @@ const SUPPLY_CIRCULATING: usize = 12;
 const SUPPLY_ISSUED: usize = 13;
 const SUPPLY_AT_MOST: usize = 14;
 const NETWORK: usize = 15;
+
+/// The place of the page that shows a transaction to be in a block.
+const PROOF: usize = 16;
+
+/// The longest name of a transaction the page of proofs looks for.
+const PROOF_NAME_AT_MOST: usize = 256;
 
 /// The one page of the second set.
 const STATUS_PAGES: &[&[&str]] = &[&["status"]];
@@ -480,7 +492,7 @@ impl Pages {
         };
         // The pages that only read. The page of one address's balance keeps
         // its own header here, as on its other answers.
-        if matches!(page, 0..=3 | 5 | 6 | SUPPLY..=NETWORK) && !only_reads(request) {
+        if matches!(page, 0..=3 | 5 | 6 | SUPPLY..=PROOF) && !only_reads(request) {
             let origin = if page == 6 { "" } else { "*" };
             return asked_the_wrong_way(self.json(200, origin), READ_ONLY);
         }
@@ -493,8 +505,127 @@ impl Pages {
             5 => self.coins_of_an_address(request),
             6 => self.balance_of_an_address(request),
             SUPPLY..=NETWORK => self.figures_page(page),
+            PROOF => self.proof_of_a_transaction(request),
             _ => self.pool_page(page, request),
         }
+    }
+
+    /// `/proof?height=H&tx=ID`: that a transaction is in the block at a
+    /// height, for one who does not hold the block. The answer holds the
+    /// block's header, whose hash is the block's identifier; the
+    /// transaction; and the hashes that lead from the transaction's
+    /// digest to the digest of all the block's transactions in the header
+    /// (`cvn_core::transactions_root::holds` checks them). Whoever asks
+    /// still has to know by other means that the block is in the chain:
+    /// this page shows what is in a block and nothing about the block.
+    ///
+    /// A node finds no transaction by its name alone, so the height is
+    /// asked for. Only a block of a height from which its network makes
+    /// the header's digest from a root has such a proof. The Go program
+    /// has no such page.
+    fn proof_of_a_transaction(&self, request: &Request) -> Response {
+        let mut response = self.json(200, "*");
+        let refused = |mut response: Response, status: u16, words: &str| {
+            response.status = status;
+            response.body = object(&[("error", quoted(words))]);
+            response
+        };
+        let height =
+            whole_number(&request.address.query_value(b"height")).filter(|height| *height >= 0);
+        let name = request.address.query_value(b"tx");
+        let name = std::str::from_utf8(&name)
+            .ok()
+            .filter(|name| !name.is_empty() && name.len() <= PROOF_NAME_AT_MOST);
+        let (Some(height), Some(name)) = (height, name) else {
+            return refused(
+                response,
+                400,
+                "give height, the block's height as a whole number from nought up, and tx, the transaction's name",
+            );
+        };
+        // A block is read and every transaction in it hashed, so the page
+        // has the places of the pages of blocks: only so many at once,
+        // and few for one address.
+        let host = split_host_port(&request.remote).map_or("", |(host, _)| host);
+        let place = match self.block_pages.take(host) {
+            Ok(place) => place,
+            Err(NoPlace::TooManyForItsAddress) => {
+                return refused(
+                    response,
+                    429,
+                    "too many pages of blocks are being sent to this address; try again in a moment",
+                );
+            }
+            Err(NoPlace::AllTaken) => {
+                return refused(
+                    response,
+                    503,
+                    "the node is busy sending blocks to others; try again in a moment",
+                );
+            }
+        };
+        response.until_sent = Some(UntilSent(Arc::new(place)));
+        let _still = self.keeper.read_still();
+        let network = self.keeper.network();
+        let newest = self.keeper.tip().height;
+        let Some(block) = self
+            .keeper
+            .block_at(height)
+            .filter(|block| !block.hash.is_empty() && block.height == height)
+        else {
+            return refused(response, 404, "this node has no block at that height");
+        };
+        if !is_tx_fork_height(height) || !network.transactions_have_a_root_at(height) {
+            return refused(
+                response,
+                404,
+                "blocks at that height have no root of their transactions on this network, so there is no proof to give",
+            );
+        }
+        let found = block
+            .transactions
+            .iter()
+            .position(|transaction| transaction.id == name)
+            .and_then(|at| Some((at, transaction_path(network, &block, at)?)));
+        let Some((at, path)) = found else {
+            return refused(
+                response,
+                404,
+                "the block at that height holds no transaction of that name",
+            );
+        };
+        let transaction = &block.transactions[at];
+        let digest = transactions_digest(network, height, &block.transactions);
+        let header = String::from_utf8(object(&[
+            ("version", block.version.to_string()),
+            ("height", block.height.to_string()),
+            ("timestamp", block.timestamp.to_string()),
+            ("prev_hash", quoted(&block.prev_hash)),
+            ("transactions_digest", quoted(&digest)),
+            ("difficulty", block.difficulty.to_string()),
+            ("guard_matrix", quoted(&block.guard_matrix)),
+            ("nonce", block.nonce.to_string()),
+            ("uncle_hash", quoted(&block.uncle_hash)),
+            ("uncle_miner", quoted(&block.uncle_miner)),
+        ]))
+        .unwrap_or_default();
+        let hashes: Vec<String> = path.iter().map(|hash| quoted(hash)).collect();
+        response.body = object(&[
+            ("height", height.to_string()),
+            ("block_hash", quoted(&block.hash)),
+            ("tip_height", newest.to_string()),
+            ("header", header.trim_end().to_string()),
+            ("tx_id", quoted(&transaction.id)),
+            (
+                "content_digest",
+                quoted(&content_digest(network, transaction)),
+            ),
+            ("place", at.to_string()),
+            ("count", block.transactions.len().to_string()),
+            ("path", format!("[{}]", hashes.join(","))),
+            ("transaction", transaction_to_json(transaction)),
+        ]);
+        response
     }
 
     /// `/supply`, its three plain forms, and `/network`

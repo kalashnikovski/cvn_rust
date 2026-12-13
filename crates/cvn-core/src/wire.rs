@@ -544,6 +544,13 @@ impl Block {
     }
 }
 
+/// One transaction as JSON, as it stands in a block's list of them.
+pub fn transaction_to_json(transaction: &Transaction) -> String {
+    let mut out = String::new();
+    write_transaction(&mut out, transaction);
+    out
+}
+
 /// A block's transactions as a node writes them in a page: a list, or
 /// `null` for a block that has none at all.
 pub fn transactions_to_json(transactions: &GoList<Transaction>) -> String {
