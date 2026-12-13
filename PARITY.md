@@ -1137,7 +1137,9 @@ Not the same, and why:
   a miner runs as machine code. The Go engine leaves it changed until
   the hash is done.
 - **`CVN_NO_JIT`** (any value) has the miner carry its programs out one
-  instruction at a time. The Go program has no such setting. A machine
+  instruction at a time, and since 13 December 2026 has the node work
+  out a download's proofs the plain way too (number 164). The Go program
+  has no such setting. A machine
   that gives no memory to run programs in is told so in one line, which
   the Go program does not have: "⚙️ [RANDOMX] This machine gave no memory to run mining programs in as its processor's own code, so the miner carries them out an instruction at a time, which is several times slower. The node itself is not affected."
 - **The built-in miner was to stay the slow, safe one, and did not.**

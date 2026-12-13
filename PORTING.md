@@ -641,6 +641,8 @@ one node says to another.
     will not have run.
   - **`CVN_NO_JIT`** (any value) has the miner ask for none. The Go
     program has no such setting: its machine code is in a build or not.
+    Since 13 December 2026 it has the checking engine ask for none
+    either (follow-up 45).
 
   **The `unsafe`:** one block more in the engine, the call into the
   code (`Made::call`), which makes four; and the word `unsafe` on the
@@ -7157,6 +7159,24 @@ In the order they are meant to be done.
     tried:** a day's running, and through a proxy. The second half of
     number 8, a node telling other nodes which release it runs,
     changes what nodes say to each other and still waits.
+
+45. **`CVN_NO_JIT` switches the download's code off too**, on Nikola's
+    word of 13 December 2026 ("add an off switch for the faster
+    download proofs (a setting like CVN_NO_JIT that covers the
+    checking engine too)"). Until then the setting had the miner make
+    no code, and nothing kept a node from working out a download's
+    proofs with a key's programs as the processor's own code
+    (follow-up 39), which has never run on a Linux seed. With the
+    setting the engine blocks are checked with is given no memory to
+    run (`checking_engine` in `main.rs` of `cvn-miner`), so it makes
+    no code and every proof is worked out the plain way, side by side
+    as before follow-up 39. One setting and not two: its meaning is
+    "this program makes no code of its own", as the mining guide
+    already said. A test, written first and seen to fail, holds that
+    the engine asks for the setting, makes no code with it, and gives
+    the hashes the engine with code gives, both ways of making a
+    key's programs. Follow-up 39's machine code and the miner's table
+    filled with it are in release candidate 17.
 
 ### After the change-over, and not before
 
