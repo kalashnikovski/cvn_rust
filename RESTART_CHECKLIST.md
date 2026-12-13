@@ -6,7 +6,7 @@ Written on 12 December 2026 and changed the same day, when it was found that Bit
 
 **Done, all seven machines, on 11 December 2026 (UTC).** Atlanta at 22:58 by the steps under "Each seed"; the other five seeds by the same steps as one pasted script; Chicago at 23:41 by the steps under "Chicago, the pool", its two service files made from the Go ones with `sed`. The Go pool owed nobody anything when it was stopped: nobody had mined at it. At 23:39 the six seeds gave the same block 0 (`55fe6b93...`) and the same height, and at 23:43 Chicago gave the same block 0, the network's height, and its pool page. Blocks Nikola mined on Windows with release candidate 16 were taken by all of them.
 
-Still open from this page: nobody has mined at the pool yet, the pool has found no block, and its paying timer is off (written as `cvn-pool-pay-devnet-rust.timer`, not enabled) until a block of its own is a hundred deep and one run by hand reads well. Seen on the way: for the first seconds, while a pool is catching up, `/pool.json` answers "this node is not a pool".
+Since 12 December 2026 the developer's machine mines at the pool, and by 13 December the pool had found 721 blocks, none lost; each pays the miner in the block itself, so nothing has been owed. Still open from this page: the pool's paying timer is off (written as `cvn-pool-pay-devnet-rust.timer`, not enabled) until a block of its own is a hundred deep and one run by hand reads well. Seen on the way: for the first seconds, while a pool is catching up, `/pool.json` answers "this node is not a pool".
 
 ## What changes, in one paragraph
 

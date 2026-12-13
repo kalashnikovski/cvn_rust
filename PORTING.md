@@ -7205,6 +7205,22 @@ In the order they are meant to be done.
     against one). The pool's page said that day that the pool had
     found 674 blocks. It is in no release.
 
+47. **The pool on the development network finds blocks and pays in
+    them**, read from its `/pool.json` on 13 December 2026 at 06:45
+    UTC, at height 2,532, with the developer's machine mining there by
+    `LaunchMinerPool.bat` of release candidate 17: one miner
+    connected, 16.48 kH/s, 721 blocks found, 620 of them a hundred
+    deep and counted, 101 waiting, none lost. Every block's one part
+    was the miner's address, paid in the block (`in_block` 31,000 CVN
+    counted, 5,050 waiting), so owed, pending and paid were all
+    nought and `--pool-pay` has had nothing to do. The release notes
+    of candidate 17 said nothing here had seen the pool find a block
+    or pay anybody; they were written without this reading, and are
+    corrected on `main`, with the day they were corrected. **Still
+    not seen:** a reward divided among two miners or more, a payment
+    by `--pool-pay`, a block of the pool's that another block
+    replaced.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
