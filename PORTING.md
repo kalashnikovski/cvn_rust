@@ -7552,9 +7552,27 @@ In the order they are meant to be done.
     256 private miners who are pushed blocks. A node told `none`
     still writes "Live block feed open" first, a line before the
     line that says otherwise: the answer that gives it away comes
-    second. The look every 5 seconds asks each seed for its tip
-    over the web port; what several hundred nodes doing that cost a
-    seed was not measured.
+    second.
+
+    *What the look every 5 seconds costs a seed*, measured the same
+    day on Nikola's word ("Can we measure this to make sure the fix
+    is not making it worse?"). One node of `da52a3c`, not mining, at
+    block 45 of a development network of its own, holding 600
+    stand-ins; the 344 it told `RELAY_PLACE:none` each asked its
+    download port `GET /tip`, a new connection each time, for 90
+    seconds at each pace (`audit/load_test/seed_cost.py`). Nobody
+    asking: 0.11 of one processor thread. Once a minute, as before
+    the mend (6 asks a second): 0.09. Every 5 seconds, as after it
+    (69 a second): 0.10, each answered in 1.3 thousandths of a
+    second, the slowest in 8. Every second (344 a second): 0.20,
+    the middle answer in 6. All 600 asking, 1,200 a second: 0.41,
+    middle 24; about 2,500 a second: 0.70, middle 113. No ask went
+    unanswered at any pace, no stand-in was hung up on, and memory
+    stayed at 280 MB. So the mend's asking cannot be told from
+    none at all, and a seed has room for about forty times as much.
+    Not covered: the node was not taking in blocks meanwhile, the
+    gate was running on the same machine during the first run, and
+    it was loopback, Windows, one machine.
     **Not tried:** any of it on the development network, on a
     rented server, on Linux, or over a real line: both trials ran
     on the project's machine over loopback, where the limits on the
