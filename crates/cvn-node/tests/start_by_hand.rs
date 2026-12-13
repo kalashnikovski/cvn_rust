@@ -40,8 +40,8 @@ use cvn_node::start::join_check::{
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
     Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
-    Plan, Program, Running, SettingsWatch, decide, look_at_readiness, start, warm_next_key,
-    window_round,
+    Plan, Program, Running, SettingsWatch, decide, lag_watch_is_due, look_at_readiness, start,
+    warm_next_key, window_round,
 };
 use cvn_node::start::voice::{Kept, Voice, file_stamp_at, log_stamp_at, time_of_day_at};
 use cvn_node::start::window::Readings;
@@ -4777,4 +4777,26 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
         stage.screen.text()
     );
     assert_eq!(cvn_node::start::run::POOL_ADDRESS_REFUSED, 3);
+}
+
+// Not the Go program's. A node that no other pushes blocks to, because
+// the ones it is connected to said they have no place left, would learn
+// of a new block only by its look at the others' chains, once a minute,
+// with a block every 45 seconds. It looks every five seconds while that
+// lasts. Tried on 13 December 2026 with real nodes (`PORTING.md`).
+#[test]
+fn a_node_nobody_has_a_place_for_looks_at_the_others_chains_every_five_seconds() {
+    let secs = Duration::from_secs;
+    // As before, where blocks are pushed to it or nobody refused it.
+    assert!(!lag_watch_is_due(secs(59), 1, 0));
+    assert!(lag_watch_is_due(secs(60), 1, 0));
+    assert!(!lag_watch_is_due(secs(59), 0, 0));
+    assert!(
+        !lag_watch_is_due(secs(59), 1, 3),
+        "one node pushes blocks to it"
+    );
+    // No place anywhere.
+    assert!(!lag_watch_is_due(Duration::from_millis(4999), 0, 1));
+    assert!(lag_watch_is_due(secs(5), 0, 1));
+    assert!(lag_watch_is_due(secs(5), 0, 6));
 }

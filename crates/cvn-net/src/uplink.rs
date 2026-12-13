@@ -118,6 +118,12 @@ impl Uplinks {
         self.tables().open.values().filter(|live| **live).count()
     }
 
+    /// How many nodes this one is connected to that said they have no
+    /// place left to push blocks to it.
+    pub fn without_place_count(&self) -> usize {
+        0
+    }
+
     /// The addresses a connection is open to, or being opened to.
     pub fn open(&self) -> Vec<String> {
         let mut open: Vec<String> = self.tables().open.keys().cloned().collect();

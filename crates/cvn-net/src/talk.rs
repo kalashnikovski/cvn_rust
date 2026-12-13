@@ -45,8 +45,19 @@ pub const FEATURE_ANNOUNCE: &str = "announce";
 /// What a node says to tell the other end that it answers questions about
 /// its chain.
 pub const FEATURE_ASK: &str = "ask";
+/// What a node says to tell the other end that it understands being told
+/// whether it holds a place among those blocks are pushed to.
+pub const FEATURE_PLACE: &str = "place";
 /// Everything this node says it understands.
 pub const FEATURES_SAID: &str = "announce,ask";
+
+/// What a node says to one that asked to be pushed blocks and understands
+/// it: whether it holds a place among those they are pushed to.
+pub const RELAY_PLACE: &str = "RELAY_PLACE:";
+/// Every place is taken: no block is pushed down this connection.
+pub const PLACE_NONE: &str = "none";
+/// A place has come free and is this connection's now.
+pub const PLACE_HELD: &str = "held";
 
 /// One character off the front of some bytes, if they begin with one.
 fn first_char(bytes: &[u8]) -> Option<(char, usize)> {

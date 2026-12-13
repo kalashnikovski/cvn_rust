@@ -25,7 +25,9 @@ use cvn_net::mesh::{
     wire_block_passes_the_first_look,
 };
 use cvn_net::params::NetParams;
-use cvn_net::relay::{ANNOUNCE_BLOCKS_OVER_BYTES, FRESH_CALLS_PER_MESSAGE, MISSING_PARENT_WALK};
+use cvn_net::relay::{
+    ANNOUNCE_BLOCKS_OVER_BYTES, FRESH_CALLS_PER_MESSAGE, MAX_SUBSCRIBERS, MISSING_PARENT_WALK,
+};
 use cvn_net::standing::Standing;
 use cvn_net::talk::Announcement;
 use cvn_net::wire::{MessageKey, read_frame, send_frame, write_frame};
@@ -1180,5 +1182,66 @@ fn a_node_that_is_shut_out_is_not_asked_whom_it_knows() {
     assert!(
         listener.accept().is_err(),
         "a node that is shut out was called all the same"
+    );
+}
+
+// Not the Go program's (see `relay_at_the_limits.rs`, "A place among those
+// blocks are pushed to"). Over real connections: a node whose places are
+// all taken says so to one that asked and said it understands, says
+// nothing new to one that did not, and says when a place is its own.
+#[test]
+fn a_node_with_no_place_left_says_so_to_one_that_understands_and_to_no_other() {
+    let mesh = mesh_of(TestNode::default(), &[]);
+    let address = listening(&mesh);
+    let key = mesh.key.clone();
+    let mut holding = Vec::new();
+    for _ in 0..MAX_SUBSCRIBERS {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+        let far = TcpStream::connect(listener.local_addr().expect("its address"))
+            .expect("a connection to this machine");
+        let (near, _) = listener.accept().expect("the other end");
+        let line = Line::open(near, &key);
+        assert!(mesh.relay.register_subscriber(&line, "203.0.113.9"));
+        holding.push((line, far));
+    }
+
+    let mut understands = TcpStream::connect(&address).expect("a connection to the node");
+    send_frame(&understands, &key, b"RELAY_SUBSCRIBE:a-late-node");
+    send_frame(&understands, &key, b"RELAY_FEATURES:announce,ask,place");
+    let (heard, _) = heard_within(&mut understands, 600);
+    assert!(
+        heard
+            .iter()
+            .any(|message| message.starts_with("RELAY_ACK:")),
+        "it is still answered as before: {heard:?}"
+    );
+    assert_eq!(
+        heard
+            .iter()
+            .filter(|message| *message == "RELAY_PLACE:none")
+            .count(),
+        1,
+        "it was not told that it has no place: {heard:?}"
+    );
+
+    // A program that does not say it understands is told nothing new.
+    let mut older = TcpStream::connect(&address).expect("a second connection");
+    send_frame(&older, &key, b"RELAY_SUBSCRIBE:an-older-node");
+    send_frame(&older, &key, b"RELAY_FEATURES:announce,ask");
+    let (heard, _) = heard_within(&mut older, 600);
+    assert!(
+        !heard
+            .iter()
+            .any(|message| message.starts_with("RELAY_PLACE:")),
+        "{heard:?}"
+    );
+
+    // A place comes free. It asks again, and is told the place is its own.
+    mesh.relay.unregister_subscriber(holding[0].0.id());
+    send_frame(&understands, &key, b"RELAY_SUBSCRIBE:a-late-node");
+    let (heard, _) = heard_within(&mut understands, 600);
+    assert!(
+        heard.iter().any(|message| message == "RELAY_PLACE:held"),
+        "{heard:?}"
     );
 }

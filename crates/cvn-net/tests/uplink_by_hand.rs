@@ -2127,3 +2127,71 @@ fn nobody_waits_while_a_name_is_looked_up_and_an_answer_for_older_lists_is_let_g
     let_go.send(()).expect("the stand-in is waiting");
     assert!(comes_true(|| is("203.0.113.70")), "named with --connect");
 }
+
+// Not the Go program's (see `relay_at_the_limits.rs`, "A place among those
+// blocks are pushed to"). A node told that the far end has no place for it
+// tells its owner, does not count that connection as one that brings it
+// blocks, asks for a place again with each hello, and counts it once it is
+// told a place is its own.
+#[test]
+fn a_node_told_it_has_no_place_says_so_and_asks_again_with_each_hello() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let mesh = mesh_at(28080);
+    let key: MessageKey = mesh.key.clone();
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    let (mut far, _) = listener.accept().expect("the node calls");
+    let first = heard_within(&mut far, 300);
+    assert_eq!(
+        first.get(1).map(String::as_str),
+        Some("RELAY_FEATURES:announce,ask,place"),
+        "it does not say that it understands: {first:?}"
+    );
+
+    send_frame(&far, &key, b"RELAY_ACK:the-far-node");
+    send_frame(&far, &key, b"RELAY_PLACE:none");
+    assert!(
+        comes_true(|| mesh.uplinks.without_place_count() == 1),
+        "the node did not note that it has no place"
+    );
+    assert_eq!(
+        mesh.uplinks.live_count(),
+        0,
+        "it counts a feed it is not sent"
+    );
+    let said: Vec<String> = mesh
+        .take_said()
+        .iter()
+        .map(|said| said.to_string())
+        .collect();
+    assert!(
+        said.contains(&format!(
+            "📡 [RELAY] {address} has no place free among the nodes it pushes blocks to, and sends this node none. This node asks it for a place again every 15 seconds, and looks for newer blocks every 5 seconds meanwhile."
+        )),
+        "{said:?}"
+    );
+
+    // With its next hello, fifteen seconds on, it asks for a place again.
+    let later = heard_within(&mut far, 16_500);
+    assert!(
+        later.contains(&format!("RELAY_SUBSCRIBE:{}", mesh.instance_id)),
+        "it did not ask again: {later:?}"
+    );
+    send_frame(&far, &key, b"RELAY_PLACE:held");
+    assert!(
+        comes_true(|| mesh.uplinks.live_count() == 1 && mesh.uplinks.without_place_count() == 0),
+        "the place it was given was not noted"
+    );
+    let said: Vec<String> = mesh
+        .take_said()
+        .iter()
+        .map(|said| said.to_string())
+        .collect();
+    assert!(
+        said.contains(&format!(
+            "📡 [RELAY] {address} has a place for this node now. Live block feed open through it."
+        )),
+        "{said:?}"
+    );
+    drop(far);
+}

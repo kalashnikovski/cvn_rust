@@ -122,6 +122,18 @@ struct Tables {
     won_against: HashMap<String, String>,
 }
 
+/// What became of a connection whose other end asked to have blocks pushed
+/// down it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subscription {
+    /// It was given a place just now.
+    Taken,
+    /// It held a place already.
+    Held,
+    /// Every place is taken: nothing is pushed down it.
+    NoPlace,
+}
+
 /// What to do about a block that was announced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Follow {
@@ -240,6 +252,26 @@ impl Relay {
             );
         }
         taken && !already
+    }
+
+    /// What became of a connection whose other end asked to have blocks
+    /// pushed down it.
+    pub fn subscribe(&self, line: &Arc<Line>, remote_ip: &str) -> Subscription {
+        if self.register_subscriber(line, remote_ip) {
+            Subscription::Taken
+        } else {
+            Subscription::Held
+        }
+    }
+
+    /// Notes that the other end of a connection understands being told
+    /// whether it holds a place.
+    pub fn note_understands_place(&self, _line: LineId) {}
+
+    /// What the other end of a connection is to be told about its place,
+    /// if anything.
+    pub fn place_news(&self, _line: LineId) -> Option<&'static str> {
+        None
     }
 
     pub fn unregister_subscriber(&self, line: LineId) {

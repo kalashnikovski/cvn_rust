@@ -72,6 +72,16 @@ const LONG_DASH: char = char::from_u32(0x2014).unwrap();
 
 /// How often the watchdog looks whether this node has fallen behind.
 pub const LAG_WATCH_EVERY: Duration = Duration::from_secs(60);
+/// How often it does while no node pushes blocks to this one and one has
+/// said that it has no place left to.
+pub const LAG_WATCH_WITHOUT_A_FEED: Duration = Duration::from_secs(5);
+
+/// Whether it is time to compare this node's chain with the others'.
+/// `live` is how many nodes push blocks to this one, and `without_place`
+/// how many said they have no place left to.
+pub fn lag_watch_is_due(since_last: Duration, _live: usize, _without_place: usize) -> bool {
+    since_last >= LAG_WATCH_EVERY
+}
 /// How often the next day's checking engine is looked to.
 pub const KEY_WARMER_EVERY: Duration = Duration::from_secs(30);
 /// How often the tables of addresses are gone through.

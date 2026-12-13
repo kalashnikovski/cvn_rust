@@ -21,9 +21,11 @@ use cvn_net::asks::{
 };
 use cvn_net::chain::Chain;
 use cvn_net::line::{Line, LineId};
-use cvn_net::relay::{Follow, Next, Relay, parent_to_ask_for, tip_announcement};
+use cvn_net::relay::{
+    Follow, MAX_SUBSCRIBERS, Next, Relay, Subscription, parent_to_ask_for, tip_announcement,
+};
 use cvn_net::room::address_key;
-use cvn_net::talk::Announcement;
+use cvn_net::talk::{Announcement, PLACE_HELD, PLACE_NONE};
 use cvn_net::wire::{MessageKey, read_frame};
 
 // ---------------------------------------------------------------------------
@@ -1827,4 +1829,63 @@ fn the_winner_goes_back_down_the_lines_of_whoever_sent_the_loser_and_once() {
     );
     assert_eq!(to_send.len(), 1);
     assert_eq!(to_send[0].message, "its announcement");
+}
+
+// ---------------------------------------------------------------------------
+// A place among those blocks are pushed to
+// ---------------------------------------------------------------------------
+
+// Not the Go program's: there, and here until 13 December 2026, a node that
+// asked to be pushed blocks when all 256 places were taken was answered as
+// one that got a place, and was sent nothing. Tried on that day with real
+// nodes, such a node followed the chain only by its once-a-minute look at
+// the others, and one that mined worked on old blocks most of the time. A
+// node that says it understands is now told, once, and told again when a
+// place is its own.
+#[test]
+fn a_subscriber_past_the_last_place_is_told_so_once_and_told_when_a_place_is_its_own() {
+    let relay = Relay::new();
+    let mut holding = Vec::new();
+    for _ in 0..MAX_SUBSCRIBERS {
+        let (line, far) = one_line();
+        assert_eq!(relay.subscribe(&line, "203.0.113.1"), Subscription::Taken);
+        holding.push((line, far));
+    }
+    let (late, _far) = one_line();
+    assert_eq!(
+        relay.subscribe(&late, "203.0.113.2"),
+        Subscription::NoPlace,
+        "the 257th was given a place"
+    );
+    // One that did not say it understands is told nothing: an older
+    // program would not know the message.
+    assert_eq!(relay.place_news(late.id()), None);
+    relay.note_understands_place(late.id());
+    assert_eq!(relay.place_news(late.id()), Some(PLACE_NONE));
+    assert_eq!(relay.place_news(late.id()), None, "told a second time");
+    // One that holds a place and understands is told nothing either.
+    relay.note_understands_place(holding[0].0.id());
+    assert_eq!(relay.place_news(holding[0].0.id()), None);
+    // It asks again while every place is taken: still none, and no news.
+    assert_eq!(relay.subscribe(&late, "203.0.113.2"), Subscription::NoPlace);
+    assert_eq!(relay.place_news(late.id()), None);
+
+    // A place comes free, and the next time it asks the place is its own.
+    relay.unregister_subscriber(holding[1].0.id());
+    assert_eq!(relay.subscribe(&late, "203.0.113.2"), Subscription::Taken);
+    assert_eq!(relay.place_news(late.id()), Some(PLACE_HELD));
+    assert_eq!(relay.place_news(late.id()), None);
+    assert_eq!(relay.subscribe(&late, "203.0.113.2"), Subscription::Held);
+    assert_eq!(relay.place_news(late.id()), None);
+
+    // What was noted of a connection goes with it.
+    let (other, _other_far) = one_line();
+    assert_eq!(
+        relay.subscribe(&other, "203.0.113.3"),
+        Subscription::NoPlace
+    );
+    relay.note_understands_place(other.id());
+    relay.unregister_subscriber(other.id());
+    relay.forget_connection(other.id());
+    assert_eq!(relay.place_news(other.id()), None);
 }
