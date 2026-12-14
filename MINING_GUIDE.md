@@ -57,7 +57,7 @@ What to know:
   .\cvn_miner.exe --no-mining
   ```
 
-  That needs no wallet. (`CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same.) A node that does not mine does not start the work server in section 3.
+  That needs no wallet. (`CVN_NO_MINING`, or `"mining": "off"` or `"mining": false` in `miner_config.json`, does the same. A setting there that takes a text and holds something else, a number or a list, is not read, and the program says so when it starts.) A node that does not mine does not start the work server in section 3.
 - **Large pages are used where the system gives them**, and the mode is then named "full memory, large pages". There is nothing you have to set: without them the miner uses ordinary memory, and on the project's machine they made little difference. On Windows the system gives them only to an account that an administrator has given the right "Lock pages in memory"; on Linux only where huge pages have been set aside. `CVN_NO_LARGE_PAGES` has the miner not ask. Each mining thread is also tied to one processor thread; `CVN_NO_PINNING` turns that off.
 - **Mining stops when you close the program.** Press `Ctrl+C` or close the window.
 

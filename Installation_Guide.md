@@ -337,7 +337,7 @@ A node, and a machine mining at a pool, asks GitHub three minutes after it start
 |---|---|
 | `--miner-address CVN_...` | Mine to this address. The environment variable `CVN_MINER_ADDRESS` does the same and wins over the option |
 | `--threads N` | Use at most N processor threads for mining and for checking proofs of work (default: all of them) |
-| `--no-mining` | Do not mine. The environment variable `CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same |
+| `--no-mining` | Do not mine. The environment variable `CVN_NO_MINING`, or `"mining": "off"` (or `false`) in `miner_config.json`, does the same |
 | `--connect HOST` or `--connect HOST,HOST,...` | Also ask these nodes, beside the seeds |
 | `--start-alone` | Start without first checking that the other machines are on this chain |
 | `--show-genesis` | Print the network's first block and the Bitcoin block it started from, then stop |

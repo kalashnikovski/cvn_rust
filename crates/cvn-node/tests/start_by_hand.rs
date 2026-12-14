@@ -3179,6 +3179,75 @@ fn a_name_written_with_other_capitals_is_said_not_to_be_read() {
     assert!(!stage.screen.text().contains("is not read"));
 }
 
+// `"mining": false`, a JSON false and not a text, switches mining off, and
+// `true` leaves it on. A value of another kind for a setting that takes a
+// text is not read, and its owner is told so once, at the start. Both used
+// to be passed over without a word, so that `"mining": false` mined (the
+// third round of outside review, part R13, N-17). The Go program passes
+// them over still.
+#[test]
+fn mining_false_switches_mining_off_and_a_setting_of_another_kind_is_said_not_to_be_read() {
+    use cvn_node::start::chosen::{mining_switched_off, read_settings};
+
+    let off = |file: &str| {
+        mining_switched_off(
+            &["cvn_miner".to_string()],
+            &|_| String::new(),
+            &read_settings(Some(file.as_bytes())),
+        )
+    };
+    assert!(off(r#"{"mining": false}"#));
+    assert!(off(r#"{"mining" : false }"#));
+    assert!(!off(r#"{"mining": true}"#));
+    assert!(off(r#"{"mining": "off"}"#));
+    assert!(!off(r#"{"Mining": false}"#));
+
+    const FILE: &str = r#"{"miner": 5, "mining": false, "xmrig_path": ["C:\\x"],
+        "miner_address": null, "mine_at_pool": {"host": "a"}, "note": 7,
+        "static_mesh_seeds": "a:1", "address_saved_by": true}"#;
+    let stage = stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), FILE).unwrap();
+    assert_eq!(ends(&stage), 0);
+    let screen = stage.screen.text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let sign: String = [0x26a0, 0xfe0f]
+        .into_iter()
+        .filter_map(char::from_u32)
+        .collect();
+    let told = |name: &str, written: &str| {
+        format!(
+            "{sign} \"{name}\" in miner_config.json is not read: it is {written}, and it must be a text, in quotes"
+        )
+    };
+    assert_eq!(
+        lines[2..7],
+        [
+            told("address_saved_by", "true"),
+            told("mine_at_pool", "{\"host\": \"a\"}"),
+            told("miner", "5"),
+            told("miner_address", "null"),
+            told("xmrig_path", "[\"C:\\\\x\"]"),
+        ],
+        "{screen}"
+    );
+    assert!(lines[7].starts_with("===="), "{screen}");
+    assert_eq!(screen.matches("is not read").count(), 5, "{screen}");
+
+    // What is shown of a long value is its beginning.
+    let long = format!(r#"{{"miner": [{}1]}}"#, "1,".repeat(100));
+    let stage = self::stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), &long).unwrap();
+    assert_eq!(ends(&stage), 0);
+    assert!(
+        stage.screen.text().contains(&format!(
+            "\"miner\" in miner_config.json is not read: it is {}..., and it must be a text",
+            &format!("[{}", "1,".repeat(100))[..64]
+        )),
+        "{}",
+        stage.screen.text()
+    );
+}
+
 // Go: `looksLikeHostName` takes anything of digits and dots for a machine's
 // name. The Rust program takes nothing for one whose last part is digits
 // alone (number 107 in `PARITY.md`).

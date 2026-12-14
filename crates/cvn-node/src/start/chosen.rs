@@ -270,13 +270,48 @@ fn listed_nodes_problem(anything: &BTreeMap<String, Value>) -> Option<String> {
 }
 
 /// One sentence for each name in the settings file that is one of the
-/// program's own names written with other capitals.
+/// program's own names written with other capitals, and then one for each
+/// of the program's own settings that takes a text and holds something
+/// else.
 ///
 /// Go: a name is matched as it is written, so `"Miner"` is not `"miner"`
 /// and is passed over without a word. It is still not used; its owner is
 /// now told so, and how it must be written (number 100 in `PARITY.md`). A
 /// name the program does not know at all gets no sentence.
+///
+/// Go: a setting that takes a text and holds a number, a list or the like
+/// is passed over without a word too. It is still not read, and its owner
+/// is now told so (the third round of outside review, part R13, N-17).
+/// `"mining"` holding `true` or `false` is read for what it says
+/// ([`mining_switched_off`]), and gets no sentence.
 pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
+    let mut sentences = other_capitals(settings);
+    sentences.extend(
+        settings
+            .kept_as_written
+            .iter()
+            .filter(|(name, _)| SETTINGS_NAMES.contains(&name.as_str()))
+            .filter(|(name, _)| *name != "static_mesh_seeds")
+            .filter(|(name, written)| {
+                !(*name == "mining" && matches!(written.as_str(), "true" | "false"))
+            })
+            .map(|(name, written)| {
+                let shown = if written.chars().count() > 64 {
+                    format!("{}...", written.chars().take(64).collect::<String>())
+                } else {
+                    written.clone()
+                };
+                format!(
+                    "{} in {SETTINGS_FILE} is not read: it is {shown}, and it must be a text, in quotes",
+                    quoted(name)
+                )
+            }),
+    );
+    sentences
+}
+
+/// The first half of [`names_with_other_capitals`].
+fn other_capitals(settings: &SettingsFile) -> Vec<String> {
     let mut written: Vec<&String> = settings
         .texts
         .keys()
@@ -482,6 +517,11 @@ pub fn resolve_miner_address(
 /// Whether this node was asked not to mine: with `--no-mining` on the
 /// command line, `CVN_NO_MINING` in the environment, or `"mining": "off"`
 /// in the settings file (Go: `miningSwitchedOff`).
+///
+/// Go: `"mining": false`, written without quotes, is no text and is passed
+/// over, so that the node mines. Here it switches mining off, as
+/// `"mining": "false"` does (the third round of outside review, part R13,
+/// N-17).
 pub fn mining_switched_off(args: &[String], getenv: Getenv, settings: &SettingsFile) -> bool {
     if has_argument(args, "--no-mining") || !getenv("CVN_NO_MINING").is_empty() {
         return true;
@@ -489,7 +529,10 @@ pub fn mining_switched_off(args: &[String], getenv: Getenv, settings: &SettingsF
     matches!(
         lowercase_as_go(settings.text("mining")).as_str(),
         "off" | "no" | "false" | "none"
-    )
+    ) || settings
+        .kept_as_written
+        .get("mining")
+        .is_some_and(|written| written == "false")
 }
 
 // ---------------------------------------------------------------------------
