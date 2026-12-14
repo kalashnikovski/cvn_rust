@@ -95,29 +95,8 @@ fn an_end_with_no_work_to_wait_for_does_not_wait() {
     assert!(ending.wait_for_the_work(LONG));
 }
 
-// The word is listened for from the first time the router forwards the
-// ports, and not before: a node with nothing to give back ends as the Go
-// program does.
-#[test]
-fn only_a_router_that_forwards_the_ports_has_the_end_wait() {
-    use cvn_net::router::Said;
-    use cvn_node::start::run::forwards_the_ports;
-    let (ports, external_ip) = ("18080-18081".to_string(), "203.0.113.7".to_string());
-    assert!(forwards_the_ports(&Said::Mapped {
-        ports: ports.clone(),
-        external_ip: external_ip.clone()
-    }));
-    assert!(forwards_the_ports(&Said::CarrierGradeNat {
-        ports: ports.clone(),
-        external_ip
-    }));
-    assert!(!forwards_the_ports(&Said::Disabled));
-    assert!(!forwards_the_ports(&Said::PublicAddress(
-        "203.0.113.7".parse().expect("an address")
-    )));
-    assert!(!forwards_the_ports(&Said::Unavailable {
-        ports: ports.clone(),
-        reason: String::new()
-    }));
-    assert!(!forwards_the_ports(&Said::GivenBack { ports }));
-}
+// The word is listened for from before the router is first asked, by a node
+// that asks it at all (the third round of outside review, part R13, N-07
+// (b)): that is tried in `cvn-net`'s `tests/router.rs`, in
+// `the_end_is_listened_for_before_the_router_is_first_asked`. A node that
+// does not ask its router ends as the Go program does.

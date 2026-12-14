@@ -119,13 +119,13 @@ pub fn hide_typing() -> (Box<dyn FnOnce()>, bool) {
 #[cfg(target_os = "linux")]
 static TYPING_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// What Linux has this program do when it is told to end (Ctrl-C, or
-/// another program's word): if typing is hidden, the terminal is told to
-/// show it again. The program then ends as it would have, unless its end
-/// waits for something (`tell_of_the_end`): then the word is written down
-/// for the thread that sees to that, which ends the program in a moment. A
-/// second word ends it at once. Nothing is done here that may not be done
-/// in the middle of anything else.
+/// What Linux has this program do when it is told to end (Ctrl-C, another
+/// program's word, or its terminal closed): if typing is hidden, the
+/// terminal is told to show it again. The program then ends as it would
+/// have, unless its end waits for something (`tell_of_the_end`): then the
+/// word is written down for the thread that sees to that, which ends the
+/// program in a moment. A second word ends it at once. Nothing is done here
+/// that may not be done in the middle of anything else.
 #[cfg(target_os = "linux")]
 extern "C" fn at_the_word_to_end(told: libc::c_int) {
     use std::sync::atomic::Ordering;
@@ -241,16 +241,27 @@ static THE_END_IS_WATCHED: std::sync::atomic::AtomicBool =
 #[cfg(target_os = "linux")]
 static TOLD_TO_END_WITH: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
-/// Has Linux call `at_the_word_to_end` when the program is told to end.
+/// Has Linux call `at_the_word_to_end` when the program is told to end: by
+/// Ctrl-C, by another program's word, or by the closing of the terminal it
+/// runs in.
+///
+/// The last, the hangup, was not listened for, and a node whose terminal
+/// was closed ended at once and left its ports passed to the machine (the
+/// third round of outside review, part R13, N-07 (e)). A program started to
+/// pay the hangup no heed (`nohup`) goes on paying it none, as it did.
 #[cfg(target_os = "linux")]
 fn heed_the_word_to_end() {
     static HEEDED: std::sync::Once = std::sync::Once::new();
     let at_the_word = at_the_word_to_end as extern "C" fn(libc::c_int) as libc::sighandler_t;
     // SAFETY: the function named is this program's own and stays for as
-    // long as the program runs.
+    // long as the program runs, and what the system did before is put back
+    // just as it was given.
     HEEDED.call_once(|| unsafe {
         libc::signal(libc::SIGINT, at_the_word);
         libc::signal(libc::SIGTERM, at_the_word);
+        if libc::signal(libc::SIGHUP, at_the_word) == libc::SIG_IGN {
+            libc::signal(libc::SIGHUP, libc::SIG_IGN);
+        }
     });
 }
 
@@ -294,7 +305,32 @@ pub fn tell_of_the_end(ending: std::sync::Arc<cvn_node::start::ending::Ending>) 
     }
 }
 
-/// Elsewhere the program ends as it always did.
+/// Has the end be told after a fault that ends the program, and waits for
+/// what is to be done first as long as at any other end, and no longer.
+/// Nothing is waited for where the end waits for nothing.
+///
+/// A fault ended the program at once, with 2 as a Go program's does, and a
+/// node whose router forwarded its ports left them passed to the machine:
+/// for good, where the router grants only mappings that never run out (the
+/// third round of outside review, part R13, N-07 (f)). Nothing here can
+/// fall over in its turn: the word is two plain values under a lock that a
+/// fault cannot leave unusable, and the wait has an end.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn tell_of_the_end_after_a_fault() {
+    if let Some(ending) = ENDING.get() {
+        ending.tell();
+        ending.wait_for_the_work(THE_END_WAITS);
+    }
+}
+
+/// Elsewhere a fault ends the program at once, as it always did.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn tell_of_the_end_after_a_fault() {}
+
+/// Elsewhere the program ends as it always did. The Linux code could serve
+/// macOS and the BSDs too, but it needs the `libc` crate, which this
+/// program takes on Linux alone, and no release is built for them (the
+/// third round of outside review, part R13, N-07 (e), left there).
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn tell_of_the_end(_ending: std::sync::Arc<cvn_node::start::ending::Ending>) {}
 
@@ -1615,6 +1651,10 @@ mod tests {
     // program on Linux.
     #[cfg(any(windows, target_os = "linux"))]
     const TOLD_TO_END_WITH_WORK_LEFT: &str = "CVN_TEST_TOLD_TO_END_WITH_WORK_LEFT";
+    /// On Linux, the word the program below is told to end with, by its
+    /// number: the word of another program (SIGTERM) where nothing is said.
+    #[cfg(target_os = "linux")]
+    const TOLD_TO_END_BY: &str = "CVN_TEST_TOLD_TO_END_BY";
 
     /// What the test below runs as a program of its own. Run as a test
     /// among the others it does nothing.
@@ -1655,17 +1695,29 @@ mod tests {
         #[cfg(target_os = "linux")]
         // SAFETY: this program is told to end, as `kill` tells one.
         unsafe {
-            libc::kill(libc::getpid(), libc::SIGTERM);
+            let told = std::env::var(TOLD_TO_END_BY)
+                .ok()
+                .and_then(|told| told.parse().ok())
+                .unwrap_or(libc::SIGTERM);
+            libc::kill(libc::getpid(), told);
         }
         std::thread::sleep(std::time::Duration::from_secs(10));
         let _ = std::fs::write(&file, "the word did not end the program");
     }
 
+    /// Starts the test above as a program of its own, told to end with
+    /// `told` on Linux, and gives how it ended, what it wrote down, and how
+    /// long it took.
     #[cfg(any(windows, target_os = "linux"))]
-    #[test]
-    fn a_program_told_to_end_does_what_is_left_to_do_and_then_ends_as_told() {
+    fn told_to_end_on_its_own(
+        told: Option<i32>,
+    ) -> (std::process::ExitStatus, String, std::time::Duration) {
         use std::process::{Command, Stdio};
-        let folder = std::env::temp_dir().join(format!("cvn_told_to_end_{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!(
+            "cvn_told_to_end_{}_{}",
+            std::process::id(),
+            told.unwrap_or_default()
+        ));
         std::fs::create_dir_all(&folder).expect("a folder for the test");
         let file = folder.join("found.txt");
         let mut of_its_own = Command::new(std::env::current_exe().expect("this test"));
@@ -1679,8 +1731,13 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        #[cfg(target_os = "linux")]
+        if let Some(told) = told {
+            of_its_own.env(TOLD_TO_END_BY, told.to_string());
+        }
         #[cfg(windows)]
         {
+            let _ = told;
             use std::os::windows::process::CommandExt;
             const CREATE_NEW_CONSOLE: u32 = 0x10;
             of_its_own.creation_flags(CREATE_NEW_CONSOLE).show_window(0);
@@ -1694,6 +1751,13 @@ mod tests {
         let took = began.elapsed();
         let found = std::fs::read_to_string(&file).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&folder);
+        (ended, found, took)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_program_told_to_end_does_what_is_left_to_do_and_then_ends_as_told() {
+        let (ended, found, took) = told_to_end_on_its_own(None);
         assert_eq!(found, "the work was done", "it ended with {ended}");
         // It ended as a program does that is told to, not of itself, and
         // as soon as the work was done.
@@ -1704,5 +1768,83 @@ mod tests {
             use std::os::unix::process::ExitStatusExt;
             assert_eq!(ended.signal(), Some(libc::SIGTERM), "{ended}");
         }
+    }
+
+    /// What the test below runs as a program of its own: one with something
+    /// to do at the end, that falls over. Run as a test among the others it
+    /// does nothing.
+    #[cfg(any(windows, target_os = "linux"))]
+    const FALLS_OVER_WITH_WORK_LEFT: &str = "CVN_TEST_FALLS_OVER_WITH_WORK_LEFT";
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn falls_over_with_something_left_to_do() {
+        use cvn_node::start::ending::Ending;
+        let Some(file) = std::env::var_os(FALLS_OVER_WITH_WORK_LEFT) else {
+            return;
+        };
+        let file = std::path::PathBuf::from(file);
+        crate::end_the_program_on_a_fault();
+        let ending = Ending::new();
+        let work = ending.work();
+        tell_of_the_end(std::sync::Arc::clone(&ending));
+        {
+            let ending = std::sync::Arc::clone(&ending);
+            std::thread::spawn(move || {
+                while ending.sleep(std::time::Duration::from_secs(60)) {}
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let _ = std::fs::write(&file, "the work was done");
+                drop(work);
+            });
+        }
+        panic!("a fault that nothing catches");
+    }
+
+    // The third round of outside review, part R13, N-07 (f). A fault that
+    // nothing catches ends the program with 2, as a Go program's does, and
+    // it ended so at once: a node whose router forwarded its ports left
+    // them passed to the machine, for good where the router grants only
+    // mappings that never run out. The end is told first, and waited for a
+    // moment as at any other end.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_program_that_falls_over_does_what_is_left_to_do_and_then_ends_with_two() {
+        use std::process::{Command, Stdio};
+        let folder = std::env::temp_dir().join(format!("cvn_falls_over_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file = folder.join("found.txt");
+        let began = std::time::Instant::now();
+        let ended = Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "machine::tests::falls_over_with_something_left_to_do",
+                "--nocapture",
+            ])
+            .env(FALLS_OVER_WITH_WORK_LEFT, &file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("the test starts itself again");
+        let took = began.elapsed();
+        let found = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(found, "the work was done", "it ended with {ended}");
+        assert_eq!(ended.code(), Some(crate::ENDED_BY_A_FAULT), "{ended}");
+        assert!(took < THE_END_WAITS, "it took {took:?}");
+    }
+
+    // The third round of outside review, part R13, N-07 (e). A node whose
+    // terminal is closed is told to end by the hangup (SIGHUP), and that
+    // word was not listened for: the node ended at once and left its ports
+    // passed to the machine.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_whose_terminal_is_closed_does_what_is_left_to_do_and_then_ends_as_told() {
+        use std::os::unix::process::ExitStatusExt;
+        let (ended, found, took) = told_to_end_on_its_own(Some(libc::SIGHUP));
+        assert_eq!(found, "the work was done", "it ended with {ended}");
+        assert_eq!(ended.signal(), Some(libc::SIGHUP), "{ended}");
+        assert!(took < THE_END_WAITS, "it took {took:?}");
     }
 }

@@ -1375,37 +1375,31 @@ fn ask_the_router(program: &Arc<Program>, running: &Arc<Running>) {
         setup.disabled = !program.env("CVN_DISABLE_UPNP").is_empty();
         // Go: the ports are never given back; the router is trusted to let
         // the hour run out. One did not (`PORTING.md`, follow-up 19), so
-        // from the first time the router forwards the ports the word to
-        // end is listened for, and the end waits for the router to be
-        // asked.
+        // the word to end is listened for from before the router is first
+        // asked, and the end waits for whatever it granted to be given
+        // back. It was listened for only once the owner was told the ports
+        // were forwarded, and an end in between left them passed to the
+        // machine (the third round of outside review, part R13, N-07 (b)).
+        // A node that does not ask its router ends as the Go program does.
         let ending = ending::Ending::new();
         let mut to_give_back = None;
         router::keep_ports_mapped_and_give_them_back(
             &router::Settings::default(),
             &setup,
-            |said| {
-                if forwards_the_ports(&said) && to_give_back.is_none() {
-                    to_give_back = Some(ending.work());
-                    (program.watch_for_the_end)(Arc::clone(&ending));
-                }
-                program.voice.announce(&said.to_string());
+            || {
+                to_give_back = Some(ending.work());
+                (program.watch_for_the_end)(Arc::clone(&ending));
             },
+            |said| program.voice.announce(&said.to_string()),
             // The router's outside address is this node's own address as
             // others see it; a list of nodes may hand it back.
             |outside| locked(&node.mesh.own).note(outside),
             |long| ending.sleep(long),
+            || ending.is_told(),
         );
         // Asked, or tried: the program may end.
         drop(to_give_back);
     });
-}
-
-/// Whether what the owner is told says that the router forwards the ports.
-pub fn forwards_the_ports(said: &router::Said) -> bool {
-    matches!(
-        said,
-        router::Said::Mapped { .. } | router::Said::CarrierGradeNat { .. }
-    )
 }
 
 /// Looks at the settings file every second and, when it has changed,

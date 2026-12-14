@@ -1462,3 +1462,84 @@ fn a_backup_that_is_the_working_copy_under_a_second_name_is_refused_and_left_who
     assert_eq!(file_digest(&working), before);
     assert!(!target.exists(), "a chain file was made");
 }
+
+/// Not in Go's tests (the third round of outside review, part R13, N-09). A
+/// restore read the backup three times: for its fingerprint, for the full
+/// check, and for the copy, which was then held to the fingerprint. What was
+/// checked and what went in were two readings of one file. The backup is
+/// copied first now, and the copy is what is checked and put in place: while
+/// the check runs, the working copy lies beside the chain file with the
+/// backup's very bytes.
+#[test]
+fn a_restore_checks_its_own_copy_of_the_backup_and_puts_in_place_what_it_checked() {
+    let mut node = build_chain_for_backup();
+    let network = node.network().clone();
+    let folder = tempfile::tempdir().expect("a folder");
+    let (backup, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+    node.stop();
+    let wanted = file_digest(&backup);
+    let scratch = beside(&node.path, &format!(".fullcheck-{}", std::process::id()));
+    let working = beside(&node.path, ".restoring");
+    let while_checked = std::cell::RefCell::new(None);
+    let now = || {
+        if scratch.exists() && while_checked.borrow().is_none() {
+            *while_checked.borrow_mut() = Some(working.exists().then(|| file_digest(&working)));
+        }
+        MADE_AT
+    };
+    let genesis = network.genesis_block().hash;
+    let (report, kept) = restore_backup(
+        &backup,
+        &node.path,
+        "chain.db",
+        &network,
+        Some(&genesis),
+        &NoRandomX,
+        None,
+        &now,
+        &mut |_| {},
+    )
+    .expect("the backup is put back");
+    assert_eq!(
+        while_checked.into_inner(),
+        Some(Some(wanted.clone())),
+        "the backup's copy was not what the check read"
+    );
+    assert!(report.height > 0 && kept.is_some());
+    assert_eq!(file_digest(&node.path), wanted);
+    assert!(!working.exists());
+}
+
+/// A backup that bears a name a restore gives its own working files beside
+/// the chain file, and clears away, is refused and left whole: a full
+/// check's scratch file, or a copy made of the working copy where it was not
+/// closed (`<chain file>.restoring.checking-…`). The working copy is what is
+/// checked now (N-09), and the check clears those names away beside it.
+#[test]
+fn a_backup_named_as_a_file_a_restore_clears_away_is_refused_and_left_whole() {
+    for name in [
+        "chain.db.fullcheck-old-backup",
+        "chain.db.restoring.checking-5",
+    ] {
+        let node = build_chain_for_backup();
+        let network = node.network().clone();
+        let folder = tempfile::tempdir().expect("a folder");
+        let (made, _) = backup_of(&node, folder.path(), 7).expect("a backup");
+        drop(node);
+        let target = folder.path().join("chain.db");
+        let backup = folder.path().join(name);
+        std::fs::rename(&made, &backup).expect("the backup is renamed");
+        let before = file_digest(&backup);
+
+        let refused = restore_at_made_at(&backup, &target, &network)
+            .expect_err("restoring from a name a restore clears away");
+        assert!(
+            refused.contains("nothing was changed") && refused.contains(name),
+            "the answer is not the one wanted for {name}: {refused}"
+        );
+        assert!(backup.exists(), "the backup {name} is gone");
+        assert_eq!(file_digest(&backup), before, "the backup is not as it was");
+        assert!(!target.exists(), "a chain file was made");
+        assert!(!beside(&target, ".restoring").exists());
+    }
+}

@@ -8,7 +8,7 @@
 use std::net::Ipv4Addr;
 
 use super::{
-    FallbackError, GRANTED_FOR_NO_TIME, LEASE_SECONDS, Settings, Way, ask_gateway,
+    FallbackError, GRANTED_FOR_NO_TIME, Held, LEASE_SECONDS, Round, Settings, Way, ask_gateway,
     can_be_an_outside_address,
 };
 
@@ -90,7 +90,8 @@ fn result_of(datagram: &[u8]) -> u16 {
 }
 
 /// Asks the router to forward one TCP port, and returns the outside port it
-/// gave and for how many seconds.
+/// gave and for how many seconds. Nothing more is asked once the program is
+/// ending (`round`).
 fn map_tcp(
     settings: &Settings,
     gateway: Ipv4Addr,
@@ -98,6 +99,7 @@ fn map_tcp(
     internal_port: u16,
     suggested_external_port: u16,
     lifetime: u32,
+    round: &Round,
 ) -> Result<(u16, u32), FallbackError> {
     let request = map_tcp_request(internal_port, suggested_external_port, lifetime);
     let for_this_port = |datagram: &[u8]| {
@@ -105,7 +107,8 @@ fn map_tcp(
             // An answer for another port is an answer to another request.
             && (datagram.len() < 16 || datagram[8..10] == internal_port.to_be_bytes())
     };
-    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, for_this_port)? else {
+    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, for_this_port, round)?
+    else {
         return Err(FallbackError::NotSpoken);
     };
     match result_of(&answer) {
@@ -130,10 +133,11 @@ fn external_address(
     settings: &Settings,
     gateway: Ipv4Addr,
     local_ip: Ipv4Addr,
+    round: &Round,
 ) -> Result<Ipv4Addr, FallbackError> {
     let request = external_address_request();
     let answers = answers(OP_EXTERNAL_ADDRESS, 12);
-    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, answers)? else {
+    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, answers, round)? else {
         return Err(FallbackError::NotSpoken);
     };
     match result_of(&answer) {
@@ -154,31 +158,48 @@ fn external_address(
 }
 
 /// Asks the router to forward every one of `ports` to this machine, each to
-/// the outside port of the same number.
-pub fn map_ports(
+/// the outside port of the same number. Each port the router grants is
+/// written down in `round`, so that it can be given back if a later one is
+/// refused.
+pub(crate) fn map_ports(
     settings: &Settings,
     gateway: Ipv4Addr,
     local_ip: Ipv4Addr,
     ports: &[u16],
+    round: &Round,
 ) -> Result<Granted, FallbackError> {
     let mut shortest = u32::MAX;
     for port in ports {
-        let (given, lifetime) = map_tcp(settings, gateway, local_ip, *port, *port, LEASE_SECONDS)?;
+        let (given, lifetime) = map_tcp(
+            settings,
+            gateway,
+            local_ip,
+            *port,
+            *port,
+            LEASE_SECONDS,
+            round,
+        )?;
         if given != *port {
             // Nobody calls a node on any port but its own. What the router
             // offered is given back; if that fails it lapses by itself.
-            let _ = map_tcp(settings, gateway, local_ip, *port, 0, 0);
+            let to_its_end = Round::to_its_end();
+            let _ = map_tcp(settings, gateway, local_ip, *port, 0, 0, &to_its_end);
             return Err(FallbackError::PortTaken {
                 wanted: *port,
                 given,
             });
         }
+        round.granted(*port, Held::NatPmp { gateway });
         shortest = shortest.min(lifetime);
+    }
+    let external_ip = external_address(settings, gateway, local_ip, round);
+    if round.has_ended() {
+        return Err(FallbackError::Ended);
     }
     Ok(Granted {
         // A router that maps ports and will not say its address is still
         // forwarding them.
-        external_ip: external_address(settings, gateway, local_ip).ok(),
+        external_ip: external_ip.ok(),
         lifetime: shortest,
     })
 }
@@ -194,7 +215,8 @@ pub fn give_ports_back(
     // RFC 6886, section 3.4: no outside port and a lifetime of nought. Every
     // port is asked for, also after one the router refused.
     ports.iter().fold(true, |all, port| {
-        let agreed = map_tcp(settings, gateway, local_ip, *port, 0, 0).is_ok();
+        let to_its_end = Round::to_its_end();
+        let agreed = map_tcp(settings, gateway, local_ip, *port, 0, 0, &to_its_end).is_ok();
         all && agreed
     })
 }

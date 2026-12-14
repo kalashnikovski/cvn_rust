@@ -197,18 +197,28 @@ pub fn write_backup(
     keep: usize,
     now_utc: i64,
 ) -> Result<(PathBuf, FileReport), String> {
+    write_backup_by(chain, chain_file, directory, keep, now_utc, &|to| {
+        chain.snapshot_to(to)
+    })
+}
+
+/// The same, with `snapshot` writing the chain's snapshot to the file it is
+/// given. It is given so that a test can have it fail.
+fn write_backup_by(
+    chain: &StoredChain,
+    chain_file: &Path,
+    directory: &Path,
+    keep: usize,
+    now_utc: i64,
+    snapshot: &dyn Fn(&Path) -> Result<(), crate::FileFault>,
+) -> Result<(PathBuf, FileReport), String> {
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     // Written under another name first: a file with a backup's name is
     // always a whole, checked backup, even if the power fails half-way.
     let prefix = backup_name_prefix(chain_file);
     let partial = directory.join(format!("{prefix}.writing"));
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&partial)
-        .map_err(|error| error.to_string())?;
-    if let Err(fault) = chain.snapshot_to(&partial) {
+    made_new(&partial).map_err(|error| error.to_string())?;
+    if let Err(fault) = snapshot(&partial) {
         let _ = std::fs::remove_file(&partial);
         return Err(format!("the snapshot could not be written: {}", fault.0));
     }
@@ -279,17 +289,32 @@ pub fn file_sha256(path: &Path) -> std::io::Result<String> {
     sha256_hex_of_reader(std::fs::File::open(path)?)
 }
 
-/// Copies a file, writing the copy to the disk before it returns. A file at
-/// `to` is emptied first.
+/// Copies a file, writing the copy to the disk before it returns. The copy
+/// is a new file: what lay at `to` is taken away first (`made_new`).
 pub fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut source = std::fs::File::open(from)?;
-    let mut target = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(to)?;
+    let mut target = made_new(to)?;
     std::io::copy(&mut source, &mut target)?;
     target.sync_all()
+}
+
+/// A new, empty file at `path`, open to be written. What lay there is taken
+/// away first, the name and not what it leads to, and the file is then made
+/// as one that must not be there yet.
+///
+/// The working files of a backup and of a restore were opened to be emptied
+/// and written, and a link or a second name of another file lying under
+/// that name was written through, over the file it leads to (the third
+/// round of outside review, part R13, N-16). Made new, a file cannot be
+/// one: a link put there in the moment between is refused, as a file that
+/// is there already, and not followed, on every system this program runs
+/// on.
+fn made_new(path: &Path) -> std::io::Result<std::fs::File> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 /// `chain_file` with `suffix` after its name.
@@ -303,7 +328,8 @@ pub fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CutOffRestore {
     /// The name of the working copy that lies beside the chain file's
-    /// place: the backup, copied and checked.
+    /// place: the backup, copied, and checked unless the restore was cut
+    /// off while the check ran.
     pub working_copy: String,
     /// The name of the chain file that was set aside, the newest if there
     /// are several, when one lies there.
@@ -311,8 +337,10 @@ pub struct CutOffRestore {
 }
 
 /// Whether a restore of `chain_file` was cut off in the instant between
-/// setting the chain file aside and moving the backup into its place: there
-/// is no chain file, and the restore's working copy lies beside its place.
+/// setting the chain file aside and moving the backup into its place, or,
+/// where there was no chain file, while the backup's copy was checked:
+/// there is no chain file, and the restore's working copy lies beside its
+/// place.
 ///
 /// A node that finds no chain file begins a new chain, and so did one
 /// started in such a folder, with the whole chain lying beside it under two
@@ -442,7 +470,10 @@ pub fn free_suffix(chain_file: &Path, suffix: &str) -> String {
 /// F-02): the copy is made and held to its fingerprint before the chain
 /// file is moved; the old file is kept under a name no file bears; and a
 /// backup that is the chain file itself, or lies where the working copy is
-/// written, is refused.
+/// written, is refused. Nor (the third round of outside review, part R13,
+/// N-09): the backup is read once, into the working copy, and that copy is
+/// what is checked and put in place; a backup that bears a name a restore
+/// clears away beside the chain file is refused.
 #[allow(clippy::too_many_arguments)]
 pub fn restore_backup(
     backup_path: &Path,
@@ -500,19 +531,46 @@ pub fn restore_backup_watched(
             "the backup is named {called}.restoring, the name a restore writes its working copy under, and restoring from it would empty it. Give the backup another name first; nothing was changed"
         ));
     }
+    if let Some(name) = cleared_by_a_restore(backup_path, chain_file) {
+        return Err(format!(
+            "the backup is named {name}, a name a restore gives its own working files beside {called} and clears away, and restoring from it would remove it. Give the backup another name first; nothing was changed"
+        ));
+    }
     // Asked before the full check, which can take a long time, and again
     // after it.
     if chain_file_is_held(chain_file) {
         return Err(held());
     }
-    // The full check can take hours, and the file is read again afterwards
-    // to copy it. Its fingerprint is taken now and the copy is held to it,
-    // so that what goes in is the very file that was checked.
-    let checked = file_sha256(backup_path).map_err(|error| {
-        format!("the backup could not be read, so nothing was changed. {error}")
-    })?;
-    let report = replay_chain_file(
-        backup_path,
+    // The backup is read once: it is copied beside the chain file, and the
+    // copy is what is checked and what is put in place. It was read three
+    // times, for its fingerprint, for the check and for the copy, and what
+    // was checked and what went in were two readings of one file (the third
+    // round of outside review, part R13, N-09). The copy is held to the
+    // fingerprint it had before the check, and the backup to the size and
+    // time of change it had before it was copied: a backup that something
+    // writes to while it is restored is not put in place.
+    let as_it_stands =
+        || std::fs::metadata(backup_path).map(|found| (found.len(), found.modified().ok()));
+    let copied = as_it_stands().and_then(|before| {
+        copy_file(backup_path, &partial)?;
+        Ok((before, file_sha256(&partial)?))
+    });
+    let (source_before, checked) = match copied {
+        Ok(copied) => copied,
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!(
+                "the backup could not be read, so nothing was changed. {error}"
+            ));
+        }
+    };
+    // What the check says of the copy, it says of the backup.
+    let (copy_shown, backup_shown) = (
+        partial.display().to_string(),
+        backup_path.display().to_string(),
+    );
+    let replayed = replay_chain_file(
+        &partial,
         chain_file,
         network,
         want_first_block,
@@ -522,27 +580,30 @@ pub fn restore_backup_watched(
         say,
     )
     .map_err(|error| {
-        format!("the backup did not pass its check, so nothing was changed. {error}")
-    })?;
+        format!(
+            "the backup did not pass its check, so nothing was changed. {}",
+            error.replace(&copy_shown, &backup_shown)
+        )
+    });
+    let report = match replayed {
+        Ok(report) => report,
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
+    };
     // The clock is asked now, as the Go program asks its own.
     let stamp = utc_stamp(now());
-    // The backup is copied beside the chain file and the copy held to the
-    // fingerprint first, while the chain file still bears its own name.
-    // The Go program moves the chain file away before it copies, and a
-    // restore ended during the copy leaves no chain file (the second
-    // outside review, part 3, F-02).
-    let copied = copy_file(backup_path, &partial)
-        .and_then(|()| file_sha256(&partial))
-        .and_then(|copied| {
-            if copied == checked {
-                Ok(())
-            } else {
-                Err(std::io::Error::other(
-                    "the backup file changed while it was being checked",
-                ))
-            }
-        });
-    if let Err(error) = copied {
+    let unchanged = file_sha256(&partial).and_then(|copied| {
+        if copied == checked && as_it_stands().ok() == Some(source_before) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                "the backup file changed while it was being checked",
+            ))
+        }
+    });
+    if let Err(error) = unchanged {
         let _ = std::fs::remove_file(&partial);
         return Err(format!(
             "the backup could not be copied into place; the chain file is as it was: {error}"
@@ -565,18 +626,269 @@ pub fn restore_backup_watched(
         }
         kept = Some((shown, real));
     }
-    if let Err(error) = std::fs::rename(&partial, chain_file) {
-        let _ = std::fs::remove_file(&partial);
-        if let Some((shown, real)) = &kept
-            && let Err(back) = std::fs::rename(real, chain_file)
-        {
-            return Err(format!(
-                "the backup could not be copied into place ({error}), and the chain file could not be put back under its own name ({back}). It is whole, and is now called {shown}: rename it to {called} before starting the node"
-            ));
-        }
+    let set_aside = kept
+        .as_ref()
+        .map(|(shown, real)| (shown.as_str(), real.as_path()));
+    put_in_place(&partial, chain_file, called, set_aside, &|from, to| {
+        std::fs::rename(from, to)
+    })?;
+    Ok((report, kept.map(|(shown, _)| shown)))
+}
+
+/// The name of the file beside the chain file that `backup` is, where that
+/// is one a restore clears away as its own: a copy the check makes of the
+/// working copy (`<chain file>.restoring.checking-…`), or a full check's
+/// scratch file (`<chain file>.fullcheck-…`). Told by the file itself and
+/// not by how its name is written.
+fn cleared_by_a_restore(backup: &Path, chain_file: &Path) -> Option<String> {
+    let name = chain_file.file_name()?.to_string_lossy().into_owned();
+    let folder = match chain_file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let restores_own = [
+        format!("{name}.restoring{}", crate::check::MENDED_COPY),
+        format!("{name}.fullcheck-"),
+    ];
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .find(|found| {
+            restores_own.iter().any(|start| found.starts_with(start))
+                && same_file(&beside(chain_file, &found[name.len()..]), backup)
+        })
+}
+
+/// The second of a restore's two moves: the backup's copy takes the chain
+/// file's name. If it cannot, the chain file that was set aside, named
+/// `shown` where it lies at `real`, is moved back. `rename` moves a file;
+/// it is given so that a test can have it fail.
+fn put_in_place(
+    partial: &Path,
+    chain_file: &Path,
+    called: &str,
+    set_aside: Option<(&str, &Path)>,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let Err(error) = rename(partial, chain_file) else {
+        return Ok(());
+    };
+    // The working copy is removed only once the chain file is back under
+    // its own name. While it lies there with no chain file beside it, a node
+    // will not begin a new chain (`restore_cut_off`) and says where the real
+    // one lies; removed first, it left nothing to stop that where the chain
+    // file could not be moved back either (the third round of outside
+    // review, part R13, N-08).
+    if let Some((shown, real)) = set_aside
+        && let Err(back) = rename(real, chain_file)
+    {
         return Err(format!(
-            "the backup could not be copied into place; the chain file is as it was: {error}"
+            "the backup could not be copied into place ({error}), and the chain file could not be put back under its own name ({back}). It is whole, and is now called {shown}: rename it to {called} before starting the node. The backup's copy lies beside it as {called}.restoring"
         ));
     }
-    Ok((report, kept.map(|(shown, _)| shown)))
+    let _ = std::fs::remove_file(partial);
+    Err(format!(
+        "the backup could not be copied into place; the chain file is as it was: {error}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The third round of outside review, part R13, N-08: where neither of
+    // the two moves could be made, the working copy was removed first. The
+    // folder then held the chain under the name it was set aside by and
+    // nothing else, which is what a finished restore leaves too, and a node
+    // started there began an empty chain, with the real one lying beside it.
+    #[test]
+    fn a_restore_that_can_make_neither_move_leaves_what_stops_a_node_from_beginning_anew() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let chain_file = folder.path().join("cvn_devnet.db");
+        let partial = beside(&chain_file, ".restoring");
+        let aside = beside(&chain_file, ".replaced-20261215-101600");
+        let shown = "cvn_devnet.db.replaced-20261215-101600";
+        std::fs::write(&partial, b"the backup's copy").expect("written");
+        std::fs::write(&aside, b"the chain").expect("written");
+        let no_move = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::Error::other("the disk will not"))
+        };
+
+        let refusal = put_in_place(
+            &partial,
+            &chain_file,
+            "cvn_devnet.db",
+            Some((shown, &aside)),
+            &no_move,
+        )
+        .expect_err("nothing could be moved");
+        assert!(
+            refusal.contains(&format!(
+                "is now called {shown}: rename it to cvn_devnet.db"
+            )),
+            "{refusal}"
+        );
+        assert_eq!(
+            restore_cut_off(&chain_file),
+            Some(CutOffRestore {
+                working_copy: "cvn_devnet.db.restoring".to_string(),
+                set_aside: Some(shown.to_string()),
+            }),
+            "a node started here would begin an empty chain"
+        );
+        assert_eq!(std::fs::read(&aside).expect("the chain"), b"the chain");
+        assert_eq!(
+            std::fs::read(&partial).expect("the copy"),
+            b"the backup's copy"
+        );
+
+        // Where the chain file could be moved back, the working copy goes:
+        // the folder is as it was.
+        let back_only = |from: &Path, to: &Path| -> std::io::Result<()> {
+            if from == partial {
+                return Err(std::io::Error::other("the disk will not"));
+            }
+            std::fs::rename(from, to)
+        };
+        let refusal = put_in_place(
+            &partial,
+            &chain_file,
+            "cvn_devnet.db",
+            Some((shown, &aside)),
+            &back_only,
+        )
+        .expect_err("the copy could not be moved");
+        assert!(refusal.ends_with("the disk will not"), "{refusal}");
+        assert_eq!(std::fs::read(&chain_file).expect("the chain"), b"the chain");
+        assert!(!partial.exists() && !aside.exists());
+
+        // And where there was no chain file to set aside, the folder is as
+        // it was too: with none.
+        std::fs::write(&partial, b"the backup's copy").expect("written");
+        let elsewhere = folder.path().join("elsewhere.db");
+        let refusal = put_in_place(&partial, &elsewhere, "elsewhere.db", None, &no_move)
+            .expect_err("the copy could not be moved");
+        assert!(refusal.contains("the chain file is as it was"), "{refusal}");
+        assert!(!partial.exists() && !elsewhere.exists());
+    }
+
+    /// What a file that must not be written through holds.
+    const SOMEBODY_ELSES: &[u8] = b"a file of somebody else's, which no backup is to touch";
+
+    /// A file of somebody else's, and `name` beside the chain file made a
+    /// second name of it: by a link where this machine lets the test make
+    /// one (Windows asks for rights a test may not have), and by a hard
+    /// link otherwise. Which it is comes back with them.
+    fn another_name_of_somebody_elses(
+        folder: &Path,
+        name: &Path,
+        by_a_link: bool,
+    ) -> Option<(PathBuf, &'static str)> {
+        let elses = folder.join(format!("somebody-elses-{by_a_link}.txt"));
+        std::fs::write(&elses, SOMEBODY_ELSES).expect("written");
+        if !by_a_link {
+            std::fs::hard_link(&elses, name).expect("a second name");
+            return Some((elses, "a hard link"));
+        }
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&elses, name);
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&elses, name);
+        #[cfg(not(any(unix, windows)))]
+        let made: std::io::Result<()> = Err(std::io::Error::other("no links"));
+        match made {
+            Ok(()) => Some((elses, "a link")),
+            Err(error) => {
+                println!("no link could be made here ({error}): tried by a hard link alone");
+                let _ = std::fs::remove_file(&elses);
+                None
+            }
+        }
+    }
+
+    // The third round of outside review, part R13, N-16. The working files
+    // of a backup and of a restore were opened to be emptied and written,
+    // and a link or a second name already lying under that name was written
+    // through, over the file it leads to. They are made new.
+    #[test]
+    fn a_copy_is_made_new_and_not_written_through_a_name_that_lies_there() {
+        for by_a_link in [false, true] {
+            let folder = tempfile::tempdir().expect("a folder for the test");
+            let from = folder.path().join("backup.db");
+            std::fs::write(&from, b"the backup").expect("written");
+            let to = beside(&folder.path().join("cvn_devnet.db"), ".restoring");
+            let Some((elses, kind)) = another_name_of_somebody_elses(folder.path(), &to, by_a_link)
+            else {
+                continue;
+            };
+            copy_file(&from, &to).expect("a copy");
+            assert_eq!(
+                std::fs::read(&to).expect("the copy"),
+                b"the backup",
+                "{kind}"
+            );
+            assert_eq!(
+                std::fs::read(&elses).expect("somebody else's"),
+                SOMEBODY_ELSES,
+                "the copy was written through {kind}"
+            );
+        }
+    }
+
+    /// "M13" of the second outside review, part 3, F-05: a backup whose
+    /// snapshot cannot be written leaves nothing behind under the name it
+    /// was being written under. The test of it in `unnoticed_changes.rs`
+    /// had the snapshot fail by holding that file open as a database, which
+    /// no two may do at once. The file is made new now, and the one held
+    /// open is not the one written (N-16), so the snapshot is had to fail
+    /// here, after it has written a part.
+    #[test]
+    fn a_backup_whose_snapshot_fails_leaves_no_file_half_written() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let chain_file = folder.path().join("cvn_devnet.db");
+        let chain = StoredChain::open(&chain_file, Network::devnet()).expect("a chain");
+        let directory = folder.path().join(BACKUP_FOLDER);
+        let half_written = |to: &Path| {
+            std::fs::write(to, b"half a snapshot").expect("written");
+            Err(crate::FileFault("the disk is full".to_string()))
+        };
+        let refusal = write_backup_by(&chain, &chain_file, &directory, 7, 0, &half_written)
+            .expect_err("a backup was made");
+        assert!(
+            refusal.contains("the snapshot could not be written"),
+            "it failed another way: {refusal}"
+        );
+        assert_eq!(
+            std::fs::read_dir(&directory).expect("the folder").count(),
+            0,
+            "something was left in the folder"
+        );
+    }
+
+    #[test]
+    fn a_backup_is_written_new_and_not_through_a_name_that_lies_there() {
+        for by_a_link in [false, true] {
+            let folder = tempfile::tempdir().expect("a folder for the test");
+            let chain_file = folder.path().join("cvn_devnet.db");
+            let chain = StoredChain::open(&chain_file, Network::devnet()).expect("a chain");
+            let directory = folder.path().join(BACKUP_FOLDER);
+            std::fs::create_dir_all(&directory).expect("a folder for the backups");
+            let partial = directory.join(format!("{}.writing", backup_name_prefix(&chain_file)));
+            let Some((elses, kind)) =
+                another_name_of_somebody_elses(folder.path(), &partial, by_a_link)
+            else {
+                continue;
+            };
+            let (made, report) =
+                write_backup(&chain, &chain_file, &directory, 7, 1_765_800_000).expect("a backup");
+            assert_eq!(report.height, 0);
+            assert_eq!(
+                std::fs::read(&elses).expect("somebody else's"),
+                SOMEBODY_ELSES,
+                "the backup was written through {kind}"
+            );
+            assert!(made.exists() && !partial.exists());
+        }
+    }
 }
