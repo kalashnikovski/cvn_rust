@@ -1930,6 +1930,53 @@ fn the_balances_counted_before_are_told_while_they_are_counted_afresh() {
     );
 }
 
+// A count of whoever changed the chain that cannot be finished leaves the
+// balances as they were, and what sweeps set aside is no longer known:
+// `/supply` gives it as nothing known (`null`) until a count is finished.
+// It used to give the figure of the last count as if it were of the
+// newest block (the third round of outside review, part R13, N-24).
+#[test]
+fn what_sweeps_set_aside_is_said_to_be_unknown_after_a_count_that_could_not_be_finished() {
+    let mut held = a_coin(cvn("40"), "ada");
+    held.held_units = cvn("10");
+    let counted = |balances: &cvn_node::balances::Balances, finished: bool| {
+        balances.recount_of_the_chain_from(|visit| {
+            visit("a:0", &held);
+            if finished { Ok(Some(4)) } else { Err(()) }
+        });
+    };
+    let balances = cvn_node::balances::Balances::new();
+    counted(&balances, true);
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+    counted(&balances, false);
+    assert_eq!(balances.set_aside_if_known(), None);
+    assert_eq!(balances.of("ada"), Some(cvn("50")), "the balances stay");
+    // A caller's count that cannot be finished changes nothing either way.
+    balances.recount_from(|_| Err::<Option<i64>, ()>(()));
+    assert_eq!(balances.set_aside_if_known(), None);
+    counted(&balances, true);
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+    counted(&balances, false);
+    balances.recount_from(|visit| {
+        visit("a:0", &held);
+        Ok::<_, ()>(Some(4))
+    });
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+
+    // On the page.
+    let mined = three_blocks();
+    mined
+        .node
+        .keeper
+        .balances
+        .recount_of_the_chain_from(|_| Err::<Option<i64>, ()>(()));
+    let supply = body(&get(&pages_of(&mined), "203.0.113.5:1", "/supply"));
+    assert!(
+        supply.contains("\"vault\":\"0\",\"set_aside_units\":null,\"set_aside\":null,\"circulating_units\":15000000000,"),
+        "{supply}"
+    );
+}
+
 /// Part 5, F-05: a block added while the balances were being counted is
 /// not lost. The count looked at the file before the block was there, so
 /// what it counted is let go of, and the balances with the block stand.

@@ -788,7 +788,7 @@ impl Pages {
             (
                 self.keeper.tip(),
                 self.keeper.with_chain(|chain| chain.vault_units()),
-                self.keeper.balances.set_aside(),
+                self.keeper.balances.set_aside_if_known(),
             )
         };
         let (newest, vault, set_aside) = {
@@ -852,7 +852,7 @@ impl Pages {
         &self,
         newest: Block,
         vault: i64,
-        set_aside: i64,
+        set_aside: Option<i64>,
         newest_first: &[(i64, i64)],
     ) -> (String, Arc<Figures>) {
         let network = self.keeper.network();
@@ -870,8 +870,16 @@ impl Pages {
             ("issued", amount(issued)),
             ("vault_units", vault.to_string()),
             ("vault", amount(vault)),
-            ("set_aside_units", set_aside.to_string()),
-            ("set_aside", amount(set_aside)),
+            // Nothing known where the balances could not be counted
+            // (the third round of outside review, part R13, N-24).
+            (
+                "set_aside_units",
+                set_aside.map_or_else(|| "null".to_string(), |units| units.to_string()),
+            ),
+            (
+                "set_aside",
+                set_aside.map_or_else(|| "null".to_string(), amount),
+            ),
             ("circulating_units", circulating.to_string()),
             ("circulating", amount(circulating)),
             ("max_units", at_most.to_string()),
