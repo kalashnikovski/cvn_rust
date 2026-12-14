@@ -28,6 +28,7 @@ use cvn_core::recovery::{
     SAVED_KEY_FILE, SAVED_KEY_MIN_PASSWORD, key_from_recovery_words, private_key_bytes,
     public_key_as_go, recovery_words_lines, trimmed_as_go,
 };
+use cvn_core::renewals::RenewalWaiting;
 use cvn_core::wallet::SpendableCoin;
 use cvn_core::wire::Transaction;
 
@@ -449,23 +450,77 @@ impl TextWallet<'_> {
         let Some((private_key, _, _)) = self.key_typed(t, KEY_PROMPT) else {
             return;
         };
+        // Giving, asked after the key as it is for a transfer of one's
+        // own (`send`), and looked at the same way.
+        let mut gift_to = t.ask(
+            "Give something to another address in the same transfer? Its address (press Enter for none): ",
+        );
+        let mut gift_units = 0i64;
+        if !gift_to.is_empty() {
+            let refused = if !looks_like_address(&gift_to) {
+                Some(GiftError::NotAnAddress)
+            } else if gift_to == sender.trim() {
+                Some(GiftError::ToTheSender)
+            } else {
+                let gift_text = t.ask(
+                    "How much to give: an amount in CVN, or a share of the amount such as 10%: ",
+                );
+                let network = self.wallet.network;
+                match gift_from_what_was_typed(
+                    network,
+                    &gift_to,
+                    &gift_text,
+                    &recipient,
+                    amount_units,
+                ) {
+                    Ok((to, units)) => {
+                        (gift_to, gift_units) = (to, units);
+                        None
+                    }
+                    Err(why) => Some(why),
+                }
+            };
+            if let Some(why) = refused {
+                t.say(&format!("❌ {why}. Nothing was signed."));
+                return;
+            }
+        }
         t.say(&format!("\n{LINE}"));
         t.say(&format!(" From:   {sender} (shared)"));
         t.say(&format!(" To:     {recipient}"));
         t.say(&format!(" Amount: {} CVN", format_units(amount_units)));
+        if gift_units > 0 {
+            t.say(&format!(
+                " Gift:   {} CVN to {gift_to}",
+                format_units(gift_units)
+            ));
+        }
         t.say(&format!(" Fee:    {} CVN", format_units(fee_units)));
         t.say(LINE);
         if !t.yes("Sign this transfer as the first of two? Nothing is sent yet. (y/n): ") {
             t.say("Nothing was signed.");
             return;
         }
-        let begun = match self.wallet.start_shared_transfer(
-            &private_key,
-            &keys_text,
-            &recipient,
-            amount_units,
-            fee_units,
-        ) {
+        let begun = if gift_units > 0 {
+            self.wallet.start_shared_transfer_with_gift(
+                &private_key,
+                &keys_text,
+                &recipient,
+                amount_units,
+                &gift_to,
+                gift_units,
+                fee_units,
+            )
+        } else {
+            self.wallet.start_shared_transfer(
+                &private_key,
+                &keys_text,
+                &recipient,
+                amount_units,
+                fee_units,
+            )
+        };
+        let begun = match begun {
             Ok(begun) => begun,
             Err(why) => {
                 t.say(&format!("❌ Not signed: {why}"));
@@ -489,6 +544,20 @@ impl TextWallet<'_> {
         t.say(&format!(" Shared address: {sender}"));
         let mut everything = false;
         if renewing {
+            // First, a renewal this wallet sent some days ago that no
+            // miner has taken: it is offered again with a fee.
+            match self.wallet.shared_renewal_waiting(&keys_text) {
+                Ok(waiting) if waiting.any() => {
+                    if self.shared_renew_again(t, &keys_text, &waiting) {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(why) => {
+                    t.say(&format!("❌ {why}"));
+                    return;
+                }
+            }
             t.say(" A coin not moved for seven years is swept. Renewing sends the coins");
             t.say(" back to the shared address as one new coin with a new seven-year count.");
             everything = matches!(
@@ -536,8 +605,73 @@ impl TextWallet<'_> {
         self.shared_write_begun(t, &begun);
         if renewing {
             t.say("   The coins are renewed only once another holder has signed this and it is");
-            t.say("   in a block. This wallet keeps no note of it: see that it is done in time.");
+            t.say("   in a block. The wallet that sends it notes it, and offers there to begin");
+            t.say("   it again with a fee if no miner has taken it in three days.");
         }
+    }
+
+    /// Offers to begin again, with a fee, a renewal of a shared address's
+    /// coins that this wallet sent and no miner took. True if the matter
+    /// was settled here, whether or not anything was signed; false if the
+    /// holder left it and goes on to renew as usual.
+    fn shared_renew_again(
+        &self,
+        t: &mut Terminal,
+        keys_text: &str,
+        waiting: &RenewalWaiting,
+    ) -> bool {
+        let now = (self.wallet.now)();
+        t.say(&format!(
+            "\n ⚠️  {}.",
+            waiting.describe(now, self.east_of_utc)
+        ));
+        let answer = t.ask(&format!(
+            " Begin it again? Press Enter for a fee of {} CVN, type another fee, or type n to leave it: ",
+            format_units(waiting.proposed_fee_units())
+        ));
+        if matches!(answer.to_lowercase().as_str(), "n" | "no") {
+            t.say(" Left as it is.");
+            return false;
+        }
+        let mut fee_units = waiting.proposed_fee_units();
+        if !answer.is_empty() {
+            match parse_cvn(&answer) {
+                Ok(typed) if typed > 0 => fee_units = typed,
+                Ok(_) => {
+                    t.say(" A second try with no fee is the same as renewing again. Nothing was signed: choose this line once more, type n here, and renew as usual.");
+                    return true;
+                }
+                Err(_) => {
+                    t.say("❌ The fee must be a positive number, with at most 8 decimal places. Nothing was signed.");
+                    return true;
+                }
+            }
+        }
+        let Some((private_key, _, _)) = self.key_typed(t, KEY_PROMPT) else {
+            return true;
+        };
+        if !t.yes(&format!(
+            "Sign a transfer that renews these coins again with a fee of {} CVN, as the first of two? Nothing is sent yet. (y/n): ",
+            format_units(fee_units)
+        )) {
+            t.say("Nothing was signed.");
+            return true;
+        }
+        let begun =
+            match (self.wallet).start_shared_renewal_again(&private_key, keys_text, fee_units) {
+                Ok(begun) => begun,
+                Err(why) => {
+                    t.say(&format!("❌ Not signed: {why}"));
+                    return true;
+                }
+            };
+        t.say(&format!("\n{LINE}"));
+        for line in describe_shared_transfer(&begun) {
+            t.say(&format!(" {line}"));
+        }
+        t.say(LINE);
+        self.shared_write_begun(t, &begun);
+        true
     }
 
     /// Writes a transfer one holder began to a file beside the settings

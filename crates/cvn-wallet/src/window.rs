@@ -221,6 +221,8 @@ impl WindowWallet<'_> {
         recipient: &str,
         amount: &str,
         fee: &str,
+        gift_to: &str,
+        gift: &str,
         key: &str,
     ) -> String {
         let Some(amount_units) = amount_typed(amount) else {
@@ -236,17 +238,42 @@ impl WindowWallet<'_> {
         if keys.trim().is_empty() {
             return "REJECTED: Enter the keys line of the shared address.".to_string();
         }
+        // With both gift fields empty there is no gift; with one filled
+        // nothing is guessed, as for a transfer of one's own.
+        let (gift_to, gift_units) = match gift_from_what_was_typed(
+            self.wallet.network,
+            gift_to,
+            gift,
+            recipient,
+            amount_units,
+        ) {
+            Ok(gift) => gift,
+            Err(why) => return format!("REJECTED: {why}. Nothing was signed."),
+        };
         let (private_key, _) = match self.key_typed(key, "you are signing with") {
             Ok(key) => key,
             Err(refusal) => return refusal,
         };
-        let begun = match self.wallet.start_shared_transfer(
-            &private_key,
-            keys,
-            recipient,
-            amount_units,
-            fee_units,
-        ) {
+        let begun = if gift_units > 0 {
+            self.wallet.start_shared_transfer_with_gift(
+                &private_key,
+                keys,
+                recipient,
+                amount_units,
+                &gift_to,
+                gift_units,
+                fee_units,
+            )
+        } else {
+            self.wallet.start_shared_transfer(
+                &private_key,
+                keys,
+                recipient,
+                amount_units,
+                fee_units,
+            )
+        };
+        let begun = match begun {
             Ok(begun) => begun,
             Err(why) => return format!("REJECTED: {}", refusal_in_words(&why)),
         };
@@ -256,7 +283,10 @@ impl WindowWallet<'_> {
     /// Begins a transfer that pays a shared address its own coins back as
     /// one new coin, and signs it with one of its keys. `what` is
     /// "combine" for the smallest coins of the address, "renew" for those
-    /// within a year of their date, or "all" for every coin with a date.
+    /// within a year of their date, "all" for every coin with a date, or
+    /// "again" for a renewal this wallet sent that no miner has taken in
+    /// three days, with the fee given or, with none, the one the wallet
+    /// proposes.
     /// Nothing is sent: the answer is as [`WindowWallet::shared_begin`]'s,
     /// and says in its first line what the transfer spends.
     pub fn shared_to_itself(&self, keys: &str, fee: &str, what: &str, key: &str) -> String {
@@ -267,7 +297,7 @@ impl WindowWallet<'_> {
             return "REJECTED: Enter the keys line of the shared address.".to_string();
         }
         let what = what.trim();
-        if !matches!(what, "combine" | "renew" | "all") {
+        if !matches!(what, "combine" | "renew" | "all" | "again") {
             return "REJECTED: Choose to combine the coins or to renew them.".to_string();
         }
         let (private_key, _) = match self.key_typed(key, "you are signing with") {
@@ -276,6 +306,8 @@ impl WindowWallet<'_> {
         };
         let begun = if what == "combine" {
             (self.wallet).start_shared_combine(&private_key, keys, fee_units)
+        } else if what == "again" {
+            (self.wallet).start_shared_renewal_again(&private_key, keys, fee_units)
         } else {
             (self.wallet).start_shared_renewal(&private_key, keys, fee_units, what == "all")
         };
