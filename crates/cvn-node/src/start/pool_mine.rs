@@ -109,65 +109,119 @@ pub struct Figures {
     pub refused: u64,
 }
 
-/// Where `word` stands in a text with nothing of a word before it, and
-/// what follows it.
-fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
-    let mut from = 0;
-    while let Some(found) = text[from..].find(word) {
-        let at = from + found;
-        let before = text[..at].chars().next_back();
-        if !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return Some(&text[at + word.len()..]);
-        }
-        from = at + word.len();
+/// What one of the fast miner's lines says, as it writes them: its time
+/// stamp, "[2026-12-12 10:00:05.120]", blank space, the word for the part
+/// of the miner that speaks ("cpu", "net", "miner"), blank space, and then
+/// what that part says. Nothing for a line of another form.
+///
+/// Go: each kind of line is a pattern looked for anywhere in it. What a
+/// pool says is printed in the line, in quotes, so a pool could have a line
+/// read as a share it took, a speed, or a connection, and a share it
+/// refused read as none. Here a line is read from its beginning, and the
+/// words must be the whole of what the part says, as the fast miner writes
+/// them (the third round of outside review, part R11, M-01).
+fn spoken(line: &str) -> Option<(&str, &str)> {
+    const STAMP: &[u8] = b"0000-00-00 00:00:00.000";
+    let (stamp, rest) = line.strip_prefix('[')?.split_once(']')?;
+    let stamp_as_written = stamp.len() == STAMP.len()
+        && stamp
+            .bytes()
+            .zip(STAMP.iter())
+            .all(|(byte, shape)| match shape {
+                b'0' => byte.is_ascii_digit(),
+                _ => byte == *shape,
+            });
+    if !stamp_as_written {
+        return None;
     }
-    None
+    let rest = rest.strip_prefix(' ')?.trim_start_matches(' ');
+    let (part, said) = rest.split_once(' ')?;
+    if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some((part, said.trim_start_matches(' ')))
+}
+
+/// What follows `word` at the head of a text, in capitals or small letters
+/// (the Go program's patterns ask in either).
+fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    text.get(..word.len())
+        .filter(|head| head.eq_ignore_ascii_case(word))
+        .map(|_| &text[word.len()..])
+}
+
+/// What follows a run of digits, one at least, at the head of a text.
+fn after_digits(text: &str) -> Option<&str> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    (digits > 0).then(|| &text[digits..])
 }
 
 /// What follows "(N/M)" at the head of a text, if that stands there.
 fn after_count(rest: &str) -> Option<&str> {
-    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
-    let rest = rest.strip_prefix('(')?;
-    let first = digits(rest);
-    let rest = rest[first..].strip_prefix('/').filter(|_| first > 0)?;
-    let second = digits(rest);
-    rest[second..].strip_prefix(')').filter(|_| second > 0)
+    let rest = after_digits(rest.strip_prefix('(')?)?;
+    after_digits(rest.strip_prefix('/')?)?.strip_prefix(')')
 }
 
-/// Whether a line in small letters says the pool took a share (Go:
-/// `poolMinerAccepted`, `\baccepted \(\d+/\d+\)`).
-fn says_accepted(lower: &str) -> bool {
-    after_word(lower, "accepted ")
+/// What is left of what a share's line says once the difficulty it met,
+/// " diff N", is taken from its head, where it stands there.
+fn without_difficulty(rest: &str) -> &str {
+    after_word(rest, " diff ")
+        .and_then(after_digits)
+        .unwrap_or(rest)
+}
+
+/// What is left of what a share's line says once the time the pool took to
+/// answer, " (N ms)", is taken from its end, where it stands there.
+fn without_time_taken(rest: &str) -> &str {
+    rest.strip_suffix(" ms)")
+        .and_then(|head| head.rsplit_once(" ("))
+        .filter(|(_, millis)| !millis.is_empty() && millis.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(rest, |(head, _)| head)
+}
+
+/// Whether the part of the fast miner that hands in shares says the pool
+/// took one: "accepted (N/M) diff D (T ms)", the difficulty and the time
+/// being left out by some editions (Go: `poolMinerAccepted`,
+/// `\baccepted \(\d+/\d+\)`).
+fn says_accepted(said: &str) -> bool {
+    after_word(said, "accepted ")
         .and_then(after_count)
-        .is_some()
+        .is_some_and(|rest| without_time_taken(without_difficulty(rest)).is_empty())
 }
 
-/// Whether a line says the pool refused a share, and the reason it gives
-/// in quotes, if it gives one (Go: `poolMinerRejected`, `\brejected
-/// \(\d+/\d+\)(?: diff \d+)?(?: "([^"]*)")?`).
-fn says_rejected(line: &str) -> Option<&str> {
-    let mut rest = after_word(line, "rejected ").and_then(after_count)?;
-    if let Some(figure) = rest.strip_prefix(" diff ") {
-        let digits = figure.bytes().take_while(u8::is_ascii_digit).count();
-        if digits > 0 {
-            rest = &figure[digits..];
-        }
+/// Whether it says the pool refused one, and the reason the pool gave in
+/// quotes, if it gave one: "rejected (N/M) diff D \"reason\" (T ms)" (Go:
+/// `poolMinerRejected`, `\brejected \(\d+/\d+\)(?: diff \d+)?(?:
+/// "([^"]*)")?`). A reason may itself hold quotes: it is all that stands
+/// between the first and the last.
+fn says_rejected(said: &str) -> Option<&str> {
+    let rest = after_word(said, "rejected ").and_then(after_count)?;
+    let rest = without_time_taken(without_difficulty(rest));
+    if rest.is_empty() {
+        return Some("");
     }
-    let reason = rest
-        .strip_prefix(" \"")
-        .and_then(|quoted| quoted.split_once('"'))
-        .map_or("", |(reason, _)| reason);
-    Some(reason)
+    rest.strip_prefix(" \"")?.strip_suffix('"')
 }
 
-/// Whether a line in small letters says which pool is used (Go:
+/// Whether the part that speaks to the pool says which pool it uses (Go:
 /// `poolMinerUsePool`, `\buse pool \S+`).
-fn says_use_pool(lower: &str) -> bool {
-    after_word(lower, "use pool ").is_some_and(|rest| {
+fn says_use_pool(said: &str) -> bool {
+    after_word(said, "use pool ").is_some_and(|rest| {
         rest.chars()
             .next()
             .is_some_and(|first| !first.is_whitespace())
     })
+}
+
+/// The speed the part that counts the work says, from a line of its own
+/// that holds no words of a pool's (Go: `parseFastMinerSpeed`, looked for
+/// in every line).
+fn says_speed(part: &str, said: &str) -> Option<f64> {
+    (part.eq_ignore_ascii_case("miner")
+        && after_word(said, "speed 10s/60s/15m ").is_some()
+        && !said.contains('"'))
+    .then(|| parse_fast_miner_speed(said))
+    .flatten()
 }
 
 impl PoolMinerState {
@@ -179,22 +233,24 @@ impl PoolMinerState {
     /// it, if anything (Go: `poolMinerState.read`).
     pub fn read(&self, line: &str, now: Instant) -> Option<String> {
         let mut known = self.known();
-        if let Some(speed) = parse_fast_miner_speed(line) {
+        let Some((part, said)) = spoken(line) else {
+            // Not a line of the miner's own form: shown, and taken for
+            // nothing.
+            let message = fast_miner_message(line)?;
+            return known.once_in_a_while(shown_plainly(&message, 300), now);
+        };
+        if let Some(speed) = says_speed(part, said) {
             (known.speed, known.speed_at) = (speed, Some(now));
             return None;
         }
-        let lower = lowercase_as_go(line);
-        if says_accepted(&lower) {
+        if says_accepted(said) {
             known.taken += 1;
             known.connected = true;
             return (known.taken == 1).then(|| {
                 "The pool accepted this machine's first share. From here on it has a part in the blocks the pool finds.".to_string()
             });
         }
-        if let Some(in_small_letters) = says_rejected(&lower) {
-            // The reason as the pool wrote it, where the line holds the
-            // word in small letters, as the fast miner writes it.
-            let reason = says_rejected(line).unwrap_or(in_small_letters);
+        if let Some(reason) = says_rejected(said) {
             // An answer to work the chain has already moved past is not a
             // fault. It happens to every miner each time a block is found
             // somewhere, and it is counted without a word.
@@ -210,21 +266,25 @@ impl PoolMinerState {
             };
             return known.once_in_a_while(message, now);
         }
-        if says_use_pool(&lower) {
+        if says_use_pool(said) {
             known.connected = true;
             return Some("Connected to the pool.".to_string());
         }
-        if lower.contains("new job from") {
+        if after_word(said, "new job from ").is_some() {
             return None;
         }
-        if [
-            "connect error",
-            "read error",
-            "no active pools",
-            "end of file",
-        ]
-        .iter()
-        .any(|trouble| lower.contains(trouble))
+        // What the miner says of its connection, in its own words: those
+        // before anything it quotes.
+        let own_words = lowercase_as_go(said.split('"').next().unwrap_or(""));
+        if part.eq_ignore_ascii_case("net")
+            && [
+                "connect error",
+                "read error",
+                "no active pools",
+                "end of file",
+            ]
+            .iter()
+            .any(|trouble| own_words.contains(trouble))
         {
             known.connected = false;
         }

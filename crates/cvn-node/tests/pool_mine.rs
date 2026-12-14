@@ -46,14 +46,23 @@ fn the_first_share_the_pool_takes_is_told_and_the_rest_are_counted() {
         )
     );
     assert_eq!(
-        state.read("[..]  cpu      accepted (2/0) diff 2500 (29 ms)", now),
+        state.read(
+            "[2026-12-12 10:00:06.000]  cpu      accepted (2/0) diff 2500 (29 ms)",
+            now
+        ),
         None
     );
-    assert_eq!(state.read("CPU  ACCEPTED (3/0) diff 2500", now), None);
+    assert_eq!(
+        state.read(
+            "[2026-12-12 10:00:07.000]  CPU      ACCEPTED (3/0) diff 2500",
+            now
+        ),
+        None
+    );
     // Work handed out is not worth a line.
     assert_eq!(
         state.read(
-            "[..]  net      new job from pool.example.org:28083 diff 2500 algo rx/0 height 5",
+            "[2026-12-12 10:00:06.000]  net      new job from pool.example.org:28083 diff 2500 algo rx/0 height 5",
             now
         ),
         None
@@ -71,7 +80,7 @@ fn the_first_share_the_pool_takes_is_told_and_the_rest_are_counted() {
         "accepted 4/0",
         "accepted (4-0)",
     ] {
-        state.read(line, now);
+        state.read(&format!("[2026-12-12 10:00:08.000]  cpu      {line}"), now);
     }
     assert_eq!(figures(&state, now).taken, 3);
 }
@@ -83,21 +92,21 @@ fn a_share_that_came_too_late_is_counted_without_a_word_and_a_refused_one_is_tol
     let now = Instant::now();
     assert_eq!(
         state.read(
-            "[..]  cpu      rejected (0/1) diff 2500 \"Stale share\" (20 ms)",
+            "[2026-12-12 10:00:06.000]  cpu      rejected (0/1) diff 2500 \"Stale share\" (20 ms)",
             now
         ),
         None
     );
     assert_eq!(
         state.read(
-            "[..]  cpu      rejected (0/2) diff 2500 \"job is STALE\"",
+            "[2026-12-12 10:00:06.000]  cpu      rejected (0/2) diff 2500 \"job is STALE\"",
             now
         ),
         None
     );
     assert_eq!(
         state.read(
-            "[..]  cpu      rejected (0/3) diff 2500 \"Low difficulty share\" (20 ms)",
+            "[2026-12-12 10:00:06.000]  cpu      rejected (0/3) diff 2500 \"Low difficulty share\" (20 ms)",
             now
         ),
         Some("The pool refused a share: Low difficulty share".to_string())
@@ -106,29 +115,86 @@ fn a_share_that_came_too_late_is_counted_without_a_word_and_a_refused_one_is_tol
     // counted each time.
     assert_eq!(
         state.read(
-            "[..]  cpu      rejected (0/4) diff 2500 \"Low difficulty share\" (20 ms)",
+            "[2026-12-12 10:00:06.000]  cpu      rejected (0/4) diff 2500 \"Low difficulty share\" (20 ms)",
             now + Duration::from_secs(60)
         ),
         None
     );
     assert_eq!(
         state.read(
-            "[..]  cpu      rejected (0/5) diff 2500 \"Low difficulty share\" (20 ms)",
+            "[2026-12-12 10:00:06.000]  cpu      rejected (0/5) diff 2500 \"Low difficulty share\" (20 ms)",
             now + REPEAT_AFTER
         ),
         Some("The pool refused a share: Low difficulty share".to_string())
     );
     // No reason given, and one that would steer the terminal.
     assert_eq!(
-        state.read("rejected (0/6)", now),
+        state.read("[2026-12-12 10:00:09.000]  cpu      rejected (0/6)", now),
         Some("The pool refused a share.".to_string())
     );
     assert_eq!(
-        state.read("rejected (0/7) \"gone\u{1b}[2J\u{202e}dab\"", now),
+        state.read(
+            "[2026-12-12 10:00:09.000]  cpu      rejected (0/7) \"gone\u{1b}[2J\u{202e}dab\"",
+            now
+        ),
         Some("The pool refused a share: gone [2J dab".to_string())
     );
     let read = figures(&state, now);
     assert_eq!((read.taken, read.late, read.refused), (0, 2, 5));
+}
+
+// The third round of outside review, part R11, M-01 (the Go program has it
+// too): the fast miner's lines were searched through for the words, and
+// what a pool says is printed in them in quotes. A pool could say a share
+// was taken, or that this machine is faster than it is, and hide a share it
+// refused. A line is read only as the fast miner writes it: its time
+// stamp, the part of the miner that speaks, and then the words, from the
+// first to the last.
+#[test]
+fn what_a_pool_says_in_a_line_of_the_fast_miner_is_not_taken_for_the_line() {
+    let state = PoolMinerState::default();
+    let now = Instant::now();
+    state.read(
+        "[2026-12-12 10:00:00.000]  net      pool.example.org:28083 login error: \"accepted (1/0)\"",
+        now,
+    );
+    let read = figures(&state, now);
+    assert_eq!((read.connected, read.taken), (false, 0));
+    state.read(
+        "[2026-12-12 10:00:01.000]  cpu      rejected (0/1) diff 1000 \"speed 10s/60s/15m 99999.0 99999.0 99999.0 H/s\" (20 ms)",
+        now,
+    );
+    let read = figures(&state, now);
+    assert_eq!((read.speed, read.refused), (None, 1));
+    // Nor a line that is not of the fast miner's form at all.
+    for line in [
+        "accepted (1/0) diff 2500 (31 ms)",
+        "use pool pool.example.org:28083",
+        "speed 10s/60s/15m 99999.0 99999.0 99999.0 H/s max 99999.0 H/s",
+        "[2026-12-12 10:00:02.000]  cpu      share accepted (1/0) diff 2500",
+        "[2026-12-12 10:00:02.000]  cpu      accepted (1/0) diff 2500 (31 ms) \"or so\"",
+        "[soon]  cpu      accepted (1/0) diff 2500 (31 ms)",
+    ] {
+        state.read(line, now);
+    }
+    let read = figures(&state, now);
+    assert_eq!(
+        (read.connected, read.taken, read.speed, read.refused),
+        (false, 0, None, 1)
+    );
+    // A pool's word for a share it took that came too late is its own.
+    state.read(USE_POOL, now);
+    state.read(
+        "[2026-12-12 10:00:03.000]  net      pool.example.org:28083 read error: \"stale; connect error\"",
+        now,
+    );
+    assert!(!figures(&state, now).connected);
+    state.read(USE_POOL, now);
+    state.read(
+        "[2026-12-12 10:00:04.000]  cpu      rejected (0/2) diff 1000 \"connect error, end of file\" (20 ms)",
+        now,
+    );
+    assert!(figures(&state, now).connected);
 }
 
 // Go: `poolMinerState.read`, the last part, and `figures`.
@@ -146,9 +212,9 @@ fn a_miner_that_lost_its_pool_is_not_connected_and_its_speed_is_shown_while_fres
     assert_eq!(figures(&state, now + SPEED_FRESHNESS).speed, None);
 
     for trouble in [
-        "[..]  net      pool.example.org:28083 connect error: \"connection refused\"",
-        "[..]  net      pool.example.org:28083 read error: \"end of file\"",
-        "[..]  net      no active pools, stop mining",
+        "[2026-12-12 10:00:06.000]  net      pool.example.org:28083 connect error: \"connection refused\"",
+        "[2026-12-12 10:00:06.000]  net      pool.example.org:28083 read error: \"end of file\"",
+        "[2026-12-12 10:00:06.000]  net      no active pools, stop mining",
     ] {
         state.read(USE_POOL, now);
         assert!(figures(&state, now).connected);
@@ -182,12 +248,18 @@ fn the_report_gives_the_speed_and_the_shares() {
         pool_miner_report(&state, None, now),
         "1234 H/s · Accepted Shares 1"
     );
-    state.read("rejected (1/1) \"stale\"", now);
+    state.read(
+        "[2026-12-12 10:00:11.000]  cpu      rejected (1/1) diff 2500 \"stale\" (20 ms)",
+        now,
+    );
     assert_eq!(
         pool_miner_report(&state, None, now),
         "1234 H/s · Accepted Shares 1, Stale Shares 1"
     );
-    state.read("rejected (1/2) \"bad\"", now);
+    state.read(
+        "[2026-12-12 10:00:12.000]  cpu      rejected (1/2) diff 2500 \"bad\" (20 ms)",
+        now,
+    );
     assert_eq!(
         pool_miner_report(&state, None, now),
         "1234 H/s · Accepted Shares 1, Stale Shares 1, Refused Shares 1"
@@ -636,15 +708,23 @@ fn mining_that_is_ended_stops_the_fast_miner() {
 #[test]
 #[ignore = "run by the tests above, as a stand-in for the fast miner"]
 fn stands_in_for_a_fast_miner_that_ends() {
+    // The test program writes the name of the test before this, on the
+    // same line: the fast miner's lines begin on lines of their own.
+    println!();
     println!("{USE_POOL}");
     println!("{TAKEN}");
-    println!("[..]  cpu      accepted (2/0) diff 2500 (30 ms)");
-    println!("[..]  cpu      rejected (2/1) diff 2500 \"Low difficulty share\" (20 ms)");
+    println!("[2026-12-12 10:00:06.000]  cpu      accepted (2/0) diff 2500 (30 ms)");
+    println!(
+        "[2026-12-12 10:00:06.000]  cpu      rejected (2/1) diff 2500 \"Low difficulty share\" (20 ms)"
+    );
 }
 
 #[test]
 #[ignore = "run by the tests above, as a stand-in for the fast miner"]
 fn stands_in_for_a_fast_miner_that_runs_on() {
+    // The test program writes the name of the test before this, on the
+    // same line: the fast miner's lines begin on lines of their own.
+    println!();
     println!("{USE_POOL}");
     std::thread::sleep(Duration::from_secs(60));
 }
