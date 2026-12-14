@@ -7706,6 +7706,22 @@ In the order they are meant to be done.
     functions; one in `crates/cvn-node/tests/waiting_by_hand.rs`; one
     in `crates/cvn-wallet/tests/by_hand.rs`, against a stand-in node.
 
+    *A reviewer read the branch* the same night, with nothing but
+    the code (a second session, told to look for ways round the
+    rule). It found no way to spend with fewer than two keys, to
+    spend an ordinary address's coins, to get such a transfer into a
+    block below the height, or to write one transfer two ways; and
+    that with no height named every check is made where it was. It
+    found two things, both mended with a failing test first. A
+    shared address could be made with a "key" that is 128 hex digits
+    and no point of the curve: with two such, the coins could never
+    be spent, and a mistyped key is no point about half the time.
+    Now each of the three must be a point, in the rule and in the
+    wallet ("one of these is not a public key"). And the wallet
+    program's second step would have signed and sent a transfer
+    nobody had signed first, which a node refuses; now it refuses
+    it itself. It also raised the 2^80 point below.
+
     **Not done, and needed before any network names a height:**
     nothing in the wallet's menus or its window asks for any of it
     (showing one's public key to share, making the address, beginning
