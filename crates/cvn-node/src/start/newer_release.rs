@@ -9,9 +9,9 @@
 //! runs is still not said to other nodes; that is the second half of
 //! number 8 and waits, since it changes what nodes say to each other.
 //!
-//! Asking is switched off by setting `CVN_NO_RELEASE_CHECK` to anything.
-//! The question goes the way the wallet's questions go, through a proxy
-//! where one is set.
+//! Asking is switched off by setting `CVN_NO_RELEASE_CHECK` to anything
+//! but a word for no (`0`, `false`, `no`, `off`). The question goes the
+//! way the wallet's questions go, through a proxy where one is set.
 
 use std::fmt;
 use std::sync::Arc;
@@ -170,14 +170,37 @@ impl Watch {
 
 /// Asks GitHub for the list, where it is and nowhere it points to. Nothing
 /// unless it answered with the list, whole.
+///
+/// One byte more than [`ANSWER_AT_MOST`] is asked for, and an answer that
+/// long is none: the reader stops at what it was asked for and calls what
+/// it has whole, so an answer cut off at the limit itself could not be
+/// told from one that ended there (the third round of outside review, part
+/// R13, N-13).
 pub fn ask(web: &dyn Web) -> Option<Vec<u8>> {
-    let answer = web.get_where_asked(RELEASES_ASKED_AT, ASKED_WITHIN, ANSWER_AT_MOST)?;
-    (answer.status == 200 && answer.whole).then_some(answer.body)
+    let answer = web.get_where_asked(
+        RELEASES_ASKED_AT,
+        ASKED_WITHIN,
+        ANSWER_AT_MOST.saturating_add(1),
+    )?;
+    let within = u64::try_from(answer.body.len()).is_ok_and(|long| long <= ANSWER_AT_MOST);
+    (answer.status == 200 && answer.whole && within).then_some(answer.body)
 }
 
-/// Whether the owner left the asking on, by what the setting holds.
+/// Whether the owner left the asking on, by what the setting holds. It is
+/// left on by a setting that is empty or says no: `0`, `false`, `no` or
+/// `off`, in capitals or not, with or without blanks round it. Anything
+/// else switches it off.
+///
+/// Anything at all used to switch it off, `0` and `false` among them, as
+/// the program's other settings of this kind still do; one who wrote
+/// `CVN_NO_RELEASE_CHECK=0` meant the asking to go on (the third round of
+/// outside review, part R13, N-14).
 pub fn is_wanted(setting: &str) -> bool {
+    let setting = setting.trim();
     setting.is_empty()
+        || ["0", "false", "no", "off"]
+            .iter()
+            .any(|no| setting.eq_ignore_ascii_case(no))
 }
 
 /// Asks a while after the start and then once a day, and hands each line

@@ -248,7 +248,8 @@ fn the_list_is_asked_for_at_githubs_own_address_and_only_a_whole_answer_is_taken
         [(
             "https://api.github.com/repos/kalashnikovski/cvn_rust/releases?per_page=10".to_string(),
             ASKED_WITHIN,
-            ANSWER_AT_MOST
+            // One byte more than is taken, so that a longer answer shows.
+            ANSWER_AT_MOST + 1
         )]
     );
     assert_eq!(RELEASES_ASKED_AT, github.asked.lock().unwrap()[0].0);
@@ -261,6 +262,30 @@ fn the_list_is_asked_for_at_githubs_own_address_and_only_a_whole_answer_is_taken
         asked: Mutex::new(Vec::new()),
     };
     assert_eq!(ask(&nobody), None);
+}
+
+// An answer longer than is read comes back cut off at the limit, and the
+// reader that cut it says it read it whole. One byte more than the limit
+// is asked for, and an answer that long is no answer (the third round of
+// outside review, part R13, N-13). The wallet holds its answers so
+// (`cvn-wallet`, `nodes.rs`).
+#[test]
+fn an_answer_cut_off_at_the_limit_is_not_taken_for_the_whole_list() {
+    let limit = usize::try_from(ANSWER_AT_MOST).unwrap();
+    // A list that would be read as it stands, with blanks after it.
+    let mut body = githubs_answer(&[("v5.0.0-rc17", false)]);
+    body.resize(limit, b' ');
+    // (Not compared with `assert_eq!`, which would print four million
+    // bytes where it fails.)
+    assert!(
+        ask(&GitHub::answering(200, &body, true)).is_some_and(|taken| taken == body),
+        "an answer of the most that is taken"
+    );
+    body.push(b' ');
+    assert!(
+        ask(&GitHub::answering(200, &body, true)).is_none(),
+        "an answer one byte longer"
+    );
 }
 
 // The program's own name for itself is written in one place, and a release
@@ -318,10 +343,18 @@ fn the_list_is_asked_for_a_while_after_the_start_and_then_once_a_day() {
 }
 
 // Nothing is asked of anybody by a program whose owner switched it off.
+// A setting that says no, in any of the usual words, switches nothing
+// off: `CVN_NO_RELEASE_CHECK=0` used to (the third round of outside
+// review, part R13, N-14).
 #[test]
-fn the_asking_is_switched_off_by_a_setting_of_any_value() {
+fn the_asking_is_switched_off_by_a_setting_that_does_not_say_no() {
     assert_eq!(SWITCHED_OFF_BY, "CVN_NO_RELEASE_CHECK");
-    assert!(is_wanted(""));
-    assert!(!is_wanted("1"));
-    assert!(!is_wanted("no"));
+    for left_on in [
+        "", "0", "false", "no", "off", "False", "FALSE", "No", "OFF", " 0 ", "  ",
+    ] {
+        assert!(is_wanted(left_on), "{left_on:?}");
+    }
+    for switched_off in ["1", "true", "yes", "on", "anything", "00", "0.0", "none", "-"] {
+        assert!(!is_wanted(switched_off), "{switched_off:?}");
+    }
 }
