@@ -479,6 +479,88 @@ fn a_kept_block_whose_parent_never_comes_is_dealt_with_when_the_wait_is_over() {
     );
 }
 
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-12: one address that announced eight blocks, and then sent two blocks
+// on each of them before they came, had all sixteen kept, each by a thread
+// that looks every 25 milliseconds for its parent, of the 64 kept in all.
+// Now two are kept for one address. The others are dealt with at once as
+// blocks that fit nowhere, which costs their sender nothing (they could be
+// honest: this node may be behind) and asks for one pass between them. A
+// block from another address that overtook its parent is still kept, and
+// placed when the parent comes.
+#[test]
+fn of_blocks_that_overtook_their_parents_two_are_kept_for_one_address_and_another_s_are_placed() {
+    const FLOOD: &str = "203.0.113.60";
+    const HONEST_PARENT_FROM: &str = "203.0.113.61";
+    const HONEST_CHILD_FROM: &str = "203.0.113.62";
+    let (mut mined, timestamp) = a_chain_of_blocks(2);
+    let (mesh, arrivals) = joined_to_a_mesh(&mined);
+    let tip = mined.tip();
+    let (line, _far) = a_line();
+    let now = Instant::now();
+    for parent in 0..8u8 {
+        let parent_hash = format!("{:064x}", 0xa000 + u32::from(parent));
+        assert_eq!(
+            mesh.relay.follow_announced_block(
+                &line,
+                FLOOD,
+                &Announcement {
+                    height: tip.height + 1,
+                    hash: parent_hash.clone(),
+                },
+                false,
+                now,
+            ),
+            Follow::AskNow,
+            "set-up: parent {parent}"
+        );
+        for child in 0..2u8 {
+            let mut block = a_made_up_block(tip.height + 2, 'c', &parent_hash);
+            block.hash = format!("{:064x}", 0xc000 + u32::from(parent) * 2 + u32::from(child));
+            mesh.node.block_arrived(block, FLOOD);
+        }
+    }
+    assert_eq!(
+        mesh.relay.kept_in_all(),
+        2,
+        "blocks from one address are kept for their parents past two"
+    );
+    assert!(
+        !mesh.is_refused(FLOOD),
+        "the sender was held to blocks that could be honest"
+    );
+    assert_eq!(
+        mesh.standing.lock().unwrap().faults().get(FLOOD),
+        None,
+        "the sender has fault points for blocks that could be honest"
+    );
+
+    // Another address's block, whose parent is on its way, is kept and
+    // placed when the parent comes.
+    let (parent, child) = a_parent_and_its_child(&mut mined, timestamp);
+    mesh.relay.follow_announced_block(
+        &line,
+        HONEST_PARENT_FROM,
+        &Announcement {
+            height: parent.height,
+            hash: parent.hash.clone(),
+        },
+        false,
+        Instant::now(),
+    );
+    mesh.node.block_arrived(child.clone(), HONEST_CHILD_FROM);
+    assert_eq!(mesh.relay.kept_in_all(), 3, "the honest child is not kept");
+    mesh.node.block_arrived(parent.clone(), HONEST_PARENT_FROM);
+    let keeper = Arc::clone(&arrivals.keeper);
+    assert!(
+        until(|| keeper.tip().hash == child.hash, Duration::from_secs(3)),
+        "the honest child was not placed when its parent came"
+    );
+    // A pass was asked for, once, for all those that fit nowhere.
+    assert!(a_pass_was_asked_for(&keeper));
+    assert_eq!(mesh.relay.kept_in_all(), 0, "a place was not given back");
+}
+
 // ---------------------------------------------------------------------------
 // c. The second door, asked by itself
 // ---------------------------------------------------------------------------

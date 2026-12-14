@@ -9,16 +9,17 @@
 //! Go code named beside it, in `gossip_mesh.go` unless another file is
 //! named, and not from the Rust.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use cvn_core::block::{EMPTY_UNCLE_HASH, EMPTY_UNCLE_MINER, block_hash};
 use cvn_core::network::Network;
 use cvn_core::wire::{Block, Transaction};
 use cvn_net::chain::{Chain, Node};
+use cvn_net::in_hand::BLOCKS_IN_HAND_PER_ADDRESS;
 use cvn_net::line::Line;
 use cvn_net::mesh::{
     HEARD_FROM_LASTS, MAX_PEER_MAP_CAPACITY, Mesh, PEER_LIST_DIALS_AT_MOST,
@@ -41,6 +42,40 @@ struct TestNode {
     private: bool,
     may_not_call: HashSet<String>,
     transfers: Mutex<usize>,
+    blocks: Arc<Handed>,
+}
+
+/// The blocks handed to the node, each with the address it came from; and
+/// an address whose blocks are held, each by the thread placing it, until
+/// the test lets them go.
+#[derive(Default)]
+struct Handed {
+    blocks: Mutex<Vec<(String, String)>>,
+    placing: Mutex<HashMap<String, (usize, usize)>>,
+    held_from: Mutex<Option<String>>,
+    let_go: Condvar,
+}
+
+impl Handed {
+    fn from(&self, address: &str) -> Vec<String> {
+        let blocks = self.blocks.lock().expect("the list");
+        blocks
+            .iter()
+            .filter(|(from, _)| from == address)
+            .map(|(_, hash)| hash.clone())
+            .collect()
+    }
+
+    /// The most blocks from one address that were being placed at once.
+    fn most_at_once(&self, address: &str) -> usize {
+        let placing = self.placing.lock().expect("the counts");
+        placing.get(address).map_or(0, |(_, most)| *most)
+    }
+
+    fn let_go(&self) {
+        *self.held_from.lock().expect("the address") = None;
+        self.let_go.notify_all();
+    }
 }
 
 impl Chain for TestNode {
@@ -71,7 +106,29 @@ impl Node for TestNode {
     fn block_carries_bad_work(&self, _block: &Block) -> bool {
         false
     }
-    fn block_arrived(&self, _block: Block, _from: &str) {}
+    fn block_arrived(&self, block: Block, from: &str) {
+        let handed = &self.blocks;
+        {
+            let mut placing = handed.placing.lock().expect("the counts");
+            let (now, most) = placing.entry(from.to_string()).or_default();
+            *now += 1;
+            *most = (*most).max(*now);
+        }
+        handed
+            .blocks
+            .lock()
+            .expect("the list")
+            .push((from.to_string(), block.hash));
+        let mut held = handed.held_from.lock().expect("the address");
+        while held.as_deref() == Some(from) {
+            held = handed.let_go.wait(held).expect("the address");
+        }
+        drop(held);
+        let mut placing = handed.placing.lock().expect("the counts");
+        if let Some((now, _)) = placing.get_mut(from) {
+            *now -= 1;
+        }
+    }
     fn transfer_arrived(&self, _transfer: Transaction, _from: &str) {
         *self.transfers.lock().expect("the count") += 1;
     }
@@ -1396,4 +1453,93 @@ fn a_node_with_a_good_record_takes_the_subscriber_place_of_one_without_which_is_
         "{heard:?}"
     );
     assert!(pushed_to().contains("198.51.100.7"), "a seed made way");
+}
+
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-12: every block that came whole had a thread started for it, however many
+// came, and its bytes were held for as long as that thread took. Here one
+// address sends forty blocks far above the newest, which nothing can be
+// checked of, and the node is slow to place them. One thread places them, one
+// after another; four are in hand at most; the rest are let go. A block from
+// another address that comes meanwhile is placed at once, on a thread of its
+// own.
+#[test]
+fn a_flood_of_blocks_from_one_address_is_placed_by_one_thread_four_at_most_and_another_s_block_meanwhile()
+ {
+    const FLOOD: &str = "127.9.1.1";
+    const HONEST: &str = "127.9.1.2";
+    let handed = Arc::new(Handed::default());
+    *handed.held_from.lock().expect("the address") = Some(FLOOD.to_string());
+    let mesh = mesh_of(
+        TestNode {
+            chain: chain_of(1),
+            blocks: Arc::clone(&handed),
+            ..TestNode::default()
+        },
+        &[],
+    );
+    let key = mesh.key.clone();
+    let network = Network::named_as_go("devnet").expect("the development network");
+    let address = listening(&mesh);
+
+    let mut flood = call_from(FLOOD, &address);
+    let mut largest = 0;
+    for at in 0..40 {
+        let block = block_for_the_first_look(&network, 1000 + at);
+        let message = format!("BLOCK_BROADCAST:{}", block.to_json());
+        largest = largest.max(message.len());
+        send_frame(&flood, &key, message.as_bytes());
+    }
+    // Once the hello is answered, all forty have been read.
+    assert!(answers_a_hello(&mut flood, &key), "the connection is open");
+    let begun = Instant::now();
+    while handed.from(FLOOD).is_empty() && begun.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        handed.most_at_once(FLOOD),
+        1,
+        "blocks from one address were placed by more than one thread at once"
+    );
+    assert_eq!(handed.from(FLOOD).len(), 1);
+    assert_eq!(mesh.blocks_in_hand.of(FLOOD), BLOCKS_IN_HAND_PER_ADDRESS);
+    let (blocks, bytes) = mesh.blocks_in_hand.in_all();
+    assert_eq!(blocks, BLOCKS_IN_HAND_PER_ADDRESS);
+    assert!(
+        bytes <= BLOCKS_IN_HAND_PER_ADDRESS * largest,
+        "{bytes} bytes are held for {blocks} blocks"
+    );
+
+    // Another address's block is placed while the flood's wait.
+    let honest_block = block_for_the_first_look(&network, 2000);
+    let mut honest = call_from(HONEST, &address);
+    send_frame(
+        &honest,
+        &key,
+        format!("BLOCK_BROADCAST:{}", honest_block.to_json()).as_bytes(),
+    );
+    assert!(answers_a_hello(&mut honest, &key), "the connection is open");
+    let begun = Instant::now();
+    while handed.from(HONEST).is_empty() && begun.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        handed.from(HONEST),
+        std::slice::from_ref(&honest_block.hash),
+        "a block from another address was not placed while one address's blocks waited"
+    );
+
+    // Let go, the four are placed in the order they came, and no more.
+    handed.let_go();
+    let begun = Instant::now();
+    while mesh.blocks_in_hand.in_all().0 > 0 && begun.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(mesh.blocks_in_hand.in_all(), (0, 0), "nothing is held");
+    let first_four: Vec<String> = (0..4)
+        .map(|at| block_for_the_first_look(&network, 1000 + at).hash)
+        .collect();
+    assert_eq!(handed.from(FLOOD), first_four);
+    assert_eq!(handed.most_at_once(FLOOD), 1);
 }

@@ -802,8 +802,7 @@ impl<N: Node> Mesh<N> {
                     {
                         self.follow(&line, &who, &parent);
                     }
-                    let (node, from) = (self.node.clone(), who.clone());
-                    std::thread::spawn(move || node.block_arrived(block, &from));
+                    self.hand_block_to_the_node(block, &who, body.len());
                 } else if let Some(body) = body_of(message, TX_BROADCAST) {
                     match decode_transfer_from_peer(body) {
                         Ok(transfer) => self.queue_incoming_transfer(transfer, &who),

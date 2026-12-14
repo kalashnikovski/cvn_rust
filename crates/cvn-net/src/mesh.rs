@@ -32,6 +32,7 @@ use crate::chain::Node;
 use crate::hosts::{
     ip_text, is_loopback, join_host_port, listed_peer_address, parse_ip, split_host_port,
 };
+use crate::in_hand::{BlocksInHand, Placer};
 use crate::known::read_peer_list;
 use crate::line::{Line, LineId};
 use crate::moment::Moment;
@@ -252,6 +253,8 @@ pub struct Mesh<N: Node> {
     pub instance_id: String,
     pub relay: Relay,
     pub asks: Asks,
+    /// Blocks that came whole and are being placed, or wait to be.
+    pub blocks_in_hand: Arc<BlocksInHand>,
     pub standing: Mutex<Standing>,
     pub own: Mutex<OwnHosts>,
     pub node: Arc<N>,
@@ -313,6 +316,7 @@ impl<N: Node> Mesh<N> {
             instance_id: new_instance_id(),
             relay: Relay::new(),
             asks: Asks::new(),
+            blocks_in_hand: Arc::new(BlocksInHand::new()),
             standing: Mutex::new(standing),
             own: Mutex::new(OwnHosts::new("")),
             node,
@@ -949,11 +953,25 @@ impl<N: Node> Mesh<N> {
             {
                 self.follow(line, who, &parent);
             }
-            let (node, from) = (self.node.clone(), who.to_string());
-            std::thread::spawn(move || node.block_arrived(block, &from));
+            self.hand_block_to_the_node(block, who, body.len());
             return true;
         }
         true
+    }
+
+    /// Hands a block that came whole, `bytes` long as it was sent, to the
+    /// rest of the node, away from the connection it came down. So many
+    /// are in hand at once, those from one address are placed one after
+    /// another, and one that finds no room is let go (see
+    /// [`crate::in_hand`]).
+    ///
+    /// Go: a goroutine is started for every block (`go
+    /// bc.processWireBlockFrom`), however many come (the third round of
+    /// outside review, part R13, N-12).
+    pub fn hand_block_to_the_node(self: &Arc<Self>, block: Block, who: &str, bytes: usize) {
+        let node = self.node.clone();
+        let place: Placer = Arc::new(move |block, from| node.block_arrived(block, from));
+        self.blocks_in_hand.take(who, block, bytes, place);
     }
 
     /// Does what [`Relay::follow_announced_block`] decides about a block

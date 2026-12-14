@@ -16,6 +16,7 @@
 //! `cvn_core::block::sibling_wins`.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,8 @@ use crate::said::{AskedBlockOutcome, Said};
 
 /// How often a block kept for its parent looks whether the parent has come.
 const PARENT_LOOKED_FOR_EVERY: Duration = Duration::from_millis(25);
+/// How many blocks from one address are kept for their parents at once.
+pub const KEPT_FOR_PARENTS_PER_ADDRESS: usize = 2;
 
 thread_local! {
     /// Whether this thread is placing a block on the newest block at this
@@ -178,6 +181,8 @@ pub struct Arrivals {
     pub keeper: Arc<Keeper>,
     pub races: Arc<Races>,
     pub neighbours: Arc<dyn Networking>,
+    /// How many blocks from each address are kept for their parents.
+    kept_from: Mutex<HashMap<String, usize>>,
 }
 
 impl Arrivals {
@@ -186,6 +191,7 @@ impl Arrivals {
             keeper,
             races,
             neighbours,
+            kept_from: Mutex::default(),
         }
     }
 
@@ -381,10 +387,22 @@ impl Arrivals {
                 held
             }
         };
+        // So many from one address, by the name its limits are kept by. A
+        // block that is not kept is dealt with at once, as one that fits
+        // nowhere, and costs its sender nothing: this node may be behind.
+        //
+        // Go: only two for one parent and 64 in all; one address could
+        // have sixteen kept, each by a thread of its own, from the eight
+        // blocks it may have begun to be fetched (the third round of
+        // outside review, part R13, N-12).
+        if !self.take_a_kept_place(from) {
+            return false;
+        }
         let Some(until) = self
             .neighbours
             .keep_until_parent(&block.prev_hash, &parent_is_held)
         else {
+            self.give_back_a_kept_place(from);
             return false;
         };
         let (arrivals, block, from) = (Arc::clone(self), block.clone(), from.to_string());
@@ -393,6 +411,7 @@ impl Arrivals {
                 std::thread::sleep(PARENT_LOOKED_FOR_EVERY);
             }
             arrivals.neighbours.done_keeping(&block.prev_hash);
+            arrivals.give_back_a_kept_place(&from);
             // Go: the block is now placed in the ordinary way, also when
             // its parent never came and the chain has gone another way,
             // and if it was asked for nothing is said of how it ended.
@@ -404,6 +423,42 @@ impl Arrivals {
             arrivals.place_and_tell(&block, &from, asked, fits_nowhere);
         });
         true
+    }
+
+    /// Takes one of the places an address has for blocks kept for their
+    /// parents, and says whether there was one. A block from nobody is not
+    /// counted.
+    fn take_a_kept_place(&self, from: &str) -> bool {
+        if from.is_empty() {
+            return true;
+        }
+        let mut kept = self
+            .kept_from
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let held = kept.entry(from.to_string()).or_default();
+        if *held >= KEPT_FOR_PARENTS_PER_ADDRESS {
+            return false;
+        }
+        *held += 1;
+        true
+    }
+
+    /// Gives back a place that [`Arrivals::take_a_kept_place`] took.
+    fn give_back_a_kept_place(&self, from: &str) {
+        if from.is_empty() {
+            return;
+        }
+        let mut kept = self
+            .kept_from
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = kept.get_mut(from) {
+            *held = held.saturating_sub(1);
+            if *held == 0 {
+                kept.remove(from);
+            }
+        }
     }
 
     /// Checks a block that stands on the newest block and stores it, as
