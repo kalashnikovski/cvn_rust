@@ -138,6 +138,16 @@ pub fn run_pool_backup_command(
         voice.print("   pool's address has made since this copy, and takes them into the record, so that nobody is");
         voice.print("   paid twice. Work done after the copy was made, and the division of any block found after it,");
         voice.print("   are not in the copy and cannot be got back: POOL_GUIDE.md says what to do about those.");
+        // A payment sent after the copy was made and still waiting for a
+        // block is in neither the copy nor the chain, so reading the chain
+        // does not find it. Nothing here holds the paying command back;
+        // the owner is told to (the third round of outside review, part
+        // R11, R-04; the Go program says nothing).
+        voice.print("⚠️ Wait two hours before the next --pool-pay. If a timer runs it, stop the timer for that long.");
+        voice.print("   A payment sent after this copy was made and not yet in a block is one the copy does not know");
+        voice.print("   and the chain does not show, and paying again now could pay the same addresses twice. Nodes");
+        voice.print("   drop a transfer that has waited two hours, so by then it is in a block, where the pool finds");
+        voice.print("   it, or it is gone.");
         return Some(0);
     }
     None
