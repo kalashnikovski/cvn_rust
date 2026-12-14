@@ -49,8 +49,9 @@ What it does that a plain `cargo build --release --locked` does not:
     tools may build files that differ in it.
 
 On Windows it also reads, in each program it has built, the list of
-libraries the program asks Windows for as it starts, and stops if one of
-them is of the Visual C++ runtime (`vcruntime140.dll` and its kin). Those
+libraries the program asks Windows for, as it starts or when it first
+calls into one (delay-loaded), and stops if one of them is of the Visual
+C++ runtime (`vcruntime140.dll` and its kin). Those
 are not part of Windows: a machine has them only if some other program
 brought them, and on one that has not, a program that asks for them does
 not start.
@@ -202,8 +203,12 @@ def sha256(path):
 
 
 def libraries_asked_for(path):
-    """The libraries a Windows program asks for as it starts, by name in
-    small letters: its import table, read from the file."""
+    """The libraries a Windows program asks for, by name in small letters:
+    those it asks for as it starts (its import table) and those it asks
+    for the first time it calls into them (its table of delay-loaded
+    imports), read from the file. A library of the second kind is needed
+    all the same; the second table used to be passed over (the third
+    round of outside review, part R13, N-21)."""
     data = path.read_bytes()
     header = struct.unpack_from("<I", data, 0x3C)[0]
     if data[:2] != b"MZ" or data[header : header + 4] != b"PE\0\0":
@@ -212,9 +217,15 @@ def libraries_asked_for(path):
     optional = header + 24
     optional_size = struct.unpack_from("<H", data, header + 20)[0]
     # The table of tables starts 112 bytes into a 64-bit program's
-    # optional header and 96 into a 32-bit one's; imports are the second.
+    # optional header and 96 into a 32-bit one's; imports are the second,
+    # and delay-loaded imports the fourteenth.
     wide = struct.unpack_from("<H", data, optional)[0] == 0x20B
-    table = struct.unpack_from("<I", data, optional + (112 if wide else 96) + 8)[0]
+    tables = optional + (112 if wide else 96)
+    table = struct.unpack_from("<I", data, tables + 8 * 1)[0]
+    delayed = struct.unpack_from("<I", data, tables + 8 * 13)[0]
+    # Where the program is placed in memory, for a delay-loaded name
+    # written the old way, as an address and not as a place in the image.
+    image_base = struct.unpack_from("<Q" if wide else "<I", data, optional + (24 if wide else 28))[0]
     placed = []
     for index in range(sections):
         at = optional + optional_size + 40 * index
@@ -237,6 +248,16 @@ def libraries_asked_for(path):
             start = in_file(name)
             names.add(data[start : data.index(b"\0", start)].decode("ascii").lower())
             entry += 20
+    if delayed:
+        # Each entry is 32 bytes: what it holds, then the library's name.
+        entry = in_file(delayed)
+        while True:
+            attributes, name = struct.unpack_from("<II", data, entry)
+            if not name:
+                break
+            start = in_file(name if attributes & 1 else name - image_base)
+            names.add(data[start : data.index(b"\0", start)].decode("ascii").lower())
+            entry += 32
     return sorted(names)
 
 
