@@ -1270,8 +1270,8 @@ fn run_menu_on(
     wallet.run(&mut input, screen);
 }
 
-/// The menu on a network that has shared addresses, which no network has
-/// yet.
+/// The menu on a network that has shared addresses, as the test network
+/// has from its first block.
 fn run_shared_menu(web: &FakeWeb, folder: &std::path::Path, typed: &str) -> String {
     let network = Network {
         shared_addresses_from: Some(1),
@@ -3294,7 +3294,8 @@ fn keys_saved_by_several_at_once_are_all_kept() {
 }
 
 /// The window's answers for a shared address, from the keys to a transfer
-/// sent. No network has such addresses yet; the one here is given them.
+/// sent. The development network names no height for such addresses; the
+/// one here is given one.
 #[test]
 fn the_window_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     use cvn_core::address::{address_of_shared_keys, shared_keys_text};

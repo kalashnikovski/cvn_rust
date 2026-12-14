@@ -539,8 +539,9 @@ const THIRD_KEY: &str = "0000000000000000000000000000000000000000000000000000000
 
 /// The Go repository's script has none of this, so nothing here is held
 /// to it. A public key is shown and the address made with no network
-/// named; and since no network has shared addresses yet, building and
-/// signing refuse on every network the program knows.
+/// named. Building and signing are done on the test network, which has
+/// shared addresses from its first block, and refused on the development
+/// network, which names no height for them.
 #[test]
 fn a_public_key_is_shown_and_a_shared_address_made_and_the_development_network_has_none() {
     use cvn_core::address::{address_of_shared_keys, looks_like_address};
@@ -861,4 +862,52 @@ fn one_holder_builds_a_transfer_that_pays_a_shared_address_its_own_coins() {
             .unwrap_err()
             .starts_with("--keys is not the keys line of a shared address")
     );
+}
+
+/// The third round of outside review, part R10, F-03: a file was read
+/// whole whatever its size, so one that never ends (a device, a pipe) or
+/// a very large one took the machine's memory before anything was said.
+#[test]
+fn a_file_larger_than_any_this_program_reads_is_refused_unread() {
+    let (folder, key, coins) = folder_with(COIN);
+    // A key's file is a line; a long one is not read as far as its end.
+    let long_key = write(folder.path(), "long.txt", &" ".repeat(5000));
+    let told = ask(&["address", &long_key]);
+    assert_eq!(told.ended, 2);
+    assert!(told.said.contains("is larger than"), "{}", told.said);
+    // A list of coins, or a transfer, of more than 8 MiB.
+    let large = write(
+        folder.path(),
+        "large.json",
+        &" ".repeat(8 * 1024 * 1024 + 1),
+    );
+    let pay = format!("{OTHER}=1");
+    let built = ask(&[
+        "build",
+        "--network",
+        "devnet",
+        "--key",
+        &key,
+        "--coins",
+        &large,
+        "--pay",
+        &pay,
+    ]);
+    assert_eq!(built.ended, 2);
+    assert!(built.said.contains("is larger than"), "{}", built.said);
+    let checked = ask(&["verify", "--network", "devnet", &large]);
+    assert!(checked.said.contains("is larger than"), "{}", checked.said);
+    // What fits is read as before.
+    let built = ask(&[
+        "build",
+        "--network",
+        "devnet",
+        "--key",
+        &key,
+        "--coins",
+        &coins,
+        "--pay",
+        &pay,
+    ]);
+    assert_eq!(built.ended, 0, "{}", built.said);
 }
