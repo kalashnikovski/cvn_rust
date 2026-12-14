@@ -372,7 +372,7 @@ All of these are in the folder you started the program in, except the program it
 
 | File | What it is |
 |---|---|
-| `miner_config.json` | Your settings: the mining address, and optionally `miner`, `mining` and a list of nodes under `static_mesh_seeds`. If you edit it by hand and leave out a comma, the program refuses to start and says which line to look at |
+| `miner_config.json` | Your settings: the mining address, and optionally `miner`, `mining` and a list of nodes under `static_mesh_seeds`, each written `HOST:PORT` (an IPv6 number in brackets, `[2001:db8::5]:28080`), 64 at most. If you edit it by hand and leave out a comma, or list a node without its port, the program refuses to start and says what to look at; if it is changed so while the node runs, the node keeps the nodes it had and says so |
 | `cvn_testnet.db`, `cvn_devnet.db` | The chain, one file for each network |
 | `peers_testnet.json`, `peers_devnet.json` | The nodes this node remembers. Beside each are two more files with `_refused` and `_good` before `.json`: the addresses it shuts out and the ones it trusts |
 | `backups` | A folder of checked copies of the chain (section 9) |

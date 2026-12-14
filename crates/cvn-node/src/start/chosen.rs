@@ -191,13 +191,7 @@ pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
     // left empty names no nodes, so the seeds stand (number 99 in
     // `PARITY.md`).
     if let Some(Value::List(listed)) = anything.get("static_mesh_seeds") {
-        settings.listed_nodes = listed
-            .iter()
-            .filter_map(|entry| match entry {
-                Value::Text(node) if !node.trim().is_empty() => Some(node.trim().to_string()),
-                _ => None,
-            })
-            .collect();
+        settings.listed_nodes = nodes_listed(listed).map(str::to_string).collect();
     }
     let mut as_written = go_json::members_as_written(raw);
     for (name, value) in anything {
@@ -208,6 +202,71 @@ pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
         }
     }
     settings
+}
+
+/// The nodes a list under `static_mesh_seeds` names: each text in it,
+/// trimmed, but those of blank space. What is no text is passed over.
+fn nodes_listed(listed: &[Value]) -> impl Iterator<Item = &str> {
+    listed.iter().filter_map(|entry| match entry {
+        Value::Text(node) if !node.trim().is_empty() => Some(node.trim()),
+        _ => None,
+    })
+}
+
+/// Whether a text is a port as a person writes one: a number from 1 to
+/// 65535, written the plain way.
+fn is_plain_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|digit| digit.is_ascii_digit())
+        && !port.starts_with('0')
+        && port.parse::<u32>().is_ok_and(|number| number <= 65535)
+}
+
+/// Whether a node listed in the settings file is written as one that can
+/// be called: `HOST:PORT`, the host a machine's name or number, and an
+/// IPv6 number in brackets.
+fn is_node_address(node: &str) -> bool {
+    let Some((host, port)) = split_host_port(node) else {
+        return false;
+    };
+    let host_is_sound = if node.starts_with('[') {
+        parse_ip(host).is_some_and(|ip| ip.is_ipv6())
+    } else {
+        parse_ip(host).is_some() || looks_like_host_name(host)
+    };
+    host_is_sound && is_plain_port(port)
+}
+
+/// What is wrong with the nodes the settings file lists, if anything.
+///
+/// Each must be written `HOST:PORT`, and at most [`LISTED_NODES_AT_MOST`]
+/// may be listed. A bare name used to stand in place of the network's
+/// seeds and fail every call, and a list had no limit, with a thread
+/// started for each entry every fifteen seconds (the third round of
+/// outside review, part R13, N-10). Such a list is now a mistake in the
+/// file, like a missing comma: the start stops on it, and while the node
+/// runs the nodes listed stay as they were. The Go program takes any text.
+fn listed_nodes_problem(anything: &BTreeMap<String, Value>) -> Option<String> {
+    let Some(Value::List(listed)) = anything.get("static_mesh_seeds") else {
+        return None;
+    };
+    let count = nodes_listed(listed).count();
+    if count > LISTED_NODES_AT_MOST {
+        return Some(format!(
+            "{SETTINGS_FILE} lists {count} nodes under static_mesh_seeds, and at most {LISTED_NODES_AT_MOST} are read, so none of it can be used."
+        ));
+    }
+    let wrong = nodes_listed(listed).find(|node| !is_node_address(node))?;
+    let shown = if wrong.chars().count() > 64 {
+        format!("{}...", wrong.chars().take(64).collect::<String>())
+    } else {
+        wrong.to_string()
+    };
+    Some(format!(
+        "{SETTINGS_FILE} lists {} under static_mesh_seeds, which is not a node's address and port, so none of it can be used.\n   Write each node as HOST:PORT, such as \"203.0.113.5:28080\", \"seed.example.org:28080\" or \"[2001:db8::5]:28080\".",
+        quoted(&shown)
+    ))
 }
 
 /// One sentence for each name in the settings file that is one of the
@@ -238,6 +297,11 @@ pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
         })
         .collect()
 }
+
+/// The most nodes the settings file may list under `static_mesh_seeds`.
+/// A node keeps a connection to each, and asks each every fifteen seconds
+/// which nodes it knows of.
+pub const LISTED_NODES_AT_MOST: usize = 64;
 
 pub use cvn_core::go_json::SETTINGS_FILE_MAX_SIZE;
 
@@ -290,7 +354,10 @@ pub fn settings_problem(raw: Option<&[u8]>) -> Option<String> {
     if String::from_utf8_lossy(raw).trim().is_empty() {
         return None;
     }
-    let fault = go_json::read_map(raw).err()?;
+    let fault = match go_json::read_map(raw) {
+        Ok(anything) => return listed_nodes_problem(&anything),
+        Err(fault) => fault,
+    };
     let place = fault.offset.map_or(String::new(), |offset| {
         let read = &raw[..offset.min(raw.len())];
         format!(
@@ -576,13 +643,7 @@ pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
     } else if text.matches(':').count() == 1 {
         (host, port) = split_host_port(text).ok_or_else(not_one)?;
     }
-    // A port is a number from 1 to 65535, written the plain way.
-    let plain = !port.is_empty()
-        && port.len() <= 5
-        && port.bytes().all(|digit| digit.is_ascii_digit())
-        && !port.starts_with('0')
-        && port.parse::<u32>().is_ok_and(|number| number <= 65535);
-    if !plain {
+    if !is_plain_port(port) {
         return Err(not_one());
     }
     if parse_ip(host).is_none() && !looks_like_host_name(host) {

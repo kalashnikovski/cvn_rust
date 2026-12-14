@@ -1160,6 +1160,134 @@ fn a_settings_file_damaged_while_the_node_runs_keeps_the_nodes_listed() {
     assert!(near.privacy.owner_named().is_empty());
 }
 
+// Each node listed under `static_mesh_seeds` is a machine's name or number
+// and a port from 1 to 65535 (`HOST:PORT`, an IPv6 number in brackets),
+// and at most 64 are listed. A list that holds anything else is a mistake
+// in the file: the start stops on it, and while the node runs the nodes
+// listed stay as they were and the owner is told. A bare name used to
+// stand in place of the seeds and fail every call, and a list had no
+// limit, with a thread started for each entry every fifteen seconds (the
+// third round of outside review, part R13, N-10). Entries that are no
+// text, and blank ones, are still dropped, as the Go program drops them.
+#[test]
+fn the_nodes_listed_in_the_settings_file_are_held_to_host_and_port() {
+    use cvn_node::start::chosen::{LISTED_NODES_AT_MOST, settings_problem};
+
+    assert_eq!(LISTED_NODES_AT_MOST, 64);
+    let problem = |list: &str| {
+        settings_problem(Some(
+            format!(r#"{{"static_mesh_seeds": {list}}}"#).as_bytes(),
+        ))
+    };
+    for sound in [
+        r#"["203.0.113.5:28080"]"#,
+        r#"[" seed.example.org:28080 ", "a:1", "a-b.c9:65535"]"#,
+        r#"["[2001:db8::5]:28080", "[::1]:1"]"#,
+        r#"["127.0.0.1:28080", "localhost:28080"]"#,
+        r#"["", 5, null, " ", "a:1"]"#,
+        r#"[]"#,
+        r#""not a list""#,
+    ] {
+        assert_eq!(problem(sound), None, "{sound}");
+    }
+    let sixty_four: Vec<String> = (1..=64)
+        .map(|n| format!("\"203.0.113.{n}:28080\""))
+        .collect();
+    assert_eq!(problem(&format!("[{}]", sixty_four.join(","))), None);
+    let sixty_five = format!("[{},\"203.0.113.65:28080\"]", sixty_four.join(","));
+    assert_eq!(
+        problem(&sixty_five).as_deref(),
+        Some(
+            "miner_config.json lists 65 nodes under static_mesh_seeds, and at most 64 are read, so none of it can be used."
+        )
+    );
+    for (entry, shown) in [
+        ("seed.example.org", "\"seed.example.org\""),
+        ("203.0.113.5", "\"203.0.113.5\""),
+        ("2001:db8::5", "\"2001:db8::5\""),
+        ("2001:db8::5:28080", "\"2001:db8::5:28080\""),
+        ("203.0.113.5:0", "\"203.0.113.5:0\""),
+        ("203.0.113.5:65536", "\"203.0.113.5:65536\""),
+        ("203.0.113.5:080", "\"203.0.113.5:080\""),
+        ("203.0.113.5:+80", "\"203.0.113.5:+80\""),
+        ("203.0.113.5:", "\"203.0.113.5:\""),
+        (":28080", "\":28080\""),
+        (
+            "http://seed.example.org:28080",
+            "\"http://seed.example.org:28080\"",
+        ),
+        ("seed example.org:28080", "\"seed example.org:28080\""),
+        ("seed_1.example.org:28080", "\"seed_1.example.org:28080\""),
+        ("-seed.example.org:28080", "\"-seed.example.org:28080\""),
+        ("256.1.1.1:28080", "\"256.1.1.1:28080\""),
+        ("[seed.example.org]:28080", "\"[seed.example.org]:28080\""),
+        ("[203.0.113.5]:28080", "\"[203.0.113.5]:28080\""),
+    ] {
+        assert_eq!(
+            problem(&format!(r#"["203.0.113.9:28080", "{entry}"]"#)),
+            Some(format!(
+                "miner_config.json lists {shown} under static_mesh_seeds, which is not a node's address and port, so none of it can be used.\n   Write each node as HOST:PORT, such as \"203.0.113.5:28080\", \"seed.example.org:28080\" or \"[2001:db8::5]:28080\"."
+            )),
+            "{entry}"
+        );
+    }
+    // A long entry is shown in part.
+    let long = format!("{}.org", "a".repeat(300));
+    let shown = problem(&format!(r#"["{long}:28080"]"#)).unwrap();
+    assert!(
+        shown.starts_with(&format!(
+            "miner_config.json lists \"{}...\" under",
+            "a".repeat(64)
+        )),
+        "{shown}"
+    );
+
+    // At the start.
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    std::fs::write(
+        stage.folder.path().join("miner_config.json"),
+        r#"{"static_mesh_seeds": ["seed.example.org"]}"#,
+    )
+    .unwrap();
+    assert_eq!(ends(&stage), 1);
+    assert!(
+        stage
+            .screen
+            .text()
+            .contains("🚨 miner_config.json lists \"seed.example.org\" under static_mesh_seeds"),
+        "{}",
+        stage.screen.text()
+    );
+
+    // While the node runs.
+    const LISTED: &str = "127.77.9.83:39490";
+    let stage = self::stage(&["--network", "devnet", "--no-mining"], false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(
+        &settings,
+        format!(r#"{{"mining": "off", "static_mesh_seeds": ["{LISTED}"]}}"#),
+    )
+    .unwrap();
+    let running = started(&stage, "127.77.9.84", &[]);
+    let near = &running.node.joined.near;
+    let mut watch = SettingsWatch::begin(&stage.program, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    std::fs::write(
+        &settings,
+        r#"{"mining": "off", "static_mesh_seeds": ["127.77.9.85"]}"#,
+    )
+    .unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    assert!(
+        stage.log.text().contains(
+            "miner_config.json was changed and cannot be read; the settings stay as they were until it can. miner_config.json lists \"127.77.9.85\" under static_mesh_seeds"
+        ),
+        "{}",
+        stage.log.text()
+    );
+}
+
 #[test]
 fn a_settings_file_is_read_for_no_more_than_its_largest_size() {
     use cvn_node::start::chosen::{
