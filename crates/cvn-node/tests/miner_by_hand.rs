@@ -1000,6 +1000,58 @@ fn two_workers_on_one_node_make_a_single_line_of_blocks() {
     }
 }
 
+/// A claim is of the block that stands on one newest block, and is gone when
+/// that block is no longer the newest. The Go program's claim is of a height
+/// alone and is never lowered (line 181), so when the newest block gives way
+/// to one a block lower, as it does when a heavier branch of fewer blocks
+/// takes its place, every block its workers find at the height once claimed
+/// is thrown away until another node's blocks carry the chain past it (the
+/// third round of outside review, part R12, F-01).
+#[test]
+fn the_workers_mine_on_when_the_newest_block_gives_way_to_a_lower_one() {
+    let ready = ready();
+    let keeper = ready.keeper();
+    let switches = MinerSwitches::default();
+    work_until(
+        keeper,
+        &switches,
+        &ready.address,
+        &[0, 1],
+        LONG_ENOUGH,
+        || keeper.height() >= ready.start.height + 2,
+    );
+    let reached = keeper.height();
+    assert!(reached >= ready.start.height + 2, "two blocks were mined");
+    // The newest block is taken off: the one below it is the newest again,
+    // and the height that was claimed is free to be mined.
+    {
+        let _still = keeper.hold_still();
+        assert_eq!(keeper.roll_back_to(reached - 1).len(), 1);
+    }
+    keeper.wait_for_background();
+    let lower = keeper.tip();
+    assert_eq!(lower.height, reached - 1);
+    let said = work_until(
+        keeper,
+        &switches,
+        &ready.address,
+        &[0, 1],
+        Duration::from_secs(10),
+        || keeper.height() >= reached,
+    );
+    assert!(
+        keeper.height() >= reached,
+        "no block was stored at the height that had been claimed: {said:?}"
+    );
+    let again = keeper.block_at(reached).expect("the block mined again");
+    assert_eq!(again.prev_hash, lower.hash);
+    assert_eq!(
+        switches.claimed.load(Ordering::SeqCst),
+        keeper.height() as u64,
+        "the claim ends at the height of the chain"
+    );
+}
+
 /// Line 37: `var nonce int64 = workerID * 100000000`, and line 63:
 /// `buildBlockContents(parent, ..., fmt.Sprintf("%d", nonce))`, so the name
 /// of the reward transaction of the first block a worker builds carries the
