@@ -25,7 +25,7 @@ bash install_seed.sh cvn_testnet TAG
 What it does, in order:
 
 1. Installs `curl` and `ufw` if they are missing.
-2. Fetches the package and its list of sums over HTTPS and nothing else (TLS 1.2 or newer; it gives up on a server that does not answer within half a minute and on a download not done in fifteen), checks the sum, and unpacks under `/opt/cvn_rust/SHORT_TAG` (`v5.0.0-rc16` gives `/opt/cvn_rust/rc16`). The program is then `/opt/cvn_rust/rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server).
+2. Fetches the package and its list of sums over HTTPS and nothing else (TLS 1.2 or newer; it gives up on a server that does not answer within half a minute and on a download not done in fifteen), checks the sum, and unpacks under `/opt/cvn_rust/TAG`, the whole tag: `v5.0.0-rc16` gives `/opt/cvn_rust/v5.0.0-rc16`. The program is then `/opt/cvn_rust/v5.0.0-rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server). A tag is refused if it is empty, does not begin with `v`, has two dots together, or holds anything but letters, digits, dots, dashes and underscores. If the service is there already and runs another program, the script says which: that is the release it replaces.
 3. Puts `explorer.html` beside the program if the package does not hold it (release candidate 16's does not) and `/opt/cvn_node/explorer.html` is there. If neither has it, it says plainly that the seed's front page will show one line.
 4. Makes the user `cvn-seed` if there is none, and the data folder: `/var/lib/cvn_seed/devnet_HEIGHT` on the development network, `/var/lib/cvn_seed/cvn_testnet_rust` on the CVN Testnet.
 5. Opens the network's ports in `ufw` (28080 and 28081 on the development network, 18080 and 18081 on the CVN Testnet), with remote login (22) allowed first, and turns the firewall on. The Go installer does the same.
@@ -72,10 +72,11 @@ It does what the seed's script does, with these differences:
 - The Go program's folder (`/opt/cvn_node`), its data folders, its pool's record and its service files. Its services are stopped and disabled, never removed. To go back: `systemctl disable --now cvn-seed-NETWORK-rust; systemctl enable --now cvn-seed-NETWORK` (for a pool, `cvn-pool-NETWORK` and `cvn-pool-pay-NETWORK.timer`).
 - Any data folder that exists. A chain file already in the new folder is kept, the scripts say so, and the node goes on from it. Another height's folder is never touched.
 - A program already unpacked under `/opt/cvn_rust`. If it is the program of the package it is kept. If it is not, the script stops and changes nothing.
+- A folder named the older way. Until 15 December 2026 the scripts named a release's folder after the end of its tag alone, `/opt/cvn_rust/rc16`, which `v5.0.0-rc16` and `v5.0.1-rc16` would have shared. Such a folder is not written to again and not removed, the script says that it is there, and the release before is found in it all the same: it is read from the service file, whatever its folder is called. Running the script again with a tag that is already in a folder of the older name unpacks that release a second time, under its whole name, and points the service there.
 - The saved key and password in `/root/cvn_pool_keys`.
 - A paying timer that its owner has enabled: a later run leaves it on.
 
-The one thing they delete is the folder they make for the download, `/opt/cvn_rust/SHORT_TAG/.getting.XXXXXX`. A service file of the same name that said something else is kept beside the new one as `NAME.service.before-DATE`.
+The one thing they delete is the folder they make for the download, `/opt/cvn_rust/TAG/.getting.XXXXXX`. A service file of the same name that said something else is kept beside the new one as `NAME.service.before-DATE`.
 
 Running a script again with the same words is safe. To move to a newer release, run it again with the new tag: the new program is unpacked beside the old one and the service is pointed at it.
 

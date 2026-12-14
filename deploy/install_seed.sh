@@ -28,7 +28,7 @@
 # The seed runs as a user of its own, cvn-seed. It keeps its chain in
 # /var/lib/cvn_seed/devnet_HEIGHT (or /var/lib/cvn_seed/cvn_testnet_rust),
 # a folder apart from the Go program's. The program is unpacked under
-# /opt/cvn_rust/SHORT_TAG, for example /opt/cvn_rust/rc16.
+# /opt/cvn_rust/TAG, for example /opt/cvn_rust/v5.0.0-rc16.
 #
 # A seed of the Go program (cvn-seed-NETWORK) uses the same ports. If one is
 # enabled or running it is stopped and disabled first, and this script says
@@ -64,10 +64,11 @@ case "$NETWORK" in
   devnet)      PORTS=28080:28081; PAGE_PORT=28081; DBFILE=cvn_devnet.db ;;
   *) echo "Name the network first: bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...  (or cvn_testnet TAG)"; exit 1 ;;
 esac
-# The tag ends up in an address and in a folder's name: nothing but what a
-# release tag is made of is let through.
+# The tag ends up in an address and is the name of a folder: an empty one is
+# refused, and so is one that holds anything but letters, digits, dots,
+# dashes and underscores, does not begin with v, or has two dots together.
 case "$TAG" in
-  ''|*[!A-Za-z0-9.-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16. Got: '$TAG'"; exit 1 ;;
+  ''|*[!A-Za-z0-9._-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16: letters, digits, dots, dashes and underscores, beginning with v. Got: '$TAG'"; exit 1 ;;
 esac
 # The seeds end up in a service file written by root: nothing but addresses
 # and the commas between them is let through. No port numbers, and no IPv6
@@ -107,10 +108,17 @@ case "$(uname -m)" in
   aarch64|arm64) ARCH=arm64 ;;
   *) echo "There is no package for this kind of processor: $(uname -m). The packages are for amd64 and arm64."; exit 1 ;;
 esac
-# v5.0.0-rc16 is kept in /opt/cvn_rust/rc16; a tag with no dash in it, such
-# as v5.0.0, under its whole name.
-SHORT="${TAG##*-}"
-RELEASE="/opt/cvn_rust/$SHORT"
+# A release is kept in a folder of its whole tag's name, so that no two tags
+# share one: v5.0.0-rc17 in /opt/cvn_rust/v5.0.0-rc17. The check above has
+# left nothing in the tag that a folder's name cannot hold. This script used
+# to name the folder after the end of the tag alone (/opt/cvn_rust/rc16, for
+# v5.0.0-rc16 and for v5.0.1-rc16 alike). A folder named that way is never
+# written to again, and is left as it is.
+RELEASE="/opt/cvn_rust/$TAG"
+NAMED_BEFORE="/opt/cvn_rust/${TAG##*-}"
+case "${TAG##*-}" in
+  ''|.|"$TAG") NAMED_BEFORE="" ;;   # no such folder was ever made, or it is the same one
+esac
 PACKAGE="cvn_rust_linux_$ARCH.tar.gz"
 SUMS="SHA256SUMS_linux_$ARCH.txt"
 PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
@@ -120,6 +128,14 @@ FROM="$REPO/releases/download/$TAG"
 UNIT="cvn-seed-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 GO_UNIT="cvn-seed-$NETWORK"
+
+# The program the service runs until now, read from its file before anything
+# is changed, wherever that program is and however its folder was named: the
+# release before. This run says what it replaced.
+RAN_BEFORE=""
+if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
+  RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
+fi
 
 # Runs a command. In a trial run it is printed and not run.
 run() {
@@ -226,6 +242,10 @@ if [ -n "$DRY" ]; then
   echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
   echo "WOULD STOP if $PROG is there and is not the program of this package"
   echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
+  echo "WOULD SAY, if $UNIT_FILE is there and runs another program than $PROG: which program it replaces, and that it is left where it is"
+  if [ -n "$NAMED_BEFORE" ]; then
+    echo "WOULD SAY, if $NAMED_BEFORE is there: that it is a folder named the older way, and is left as it is"
+  fi
 else
   TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
   fetch "$TMP/$PACKAGE" "$FROM/$PACKAGE"
@@ -267,6 +287,13 @@ else
   chmod 755 "$PROG_DIR" "$PROG"
   # The package and its list of sums are kept beside it, as a record.
   install -m 644 "$TMP/$PACKAGE" "$TMP/$SUMS" "$RELEASE/"
+  if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+    echo "   The release before: the service runs $RAN_BEFORE until now. That program and its folder are left as they are."
+  fi
+  if [ -n "$NAMED_BEFORE" ] && [ -d "$NAMED_BEFORE" ]; then
+    echo "   $NAMED_BEFORE is there: a folder named the older way, after the end of a tag alone. It is left as it is;"
+    echo "   this release is in $RELEASE."
+  fi
 fi
 
 echo "== Putting the explorer's page beside the program, if it is not there"
@@ -433,6 +460,9 @@ if [ "$NETWORK" = devnet ]; then
 fi
 echo "  Its chain and files:    $DATA (it runs as the user $SEED_USER, not as root)"
 echo "  The program:            $PROG"
+if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+  echo "  It replaced:            $RAN_BEFORE (left where it is)"
+fi
 echo "  Stop it:                systemctl stop $UNIT"
 echo "Look at it now:"
 echo "  journalctl -u $UNIT -n 30 --no-pager"
