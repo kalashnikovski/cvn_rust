@@ -7722,11 +7722,62 @@ In the order they are meant to be done.
     nobody had signed first, which a node refuses; now it refuses
     it itself. It also raised the 2^80 point below.
 
+    *The menu, the window and `cvn_sign`*, asked for by Nikola on
+    14 December 2026 ("build the wallet's menus and window for shared
+    addresses next: show my public key, make the address, begin a
+    transfer, sign second and send. Then cvn_sign"). All three do the
+    same four things, and all three show them only where the network
+    has shared addresses, which none has: on every network of today
+    the text menu is the Go program's to the letter (its answers file
+    still holds), the window shows no new panel, and `cvn_sign`
+    refuses to build or sign.
+
+    - *The text menu* (`text.rs`): a line 7, "Shared address (three
+      keys, any two sign)", with Exit moved to 8, and under it: show
+      my public key; make a shared address from three public keys;
+      begin a transfer (first signature); sign a transfer another
+      holder began, and send it. Making the address prints the
+      address and its *keys line*, the three public keys as the
+      address is made from them, and says that every holder must
+      keep it: the coins are not spent without it and the address
+      alone does not tell it. Beginning writes the half-signed
+      transfer to `shared_transfer_<12 characters>.json` beside the
+      settings file and sends nothing. Signing second reads that
+      file, shows who is paid, how much, the change and the fee, and
+      only then asks for a key.
+    - *The window* (`window.rs`, `wallet-window`): a panel of the
+      same four steps with a key field of its own, which is cleared
+      after each use as the other is. Six calls of the Rust
+      program's own beside the Go program's seven. The half-signed
+      transfer is shown as text to copy, and is written to the same
+      file. The second holder pastes it, presses "Show what it
+      pays", and the button that signs appears only then; what is
+      signed is the text that was shown, not whatever is in the box
+      when the button is pressed.
+    - *`cvn_sign`*: `public-key FILE`, `shared-address KEY KEY KEY`,
+      `build-shared` (as `build`, with `--keys`) and `sign-shared`,
+      which says what the transfer pays beside its output.
+
+    A transfer that is not what one holder signed (no signature or
+    two, a sender that is not the address its keys make, an
+    identifier that is not its own on this network) is shown to
+    nobody and no key is asked for it: the menu, the window and
+    `cvn_sign` read it with one function
+    (`actions::begun_shared_transfer`). Tests: two more in
+    `crates/cvn-wallet/tests/by_hand.rs` that walk three holders
+    through the menu and through the window's answers; one in
+    `wallet-window/src-tauri/src/wiring.rs` that sends the six calls
+    through a real window, with an amount and a fee that would show
+    if they were swapped on the way; two in
+    `crates/cvn-sign/tests/by_hand.rs`.
+    **Not tried:** the window's panel has been seen by nobody. It
+    is hidden on every network there is, so it was not looked at in
+    a running window, only built and tested through its calls. Its
+    looks and its words want Nikola's eye before a network has the
+    rule.
+
     **Not done, and needed before any network names a height:**
-    nothing in the wallet's menus or its window asks for any of it
-    (showing one's public key to share, making the address, beginning
-    a transfer, signing second); `cvn_sign` does not know it; the
-    explorer shows such a transfer as it shows any, and has not been
+    the explorer shows such a transfer as it shows any, and has not been
     looked at with one; the guides and the white paper say nothing of
     it; combining and renewing the coins of a shared address are not
     written (its coins are swept like any others, and a renewal is
