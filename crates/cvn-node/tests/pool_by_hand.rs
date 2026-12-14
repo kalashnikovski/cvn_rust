@@ -2414,6 +2414,33 @@ fn the_record_is_read_for_the_page_at_most_every_few_seconds() {
     assert_eq!(work(&pages), ASKED);
 }
 
+// The third round of outside review, part R11, G-01: the page for one
+// address read the record afresh at every request, holding it while it
+// did, however often it was asked; and it set the address's work as it was
+// then against the window of the reading of a moment ago, so that an
+// address could be said to have more than all of the window.
+#[test]
+fn the_page_for_one_address_is_answered_from_the_reading_of_a_moment_ago() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let anna = address_of("anna");
+    let of_anna = |pages: &Pages| {
+        let said = json_of(&page(pages, &format!("/pool.json?address={anna}")));
+        (said["window_work"].clone(), said["window_percent"].clone())
+    };
+    let mut miner = Miner::logged_in(&pool, &anna);
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(of_anna(&pages), (ASKED.into(), 100.into()));
+    assert_eq!(miner.submit(101), None);
+    assert_eq!(
+        of_anna(&pages),
+        (ASKED.into(), 100.into()),
+        "the reading of a moment ago is given"
+    );
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(of_anna(&pages), ((2 * ASKED).into(), 100.into()));
+}
+
 // Go: `readPoolPage`, the payments, and what the pool's address holds.
 #[test]
 fn the_pools_page_shows_what_is_owed_and_the_payments() {

@@ -343,6 +343,11 @@ pub struct View {
     pub blocks_found: usize,
     /// Those mining, most work first, and then those owed who are not.
     pub addresses: Vec<AddressWork>,
+    /// Every other address the record knows, in the order of their names:
+    /// those with an account that holds nothing owed or on its way, and
+    /// those a block still waiting has paid. The page for one address is
+    /// answered from these and the others, as they were read together.
+    pub others: Vec<AddressWork>,
     /// The work those addresses share.
     pub window_work: i64,
     /// Hashes a second, over the last ten minutes.
@@ -1085,6 +1090,15 @@ impl PoolRecord {
                 .then_with(|| one.address.cmp(&other.address))
         });
         addresses.extend(others);
+        let listed: BTreeSet<&str> = addresses.iter().map(|line| line.address.as_str()).collect();
+        let known: BTreeSet<&str> = state
+            .accounts
+            .keys()
+            .map(String::as_str)
+            .chain(waiting.keys().copied())
+            .filter(|address| !listed.contains(address))
+            .collect();
+        let others: Vec<AddressWork> = known.into_iter().map(|address| line(address, 0)).collect();
         let sum = |of: fn(&Account) -> i64| {
             state
                 .accounts
@@ -1095,6 +1109,7 @@ impl PoolRecord {
             blocks: state.blocks.iter().rev().take(blocks).cloned().collect(),
             blocks_found: state.found,
             addresses,
+            others,
             window_work: window,
             speed: speed_from(state.shares.iter().rev(), self.opened, now),
             shares: state.shares.len(),

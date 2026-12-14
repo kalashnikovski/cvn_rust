@@ -15,6 +15,7 @@
 //! Where an oddity of the Go program is mended, that is said at the place,
 //! with its number in `PARITY.md`.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -100,6 +101,9 @@ pub struct PoolShown {
 /// One reading of the record and of the chain.
 struct Reading {
     view: View,
+    /// Every address the record knows, as it was read with the rest: the
+    /// page for one address is answered from these.
+    standings: BTreeMap<String, AddressWork>,
     payments: Vec<Payment>,
     height: i64,
     network_difficulty: i64,
@@ -177,10 +181,10 @@ fn payment_time(payment: &Payment) -> i64 {
     }
 }
 
-/// A part of `whole`, in hundredths.
+/// A part of `whole`, in hundredths, and never more than all of it.
 fn percent(work: i64, whole: i64) -> f64 {
     if whole > 0 {
-        work as f64 * 100.0 / whole as f64
+        (work as f64 * 100.0 / whole as f64).clamp(0.0, 100.0)
     } else {
         0.0
     }
@@ -499,8 +503,18 @@ impl PoolPages {
             let date = miner_block_date(tip.timestamp, now, |date| self.difficulty_on(&tip, date));
             network_difficulty = self.difficulty_on(&tip, date);
         }
+        let mut view = shown.record.view(network_difficulty, now, PAGE_BLOCKS);
+        let others = std::mem::take(&mut view.others);
+        let standings = view
+            .addresses
+            .iter()
+            .cloned()
+            .chain(others)
+            .map(|line| (line.address.clone(), line))
+            .collect();
         let mut reading = Reading {
-            view: shown.record.view(network_difficulty, now, PAGE_BLOCKS),
+            view,
+            standings,
             payments: shown.record.payments(PAGE_PAYMENTS),
             height: tip.height,
             network_difficulty,
@@ -614,12 +628,28 @@ impl PoolPages {
 
     /// `/pool.json?address=`: one address, whether or not it is among
     /// those the page has room to list.
+    ///
+    /// Go: the record is read afresh for it at every request, and held
+    /// while it is, however often it is asked: many such requests held up
+    /// the shares, the blocks and the payments. And the address's work as
+    /// it is then was set against the window of the reading of a moment
+    /// ago, so that an address could be said to have more than all of the
+    /// window. Here it is answered from that reading, as the rest of the
+    /// page is (the third round of outside review, part R11, G-01).
     pub fn address_json(&self, address: &str) -> Vec<u8> {
         let reading = self.current();
-        let line = self
-            .shown
-            .record
-            .standing(address, reading.network_difficulty);
+        let nothing = || AddressWork {
+            address: address.to_string(),
+            work: 0,
+            last_share: 0,
+            account: Default::default(),
+            waiting_in_block: 0,
+        };
+        let line = reading
+            .standings
+            .get(address)
+            .cloned()
+            .unwrap_or_else(nothing);
         let mut out = address_json(&line, reading.view.window_work);
         out.push('\n');
         out.into_bytes()
