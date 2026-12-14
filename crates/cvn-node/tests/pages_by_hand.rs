@@ -2213,6 +2213,149 @@ fn the_supply_and_the_network_follow_the_chain_and_only_read() {
     }
 }
 
+/// Asks for a page on a thread of its own, and gives its answer if it came
+/// within five seconds.
+fn answered_soon(pages: &Arc<Pages>, target: &'static str) -> Option<Response> {
+    let (give, take) = std::sync::mpsc::channel();
+    let pages = Arc::clone(pages);
+    std::thread::spawn(move || {
+        let _ = give.send(get(&pages, "203.0.113.5:1", target));
+    });
+    take.recv_timeout(Duration::from_secs(5)).ok()
+}
+
+// The figures kept for the newest block are found by its identifier, read
+// from the small record of work, before anything else is read: a page that
+// finds them reads no block and waits for nobody who holds the chain still,
+// and `/supply/max`, which is the same at every block, looks at neither.
+// Every request used to read and decode the whole newest block under the
+// chain's hold, kept answers too, and wait for any write (the third round
+// of outside review, part R13, N-02).
+#[test]
+fn the_figures_kept_for_the_newest_block_are_given_without_reading_a_block() {
+    use cvn_core::records::height_key;
+
+    let mined = three_blocks();
+    let pages = Arc::new(pages_of(&mined));
+    let keeper = Arc::clone(&mined.node.keeper);
+    let paths = [
+        "/supply",
+        "/supply/circulating",
+        "/supply/total",
+        "/supply/max",
+        "/network",
+    ];
+    let before: Vec<String> = paths
+        .iter()
+        .map(|path| body(&get(&pages, "203.0.113.5:1", path)))
+        .collect();
+    assert!(before[0].contains("\"height\":3,"), "{}", before[0]);
+
+    // While a block is being written.
+    {
+        let _still = keeper.hold_still();
+        for (path, said) in paths.iter().zip(&before) {
+            let answer = answered_soon(&pages, path)
+                .unwrap_or_else(|| panic!("{path} waited for the chain's hold"));
+            assert_eq!(&body(&answer), said, "{path}");
+        }
+    }
+
+    // With the newest block itself unreadable: it is not read.
+    keeper
+        .with_file(|chain| {
+            chain.raw_set(
+                cvn_store::Table::Blocks,
+                height_key(3).as_bytes(),
+                Some(b"{damaged"),
+            )
+        })
+        .expect("the file can be written");
+    assert!(keeper.block_at(3).is_none(), "set-up");
+    for (path, said) in paths.iter().zip(&before) {
+        assert_eq!(&body(&get(&pages, "203.0.113.5:1", path)), said, "{path}");
+    }
+}
+
+// The figures kept are let go of when the newest block is another, the
+// chain having been replaced below it too: the newest blocks read for the
+// network's speed are those of the chain that replaced it.
+#[test]
+fn the_figures_are_of_the_chain_that_replaced_the_one_before() {
+    let mut mined = three_blocks();
+    let pages = pages_of(&mined);
+    let before = body(&get(&pages, "203.0.113.5:1", "/network"));
+    // Two blocks taken back and three others put in their place.
+    let keeper = Arc::clone(&mined.node.keeper);
+    assert_eq!(mined.roll_back_to(1).len(), 2, "set-up");
+    let mut at = keeper.tip().timestamp;
+    for _ in 0..3 {
+        at += 30;
+        mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+    }
+    let newest = keeper.tip();
+    let after = body(&get(&pages, "203.0.113.5:1", "/network"));
+    assert_ne!(after, before);
+    let difficulties: i64 = (2..=4)
+        .map(|height| keeper.block_at(height).expect("a block").difficulty)
+        .sum();
+    let seconds = newest.timestamp - keeper.block_at(1).expect("a block").timestamp;
+    assert!(
+        after.contains(&format!("\"height\":4,\"block_hash\":\"{}\",", newest.hash))
+            && after.contains(&format!(
+                "\"hashrate\":{},\"hashrate_blocks\":4,",
+                i128::from(difficulties) / i128::from(seconds)
+            )),
+        "{after}"
+    );
+}
+
+// An address from outside has an allowance of the figures' pages: twenty
+// at once, then one a second. A program on this machine has no limit, and
+// `/supply/max` asks nothing of the node. There was no allowance of its
+// own (the third round of outside review, part R13, N-02).
+#[test]
+fn an_address_from_outside_has_an_allowance_of_the_figures() {
+    let mined = three_blocks();
+    let pages = pages_of(&mined);
+    let caller = "203.0.113.40:1";
+    for n in 1..=20 {
+        let path = if n % 2 == 0 { "/supply" } else { "/network" };
+        assert_eq!(get(&pages, caller, path).status, 200, "request {n}");
+    }
+    for path in [
+        "/supply",
+        "/supply/circulating",
+        "/supply/total",
+        "/network",
+    ] {
+        let refused = get(&pages, caller, path);
+        assert_eq!(refused.status, 429, "{path}");
+        assert_eq!(header(&refused, "Content-Type"), "application/json");
+        assert_eq!(
+            body(&refused),
+            "{\"error\":\"too many requests for the network's figures from this address; try again in a few seconds\"}\n"
+        );
+    }
+    assert_eq!(get(&pages, caller, "/supply/max").status, 200);
+    assert_eq!(get(&pages, "198.51.100.41:1", "/supply").status, 200);
+    for n in 1..=40 {
+        assert_eq!(
+            get(&pages, "127.0.0.1:4000", "/network").status,
+            200,
+            "from this machine, request {n}"
+        );
+    }
+    mined.node.clock.move_on(Duration::from_millis(1000));
+    assert_eq!(get(&pages, caller, "/supply").status, 200);
+    assert_eq!(get(&pages, caller, "/supply").status, 429);
+    // The allowance is forgotten with the others, half an hour unused.
+    let kept = pages.allowances_kept();
+    mined.node.clock.move_on(Duration::from_secs(31 * 60));
+    pages.forget_idle_allowances();
+    assert!(pages.allowances_kept() < kept);
+}
+
 // What has been issued through a height is worked out from the schedule
 // without going through every block, and is what going through every
 // block gives.
