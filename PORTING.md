@@ -7551,6 +7551,26 @@ In the order they are meant to be done.
     they were, and with six seeds and no other public node that is
     256 private miners who are pushed blocks.
 
+    *Decided, 14 December 2026*, by Nikola: "Yes, keep 256 and 600
+    for release candidate 18 and leave the miner-past-600 case for
+    19." What was put to him: keep both; push to all 600 (not
+    measured past 256); raise both (nothing measured past 600, a
+    thread to a connection, a seed of one processor); or have a
+    miner take a place on two or three seeds and not on all of
+    them, which is a change to how seeds are chosen. And for a
+    node past the 600th, which is hung up on with nothing said and
+    nothing written: leave it; have the node say it is full before
+    it hangs up, so that the other tells its owner and looks every
+    5 seconds; or have no limit, which is not safe, the 600 being
+    what keeps one machine from filling a seed. A private node
+    calls every seed (`MAX_UPLINKS` is 8), so the two figures are
+    the network's and not a seed's. Read and NOT tried: a node
+    with no connection open calls nodes afresh to hand on a block
+    it mined (`whom_to_call`), and a full seed hangs up on that
+    call like any other, so such a miner's blocks may not get out.
+    That is the first thing to try when release candidate 19 takes
+    this up.
+
     *The line that was taken back*, mended the same night (tests
     `7a0472b`, then `cbe4eee`). A node told `none` wrote "Live
     block feed open" first and the line that says otherwise second,
