@@ -1020,6 +1020,7 @@ impl PayingPool {
             node: node.clone(),
             clock: Arc::clone(&pool.node.clock) as Arc<dyn Clock>,
             tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
+            names: std::sync::OnceLock::new(),
         });
         let serving = serve(
             "127.0.0.1:0",
@@ -1027,6 +1028,13 @@ impl PayingPool {
             Limits::default(),
         )
         .expect("a port for the paying command");
+        pages
+            .names
+            .set(cvn_pool::local::pay_port_names(
+                "127.0.0.1",
+                serving.address().port(),
+            ))
+            .expect("named once");
         PayingPool {
             pool,
             paying,
@@ -1113,11 +1121,24 @@ impl PayingPool {
 
     /// Asks the pool's port by hand, and gives the status and the answer.
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let host = self.serving.address().to_string();
+        self.ask_as(&host, method, path, headers, body)
+    }
+
+    /// The same, calling the port by a name of the test's choosing.
+    fn ask_as(
+        &self,
+        host: &str,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &str,
+    ) -> (u16, String) {
         let mut stream =
             TcpStream::connect_timeout(&self.serving.address(), Duration::from_secs(3))
                 .expect("the pool's port is open");
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: pool\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         stream
@@ -1523,6 +1544,53 @@ fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here
     assert_eq!(world.ask("POST", "/prepare/", AS_JSON, "{}").0, 404);
     // None of that prepared anything.
     assert_eq!(world.pool.record.payment(1), None);
+}
+
+// The third round of outside review, part R11, P-02: a page open in a
+// browser on the pool's machine, from a site whose name has been pointed at
+// this machine, can have the browser post here as to the site's own
+// address, content type and all. The browser still names the site as the
+// host; the paying command names this machine and the port. Anything else
+// is refused before a line of it is read.
+#[test]
+fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let port = world.serving.address().port();
+    for host in [
+        format!("pool.example:{port}"),
+        "pool.example".to_string(),
+        "127.0.0.1".to_string(),
+        format!("127.0.0.1:{}", port.wrapping_add(1)),
+        format!("127.0.0.1.pool.example:{port}"),
+        format!("localhost.pool.example:{port}"),
+        String::new(),
+    ] {
+        for path in ["/prepare", "/signed", "/release"] {
+            let (status, body) = world.ask_as(&host, "POST", path, AS_JSON, "{}");
+            assert_eq!(status, 403, "{host}{path}: {body}");
+            assert!(
+                body.contains("this port answers only a command that calls it by its own address on this machine"),
+                "{body}"
+            );
+        }
+    }
+    // None of that prepared anything, though something is owed.
+    assert_eq!(world.pool.record.payment(1), None);
+    for host in [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("LocalHost:{port}"),
+        format!("[::1]:{port}"),
+    ] {
+        let (status, body) = world.ask_as(&host, "POST", "/release", AS_JSON, "{}");
+        assert_eq!(status, 400, "{host}: {body}");
+    }
+    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert!(world.pool.record.payment(1).is_some());
 }
 
 // Go: the `/signed` and `/release` pages of `poolPayAPI`.

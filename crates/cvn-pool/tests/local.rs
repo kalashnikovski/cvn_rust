@@ -235,3 +235,39 @@ fn what_another_program_said_is_shown_without_what_hides_or_turns_text() {
     assert_eq!(shown_plainly("abcdefgh", 4), "abcd...");
     assert_eq!(shown_plainly("abcd", 4), "abcd");
 }
+
+// The third round of outside review, part R11, P-02: the port answers to
+// this machine's own address and the port, and to nothing else.
+#[test]
+fn the_paying_commands_port_is_called_by_this_machines_own_address_and_the_port() {
+    use cvn_pool::local::{called_by_its_address, pay_port_names};
+    let names = pay_port_names("127.0.0.1", 28084);
+    assert_eq!(
+        names,
+        vec!["127.0.0.1:28084", "localhost:28084", "[::1]:28084"]
+    );
+    for host in ["127.0.0.1:28084", "LOCALHOST:28084", " [::1]:28084 "] {
+        assert!(called_by_its_address(host, &names), "{host}");
+    }
+    for host in [
+        "",
+        "127.0.0.1",
+        "127.0.0.1:28083",
+        "pool.example:28084",
+        "localhost.pool.example:28084",
+        "127.0.0.5:28084",
+    ] {
+        assert!(!called_by_its_address(host, &names), "{host}");
+    }
+    // The local test network gives every node an address of its own on
+    // this machine, and its paying command calls the port by that.
+    let names = pay_port_names("127.0.0.5", 28084);
+    assert!(called_by_its_address("127.0.0.5:28084", &names));
+    assert_eq!(
+        pay_port_names("::1", 28084),
+        pay_port_names("127.0.0.1", 28084)
+    );
+    // An address that is not this machine's own adds no name.
+    assert_eq!(pay_port_names("203.0.113.9", 28084).len(), 3);
+    assert_eq!(pay_port_names("pool.example", 28084).len(), 3);
+}

@@ -77,6 +77,45 @@ pub fn from_this_machine<'a>(remote: &str, header: impl Fn(&str) -> &'a str) -> 
     SAYS_PASSED_ON.iter().all(|name| header(name).is_empty())
 }
 
+/// What a caller is told that did not call the port by its own address.
+pub const NOT_BY_ITS_ADDRESS: &str =
+    "this port answers only a command that calls it by its own address on this machine";
+
+/// The names the paying command's port answers to, as a caller writes
+/// them in its `Host` header: this machine's own address and the port, in
+/// the three ways there are to write it, and the address the port listens
+/// on if that is another of this machine's own (the local test network
+/// gives every node one). `host` is that address, without brackets.
+pub fn pay_port_names(host: &str, port: u16) -> Vec<String> {
+    let mut names = vec![
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ];
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && ip.is_loopback()
+    {
+        let own = match ip {
+            IpAddr::V4(ip) => format!("{ip}:{port}"),
+            IpAddr::V6(ip) => format!("[{ip}]:{port}"),
+        };
+        if !names.contains(&own) {
+            names.push(own);
+        }
+    }
+    names
+}
+
+/// Whether a request named the paying command's port as its host. A page
+/// open in a browser on this machine can have the browser post here, from
+/// a site whose name has been pointed at this machine; the browser then
+/// names that site, and never one of these (the third round of outside
+/// review, part R11, P-02; the Go program does not ask).
+pub fn called_by_its_address(host: &str, names: &[String]) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    names.iter().any(|name| *name == host)
+}
+
 /// Whether a file's permissions let anyone but its owner read it or write
 /// to it. The password file opens the pool's key, so the paying command
 /// will not use one that does. (Windows does not write a file's

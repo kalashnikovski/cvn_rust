@@ -14,7 +14,7 @@
 
 use std::io::BufRead;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use cvn_core::address::address_of_public_key;
@@ -25,10 +25,10 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, error_reply, from_this_machine,
-    password_file_too_open, pay_host, pay_port, read_release_request, read_signed_reply,
-    read_signed_request, release_reply, release_request, shown_plainly, signed_reply,
-    signed_request,
+    NOT_BY_ITS_ADDRESS, NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST,
+    called_by_its_address, error_reply, from_this_machine, password_file_too_open, pay_host,
+    pay_port, pay_port_names, read_release_request, read_signed_reply, read_signed_request,
+    release_reply, release_request, shown_plainly, signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -70,6 +70,9 @@ pub struct PayPages {
     /// Tells the operator what a request came to, and asks for a copy of
     /// the record where one is called for.
     pub tell: Box<dyn Fn(&Told) + Send + Sync>,
+    /// The names this port answers to ([`pay_port_names`]), set once the
+    /// port is open and its number known. Until then it answers nobody.
+    pub names: OnceLock<Vec<String>>,
 }
 
 fn json(status: u16, text: String) -> Response {
@@ -91,6 +94,14 @@ impl Site for PayPages {
         }
         if !from_this_machine(&request.remote, |name| request.header(name)) {
             return json(403, error_reply(NOT_THIS_MACHINE));
+        }
+        // Before anything of the request is read.
+        let by_its_address = self
+            .names
+            .get()
+            .is_some_and(|names| called_by_its_address(&request.host, names));
+        if !by_its_address {
+            return json(403, error_reply(NOT_BY_ITS_ADDRESS));
         }
         if request.method != "POST" {
             return json(405, String::new());
@@ -175,7 +186,8 @@ pub fn start_pay_listener(
     listen_host: &str,
     stratum_port: i64,
 ) -> Result<Serving, String> {
-    let address = joined(&pay_host(listen_host), pay_port(stratum_port));
+    let host = pay_host(listen_host);
+    let address = joined(&host, pay_port(stratum_port));
     let telling = Arc::clone(pool);
     let pages = Arc::new(PayPages {
         record: Arc::clone(&pool.record),
@@ -183,10 +195,20 @@ pub fn start_pay_listener(
         node: pool.node.clone(),
         clock: Arc::clone(clock),
         tell: Box::new(move |told| telling.tell(told)),
+        names: OnceLock::new(),
     });
-    serve(&address, pages, Limits::default()).map_err(|error| {
+    let serving = serve(
+        &address,
+        Arc::clone(&pages) as Arc<dyn Site>,
+        Limits::default(),
+    )
+    .map_err(|error| {
         format!("the pool could not open {address} for the paying command: {error}")
-    })
+    })?;
+    let _ = pages
+        .names
+        .set(pay_port_names(&host, serving.address().port()));
+    Ok(serving)
 }
 
 // ---------------------------------------------------------------------------
