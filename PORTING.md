@@ -7920,6 +7920,82 @@ In the order they are meant to be done.
     each time a miner chooses for a block, as an ordinary one is and
     as the Go program does.
 
+    **Read by a second reviewer, 15 December 2026 (the third round,
+    part R10: the wallets and `cvn_sign`; an AI reviewer).** It found
+    no way for a key to leave the program or for coins to be lost.
+    What it found, each checked against the code and found true:
+
+    | What | Done |
+    |---|---|
+    | F-01. A second holder was shown a begun transfer that no node would take: on a network without shared addresses, with a payment to what is no address, a coin listed twice, or coins, payments and fee that do not add up, so that the fee shown was not the fee that would be taken. Nothing said which key had signed, or which three keys the address is made from | Mended: `check_begun_shared_transfer` in `cvn-core` (everything `check_transfer_standalone` checks, with one signature, and that the coins as stated are the payments and the fee together), asked by `begun_shared_transfer`; `describe_shared_transfer` goes on to say "Signed so far: key N of 3" and the three keys. `a_begun_transfer_no_node_would_take_is_not_shown_for_signing` |
+    | F-02. The window's "Begin again, with a fee" signed with the fee the wallet proposes while its question said "Fee: 0 CVN" | Mended: with no fee typed nothing is signed and no key is asked for; the answer says the fee the wallet proposes, and the holder types the one they agree to. `the_window_begins_a_renewal_again_only_with_a_fee_that_was_typed` |
+    | F-03. `cvn_sign` read a file whole whatever its size | Mended: 8 MiB at most for a list of coins or a transfer, 4096 bytes for a key. `a_file_larger_than_any_this_program_reads_is_refused_unread` |
+    | F-04. Private keys left in memory unwiped | Mended where a key is held as text by the wallets: a new key's line is given its room first, a key typed into the text wallet or the window is wiped when whoever asked is done, the window's eight commands wipe the key they were handed, and the bytes a signing key is made from are wiped. No test can see memory, so none was written. **Not done:** `signing_key_from` itself still hands back a `String` (twenty-five tests compare it), the pool's payer (`pool_pay.rs`) holds its key as before, and what the screen's own code (JavaScript) and the operating system keep of a typed key is outside the program |
+    | F-05. The text wallet asked a node twice when it began a shared renewal again, so what was signed could differ from what was shown | Mended: `start_shared_renewal_again_of` signs for the coins the holder was shown. `a_shared_renewal_is_begun_again_from_what_was_shown_and_sent_with_no_list_asked_for` |
+    | F-06. A node's list naming a coin twice, or a coin with an index below nought or a name over 200 characters, was believed; a first signature was given without the checks the second gets | Mended: `a_chain_could_hold`, and `sign_shared_transfer` asks `check_begun_shared_transfer` at the first signature. `a_list_that_names_a_coin_twice_or_a_coin_none_could_spend_is_not_believed`, and two cases in `a_transfer_changed_between_the_two_signatures_does_not_go_through`. **Kept as the Go wallet has it:** a coin with no name at all (a `null` in the list), which Go's recorded answers count as a coin of nothing; no transfer can spend it |
+    | F-07. With a gift, the window asked a holder to agree before the figures were worked out, and the text wallet did not say what leaves in all | Mended: the window asks `GiftPreview` first and refuses half a gift; the text wallet prints "In all:" |
+    | F-08. A list of coins was asked for only to find a node to send a completed transfer to, so a node with a list too long, or not to be believed, kept a sound transfer back | Mended: `Nodes::submit_to_any`. A node not reached (or with no such page) is passed over; a refusal is told as given and the transfer is not taken to another node. `a_completed_shared_transfer_goes_to_the_next_node_when_one_is_not_reached` |
+    | F-09. `cvn_sign --help` said no network has shared addresses | Mended |
+
+59. **The third round of outside review, parts R11 to R13: the pool,
+    the connections, the install scripts, the RandomX engine, the
+    built-in miner and the rest of the node.** Read by AI reviewers and
+    pasted by Nikola on 15 December 2026; mended the same night on his
+    word "please fix all issues", each mend in a commit of its own with a
+    test that was seen to fail first, except where the table says no test
+    can run. The findings, condensed, are in `audit/out/` (not in this
+    repository). No rule of the chain was changed by any of them except
+    as follow-up 58's Testnet heights say (part R13, N-04, below).
+
+    **Part R11: the pool, its paying command and pages, the connections,
+    and the install scripts.**
+
+    | What | Done |
+    |---|---|
+    | C-01 (Critical). Past 600 connections a caller was hung up on in silence, so its 5-second look at the others' chains stayed off and a miner's own blocks could stay unsent | Mended: a node that no other pushes blocks to, after a call it made failed or was hung up on, looks for newer blocks every 5 seconds whether or not it was told anything. A word to the caller before the hang-up (`RELAY_PLACE:none`) was tried and taken out again: measured, it reached about 85 callers in 100 and changed nothing the look does not. `a_node_a_full_seed_hangs_up_on_has_lost_a_call_whether_or_not_it_was_told` |
+    | C-02 (High). The 256 places for nodes pushed blocks were first come, first served for ever | Mended: a node with a good record that asks when all are taken is given the place of one without, which is told `RELAY_PLACE:none` |
+    | W-01 to W-05. The work server: an error from accept ended it; an answer to easier earlier work counted as a share; jobs kept a list of the waiting transfers each; a thread was started before a caller's place was asked; the table of answers without work had no limit; and each share was written to the record at once, under its lock | Mended. Shares that come in the same second are written together, without the record held, and are refused while 20,000 wait to be written; payments and their settling are still written at once. The table of bad work is held to its room; a refusal still in force is never pruned (left) |
+    | P-01. The paying command signed what it did not show | Mended in part: every transfer, its coins and every address it pays are shown before the YES. **Not done:** nothing proves that what answers on the pay port is the pool's own node: a run from the timer with `--password-file` could be answered by a stand-in while the node is stopped. That reaches into the install scripts (D-02) and is put to Nikola |
+    | P-02 to P-06. The pay port took any host name and any request a web server in front had passed on; a password file was opened twice and read whole; what was typed was not wiped; and the paying command signed change below nought or too small to be a coin, a run that spent one coin twice, and took a transfer as sent whatever the answer | Mended. The password file's mode is checked, not its owner, and on Windows the command says it could not check who may read it |
+    | M-01, M-02. A line of the fast miner was matched anywhere in it, so a pool could put words in it; an answer cut off on its way was taken for the whole; "unknown or expired job" was not counted as late; what a miner remembers having said had no limit | Mended |
+    | G-01, G-02. `/pool.json?address=` read the record afresh on every request; the page for a person was written for each request, said that the addresses it cannot list are in `pool.json`, and counted every connection as a miner | Mended: answered from the 5-second reading; written once for each reading; the sentence says where they truly are; only connections that have had a share taken count |
+    | R-01 to R-04. The record's check, restore and replaced payments | Mended; R-04 by a warning to wait two hours before paying, as the reviewer allowed |
+    | D-01 to D-10. The install scripts | Mended (see the exchange guide). Three choices are put to Nikola: whether the paying service gets a user of its own, whether a timer whose hours cannot be read stops the run, and whether the seed script asks before it stops a Go seed |
+
+    **Part R12: the RandomX engine, its code makers and the built-in
+    miner.** No Critical or High fault; every side-by-side run matched
+    the Go program bit for bit.
+
+    | What | Done |
+    |---|---|
+    | F-01. The built-in miner's claim was of a height alone and never lowered, so when the newest block gave way to a lower one every block its workers found was thrown away | Mended: the claim is of a height and the block it stands on, and ends once the block is placed or refused. `the_workers_mine_on_when_the_newest_block_gives_way_to_a_lower_one` |
+    | F-02. A worker whose block was refused lowered the claim whatever it was by then | Mended: only if it is still its own. `a_worker_whose_block_is_refused_gives_back_its_own_claim_and_no_other` |
+    | F-03. A key's programs made into code kept a place where they could be written for as long as they were kept | Mended: they are held for good in memory changed over to run only, and both sights of the other kind are given back (`Runnable::hold_for_good`). Seen failing on Windows; the Linux half is read, not built, here |
+    | F-04. No test caught the code maker's setting of the processor dropped, nor tried every instruction with every pair of registers | Mended: two tests (5,824 one-instruction runs over all 41 kinds), each seen to fail on a change made to the code maker |
+    | F-05. No Windows unwind table for the made code | Left, as the reviewer asked nothing: the made code calls nothing and never panics |
+
+    **Part R13: the rest of the node.**
+
+    | What | Done |
+    |---|---|
+    | N-01 (High). 256 addresses (one IPv6 /56) could fill the table of blocks being fetched with false announcements, seeds' included | Mended: in a full table a block that came to nothing gives way first and its address waits 30 seconds, and a seed or an address with a good record is given the place of one that is neither. The limit of 8 blocks for one address is the Go program's recorded figure and is kept |
+    | N-02 (High). `/supply` and `/network` decoded the whole newest block on every request, under the figures' lock | Mended: the kept figures are found by the newest block's identifier before any block is read, and an address from outside has an allowance of them |
+    | N-03. `xmrig_path` in the settings file ran any path, a shared folder of another machine included, before the banner was checked | Mended: only a whole path on this machine; `--xmrig-path` as before |
+    | N-04. The Testnet named no height for the published RandomX or the root of a block's transactions | Mended behind a height (follow-up 58; `PARITY.md` number 176), on Nikola's "fix all" and his to take back |
+    | N-05, N-13, N-14. The release check asked GitHub in `--private` too; an answer cut at the limit was taken for the list; `CVN_NO_RELEASE_CHECK=0` turned it off | Mended |
+    | N-06, N-15, N-24. `/network`'s speed was N/(N-1) too high; the next halving was one epoch out at an epoch's last block; what sweeps set aside stayed as it was after a count that could not finish | Mended; the last is now given as unknown until a count finishes |
+    | N-07. The router was left passing ports in six cases | Mended: (a) a first port is given back when the second is refused, by all three ways; (b) the end is listened for from before the router is first asked; (c) it is heard between the steps of asking and in each wait; (d) the two ports are given back at the same time; (f) a node that falls over gives them back before it ends with 2. (e) A node whose terminal is closed gives them back on Linux; on macOS and the BSDs it would take the `libc` crate there, and no release is built for them (left). The Linux half is read, not built, here |
+    | N-08, N-09, N-16. A restore that could make neither move left nothing to stop an empty chain; a backup was read three times and could be changed between; working files were written through a link already lying under their name | Mended: `.restoring` is kept until the old chain is back; the backup is read once into its copy, which is what is checked and put in place, and refused if its size or time changed meanwhile; working files are made new. **Left:** `StoredChain::snapshot_to` opens `.writing` again with create and truncate a moment after it is made new |
+    | N-10, N-17, N-18. An unreadable settings file was taken as none; the list of nodes in it had no form and no limit, and a bare name stood in for the seeds; a node on the machine's own link was called; `"mining": false` was passed over; saving a mining address read the file whole and wrote it in place | Mended: the start stops on an unreadable file; each listed node is HOST:PORT, at most 64; link-local and unspecified addresses are not called (a name is called wherever it leads); `false` switches mining off; the address is saved by a new file moved into place |
+    | N-19. `--pool-mine` takes 127.0.0.1, an address of the home network, or 169.254.169.254 | **Not mended**, put to Nikola: refusing them would refuse a pool on the owner's own network |
+    | N-20 to N-23. The release's outer packages were not the same twice; delay-loaded libraries were not looked at; `grep -q` read a dot in the tag as anything; a blank in the build folder skipped the remapping of paths with a warning | Mended. The Linux packing step names bash, so a tar that fails is not packed by gzip. No test runs the release workflow: read by hand |
+
+    **How it was checked:** the whole gate on the joined branch
+    `round3-mends` (format, both lints, every test, and the program beside
+    the Go program for one command). Not run here: anything built for
+    Linux (the code that only Linux builds is read, not compiled), Miri
+    and the sanitizers, and anything on a live network.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

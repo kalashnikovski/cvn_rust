@@ -234,6 +234,12 @@ impl Request {
             .map_or("", |(_, value)| value.as_str())
     }
 
+    /// Whether the request came with a header of this name, whatever it
+    /// holds.
+    pub fn has_header(&self, name: &str) -> bool {
+        self.headers.iter().any(|(key, _)| key == name)
+    }
+
     fn at_least(&self, major: u8, minor: u8) -> bool {
         self.major > major || (self.major == major && self.minor >= minor)
     }

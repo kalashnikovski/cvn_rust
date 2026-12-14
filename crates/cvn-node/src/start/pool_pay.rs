@@ -14,7 +14,7 @@
 
 use std::io::BufRead;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use cvn_core::address::address_of_public_key;
@@ -25,12 +25,12 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, error_reply, from_this_machine,
-    password_file_too_open, pay_host, pay_port, read_release_request, read_signed_reply,
-    read_signed_request, release_reply, release_request, shown_plainly, signed_reply,
-    signed_request,
+    NOT_BY_ITS_ADDRESS, NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST,
+    called_by_its_address, error_reply, from_this_machine, password_file_too_open, pay_host,
+    pay_port, pay_port_names, read_release_request, read_signed_reply, read_signed_request,
+    release_reply, release_request, shown_plainly, signed_reply, signed_request,
 };
-use cvn_pool::pay::{Paying, Settings, Told, payment_looks_right};
+use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
 use cvn_wallet::keys::KeyFile;
 use cvn_wallet::nodes::{COIN_LIST_LIMIT_BYTES, Web};
@@ -70,6 +70,9 @@ pub struct PayPages {
     /// Tells the operator what a request came to, and asks for a copy of
     /// the record where one is called for.
     pub tell: Box<dyn Fn(&Told) + Send + Sync>,
+    /// The names this port answers to ([`pay_port_names`]), set once the
+    /// port is open and its number known. Until then it answers nobody.
+    pub names: OnceLock<Vec<String>>,
 }
 
 fn json(status: u16, text: String) -> Response {
@@ -89,8 +92,16 @@ impl Site for PayPages {
             response.body = b"404 page not found\n".to_vec();
             return response;
         }
-        if !from_this_machine(&request.remote, |name| request.header(name)) {
+        if !from_this_machine(&request.remote, |name| request.has_header(name)) {
             return json(403, error_reply(NOT_THIS_MACHINE));
+        }
+        // Before anything of the request is read.
+        let by_its_address = self
+            .names
+            .get()
+            .is_some_and(|names| called_by_its_address(&request.host, names));
+        if !by_its_address {
+            return json(403, error_reply(NOT_BY_ITS_ADDRESS));
         }
         if request.method != "POST" {
             return json(405, String::new());
@@ -175,7 +186,8 @@ pub fn start_pay_listener(
     listen_host: &str,
     stratum_port: i64,
 ) -> Result<Serving, String> {
-    let address = joined(&pay_host(listen_host), pay_port(stratum_port));
+    let host = pay_host(listen_host);
+    let address = joined(&host, pay_port(stratum_port));
     let telling = Arc::clone(pool);
     let pages = Arc::new(PayPages {
         record: Arc::clone(&pool.record),
@@ -183,10 +195,20 @@ pub fn start_pay_listener(
         node: pool.node.clone(),
         clock: Arc::clone(clock),
         tell: Box::new(move |told| telling.tell(told)),
+        names: OnceLock::new(),
     });
-    serve(&address, pages, Limits::default()).map_err(|error| {
+    let serving = serve(
+        &address,
+        Arc::clone(&pages) as Arc<dyn Site>,
+        Limits::default(),
+    )
+    .map_err(|error| {
         format!("the pool could not open {address} for the paying command: {error}")
-    })
+    })?;
+    let _ = pages
+        .names
+        .set(pay_port_names(&host, serving.address().port()));
+    Ok(serving)
 }
 
 // ---------------------------------------------------------------------------
@@ -206,19 +228,66 @@ pub fn password_file_requested(args: &[String]) -> String {
     file
 }
 
-/// The permissions of a file, where the machine writes them as Linux
-/// does.
+/// The most a password file may hold. A private key is 64 characters,
+/// twenty-four recovery words come to some two hundred, and no password a
+/// person keeps is near this.
+pub const PASSWORD_FILE_AT_MOST: u64 = 4096;
+
+/// The permissions of a file that is open, where the machine writes them
+/// as Linux does.
 #[cfg(unix)]
-fn permissions_of(path: &Path) -> Option<u32> {
+fn permissions_of(facts: &std::fs::Metadata) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .ok()
-        .map(|facts| facts.permissions().mode() & 0o777)
+    Some(facts.permissions().mode() & 0o777)
 }
 
 #[cfg(not(unix))]
-fn permissions_of(_: &Path) -> Option<u32> {
+fn permissions_of(_: &std::fs::Metadata) -> Option<u32> {
     None
+}
+
+/// Why a password file was not used.
+enum PasswordFileRefused {
+    /// Others on this machine may read it: its permissions.
+    TooOpen(u32),
+    NotAFile,
+    TooLong,
+    Fault(std::io::Error),
+}
+
+/// Reads a password file: what it holds, and whether who may read it
+/// could be looked at on this machine.
+///
+/// Go: the permissions are asked of the name and the file is then read by
+/// its name, whole, whatever its size; between the two the name may have
+/// come to stand for another file. Here the file is opened once, what is
+/// asked is asked of the open file, and no more is read from it than a
+/// key or a password can come to, into memory that is wiped (the third
+/// round of outside review, part R11, P-04).
+fn read_password_file(path: &Path) -> Result<(Zeroizing<Vec<u8>>, bool), PasswordFileRefused> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(PasswordFileRefused::Fault)?;
+    let facts = file.metadata().map_err(PasswordFileRefused::Fault)?;
+    if !facts.is_file() {
+        return Err(PasswordFileRefused::NotAFile);
+    }
+    let permissions = permissions_of(&facts);
+    if let Some(mode) = permissions
+        && password_file_too_open(mode)
+    {
+        return Err(PasswordFileRefused::TooOpen(mode));
+    }
+    // Room for all of it from the first, so that nothing read is left
+    // behind in memory when the room grows.
+    let most = usize::try_from(PASSWORD_FILE_AT_MOST).unwrap_or(usize::MAX);
+    let mut raw = Zeroizing::new(Vec::with_capacity(most.saturating_add(1)));
+    file.take(PASSWORD_FILE_AT_MOST.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(PasswordFileRefused::Fault)?;
+    if raw.len() > most {
+        return Err(PasswordFileRefused::TooLong);
+    }
+    Ok((raw, permissions.is_some()))
 }
 
 /// What the paying command needs of the program and the machine.
@@ -241,15 +310,22 @@ pub struct PayCommand<'a> {
 impl PayCommand<'_> {
     /// Hands a message in and gives the status and the answer.
     fn call(&self, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+        // One byte more than the limit is asked for, so that a longer
+        // answer shows (the third round of outside review, part R11, M-02;
+        // Go: an answer cut off on its way is said to be too long, and one
+        // too long is read to the limit and taken for the whole).
         let answer = self.web.post_json(
             &format!("http://{}{path}", self.at),
             message.as_bytes(),
             ANSWER_WITHIN,
-            COIN_LIST_LIMIT_BYTES,
+            COIN_LIST_LIMIT_BYTES + 1,
         )?;
         // The pool answers on this machine only. Its answer is read to a
         // limit all the same, as every answer from a node is.
         if !answer.whole {
+            return Err("the pool's answer was cut off on its way".to_string());
+        }
+        if answer.body.len() as u64 > COIN_LIST_LIMIT_BYTES {
             return Err("the pool's answer was longer than any it gives".to_string());
         }
         Ok((answer.status, answer.body))
@@ -264,8 +340,12 @@ impl PayCommand<'_> {
     }
 
     /// One line of what is typed, without the blank space at its ends.
+    /// Room is made for a line as long as a password file may be first, so
+    /// that a password typed is not left behind where the room grew (the
+    /// third round of outside review, part R11, P-03).
     fn line_typed(&self) -> Zeroizing<Vec<u8>> {
-        let mut raw = Zeroizing::new(Vec::new());
+        let most = usize::try_from(PASSWORD_FILE_AT_MOST).unwrap_or(usize::MAX);
+        let mut raw = Zeroizing::new(Vec::with_capacity(most.saturating_add(1)));
         let mut typed = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = typed.read_until(b'\n', &mut raw);
         Zeroizing::new(trimmed_as_go(&raw).to_vec())
@@ -312,6 +392,51 @@ fn heading(command: &PayCommand) {
     command.voice.print(&line);
 }
 
+/// Prints one transfer the pool's node prepared: the coins it spends, every
+/// address it pays and how much, and its change. The addresses have been
+/// looked at already ([`payment_looks_right`]); the name of a coin is the
+/// node's word, and is shown as plain text.
+fn show_payment(voice: &Voice, payment: &Payment) {
+    let spent = payment
+        .inputs
+        .iter()
+        .fold(0i64, |sum, coin| sum.saturating_add(coin.units));
+    voice.print(&format!(
+        " Payment {} spends {} CVN:",
+        payment.serial,
+        format_units(spent)
+    ));
+    for coin in &payment.inputs {
+        voice.print(&format!(
+            "   coin {} #{} of {} CVN",
+            shown_plainly(&coin.txid, 100),
+            coin.index,
+            format_units(coin.units)
+        ));
+    }
+    if payment.lines.is_empty() {
+        voice.print(&format!(
+            "   pays nobody: it makes one coin of {} CVN of them, at the pool's address",
+            format_units(payment.change_units)
+        ));
+        return;
+    }
+    for line in &payment.lines {
+        voice.print(&format!(
+            "   pays {} {} CVN, which is the {} CVN it is owed less its part of the fee",
+            shown_plainly(&line.address, 100),
+            format_units(line.receives),
+            format_units(line.debit)
+        ));
+    }
+    if payment.change_units > 0 {
+        voice.print(&format!(
+            "   change of {} CVN, back to the pool's address",
+            format_units(payment.change_units)
+        ));
+    }
+}
+
 /// The paying command, with what it needs handed in.
 pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
@@ -333,23 +458,42 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         }
         typed
     } else {
-        if let Some(mode) = permissions_of(Path::new(&password_file))
-            && password_file_too_open(mode)
-        {
-            voice.print(&format!(
-                "❌ {password_file} can be read by other users of this machine (its permissions are {mode:04o})."
-            ));
-            voice.print(&format!(
-                "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
-            ));
-            return 1;
-        }
-        match std::fs::read(&password_file) {
-            Ok(raw) => {
-                let raw = Zeroizing::new(raw);
+        match read_password_file(Path::new(&password_file)) {
+            Ok((raw, readers_looked_at)) => {
+                // Go: on Windows nothing is asked and nothing is said.
+                // Windows does not write who may read a file as Linux
+                // does, and this program cannot simply ask it; it says so
+                // and does not pretend it looked.
+                if !readers_looked_at {
+                    voice.print(&format!(
+                        "⚠️ This program could not check who else on this machine may read {password_file}: it can only on Linux and macOS."
+                    ));
+                    voice.print("   It opens the pool's key. Keep it where no other user of this machine can read it.");
+                }
                 Zeroizing::new(trimmed_as_go(&raw).to_vec())
             }
-            Err(error) => {
+            Err(PasswordFileRefused::TooOpen(mode)) => {
+                voice.print(&format!(
+                    "❌ {password_file} can be read by other users of this machine (its permissions are {mode:04o})."
+                ));
+                voice.print(&format!(
+                    "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::NotAFile) => {
+                voice.print(&format!(
+                    "❌ {password_file} is not a file. Nothing was read from it."
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::TooLong) => {
+                voice.print(&format!(
+                    "❌ {password_file} holds more than {PASSWORD_FILE_AT_MOST} bytes, which is more than a key, recovery words or a password come to. Nothing was read from it."
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::Fault(error)) => {
                 voice.print(&format!("❌ {password_file} could not be read: {error}"));
                 return 1;
             }
@@ -459,6 +603,13 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         total = total.saturating_add(payment.debits());
         addresses += payment.lines.len();
     }
+    if let Err(error) = no_coin_in_two_payments(&prepared.payments) {
+        talk.release(&prepared.payments);
+        voice.print(&format!(
+            "❌ The payments from the pool's node do not hang together ({error}). Nothing was signed."
+        ));
+        return 1;
+    }
     voice.print(&format!(
         " {} CVN is to be paid to {addresses} address(es) in {} transfer(s).",
         format_units(total),
@@ -473,6 +624,13 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             " Not everything that is owed: {}.",
             shown_plainly(&prepared.reason, 500)
         ));
+    }
+    // Go: the total and how many, and nothing of who is paid. Whoever
+    // types YES is shown every transfer first: the coins it spends, every
+    // address it pays and how much (the third round of outside review,
+    // part R11, P-01). A run by a timer prints the same, for the log.
+    for payment in &prepared.payments {
+        show_payment(voice, payment);
     }
     if by_hand {
         voice.write_on_screen(b" Type YES to sign and send them: ");
@@ -515,10 +673,18 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         )
         .map_err(|error| error.to_string())
         .and_then(|signed| {
-            let (_, answer) = talk.call(
+            let (status, answer) = talk.call(
                 "/signed",
                 &signed_request(payment.serial, &signed.to_json()),
             )?;
+            // Go: the status is not looked at. An answer is an acceptance
+            // only with the status that says so (the third round of outside
+            // review, part R11, P-06).
+            if status != 200 {
+                return Err(read_signed_reply(&answer)
+                    .err()
+                    .unwrap_or_else(|| format!("the pool answered with status {status}")));
+            }
             // The node gives the identifier of what it took. Any other
             // than this transfer's is no acceptance of it.
             match read_signed_reply(&answer)? {

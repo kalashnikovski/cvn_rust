@@ -219,14 +219,20 @@ pub enum TransferError {
 /// version 2, and from which height, is asked apart
 /// ([`check_transfer_standalone`], [`version_is_refused_at`]).
 pub fn check_transfer_format(tx: &Transaction) -> Result<(), TransferError> {
-    checked_format(tx).map(|_| ())
+    checked_format(tx, SHARED_SIGNERS).map(|_| ())
 }
 
 /// [`check_transfer_format`], which hands back what it read of the keys
 /// and signatures of a transfer from a shared address, so that they are
 /// read once (the third round of outside review, part R9: they were read
 /// three times over, each key being shown a point of the curve each time).
-fn checked_format(tx: &Transaction) -> Result<Option<SharedPlaces<'_>>, TransferError> {
+///
+/// `signers` is how many signatures a transfer from a shared address must
+/// have: two by the rules, one for a transfer a holder has begun.
+fn checked_format(
+    tx: &Transaction,
+    signers: usize,
+) -> Result<Option<SharedPlaces<'_>>, TransferError> {
     if tx.version != 1 && tx.version != SHARED_TRANSFER_VERSION {
         return Err(TransferError::UnknownVersion(tx.version));
     }
@@ -239,7 +245,7 @@ fn checked_format(tx: &Transaction) -> Result<Option<SharedPlaces<'_>>, Transfer
     // One way to write a key and a signature, so that nobody can rewrite a
     // signed transfer into a different-looking one that is just as valid.
     if tx.version == SHARED_TRANSFER_VERSION {
-        return shared_signatures(tx).map(Some);
+        return shared_signatures(tx, signers).map(Some);
     }
     if !is_lower_hex(&tx.public_key, 128) {
         return Err(TransferError::PublicKeyForm);
@@ -268,9 +274,9 @@ type SharedPlaces<'a> = [SharedPlace<'a>; SHARED_KEYS];
 /// The keys of a transfer from a shared address, and beside each the two
 /// numbers of its signature if it signed. Refuses any way of writing them
 /// but the one.
-fn shared_signatures(tx: &Transaction) -> Result<SharedPlaces<'_>, TransferError> {
+fn shared_signatures(tx: &Transaction, signers: usize) -> Result<SharedPlaces<'_>, TransferError> {
     let (out, signed) = shared_places(tx)?;
-    if signed != SHARED_SIGNERS {
+    if signed != signers {
         return Err(TransferError::SharedSignatureCount(signed));
     }
     Ok(out)
@@ -349,6 +355,54 @@ pub fn check_transfer_standalone(
     network: &Network,
     tx: &Transaction,
 ) -> Result<String, TransferError> {
+    check_standalone(network, tx, SHARED_SIGNERS)
+}
+
+/// Checks a transfer from a shared address that one holder has begun and
+/// signed, for the holder asked to sign second: everything
+/// [`check_transfer_standalone`] checks, with one signature where the
+/// rules want two, and that what it says its coins give is what it pays
+/// out and its fee together. So nothing is shown for signing that no node
+/// would take, and the fee shown is the fee that would be taken. Whether
+/// its coins are there, and give what it says, only a node can tell.
+pub fn check_begun_shared_transfer(
+    network: &Network,
+    tx: &Transaction,
+) -> Result<String, TransferError> {
+    if tx.version != SHARED_TRANSFER_VERSION {
+        return Err(TransferError::UnknownVersion(tx.version));
+    }
+    let sender = check_standalone(network, tx, 1)?;
+    let mut inputs = 0i64;
+    for input in tx.inputs.iter() {
+        if input.amount_units < 0 {
+            return Err(TransferError::MalformedInput);
+        }
+        inputs = add_units(inputs, input.amount_units)?;
+    }
+    let mut outputs = 0i64;
+    for output in tx.outputs.iter() {
+        outputs = add_units(outputs, output.amount.units())?;
+    }
+    if outputs > inputs {
+        return Err(TransferError::PaysOutMore { outputs, inputs });
+    }
+    if tx.fee.units() != inputs - outputs {
+        return Err(TransferError::FeeMismatch {
+            stated: tx.fee.units(),
+            left: inputs - outputs,
+        });
+    }
+    Ok(sender)
+}
+
+/// [`check_transfer_standalone`], for a transfer that must have `signers`
+/// signatures if it is from a shared address.
+fn check_standalone(
+    network: &Network,
+    tx: &Transaction,
+    signers: usize,
+) -> Result<String, TransferError> {
     if tx.inputs.is_empty() {
         return Err(TransferError::NoInputs);
     }
@@ -372,7 +426,7 @@ pub fn check_transfer_standalone(
     if tx.version != 1 && network.shared_addresses_from.is_none() {
         return Err(TransferError::UnknownVersion(tx.version));
     }
-    let shared = checked_format(tx)?;
+    let shared = checked_format(tx, signers)?;
     let mut seen = HashSet::with_capacity(tx.inputs.len());
     for input in tx.inputs.iter() {
         if input.source_tx_id.is_empty()

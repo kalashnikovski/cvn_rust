@@ -8,7 +8,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use super::{
-    FallbackError, GRANTED_FOR_NO_TIME, LEASE_SECONDS, Settings, Way, ask_gateway,
+    FallbackError, GRANTED_FOR_NO_TIME, Held, LEASE_SECONDS, Round, Settings, Way, ask_gateway,
     can_be_an_outside_address,
 };
 
@@ -103,7 +103,9 @@ fn refusal(code: u8) -> String {
 }
 
 /// Asks the router to forward one TCP port, and returns the outside port and
-/// address it gave and for how many seconds.
+/// address it gave and for how many seconds. Nothing more is asked once the
+/// program is ending (`round`).
+#[allow(clippy::too_many_arguments)]
 fn map_tcp(
     settings: &Settings,
     gateway: Ipv4Addr,
@@ -112,6 +114,7 @@ fn map_tcp(
     internal_port: u16,
     suggested_external_port: u16,
     lifetime: u32,
+    round: &Round,
 ) -> Result<(u16, Ipv6Addr, u32), PcpError> {
     let request = map_request(
         local_ip,
@@ -142,7 +145,7 @@ fn map_tcp(
             && datagram[36] == TCP
             && datagram[40..42] == internal_port.to_be_bytes()
     };
-    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, answers)? else {
+    let Some(answer) = ask_gateway(settings, gateway, local_ip, &request, answers, round)? else {
         return Err(PcpError::NotSpoken);
     };
     if answer[0] != VERSION {
@@ -179,16 +182,21 @@ fn map_tcp(
 }
 
 /// Asks the router to forward every one of `ports` to this machine, each to
-/// the outside port of the same number.
-pub fn map_ports(
+/// the outside port of the same number. Each port the router grants is
+/// written down in `round`, with the number it was asked with, so that it
+/// can be given back if a later one is refused.
+pub(crate) fn map_ports(
     settings: &Settings,
     gateway: Ipv4Addr,
     local_ip: Ipv4Addr,
     ports: &[u16],
+    round: &Round,
 ) -> Result<Granted, PcpError> {
     let mut shortest = u32::MAX;
     let mut external_ip = Ipv4Addr::UNSPECIFIED;
     let mut nonces = Vec::with_capacity(ports.len());
+    // What is given back is given back whatever comes.
+    let to_its_end = Round::to_its_end();
     for port in ports {
         // The nonce is what lets the router tell a renewal from somebody
         // else's request for the same port, and lets this node tell the
@@ -204,11 +212,12 @@ pub fn map_ports(
             *port,
             *port,
             LEASE_SECONDS,
+            round,
         )?;
         if given != *port {
             // Nobody calls a node on any port but its own. What the router
             // offered is given back; if that fails it lapses by itself.
-            let _ = map_tcp(settings, gateway, local_ip, nonce, *port, 0, 0);
+            let _ = map_tcp(settings, gateway, local_ip, nonce, *port, 0, 0, &to_its_end);
             return Err(FallbackError::PortTaken {
                 wanted: *port,
                 given,
@@ -218,7 +227,7 @@ pub fn map_ports(
         // A mapping this node will not use is given back, as one to
         // another port is; if that fails it lapses by itself.
         let give_back = || {
-            let _ = map_tcp(settings, gateway, local_ip, nonce, *port, 0, 0);
+            let _ = map_tcp(settings, gateway, local_ip, nonce, *port, 0, 0, &to_its_end);
         };
         let Some(address) = address.to_ipv4_mapped() else {
             give_back();
@@ -238,6 +247,13 @@ pub fn map_ports(
             }
             .into());
         }
+        round.granted(
+            *port,
+            Held::Pcp {
+                gateway,
+                nonces: vec![nonce],
+            },
+        );
         external_ip = address;
         shortest = shortest.min(lifetime);
         nonces.push(nonce);
@@ -265,7 +281,17 @@ pub fn give_ports_back(
     // the mapping's own number. Every port is asked for, also after one the
     // router refused or did not answer for.
     ports.iter().zip(nonces).fold(true, |all, (port, nonce)| {
-        let agreed = map_tcp(settings, gateway, local_ip, *nonce, *port, 0, 0).is_ok();
+        let agreed = map_tcp(
+            settings,
+            gateway,
+            local_ip,
+            *nonce,
+            *port,
+            0,
+            0,
+            &Round::to_its_end(),
+        )
+        .is_ok();
         all && agreed
     })
 }

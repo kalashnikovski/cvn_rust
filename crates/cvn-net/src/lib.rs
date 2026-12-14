@@ -14,6 +14,7 @@ pub mod asks;
 pub mod bitcoin_peers;
 pub mod chain;
 pub mod hosts;
+pub mod in_hand;
 pub mod known;
 pub mod line;
 pub mod listen;

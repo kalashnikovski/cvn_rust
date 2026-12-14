@@ -20,6 +20,16 @@
 # and its SHA-256 sum is checked against the release's own list. If the sum
 # does not say OK for the package, nothing is unpacked and nothing is changed.
 #
+# That list comes from the same place as the package. It shows that the
+# download was not damaged, and no more: whoever could put another package
+# there could put another list beside it. No release is signed with a key of
+# the project's. To hold the package to a sum you have from somewhere else,
+# give it (deploy/README.md says where to get one):
+#
+#   CVN_PACKAGE_SHA256=64_HEX_DIGITS bash install_pool.sh ...
+#
+# The package must then have exactly that sum, or nothing is unpacked.
+#
 # Run as root:
 #
 #   bash install_pool.sh devnet TAG CVN_POOL_ADDRESS BITCOIN_HEIGHT HOST,HOST,...
@@ -38,6 +48,9 @@
 #
 #   CVN_POOL_PAY_HOURS=2 bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
 #
+# A later run that names no number keeps the hours of the timer that is on
+# the server, and falls back on five only where there is no timer yet.
+#
 # The pool runs as a user of its own, cvnpool. It keeps its chain and its
 # record in /var/lib/cvn_pool/devnet_HEIGHT (or
 # /var/lib/cvn_pool/cvn_testnet_rust), a folder apart from the Go pool's:
@@ -48,29 +61,50 @@
 #
 # A pool of the Go program (cvn-pool-NETWORK, and its timer
 # cvn-pool-pay-NETWORK.timer) uses the same ports. If it is enabled or
-# running it is stopped and disabled first, and this script says so. Its
-# folders, its chain, its record and its service files are left as they
-# are. WHAT THE GO POOL STILL OWES ITS MINERS IS NOT CARRIED OVER: see to
-# that before running this.
+# running, this script says what stopping it leaves behind and asks for the
+# word YES on the terminal, before anything is changed; then it is stopped
+# and disabled. Its folders, its chain, its record and its service files are
+# left as they are. WHAT THE GO POOL STILL OWES ITS MINERS IS NOT CARRIED
+# OVER: see to that before running this. Where there is no terminal to ask
+# on, say so beforehand:
+#
+#   CVN_INSTALL_YES=1 bash install_pool.sh ...
+#
+# If the pool does not come up on the new release and its service file said
+# something else before the run, the files the run wrote over are put back
+# from their dated copies and the pool is started from them.
 #
 # Running it again with the same words is safe: the package is checked again,
 # what is already in place is kept, and the pool is restarted. A timer that
 # has been enabled since stays enabled. Nothing is ever deleted but the
 # folder this script makes for the download.
 #
+# The pool is never restarted under a paying run. Both paying timers, this
+# program's and the Go pool's, are stopped first, and the run stops, with
+# the pool left running as it was, while either paying service is at work.
+# When the pool is up again the timer is started again, if it was enabled
+# before.
+#
 # To see what it would do without doing any of it, on any machine and without
 # being root:
 #
 #   CVN_INSTALL_DRY_RUN=1 bash install_pool.sh devnet TAG ADDRESS HEIGHT HOST,...
 set -euo pipefail
+# Patterns such as A-Z mean the same letters whatever language the server
+# speaks, and every answer read below is in English.
+export LC_ALL=C
+# What is unpacked and written can be read by the node's user, whatever root's
+# own umask is on this server.
+umask 022
 
 NETWORK="${1:-}"
 TAG="${2:-}"
 ADDRESS="${3:-}"
 HEIGHT="${4:-}"
 SEEDS="${5:-}"
-PAY_HOURS="${CVN_POOL_PAY_HOURS:-5}"
+PAY_HOURS="${CVN_POOL_PAY_HOURS:-}"   # empty: the hours of the timer that is there, or 5
 DRY="${CVN_INSTALL_DRY_RUN:-}"
+PINNED="${CVN_PACKAGE_SHA256:-}"    # the package's sum, had from somewhere else
 REPO=https://github.com/kalashnikovski/cvn_rust
 POOL_USER=cvnpool                   # the user the pool's node runs as
 KEYS="/root/cvn_pool_keys/$NETWORK" # the saved key and its password: root only
@@ -80,10 +114,11 @@ case "$NETWORK" in
   devnet)      NODE_PORTS=28080:28081; PAGE_PORT=28081; WORK_PORT=28083; DBFILE=cvn_devnet.db ;;
   *) echo "Name the network first: bash install_pool.sh devnet TAG CVN_POOL_ADDRESS BITCOIN_HEIGHT HOST,HOST,...  (or cvn_testnet TAG CVN_POOL_ADDRESS)"; exit 1 ;;
 esac
-# The tag ends up in an address and in a folder's name: nothing but what a
-# release tag is made of is let through.
+# The tag ends up in an address and is the name of a folder: an empty one is
+# refused, and so is one that holds anything but letters, digits, dots,
+# dashes and underscores, does not begin with v, or has two dots together.
 case "$TAG" in
-  ''|*[!A-Za-z0-9.-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16. Got: '$TAG'"; exit 1 ;;
+  ''|*[!A-Za-z0-9._-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16: letters, digits, dots, dashes and underscores, beginning with v. Got: '$TAG'"; exit 1 ;;
 esac
 case "$ADDRESS" in
   CVN_*) ;;
@@ -95,11 +130,24 @@ esac
 if [ "${#ADDRESS}" -ne 52 ]; then
   echo "That is not an address as a wallet shows it: CVN_ followed by 48 characters. It has ${#ADDRESS} in all. Got: $ADDRESS"; exit 1
 fi
+# The package's sum, where one is given: 64 digits and letters from a to f.
+case "$PINNED" in
+  *[!0-9A-Fa-f]*) echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters, digits and the letters a to f, and nothing else. Got: '$PINNED'"; exit 1 ;;
+esac
+if [ -n "$PINNED" ] && [ "${#PINNED}" -ne 64 ]; then
+  echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters. This has ${#PINNED}. Got: '$PINNED'"; exit 1
+fi
+PINNED=$(printf '%s' "$PINNED" | tr 'A-F' 'a-f')
 # The seeds end up in a service file written by root: nothing but addresses
-# and the commas between them is let through. No port numbers: the program
-# does not read an address that has one.
+# and the commas between them is let through. No port numbers, and no IPv6
+# address written with colons: the program does not read an address that has
+# a colon in it. An address that begins with a dash would be read as an
+# option of the program, so there is none.
 case "$SEEDS" in
   *[!A-Za-z0-9.,-]*) echo "Give the machines' addresses alone, with commas between them and nothing else: HOST,HOST,..."; exit 1 ;;
+esac
+case ",$SEEDS" in
+  *,-*) echo "An address cannot begin with a dash. Give the machines' addresses alone, with commas between them: HOST,HOST,..."; exit 1 ;;
 esac
 if [ "$NETWORK" = devnet ]; then
   case "$HEIGHT" in
@@ -119,9 +167,10 @@ else
   DATA="/var/lib/cvn_pool/${NETWORK}_rust"
 fi
 case "$PAY_HOURS" in
-  ''|*[!0-9]*|0*|???*) echo "The hours between payments must be a whole number from 1 to 24, for example 5. Got: $PAY_HOURS"; exit 1 ;;
+  '') ;;
+  *[!0-9]*|0*|???*) echo "The hours between payments must be a whole number from 1 to 24, for example 5. Got: $PAY_HOURS"; exit 1 ;;
 esac
-if [ "$PAY_HOURS" -gt 24 ]; then
+if [ -n "$PAY_HOURS" ] && [ "$PAY_HOURS" -gt 24 ]; then
   echo "The hours between payments must be a whole number from 1 to 24, for example 5: a pool pays what it owes within a day. Got: $PAY_HOURS"; exit 1
 fi
 if [ -z "$DRY" ] && [ "$(id -u)" -ne 0 ]; then
@@ -134,22 +183,146 @@ case "$(uname -m)" in
   aarch64|arm64) ARCH=arm64 ;;
   *) echo "There is no package for this kind of processor: $(uname -m). The packages are for amd64 and arm64."; exit 1 ;;
 esac
-# v5.0.0-rc16 is kept in /opt/cvn_rust/rc16; a tag with no dash in it, such
-# as v5.0.0, under its whole name.
-SHORT="${TAG##*-}"
-RELEASE="/opt/cvn_rust/$SHORT"
+# A release is kept in a folder of its whole tag's name, so that no two tags
+# share one: v5.0.0-rc17 in /opt/cvn_rust/v5.0.0-rc17. The check above has
+# left nothing in the tag that a folder's name cannot hold. This script used
+# to name the folder after the end of the tag alone (/opt/cvn_rust/rc16, for
+# v5.0.0-rc16 and for v5.0.1-rc16 alike). A folder named that way is never
+# written to again, and is left as it is.
+RELEASE="/opt/cvn_rust/$TAG"
+NAMED_BEFORE="/opt/cvn_rust/${TAG##*-}"
+case "${TAG##*-}" in
+  ''|.|"$TAG") NAMED_BEFORE="" ;;   # no such folder was ever made, or it is the same one
+esac
 PACKAGE="cvn_rust_linux_$ARCH.tar.gz"
 SUMS="SHA256SUMS_linux_$ARCH.txt"
 PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
 PROG="$PROG_DIR/cvn_miner"
 FROM="$REPO/releases/download/$TAG"
 
+KIND=POOL    # in the loudest messages
+WAIT=8       # seconds the pool is given to come up before it is looked at
 UNIT="cvn-pool-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 PAY_UNIT="cvn-pool-pay-$NETWORK-rust"
+PAY_FILE="/etc/systemd/system/$PAY_UNIT.service"
+TIMER_FILE="/etc/systemd/system/$PAY_UNIT.timer"
 GO_UNIT="cvn-pool-$NETWORK"
 GO_PAY_UNIT="cvn-pool-pay-$NETWORK"
 
+# The hours between payments, where CVN_POOL_PAY_HOURS names none: those of
+# the timer that is on the server, so that a run which only brings a newer
+# release does not quietly put a pool that pays every two hours back to
+# five. A timer whose hours cannot be read as this script writes them is not
+# guessed at: the run stops here, before anything is changed.
+HOURS_FROM="given in CVN_POOL_PAY_HOURS"
+if [ -z "$PAY_HOURS" ]; then
+  PAY_HOURS=5
+  HOURS_FROM="no timer is there yet and no number was given, so the usual five"
+  if [ -n "$DRY" ]; then
+    HOURS_FROM="a trial run does not look for a timer; a real run takes the hours of $TIMER_FILE if it is there"
+  elif [ -f "$TIMER_FILE" ]; then
+    WAS=$(sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h[[:space:]]*$/\1/p' "$TIMER_FILE")
+    case "$WAS" in
+      ''|*[!0-9]*|0*|???*) WAS="" ;;
+    esac
+    if [ -z "$WAS" ] || [ "$WAS" -gt 24 ]; then
+      echo "The paying timer on this server, $TIMER_FILE, does not give its hours as this script"
+      echo "writes them: one line, OnUnitActiveSec=5h, with a whole number from 1 to 24. They are not guessed at."
+      echo "Read the file, say the hours yourself, and run this again:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
+      echo "Nothing was changed."; exit 1
+    fi
+    PAY_HOURS="$WAS"
+    HOURS_FROM="as the timer on this server had it"
+  fi
+fi
+
+# The program the service runs until now, read from its file before anything
+# is changed, wherever that program is and however its folder was named: the
+# release before. This run says what it replaced.
+RAN_BEFORE=""
+if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
+  RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
+fi
+
+# Whether a unit is at work. A service that runs once and ends, as a paying
+# service does, is "activating" all the while it runs and never "active";
+# both count, and so does one on its way down.
+busy() {
+  case "$(systemctl is-active "$1" 2>/dev/null || true)" in
+    active|activating|deactivating|reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# Whether a paying service is at work, the Go pool's or this program's.
+# PAYING names it.
+PAYING=""
+paying_now() {
+  local unit
+  for unit in "$GO_PAY_UNIT" "$PAY_UNIT"; do
+    if busy "$unit.service"; then
+      PAYING="$unit"
+      return 0
+    fi
+  done
+  return 1
+}
+# Stops a paying timer that is running, for the length of this run, and
+# notes whether its owner had enabled it. Stopping a timer does not stop a
+# paying run it has already begun.
+TIMER_HELD=""
+TIMER_ENABLED=""
+GO_TIMER_HELD=""
+GO_TIMER_ENABLED=""
+hold_timers() {
+  if busy "$PAY_UNIT.timer"; then
+    if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+      TIMER_ENABLED=yes
+    fi
+    systemctl stop "$PAY_UNIT.timer"
+    TIMER_HELD=yes
+    echo "   Stopped the paying timer $PAY_UNIT.timer until the pool has been restarted."
+  fi
+  if busy "$GO_PAY_UNIT.timer"; then
+    if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+      GO_TIMER_ENABLED=yes
+    fi
+    systemctl stop "$GO_PAY_UNIT.timer"
+    GO_TIMER_HELD=yes
+    echo "   Stopped the Go pool's paying timer $GO_PAY_UNIT.timer."
+  fi
+}
+# Starts a timer this run stopped, if its owner had enabled it: this script
+# never turns on a timer its owner has not. $1 is the timer, $2 whether this
+# run stopped it, $3 whether it was enabled.
+release_timer() {
+  if [ -z "$2" ]; then
+    return 0
+  fi
+  if [ -z "$3" ]; then
+    echo "== THE PAYING TIMER $1 WAS RUNNING BUT NOT ENABLED. THIS RUN STOPPED IT AND IT IS LEFT STOPPED:"
+    echo "   this script starts no timer that its owner has not enabled. Nothing is paid by itself until it"
+    echo "   is started. If that is what you want:  systemctl enable --now $1"
+  elif systemctl start "$1"; then
+    echo "   The paying timer $1 is running again, as it was before this run."
+  else
+    echo "== THE PAYING TIMER $1 COULD NOT BE STARTED AGAIN. Nothing is paid by itself until it is:"
+    echo "   systemctl start $1"
+  fi
+}
+# Every timer this run still holds. It is called when the pool is up again,
+# and again as the script ends, however it ends: a run that stops half-way
+# does not leave a pool without its timer.
+release_timers() {
+  release_timer "$PAY_UNIT.timer" "$TIMER_HELD" "$TIMER_ENABLED"
+  TIMER_HELD=""
+  release_timer "$GO_PAY_UNIT.timer" "$GO_TIMER_HELD" "$GO_TIMER_ENABLED"
+  GO_TIMER_HELD=""
+}
+# Whether a unit is enabled or running.
+unit_on() {
+  systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null
+}
 # Runs a command. In a trial run it is printed and not run.
 run() {
   if [ -n "$DRY" ]; then
@@ -171,12 +344,103 @@ write_file() {
     mv -f "$1.new" "$1"
   fi
 }
-# The folder the download is put in. It is the one thing this script deletes.
+# Fetches one file. Nothing but HTTPS is spoken, to GitHub and to wherever it
+# sends on to, with TLS 1.2 or newer. A server that does not answer within
+# half a minute, or a download that is not done in fifteen, is given up.
+fetch() {
+  curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o "$1" "$2"
+}
+# A service or timer file that is there is copied aside, with the date in its
+# name, before it is written afresh. systemd reads only names that end in
+# .service or .timer, so it never reads a copy. Once the file is written, a
+# copy of one that has not changed is removed again; the others stay, and
+# REPLACED names the files they are copies of.
+STAMP="before-$(date +%Y%m%d-%H%M%S)-$$"
+REPLACED=()
+keep_copy() {
+  if [ -z "$DRY" ] && [ -f "$1" ]; then
+    cp -p "$1" "$1.$STAMP"
+  fi
+}
+copy_kept_or_dropped() {
+  if [ -z "$DRY" ] && [ -f "$1.$STAMP" ]; then
+    if cmp -s "$1.$STAMP" "$1"; then
+      rm -f "$1.$STAMP"   # the copy this run made a moment ago: the file has not changed
+    else
+      REPLACED+=("$1")
+      echo "   $1 said something else before. The old one is kept as $1.$STAMP"
+    fi
+  fi
+}
+# Puts back every file this run wrote over, from its dated copy. What this
+# run wrote is kept too, under a name of its own, so that it can be read.
+put_back() {
+  local file
+  if [ "${#REPLACED[@]}" -eq 0 ]; then
+    return 0
+  fi
+  for file in "${REPLACED[@]}"; do
+    cp -p "$file" "$file.set-aside-${STAMP#before-}"
+    cp -p "$file.$STAMP" "$file.new"
+    mv -f "$file.new" "$file"
+    echo "   $file is as it was before this run. What this run wrote is kept as $file.set-aside-${STAMP#before-}"
+  done
+}
+# After a start that failed. Where the service file said something else
+# before this run, the files kept in the dated copies are put back and the
+# service is started from them: a node that ran before this run is not left
+# starting over and over on a release that does not start.
+start_again_as_before() {
+  local file had_another=""
+  if [ "${#REPLACED[@]}" -gt 0 ]; then
+    for file in "${REPLACED[@]}"; do
+      if [ "$file" = "$UNIT_FILE" ]; then
+        had_another=yes
+      fi
+    done
+  fi
+  echo
+  if [ -z "$had_another" ]; then
+    echo "== THERE IS NO EARLIER SERVICE FILE TO GO BACK TO: $UNIT_FILE is new, or says what it said before this run."
+    echo "   The service is left as it is, and systemd goes on trying to start it every ten seconds."
+    echo "   To stop that:  systemctl disable --now $UNIT"
+    return 0
+  fi
+  echo "== PUTTING BACK THE SERVICE FILES THAT WERE THERE BEFORE THIS RUN, AND STARTING THE $KIND FROM THEM."
+  put_back
+  systemctl daemon-reload
+  systemctl restart "$UNIT" || true
+  sleep "$WAIT"
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if systemctl is-active --quiet "$UNIT"; then
+    echo "== THE $KIND RUNS AGAIN AS IT DID BEFORE THIS RUN${RAN_BEFORE:+, FROM $RAN_BEFORE}."
+    echo "   RELEASE $TAG IS NOT RUNNING. It stays unpacked in $RELEASE; nothing of it was removed."
+  else
+    echo "== THE $KIND DOES NOT RUN FROM THE EARLIER SERVICE FILE EITHER. IT IS DOWN."
+    echo "   The earlier file is in place and systemd goes on trying. Read:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "   (A program of an earlier release may refuse a chain that a later one has written to; its log says.)"
+  fi
+}
+# Backs out of a run that has written its service files and restarted
+# nothing yet: the files are put back, and a service this run enabled is
+# disabled again.
+back_out() {
+  put_back
+  systemctl daemon-reload
+  if [ -z "$UNIT_WAS_ENABLED" ]; then
+    systemctl disable "$UNIT" >/dev/null 2>&1 || true
+  fi
+}
+# The folder the download is put in. It, and a copy made a moment before of
+# a file that did not change, are the only things this script deletes.
 TMP=""
 tidy() {
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
     rm -rf "$TMP"
   fi
+  release_timers
 }
 trap tidy EXIT
 
@@ -185,7 +449,8 @@ if [ -n "$DRY" ]; then
   echo "   Where the real run looks at the server first, the trial says what it would look at."
 fi
 
-# One run at a time on a server.
+# One run at a time on a server. The lock is held on descriptor 9 until this
+# script ends.
 if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   exec 9>/run/cvn_rust_install.lock
   if ! flock -n 9; then
@@ -193,30 +458,63 @@ if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   fi
 fi
 
-# A paying run of the Go pool that is under way is never cut off: it may be
-# half-way through sending coins.
-if [ -z "$DRY" ] && systemctl is-active --quiet "$GO_PAY_UNIT.service" 2>/dev/null; then
-  echo "The Go pool's paying service, $GO_PAY_UNIT, is running at this moment. Not changing anything."
-  echo "Wait until it has ended (journalctl -u $GO_PAY_UNIT -n 30 --no-pager) and run this again."; exit 1
+# A paying run that is under way is never cut off, the Go pool's or this
+# program's: it may be half-way through sending coins. This first look saves
+# the download; the ones that count come just before the pool is restarted.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP, with nothing changed, if a paying service ($GO_PAY_UNIT or $PAY_UNIT) is at work at this moment"
+elif paying_now; then
+  echo "The paying service $PAYING is at work at this moment. Not changing anything."
+  echo "Wait until it has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
+fi
+
+# Moving off a Go pool leaves behind what it owes its miners. That is said
+# first, and its owner says YES, before anything on the server is changed.
+# This script is often pasted into a terminal, and what it would read from
+# its own input there is the rest of the paste, so the answer is read from
+# the terminal itself. CVN_INSTALL_YES=1 is the answer given beforehand, for
+# a run that has no terminal.
+GO_POOL_AGREED=""
+if [ -n "$DRY" ]; then
+  echo "WOULD ASK, if the Go pool $GO_UNIT is enabled or running: for the word YES on the terminal, after saying what stopping it leaves behind."
+  echo "WOULD NOT ASK with CVN_INSTALL_YES=1. WOULD STOP, with nothing changed, at any other answer or where there is no terminal."
+elif unit_on "$GO_UNIT"; then
+  echo "== A POOL OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT is enabled or running."
+  echo "   It uses the same ports, so this run will stop and disable it, and its paying timer $GO_PAY_UNIT.timer."
+  echo "   WHAT THAT LEAVES BEHIND:"
+  echo "   - What the Go pool still owes its miners. This program does not read a Go pool's record, so none"
+  echo "     of it is carried over, and with its timer disabled the Go pool pays nothing more by itself."
+  echo "     If anything is owed, see to it before going on."
+  echo "   - Its folder, its chain, its record and its service files. They stay where they are; nothing is deleted."
+  echo "   To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
+  if [ "${CVN_INSTALL_YES:-}" = 1 ]; then
+    echo "   CVN_INSTALL_YES=1 was given: going on without asking."
+  elif ! { : < /dev/tty; } 2>/dev/null; then
+    echo "There is no terminal to ask on. To go on all the same, run this again with CVN_INSTALL_YES=1 before it."
+    echo "Nothing was changed."; exit 1
+  else
+    printf '   Type YES to go on. Anything else stops here, with nothing changed: ' > /dev/tty
+    ANSWER=""
+    read -r ANSWER < /dev/tty || true
+    if [ "$ANSWER" != YES ]; then
+      echo "That was not YES. Nothing was changed."; exit 1
+    fi
+  fi
+  GO_POOL_AGREED=yes
 fi
 
 echo "== Installing what this script needs, if it is missing"
-NEEDED=""
-for tool in curl ufw; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    NEEDED="$NEEDED $tool"
-  fi
-done
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
-elif [ -n "$NEEDED" ]; then
+  echo "WOULD RUN, if curl is missing: apt-get update -y; apt-get install -y ca-certificates curl"
+elif ! command -v curl >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -y
-  # shellcheck disable=SC2086  # a list of names, meant to be split
-  apt-get install -y ca-certificates $NEEDED
+  # What apt starts may stay running after this script has ended. It is not
+  # handed the lock (9>&-), or the next run would be told another is running.
+  apt-get update -y 9>&-
+  apt-get install -y ca-certificates curl 9>&-
 fi
 if [ -z "$DRY" ]; then
-  for tool in curl sha256sum tar systemctl ufw install; do
+  for tool in curl sha256sum tar systemctl install; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       echo "This server has no '$tool', which this script needs. Not changing anything."; exit 1
     fi
@@ -227,29 +525,77 @@ echo "== Getting the package of $TAG and checking it"
 # The package is fetched into a folder of its own and checked there. The old
 # pool goes on running meanwhile: if the package cannot be fetched, or its sum
 # is wrong, this stops here and nothing on the server has changed.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if /opt/cvn_rust or $RELEASE is a link to somewhere else, or is there and is not a folder"
+else
+  for path in /opt/cvn_rust "$RELEASE"; do
+    if [ -L "$path" ]; then
+      echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+    if [ -e "$path" ] && [ ! -d "$path" ]; then
+      echo "$path is there and is not a folder. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+  done
+fi
 run install -d -o root -g root -m 755 /opt/cvn_rust "$RELEASE"
 if [ -n "$DRY" ]; then
   echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$PACKAGE $FROM/$PACKAGE"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$SUMS $FROM/$SUMS"
+  echo "WOULD RUN: curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o TMP/$PACKAGE $FROM/$PACKAGE"
+  echo "WOULD RUN: the same for TMP/$SUMS from $FROM/$SUMS"
+  if [ -n "$PINNED" ]; then
+    echo "WOULD RUN: sha256sum < TMP/$PACKAGE"
+    echo "WOULD STOP, with nothing unpacked, unless that is the sum given in CVN_PACKAGE_SHA256: $PINNED"
+  fi
   echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
   echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
-  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner"
+  if [ -z "$PINNED" ]; then
+    echo "WOULD SAY: CVN_PACKAGE_SHA256 was not given; the list of sums came from the same place as the package and shows only that the download was not damaged."
+  fi
+  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner --no-same-permissions"
+  echo "WOULD STOP unless TMP/unpacked/cvn_rust_linux_$ARCH is a folder, and no link, that holds the file cvn_miner"
   echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
   echo "WOULD STOP if $PROG is there and is not the program of this package"
   echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
+  echo "WOULD SAY, if $UNIT_FILE is there and runs another program than $PROG: which program it replaces, and that it is left where it is"
+  if [ -n "$NAMED_BEFORE" ]; then
+    echo "WOULD SAY, if $NAMED_BEFORE is there: that it is a folder named the older way, and is left as it is"
+  fi
 else
   TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
-  curl -fL --retry 3 -o "$TMP/$PACKAGE" "$FROM/$PACKAGE"
-  curl -fL --retry 3 -o "$TMP/$SUMS" "$FROM/$SUMS"
+  fetch "$TMP/$PACKAGE" "$FROM/$PACKAGE"
+  fetch "$TMP/$SUMS" "$FROM/$SUMS"
+  HAS=$(sha256sum < "$TMP/$PACKAGE")
+  HAS="${HAS%% *}"
+  echo "   The SHA-256 of $PACKAGE as it was fetched: $HAS"
+  # A sum its owner has from somewhere else comes first: a package that is
+  # not the one named is never unpacked, whatever the list beside it says.
+  if [ -n "$PINNED" ]; then
+    if [ "$HAS" != "$PINNED" ]; then
+      echo "THE PACKAGE IS NOT THE ONE NAMED. CVN_PACKAGE_SHA256 gives $PINNED"
+      echo "and the package fetched from $FROM has the sum above."
+      echo "Nothing was unpacked and nothing was changed."; exit 1
+    fi
+    echo "   That is the sum given in CVN_PACKAGE_SHA256."
+  fi
   # The answer is read in English, whatever language the server speaks.
   CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
   echo "$CHECKED"
   if ! printf '%s\n' "$CHECKED" | grep -qxF "$PACKAGE: OK"; then
     echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
   fi
+  if [ -z "$PINNED" ]; then
+    echo "   CVN_PACKAGE_SHA256 WAS NOT GIVEN. The list of sums came from the same place as the package:"
+    echo "   the OK above shows that the download was not damaged on the way, and nothing more. Whoever"
+    echo "   could put another package there could put another list beside it. To hold the package to a"
+    echo "   sum from somewhere else, see deploy/README.md, \"A sum from somewhere else\"."
+  fi
   mkdir "$TMP/unpacked"
-  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner
+  # Root unpacks it: no file takes the owner the package names for it, nor
+  # permissions wider than this script's umask leaves.
+  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner --no-same-permissions
+  if [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH" ] || [ ! -d "$TMP/unpacked/cvn_rust_linux_$ARCH" ]; then
+    echo "The package does not hold a folder cvn_rust_linux_$ARCH (a link by that name is not one). Nothing was changed."; exit 1
+  fi
   if [ ! -f "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ] || [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ]; then
     echo "The package does not hold cvn_rust_linux_$ARCH/cvn_miner. Nothing was changed."; exit 1
   fi
@@ -274,6 +620,13 @@ else
   chmod 755 "$PROG_DIR" "$PROG"
   # The package and its list of sums are kept beside it, as a record.
   install -m 644 "$TMP/$PACKAGE" "$TMP/$SUMS" "$RELEASE/"
+  if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+    echo "   The release before: the service runs $RAN_BEFORE until now. That program and its folder are left as they are."
+  fi
+  if [ -n "$NAMED_BEFORE" ] && [ -d "$NAMED_BEFORE" ]; then
+    echo "   $NAMED_BEFORE is there: a folder named the older way, after the end of a tag alone. It is left as it is;"
+    echo "   this release is in $RELEASE."
+  fi
 fi
 
 echo "== Putting the explorer's page beside the program, if it is not there"
@@ -304,51 +657,103 @@ elif ! id -u "$POOL_USER" >/dev/null 2>&1; then
 fi
 # A folder that turns out to be a link to somewhere else is not what this
 # script leaves, and nothing is done through it.
-for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
-  if [ -L "$path" ]; then
-    echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
-  fi
-  if [ -e "$path" ] && [ ! -d "$path" ]; then
-    echo "$path is there and is not a folder. Look at it before running this again."; exit 1
-  fi
-done
 # An existing folder is never emptied. A chain and a record already in it
 # are kept, and the pool goes on from them. The folder is not the Go pool's,
 # so a record in it is this program's own.
-if [ -f "$DATA/$DBFILE" ]; then
-  echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if /var/lib/cvn_pool, $DATA, /root/cvn_pool_keys or $KEYS is a link to somewhere else, or is there and is not a folder"
+  echo "WOULD SAY, if $DATA holds a chain ($DBFILE) or a pool's record (pool_$NETWORK.db) already: it is left as it is."
+else
+  for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
+    if [ -L "$path" ]; then
+      echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
+    fi
+    if [ -e "$path" ] && [ ! -d "$path" ]; then
+      echo "$path is there and is not a folder. Look at it before running this again."; exit 1
+    fi
+  done
+  if [ -f "$DATA/$DBFILE" ]; then
+    echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
+  fi
+  if [ -f "$DATA/pool_$NETWORK.db" ]; then
+    echo "   $DATA already holds a pool's record (pool_$NETWORK.db). It is left as it is."
+    echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
+  fi
 fi
-if [ -f "$DATA/pool_$NETWORK.db" ]; then
-  echo "   $DATA already holds a pool's record (pool_$NETWORK.db). It is left as it is."
-  echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
+# The folder that holds every network's folder is root's where this script
+# makes it, as the seed's is, so that the pool of one network can never make
+# or replace the folder of another. One that is there already is left as it
+# is, owner and permissions: a Go pool's folder may lie in it, and earlier
+# runs of this script gave it to the pool's user. Only the network's own
+# folder is the pool's user's.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if /var/lib/cvn_pool is not there: install -d -o root -g root -m 755 /var/lib/cvn_pool"
+  echo "WOULD SAY, if it is there: whose it is and its permissions, and that it is left as it is"
+elif [ ! -d /var/lib/cvn_pool ]; then
+  install -d -o root -g root -m 755 /var/lib/cvn_pool
+else
+  echo "   /var/lib/cvn_pool is there and is left as it is (owner, group and permissions: $(stat -c '%U:%G %a' /var/lib/cvn_pool))."
 fi
-run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 /var/lib/cvn_pool "$DATA"
+run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 "$DATA"
 run install -d -o root -g root -m 700 /root/cvn_pool_keys "$KEYS"
 
-echo "== Opening the ports: $NODE_PORTS for the network, $WORK_PORT for miners"
-# Remote login is allowed first, so that turning the firewall on can never
-# lock you out of the server. The port the paying command uses is not
-# opened: it answers on this machine only.
+echo "== The firewall: ports $NODE_PORTS for the network, $WORK_PORT for miners"
+# This script never turns a firewall on and never adds a rule for remote
+# login. It cannot know which port its owner logs in by (sudo does not hand
+# on SSH_CONNECTION), and a firewall turned on with the wrong port allowed
+# locks him out and cuts off whatever else the server does. Where ufw is on
+# already, the node's ports are added to it. Where it is not, the rules it
+# would need are printed and the run goes on.
+# The port the paying command uses is not opened: it answers on this
+# machine only.
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: ufw allow 22/tcp"
-  echo "WOULD RUN, if this login came in by another port (the last number in SSH_CONNECTION): ufw allow THAT_PORT/tcp"
-  echo "WOULD RUN: ufw allow $NODE_PORTS/tcp"
-  echo "WOULD RUN: ufw allow $WORK_PORT/tcp"
-  echo "WOULD RUN: ufw --force enable"
+  echo "WOULD LOOK: ufw status"
+  echo "WOULD RUN, if ufw is installed and turned on: ufw allow $NODE_PORTS/tcp; ufw allow $WORK_PORT/tcp"
+  echo "WOULD SAY, if ufw is missing or not turned on: the rules it would need, and go on."
+  echo "NEVER RUN: ufw enable, or ufw allow for remote login."
 else
-  ufw allow 22/tcp >/dev/null
-  # A server whose remote login is on another port: the port this login came
-  # in by is the last number in SSH_CONNECTION, where sudo has kept it.
-  LOGIN_PORT="${SSH_CONNECTION:-}"
-  LOGIN_PORT="${LOGIN_PORT##* }"
-  case "$LOGIN_PORT" in
-    ''|22|*[!0-9]*) ;;
-    *) ufw allow "$LOGIN_PORT"/tcp >/dev/null
-       echo "   This login came in by port $LOGIN_PORT, which is allowed too." ;;
+  FIREWALL=""
+  if command -v ufw >/dev/null 2>&1; then
+    FIREWALL=$(ufw status 2>/dev/null || true)
+  fi
+  case "$FIREWALL" in
+    "Status: active"*)
+      ufw allow "$NODE_PORTS"/tcp >/dev/null
+      ufw allow "$WORK_PORT"/tcp >/dev/null
+      echo "   ufw is on. $NODE_PORTS/tcp and $WORK_PORT/tcp are allowed in it." ;;
+    *)
+      echo "   UFW IS NOT TURNED ON on this server, or is not installed. This script does not turn it on,"
+      echo "   and has added no rule. If you turn it on yourself, allow your own remote login first"
+      echo "   (port 22 unless you have moved it), or it will lock you out:"
+      echo "     ufw allow YOUR_LOGIN_PORT/tcp"
+      echo "     ufw allow $NODE_PORTS/tcp"
+      echo "     ufw allow $WORK_PORT/tcp"
+      echo "     ufw enable"
+      echo "   If the server has another firewall, or its host keeps one in front of it, open $NODE_PORTS/tcp and $WORK_PORT/tcp there." ;;
   esac
-  ufw allow "$NODE_PORTS"/tcp >/dev/null
-  ufw allow "$WORK_PORT"/tcp >/dev/null
-  ufw --force enable >/dev/null
+fi
+
+echo "== Holding the paying timers until the pool has been restarted"
+# Restarting the pool under a paying run would cut the run off between a
+# payment prepared and a payment sent. So from here on no paying run may
+# begin by itself: both timers are stopped. The run does not go on while a
+# paying service is at work, and looks again once the timers are stopped,
+# for a run that began in the moment between.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP, with no service changed, if a paying service ($GO_PAY_UNIT or $PAY_UNIT) is at work"
+  echo "WOULD RUN, for each of $PAY_UNIT.timer and $GO_PAY_UNIT.timer that is running: systemctl stop IT"
+  echo "WOULD LOOK AGAIN, and stop the same way if a paying run began in between (starting again each timer that was enabled)"
+else
+  for look in first second; do
+    if paying_now; then
+      echo "The paying service $PAYING is at work at this moment. The pool is not restarted under it."
+      echo "No service was changed: the pool runs as it did, and release $TAG is unpacked and ready."
+      echo "Wait until the paying has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
+    fi
+    if [ "$look" = first ]; then
+      hold_timers
+    fi
+  done
 fi
 
 echo "== Installing the pool's service"
@@ -357,13 +762,38 @@ if [ -n "$SEEDS" ]; then
   ARGS="$ARGS --seeds $SEEDS"
 fi
 # A service file of this name that says something else is copied aside before
-# it is replaced. systemd reads only names that end in .service.
-if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
-  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
-  cp -p "$UNIT_FILE" "$KEPT"
+# it is replaced.
+if [ -n "$DRY" ]; then
+  echo "WOULD KEEP a copy of each service and timer file below that is there and says something else, beside it: NAME.before-DATE-TIME-NUMBER"
 fi
+keep_copy "$UNIT_FILE"
 # The node listens to strangers. It may write in its own folder and nowhere
 # else, and can never become another user.
+#
+# MemoryMax stops a fault from taking the whole server down. What a pool
+# uses has not been measured. A seed is held to 800M and stood at about
+# 276 MB; a pool is that node with miners' work to check and a record to
+# keep, and it does not mine. 2G is two and a half times the seed's limit:
+# room enough that a pool at work is not stopped by it, and still an end to
+# a fault. Read MemoryCurrent after some hours and set it nearer.
+#
+# The lines from CapabilityBoundingSet on take from the node what it never
+# uses, so that a fault in it reaches less:
+#   - CapabilityBoundingSet= (empty): it runs as a user of its own on ports
+#     above 1024 and needs none of root's powers.
+#   - RestrictAddressFamilies: it speaks IPv4 and IPv6. AF_NETLINK is how it
+#     finds the machine's own address and its router when it asks the router
+#     to open a port, and AF_UNIX is what the system's own lookup of names
+#     may use; with those two left out it could do neither. Raw packets and
+#     every other kind of socket are shut.
+#   - PrivateDevices: it opens no device but the ones this still gives
+#     (/dev/null, /dev/urandom and their like).
+#   - ProtectKernelTunables, ProtectKernelModules, ProtectKernelLogs: it
+#     reads /proc and /sys and changes nothing there.
+#   - LockPersonality: it never changes the kind of system it runs as.
+# MemoryDenyWriteExecute is left out on purpose: the node checks proofs of
+# work with code it writes as it runs, and that line would forbid it. A
+# systemd too old to know one of these lines says so in its log and goes on.
 {
   cat <<EOF
 [Unit]
@@ -383,30 +813,56 @@ EOF
   cat <<EOF
 Restart=always
 RestartSec=10
+MemoryMax=2G
 LimitNOFILE=65536
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=$DATA
 ProtectHome=true
 PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
 EOF
 } | write_file "$UNIT_FILE"
-if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
-  if cmp -s "$KEPT" "$UNIT_FILE"; then
-    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
-  else
-    echo "   The service file said something else before. The old one is kept as $KEPT"
-  fi
-fi
+copy_kept_or_dropped "$UNIT_FILE"
 
-echo "== Writing the paying service and its timer (every $PAY_HOURS hours). The timer is NOT enabled."
+echo "== Writing the paying service and its timer. This run does not enable the timer."
+echo "   Every $PAY_HOURS hours: $HOURS_FROM."
 # Nothing is tried until the pool's key has been saved on this server and
 # its password put beside it: the two ConditionPathExists lines.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
+#
+# The paying command holds the pool's key while it runs. It still runs as
+# root, because the key is root's and lies in /root, where the Go installer
+# put it: moving a live pool's key to a user of its own is its owner's to
+# do, not this script's (deploy/README.md says what it takes). What can be
+# taken from it without touching that is taken:
+#   - It may write in the key's folder, which is where it is started, and
+#     nowhere else on the server (ProtectSystem=strict, ReadWritePaths).
+#   - /root and /home are read-only to it but for that folder. They cannot
+#     be hidden from it altogether (ProtectHome=true) while the key is there.
+#   - It has a /tmp of its own, sees no device but /dev/null and its like,
+#     cannot change the kernel's settings, load a module or read the
+#     kernel's log, and nothing it starts can gain a power it has not.
+#   - MemoryMax=1G. It reads an answer of at most 32 MiB from the pool,
+#     unlocks one key and signs; a gigabyte is far more than that, so the
+#     limit cannot stop a paying run half-way, and a fault still ends.
+# Root's own powers are not taken from it (CapabilityBoundingSet): without
+# them root reads only files that are root's own, and whose the key file is
+# on a server set up by hand cannot be seen from here.
+# Both files are copied aside first, as the pool's service file is: a paying
+# service or a timer changed by hand is not lost.
+keep_copy "$PAY_FILE"
+keep_copy "$TIMER_FILE"
 {
   cat <<EOF
 [Unit]
@@ -423,10 +879,23 @@ EOF
   if [ "$NETWORK" = devnet ]; then
     echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
   fi
-} | write_file "/etc/systemd/system/$PAY_UNIT.service"
+  cat <<EOF
+MemoryMax=1G
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=$KEYS
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+EOF
+} | write_file "$PAY_FILE"
+copy_kept_or_dropped "$PAY_FILE"
 # The hours are counted from the last payment run, and from fifteen minutes
 # after the server starts: time for the pool to catch up with the network.
-write_file "/etc/systemd/system/$PAY_UNIT.timer" <<EOF
+write_file "$TIMER_FILE" <<EOF
 [Unit]
 Description=Covenant Standard (CVN) pool, $NETWORK, Rust: pay what is owed, every $PAY_HOURS hours
 
@@ -438,47 +907,93 @@ AccuracySec=1min
 [Install]
 WantedBy=timers.target
 EOF
+copy_kept_or_dropped "$TIMER_FILE"
+
+# Whether the service was enabled before this run: if the run has to back
+# out, a service it enabled is disabled again.
+UNIT_WAS_ENABLED=""
+if [ -z "$DRY" ] && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
+  UNIT_WAS_ENABLED=yes
+fi
+run systemctl daemon-reload
+run systemctl enable "$UNIT"
+# The last look, with the timers stopped and nothing between it and the
+# restart but the stopping of a Go pool, where there is one. Only a paying
+# run started by hand can be found here.
+if [ -n "$DRY" ]; then
+  echo "WOULD LOOK ONCE MORE for a paying service at work, and if there is one: put the service files back, restart nothing, and stop"
+elif paying_now; then
+  echo "The paying service $PAYING began work while this run was under way. The pool is not restarted under it."
+  echo "Backing out:"
+  back_out
+  echo "The pool was not restarted and runs as it did before this run."
+  echo "Wait until the paying has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
+fi
 
 # The Go program's pool uses the same ports, so it goes first: its timer,
 # then the pool. Both are stopped and disabled, and nothing of them is
-# deleted. The Go pool's record stays in its own folder.
+# deleted. The Go pool's record stays in its own folder. Its owner was told
+# what that leaves behind, and said YES, when this run began.
+GO_POOL_STOPPED=""
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if the Go pool's timer $GO_PAY_UNIT.timer is enabled or running: systemctl disable --now $GO_PAY_UNIT.timer"
-  echo "WOULD RUN, if the Go pool $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
+  echo "WOULD RUN, if the Go pool $GO_UNIT is enabled or running (and YES was said for it): systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO for each it did."
 else
-  if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null || systemctl is-active --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+  if unit_on "$GO_UNIT" && [ -z "$GO_POOL_AGREED" ]; then
+    echo "The Go pool, $GO_UNIT, was neither enabled nor running when this run began, and is now."
+    echo "It is not stopped without its owner's word. Backing out:"
+    back_out
+    echo "Nothing was stopped or restarted. Run this again."; exit 1
+  fi
+  if unit_on "$GO_PAY_UNIT.timer"; then
     systemctl disable --now "$GO_PAY_UNIT.timer"
     echo "== STOPPED AND DISABLED THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer."
+  elif [ -n "$GO_TIMER_HELD" ]; then
+    echo "== THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer, WAS RUNNING WITHOUT BEING ENABLED. It was stopped and is left stopped."
   fi
-  if systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+  # From here on the Go pool's timer is off on purpose, and is not started
+  # again as this run ends.
+  GO_TIMER_HELD=""
+  if unit_on "$GO_UNIT"; then
     systemctl disable --now "$GO_UNIT"
+    GO_POOL_STOPPED=yes
     echo "== STOPPED AND DISABLED THE GO PROGRAM'S POOL, $GO_UNIT: it uses the same ports."
     echo "   Its folder, its chain, its record of what miners are owed and its service files are left as they are."
     echo "   This program does not read that record: what the Go pool still owed is not carried over."
     echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
   fi
 fi
-run systemctl daemon-reload
-run systemctl enable "$UNIT"
 run systemctl restart "$UNIT"
-# The timer is left as it is: off after a first run, and still on if its
-# owner has enabled it since.
 
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: sleep 8; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD RUN: sleep $WAIT; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD, if the pool is not running then and its service file said something else before this run: put the files kept in the dated copies back, restart the pool from them, and say so loudly."
   echo "WOULD STOP with a message if the pool is not running then."
 else
-  sleep 8
+  sleep "$WAIT"
   echo
   systemctl --no-pager --lines=8 status "$UNIT" || true
   echo
   if ! systemctl is-active --quiet "$UNIT"; then
-    echo "The pool did not stay running. The lines above say why; the commonest cause is an"
+    echo "THE POOL DID NOT STAY RUNNING ON RELEASE $TAG. The lines above say why; the commonest cause is an"
     echo "address that is not written exactly as the wallet shows it for this network."
     echo "More:  journalctl -u $UNIT -n 50 --no-pager"
+    start_again_as_before
+    if [ -n "$GO_POOL_STOPPED" ]; then
+      echo "   The Go program's pool was stopped and disabled by this run and is NOT started again."
+      echo "   To go back to it:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
+    fi
     exit 1
   fi
+fi
+# The timer is as its owner left it: off after a first run, and on again
+# now if it was enabled and this run stopped it.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if $PAY_UNIT.timer was enabled and this run stopped it: systemctl start $PAY_UNIT.timer"
+  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled."
+else
+  release_timers
 fi
 echo
 if [ -n "$DRY" ]; then
@@ -496,9 +1011,12 @@ echo "  Its chain and record:   $DATA (it runs as the user $POOL_USER, not as ro
 echo "  Copies of its record:   $DATA/backups, one an hour. Fetch them to another machine:"
 echo "                          they do not outlive this server."
 echo "  The program:            $PROG"
+if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+  echo "  It replaced:            $RAN_BEFORE (left where it is)"
+fi
 echo "Look at it now:"
 echo "  journalctl -u $UNIT -n 30 --no-pager"
-echo "  systemctl show $UNIT -p MemoryCurrent"
+echo "  systemctl show $UNIT -p MemoryCurrent      (read it again after some hours; the limit is 2G)"
 echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/tip"
 echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/pool"
 echo "  (For the first seconds, while the pool is catching up, its page may say this node is not a pool.)"

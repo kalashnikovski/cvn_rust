@@ -1930,6 +1930,53 @@ fn the_balances_counted_before_are_told_while_they_are_counted_afresh() {
     );
 }
 
+// A count of whoever changed the chain that cannot be finished leaves the
+// balances as they were, and what sweeps set aside is no longer known:
+// `/supply` gives it as nothing known (`null`) until a count is finished.
+// It used to give the figure of the last count as if it were of the
+// newest block (the third round of outside review, part R13, N-24).
+#[test]
+fn what_sweeps_set_aside_is_said_to_be_unknown_after_a_count_that_could_not_be_finished() {
+    let mut held = a_coin(cvn("40"), "ada");
+    held.held_units = cvn("10");
+    let counted = |balances: &cvn_node::balances::Balances, finished: bool| {
+        balances.recount_of_the_chain_from(|visit| {
+            visit("a:0", &held);
+            if finished { Ok(Some(4)) } else { Err(()) }
+        });
+    };
+    let balances = cvn_node::balances::Balances::new();
+    counted(&balances, true);
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+    counted(&balances, false);
+    assert_eq!(balances.set_aside_if_known(), None);
+    assert_eq!(balances.of("ada"), Some(cvn("50")), "the balances stay");
+    // A caller's count that cannot be finished changes nothing either way.
+    balances.recount_from(|_| Err::<Option<i64>, ()>(()));
+    assert_eq!(balances.set_aside_if_known(), None);
+    counted(&balances, true);
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+    counted(&balances, false);
+    balances.recount_from(|visit| {
+        visit("a:0", &held);
+        Ok::<_, ()>(Some(4))
+    });
+    assert_eq!(balances.set_aside_if_known(), Some(cvn("10")));
+
+    // On the page.
+    let mined = three_blocks();
+    mined
+        .node
+        .keeper
+        .balances
+        .recount_of_the_chain_from(|_| Err::<Option<i64>, ()>(()));
+    let supply = body(&get(&pages_of(&mined), "203.0.113.5:1", "/supply"));
+    assert!(
+        supply.contains("\"vault\":\"0\",\"set_aside_units\":null,\"set_aside\":null,\"circulating_units\":15000000000,"),
+        "{supply}"
+    );
+}
+
 /// Part 5, F-05: a block added while the balances were being counted is
 /// not lost. The count looked at the file before the block was there, so
 /// what it counted is let go of, and the balances with the block stand.
@@ -2061,15 +2108,17 @@ fn the_supply_is_what_was_issued_and_circulating_is_that_less_the_vault() {
 
 // `/network`: what mining calculators ask for (part A2). The speed is the
 // difficulties of the newest blocks added up, at most 120 of them and
-// never the first block of all, over the seconds from the oldest of them
-// to the newest. The reward is the next block's, new coins only.
+// never the first block of all, but the oldest's of them, over the seconds
+// from the oldest of them to the newest: the work of two blocks over the
+// two gaps between three (the third round of outside review, part R13,
+// N-06). The reward is the next block's, new coins only.
 #[test]
 fn the_networks_figures_are_those_of_its_newest_blocks() {
     let mined = three_blocks();
     let pages = pages_of(&mined);
     let keeper = &mined.node.keeper;
     let newest = keeper.tip();
-    let difficulties: i64 = (1..=3)
+    let difficulties: i64 = (2..=3)
         .map(|height| keeper.block_at(height).expect("a block").difficulty)
         .sum();
     assert!(newest.difficulty > 0);
@@ -2088,6 +2137,68 @@ fn the_networks_figures_are_those_of_its_newest_blocks() {
             difficulties / 90
         )
     );
+}
+
+// The next halving is the first height after the newest block whose reward
+// is less than the one before it, by the reward's own arithmetic, where
+// epochs count from block 1. The newest block being the last of an epoch,
+// the next block halves; it used to be passed over for the halving after
+// it, and the last halving was given as none from the block before it (the
+// third round of outside review, part R13, N-15).
+#[test]
+fn the_next_halving_is_the_first_block_the_reward_halves_at() {
+    use cvn_node::pages::next_halving_height;
+
+    let network = start_test_node("devnet").network().clone();
+    let economics = &network.economics;
+    let (per_epoch, end) = (economics.epoch_blocks, economics.emission_end_height());
+    assert!(per_epoch > 2 && economics.emission_epochs > 2, "set-up");
+    let last_halving = end - per_epoch + 1;
+    for (newest, halving) in [
+        (0, per_epoch + 1),
+        (1, per_epoch + 1),
+        (per_epoch - 1, per_epoch + 1),
+        (per_epoch, per_epoch + 1),
+        (per_epoch + 1, 2 * per_epoch + 1),
+        (2 * per_epoch, 2 * per_epoch + 1),
+        (last_halving - 2, last_halving),
+        (last_halving - 1, last_halving),
+        (last_halving, 0),
+        (end - 1, 0),
+        (end, 0),
+        (end + 1, 0),
+    ] {
+        assert_eq!(
+            next_halving_height(&network, newest),
+            halving,
+            "newest block {newest}"
+        );
+        if halving > 0 {
+            // The reward halves there, and not before.
+            let reward = |height| economics.reward_units_at(height);
+            assert_eq!(reward(halving), reward(halving - 1) / 2, "{newest}");
+            assert!((newest + 1..halving).all(|h| h < 2 || reward(h) == reward(h - 1)));
+        }
+    }
+
+    // On the page, with a schedule short enough to mine through: the
+    // newest block the last of the first epoch.
+    let mut mined = start_test_node_with("devnet", |network| {
+        network.economics.epoch_blocks = 3;
+        network.economics.emission_epochs = 3;
+    });
+    let pages = pages_of(&mined);
+    let mut at = mined.network().genesis_timestamp + 100;
+    for (newest, halving) in [(1, 4), (2, 4), (3, 4), (4, 7), (5, 7), (6, 7), (7, 0)] {
+        at += 45;
+        mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+        let network = body(&get(&pages, "203.0.113.5:1", "/network"));
+        assert!(
+            network.contains(&format!("\"height\":{newest},"))
+                && network.contains(&format!("\"next_halving_height\":{halving},")),
+            "{network}"
+        );
+    }
 }
 
 // A network of one block has no speed to tell.
@@ -2147,6 +2258,149 @@ fn the_supply_and_the_network_follow_the_chain_and_only_read() {
         assert_eq!(answer.status, 405, "{path}");
         assert_eq!(header(&answer, "Allow"), "GET, HEAD", "{path}");
     }
+}
+
+/// Asks for a page on a thread of its own, and gives its answer if it came
+/// within five seconds.
+fn answered_soon(pages: &Arc<Pages>, target: &'static str) -> Option<Response> {
+    let (give, take) = std::sync::mpsc::channel();
+    let pages = Arc::clone(pages);
+    std::thread::spawn(move || {
+        let _ = give.send(get(&pages, "203.0.113.5:1", target));
+    });
+    take.recv_timeout(Duration::from_secs(5)).ok()
+}
+
+// The figures kept for the newest block are found by its identifier, read
+// from the small record of work, before anything else is read: a page that
+// finds them reads no block and waits for nobody who holds the chain still,
+// and `/supply/max`, which is the same at every block, looks at neither.
+// Every request used to read and decode the whole newest block under the
+// chain's hold, kept answers too, and wait for any write (the third round
+// of outside review, part R13, N-02).
+#[test]
+fn the_figures_kept_for_the_newest_block_are_given_without_reading_a_block() {
+    use cvn_core::records::height_key;
+
+    let mined = three_blocks();
+    let pages = Arc::new(pages_of(&mined));
+    let keeper = Arc::clone(&mined.node.keeper);
+    let paths = [
+        "/supply",
+        "/supply/circulating",
+        "/supply/total",
+        "/supply/max",
+        "/network",
+    ];
+    let before: Vec<String> = paths
+        .iter()
+        .map(|path| body(&get(&pages, "203.0.113.5:1", path)))
+        .collect();
+    assert!(before[0].contains("\"height\":3,"), "{}", before[0]);
+
+    // While a block is being written.
+    {
+        let _still = keeper.hold_still();
+        for (path, said) in paths.iter().zip(&before) {
+            let answer = answered_soon(&pages, path)
+                .unwrap_or_else(|| panic!("{path} waited for the chain's hold"));
+            assert_eq!(&body(&answer), said, "{path}");
+        }
+    }
+
+    // With the newest block itself unreadable: it is not read.
+    keeper
+        .with_file(|chain| {
+            chain.raw_set(
+                cvn_store::Table::Blocks,
+                height_key(3).as_bytes(),
+                Some(b"{damaged"),
+            )
+        })
+        .expect("the file can be written");
+    assert!(keeper.block_at(3).is_none(), "set-up");
+    for (path, said) in paths.iter().zip(&before) {
+        assert_eq!(&body(&get(&pages, "203.0.113.5:1", path)), said, "{path}");
+    }
+}
+
+// The figures kept are let go of when the newest block is another, the
+// chain having been replaced below it too: the newest blocks read for the
+// network's speed are those of the chain that replaced it.
+#[test]
+fn the_figures_are_of_the_chain_that_replaced_the_one_before() {
+    let mut mined = three_blocks();
+    let pages = pages_of(&mined);
+    let before = body(&get(&pages, "203.0.113.5:1", "/network"));
+    // Two blocks taken back and three others put in their place.
+    let keeper = Arc::clone(&mined.node.keeper);
+    assert_eq!(mined.roll_back_to(1).len(), 2, "set-up");
+    let mut at = keeper.tip().timestamp;
+    for _ in 0..3 {
+        at += 30;
+        mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+    }
+    let newest = keeper.tip();
+    let after = body(&get(&pages, "203.0.113.5:1", "/network"));
+    assert_ne!(after, before);
+    let difficulties: i64 = (2..=4)
+        .map(|height| keeper.block_at(height).expect("a block").difficulty)
+        .sum();
+    let seconds = newest.timestamp - keeper.block_at(1).expect("a block").timestamp;
+    assert!(
+        after.contains(&format!("\"height\":4,\"block_hash\":\"{}\",", newest.hash))
+            && after.contains(&format!(
+                "\"hashrate\":{},\"hashrate_blocks\":4,",
+                i128::from(difficulties) / i128::from(seconds)
+            )),
+        "{after}"
+    );
+}
+
+// An address from outside has an allowance of the figures' pages: twenty
+// at once, then one a second. A program on this machine has no limit, and
+// `/supply/max` asks nothing of the node. There was no allowance of its
+// own (the third round of outside review, part R13, N-02).
+#[test]
+fn an_address_from_outside_has_an_allowance_of_the_figures() {
+    let mined = three_blocks();
+    let pages = pages_of(&mined);
+    let caller = "203.0.113.40:1";
+    for n in 1..=20 {
+        let path = if n % 2 == 0 { "/supply" } else { "/network" };
+        assert_eq!(get(&pages, caller, path).status, 200, "request {n}");
+    }
+    for path in [
+        "/supply",
+        "/supply/circulating",
+        "/supply/total",
+        "/network",
+    ] {
+        let refused = get(&pages, caller, path);
+        assert_eq!(refused.status, 429, "{path}");
+        assert_eq!(header(&refused, "Content-Type"), "application/json");
+        assert_eq!(
+            body(&refused),
+            "{\"error\":\"too many requests for the network's figures from this address; try again in a few seconds\"}\n"
+        );
+    }
+    assert_eq!(get(&pages, caller, "/supply/max").status, 200);
+    assert_eq!(get(&pages, "198.51.100.41:1", "/supply").status, 200);
+    for n in 1..=40 {
+        assert_eq!(
+            get(&pages, "127.0.0.1:4000", "/network").status,
+            200,
+            "from this machine, request {n}"
+        );
+    }
+    mined.node.clock.move_on(Duration::from_millis(1000));
+    assert_eq!(get(&pages, caller, "/supply").status, 200);
+    assert_eq!(get(&pages, caller, "/supply").status, 429);
+    // The allowance is forgotten with the others, half an hour unused.
+    let kept = pages.allowances_kept();
+    mined.node.clock.move_on(Duration::from_secs(31 * 60));
+    pages.forget_idle_allowances();
+    assert!(pages.allowances_kept() < kept);
 }
 
 // What has been issued through a height is worked out from the schedule

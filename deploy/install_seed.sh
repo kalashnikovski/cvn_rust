@@ -9,6 +9,16 @@
 # and its SHA-256 sum is checked against the release's own list. If the sum
 # does not say OK for the package, nothing is unpacked and nothing is changed.
 #
+# That list comes from the same place as the package. It shows that the
+# download was not damaged, and no more: whoever could put another package
+# there could put another list beside it. No release is signed with a key of
+# the project's. To hold the package to a sum you have from somewhere else,
+# give it (deploy/README.md says where to get one):
+#
+#   CVN_PACKAGE_SHA256=64_HEX_DIGITS bash install_seed.sh ...
+#
+# The package must then have exactly that sum, or nothing is unpacked.
+#
 # Run as root, once for each network the server should serve:
 #
 #   bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...
@@ -28,7 +38,7 @@
 # The seed runs as a user of its own, cvn-seed. It keeps its chain in
 # /var/lib/cvn_seed/devnet_HEIGHT (or /var/lib/cvn_seed/cvn_testnet_rust),
 # a folder apart from the Go program's. The program is unpacked under
-# /opt/cvn_rust/SHORT_TAG, for example /opt/cvn_rust/rc16.
+# /opt/cvn_rust/TAG, for example /opt/cvn_rust/v5.0.0-rc16.
 #
 # A seed of the Go program (cvn-seed-NETWORK) uses the same ports. If one is
 # enabled or running it is stopped and disabled first, and this script says
@@ -43,12 +53,19 @@
 #
 #   CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet TAG HEIGHT HOST,HOST,...
 set -euo pipefail
+# Patterns such as A-Z mean the same letters whatever language the server
+# speaks, and every answer read below is in English.
+export LC_ALL=C
+# What is unpacked and written can be read by the node's user, whatever root's
+# own umask is on this server.
+umask 022
 
 NETWORK="${1:-}"
 TAG="${2:-}"
 HEIGHT="${3:-}"
 SEEDS="${4:-}"
 DRY="${CVN_INSTALL_DRY_RUN:-}"
+PINNED="${CVN_PACKAGE_SHA256:-}"    # the package's sum, had from somewhere else
 REPO=https://github.com/kalashnikovski/cvn_rust
 SEED_USER=cvn-seed                 # the user the seed's node runs as
 GO_DIR=/opt/cvn_node               # the Go program's folder: read, never changed
@@ -58,16 +75,30 @@ case "$NETWORK" in
   devnet)      PORTS=28080:28081; PAGE_PORT=28081; DBFILE=cvn_devnet.db ;;
   *) echo "Name the network first: bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...  (or cvn_testnet TAG)"; exit 1 ;;
 esac
-# The tag ends up in an address and in a folder's name: nothing but what a
-# release tag is made of is let through.
+# The tag ends up in an address and is the name of a folder: an empty one is
+# refused, and so is one that holds anything but letters, digits, dots,
+# dashes and underscores, does not begin with v, or has two dots together.
 case "$TAG" in
-  ''|*[!A-Za-z0-9.-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16. Got: '$TAG'"; exit 1 ;;
+  ''|*[!A-Za-z0-9._-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16: letters, digits, dots, dashes and underscores, beginning with v. Got: '$TAG'"; exit 1 ;;
 esac
+# The package's sum, where one is given: 64 digits and letters from a to f.
+case "$PINNED" in
+  *[!0-9A-Fa-f]*) echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters, digits and the letters a to f, and nothing else. Got: '$PINNED'"; exit 1 ;;
+esac
+if [ -n "$PINNED" ] && [ "${#PINNED}" -ne 64 ]; then
+  echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters. This has ${#PINNED}. Got: '$PINNED'"; exit 1
+fi
+PINNED=$(printf '%s' "$PINNED" | tr 'A-F' 'a-f')
 # The seeds end up in a service file written by root: nothing but addresses
-# and the commas between them is let through. No port numbers: the program
-# does not read an address that has one.
+# and the commas between them is let through. No port numbers, and no IPv6
+# address written with colons: the program does not read an address that has
+# a colon in it. An address that begins with a dash would be read as an
+# option of the program, so there is none.
 case "$SEEDS" in
   *[!A-Za-z0-9.,-]*) echo "Give the machines' addresses alone, with commas between them and nothing else: HOST,HOST,..."; exit 1 ;;
+esac
+case ",$SEEDS" in
+  *,-*) echo "An address cannot begin with a dash. Give the machines' addresses alone, with commas between them: HOST,HOST,..."; exit 1 ;;
 esac
 if [ "$NETWORK" = devnet ]; then
   case "$HEIGHT" in
@@ -96,19 +127,36 @@ case "$(uname -m)" in
   aarch64|arm64) ARCH=arm64 ;;
   *) echo "There is no package for this kind of processor: $(uname -m). The packages are for amd64 and arm64."; exit 1 ;;
 esac
-# v5.0.0-rc16 is kept in /opt/cvn_rust/rc16; a tag with no dash in it, such
-# as v5.0.0, under its whole name.
-SHORT="${TAG##*-}"
-RELEASE="/opt/cvn_rust/$SHORT"
+# A release is kept in a folder of its whole tag's name, so that no two tags
+# share one: v5.0.0-rc17 in /opt/cvn_rust/v5.0.0-rc17. The check above has
+# left nothing in the tag that a folder's name cannot hold. This script used
+# to name the folder after the end of the tag alone (/opt/cvn_rust/rc16, for
+# v5.0.0-rc16 and for v5.0.1-rc16 alike). A folder named that way is never
+# written to again, and is left as it is.
+RELEASE="/opt/cvn_rust/$TAG"
+NAMED_BEFORE="/opt/cvn_rust/${TAG##*-}"
+case "${TAG##*-}" in
+  ''|.|"$TAG") NAMED_BEFORE="" ;;   # no such folder was ever made, or it is the same one
+esac
 PACKAGE="cvn_rust_linux_$ARCH.tar.gz"
 SUMS="SHA256SUMS_linux_$ARCH.txt"
 PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
 PROG="$PROG_DIR/cvn_miner"
 FROM="$REPO/releases/download/$TAG"
 
+KIND=SEED    # in the loudest messages
+WAIT=5       # seconds the seed is given to come up before it is looked at
 UNIT="cvn-seed-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 GO_UNIT="cvn-seed-$NETWORK"
+
+# The program the service runs until now, read from its file before anything
+# is changed, wherever that program is and however its folder was named: the
+# release before. This run says what it replaced.
+RAN_BEFORE=""
+if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
+  RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
+fi
 
 # Runs a command. In a trial run it is printed and not run.
 run() {
@@ -131,7 +179,87 @@ write_file() {
     mv -f "$1.new" "$1"
   fi
 }
-# The folder the download is put in. It is the one thing this script deletes.
+# Fetches one file. Nothing but HTTPS is spoken, to GitHub and to wherever it
+# sends on to, with TLS 1.2 or newer. A server that does not answer within
+# half a minute, or a download that is not done in fifteen, is given up.
+fetch() {
+  curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o "$1" "$2"
+}
+# A service file that is there is copied aside, with the date in its name,
+# before it is written afresh. systemd reads only names that end in
+# .service, so it never reads a copy. Once the file is written, a copy of
+# one that has not changed is removed again; another stays, and REPLACED
+# names the file it is a copy of.
+STAMP="before-$(date +%Y%m%d-%H%M%S)-$$"
+REPLACED=()
+keep_copy() {
+  if [ -z "$DRY" ] && [ -f "$1" ]; then
+    cp -p "$1" "$1.$STAMP"
+  fi
+}
+copy_kept_or_dropped() {
+  if [ -z "$DRY" ] && [ -f "$1.$STAMP" ]; then
+    if cmp -s "$1.$STAMP" "$1"; then
+      rm -f "$1.$STAMP"   # the copy this run made a moment ago: the file has not changed
+    else
+      REPLACED+=("$1")
+      echo "   $1 said something else before. The old one is kept as $1.$STAMP"
+    fi
+  fi
+}
+# Puts back every file this run wrote over, from its dated copy. What this
+# run wrote is kept too, under a name of its own, so that it can be read.
+put_back() {
+  local file
+  if [ "${#REPLACED[@]}" -eq 0 ]; then
+    return 0
+  fi
+  for file in "${REPLACED[@]}"; do
+    cp -p "$file" "$file.set-aside-${STAMP#before-}"
+    cp -p "$file.$STAMP" "$file.new"
+    mv -f "$file.new" "$file"
+    echo "   $file is as it was before this run. What this run wrote is kept as $file.set-aside-${STAMP#before-}"
+  done
+}
+# After a start that failed. Where the service file said something else
+# before this run, the files kept in the dated copies are put back and the
+# service is started from them: a node that ran before this run is not left
+# starting over and over on a release that does not start.
+start_again_as_before() {
+  local file had_another=""
+  if [ "${#REPLACED[@]}" -gt 0 ]; then
+    for file in "${REPLACED[@]}"; do
+      if [ "$file" = "$UNIT_FILE" ]; then
+        had_another=yes
+      fi
+    done
+  fi
+  echo
+  if [ -z "$had_another" ]; then
+    echo "== THERE IS NO EARLIER SERVICE FILE TO GO BACK TO: $UNIT_FILE is new, or says what it said before this run."
+    echo "   The service is left as it is, and systemd goes on trying to start it every ten seconds."
+    echo "   To stop that:  systemctl disable --now $UNIT"
+    return 0
+  fi
+  echo "== PUTTING BACK THE SERVICE FILES THAT WERE THERE BEFORE THIS RUN, AND STARTING THE $KIND FROM THEM."
+  put_back
+  systemctl daemon-reload
+  systemctl restart "$UNIT" || true
+  sleep "$WAIT"
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if systemctl is-active --quiet "$UNIT"; then
+    echo "== THE $KIND RUNS AGAIN AS IT DID BEFORE THIS RUN${RAN_BEFORE:+, FROM $RAN_BEFORE}."
+    echo "   RELEASE $TAG IS NOT RUNNING. It stays unpacked in $RELEASE; nothing of it was removed."
+  else
+    echo "== THE $KIND DOES NOT RUN FROM THE EARLIER SERVICE FILE EITHER. IT IS DOWN."
+    echo "   The earlier file is in place and systemd goes on trying. Read:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "   (A program of an earlier release may refuse a chain that a later one has written to; its log says.)"
+  fi
+}
+# The folder the download is put in. It, and a copy made a moment before of
+# a file that did not change, are the only things this script deletes.
 TMP=""
 tidy() {
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
@@ -145,7 +273,8 @@ if [ -n "$DRY" ]; then
   echo "   Where the real run looks at the server first, the trial says what it would look at."
 fi
 
-# One run at a time on a server.
+# One run at a time on a server. The lock is held on descriptor 9 until this
+# script ends.
 if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   exec 9>/run/cvn_rust_install.lock
   if ! flock -n 9; then
@@ -154,22 +283,17 @@ if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
 fi
 
 echo "== Installing what this script needs, if it is missing"
-NEEDED=""
-for tool in curl ufw; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    NEEDED="$NEEDED $tool"
-  fi
-done
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
-elif [ -n "$NEEDED" ]; then
+  echo "WOULD RUN, if curl is missing: apt-get update -y; apt-get install -y ca-certificates curl"
+elif ! command -v curl >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -y
-  # shellcheck disable=SC2086  # a list of names, meant to be split
-  apt-get install -y ca-certificates $NEEDED
+  # What apt starts may stay running after this script has ended. It is not
+  # handed the lock (9>&-), or the next run would be told another is running.
+  apt-get update -y 9>&-
+  apt-get install -y ca-certificates curl 9>&-
 fi
 if [ -z "$DRY" ]; then
-  for tool in curl sha256sum tar systemctl ufw install; do
+  for tool in curl sha256sum tar systemctl install; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       echo "This server has no '$tool', which this script needs. Not changing anything."; exit 1
     fi
@@ -180,29 +304,77 @@ echo "== Getting the package of $TAG and checking it"
 # The package is fetched into a folder of its own and checked there. The old
 # seed goes on running meanwhile: if the package cannot be fetched, or its sum
 # is wrong, this stops here and nothing on the server has changed.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if /opt/cvn_rust or $RELEASE is a link to somewhere else, or is there and is not a folder"
+else
+  for path in /opt/cvn_rust "$RELEASE"; do
+    if [ -L "$path" ]; then
+      echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+    if [ -e "$path" ] && [ ! -d "$path" ]; then
+      echo "$path is there and is not a folder. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+  done
+fi
 run install -d -o root -g root -m 755 /opt/cvn_rust "$RELEASE"
 if [ -n "$DRY" ]; then
   echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$PACKAGE $FROM/$PACKAGE"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$SUMS $FROM/$SUMS"
+  echo "WOULD RUN: curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o TMP/$PACKAGE $FROM/$PACKAGE"
+  echo "WOULD RUN: the same for TMP/$SUMS from $FROM/$SUMS"
+  if [ -n "$PINNED" ]; then
+    echo "WOULD RUN: sha256sum < TMP/$PACKAGE"
+    echo "WOULD STOP, with nothing unpacked, unless that is the sum given in CVN_PACKAGE_SHA256: $PINNED"
+  fi
   echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
   echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
-  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner"
+  if [ -z "$PINNED" ]; then
+    echo "WOULD SAY: CVN_PACKAGE_SHA256 was not given; the list of sums came from the same place as the package and shows only that the download was not damaged."
+  fi
+  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner --no-same-permissions"
+  echo "WOULD STOP unless TMP/unpacked/cvn_rust_linux_$ARCH is a folder, and no link, that holds the file cvn_miner"
   echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
   echo "WOULD STOP if $PROG is there and is not the program of this package"
   echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
+  echo "WOULD SAY, if $UNIT_FILE is there and runs another program than $PROG: which program it replaces, and that it is left where it is"
+  if [ -n "$NAMED_BEFORE" ]; then
+    echo "WOULD SAY, if $NAMED_BEFORE is there: that it is a folder named the older way, and is left as it is"
+  fi
 else
   TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
-  curl -fL --retry 3 -o "$TMP/$PACKAGE" "$FROM/$PACKAGE"
-  curl -fL --retry 3 -o "$TMP/$SUMS" "$FROM/$SUMS"
+  fetch "$TMP/$PACKAGE" "$FROM/$PACKAGE"
+  fetch "$TMP/$SUMS" "$FROM/$SUMS"
+  HAS=$(sha256sum < "$TMP/$PACKAGE")
+  HAS="${HAS%% *}"
+  echo "   The SHA-256 of $PACKAGE as it was fetched: $HAS"
+  # A sum its owner has from somewhere else comes first: a package that is
+  # not the one named is never unpacked, whatever the list beside it says.
+  if [ -n "$PINNED" ]; then
+    if [ "$HAS" != "$PINNED" ]; then
+      echo "THE PACKAGE IS NOT THE ONE NAMED. CVN_PACKAGE_SHA256 gives $PINNED"
+      echo "and the package fetched from $FROM has the sum above."
+      echo "Nothing was unpacked and nothing was changed."; exit 1
+    fi
+    echo "   That is the sum given in CVN_PACKAGE_SHA256."
+  fi
   # The answer is read in English, whatever language the server speaks.
   CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
   echo "$CHECKED"
   if ! printf '%s\n' "$CHECKED" | grep -qxF "$PACKAGE: OK"; then
     echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
   fi
+  if [ -z "$PINNED" ]; then
+    echo "   CVN_PACKAGE_SHA256 WAS NOT GIVEN. The list of sums came from the same place as the package:"
+    echo "   the OK above shows that the download was not damaged on the way, and nothing more. Whoever"
+    echo "   could put another package there could put another list beside it. To hold the package to a"
+    echo "   sum from somewhere else, see deploy/README.md, \"A sum from somewhere else\"."
+  fi
   mkdir "$TMP/unpacked"
-  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner
+  # Root unpacks it: no file takes the owner the package names for it, nor
+  # permissions wider than this script's umask leaves.
+  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner --no-same-permissions
+  if [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH" ] || [ ! -d "$TMP/unpacked/cvn_rust_linux_$ARCH" ]; then
+    echo "The package does not hold a folder cvn_rust_linux_$ARCH (a link by that name is not one). Nothing was changed."; exit 1
+  fi
   if [ ! -f "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ] || [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ]; then
     echo "The package does not hold cvn_rust_linux_$ARCH/cvn_miner. Nothing was changed."; exit 1
   fi
@@ -227,6 +399,13 @@ else
   chmod 755 "$PROG_DIR" "$PROG"
   # The package and its list of sums are kept beside it, as a record.
   install -m 644 "$TMP/$PACKAGE" "$TMP/$SUMS" "$RELEASE/"
+  if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+    echo "   The release before: the service runs $RAN_BEFORE until now. That program and its folder are left as they are."
+  fi
+  if [ -n "$NAMED_BEFORE" ] && [ -d "$NAMED_BEFORE" ]; then
+    echo "   $NAMED_BEFORE is there: a folder named the older way, after the end of a tag alone. It is left as it is;"
+    echo "   this release is in $RELEASE."
+  fi
 fi
 
 echo "== Putting the explorer's page beside the program, if it is not there"
@@ -260,40 +439,54 @@ fi
 # turns out to be a link to somewhere else is not what this script leaves,
 # and nothing is done through it.
 run install -d -o root -g root -m 755 /var/lib/cvn_seed
-if [ -L "$DATA" ]; then
-  echo "$DATA is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
-fi
-if [ -e "$DATA" ] && [ ! -d "$DATA" ]; then
-  echo "$DATA is there and is not a folder. Look at it before running this again."; exit 1
-fi
 # An existing folder is never emptied. A chain already in it is kept, and the
 # seed goes on from it.
-if [ -f "$DATA/$DBFILE" ]; then
-  echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the seed goes on from it."
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if $DATA is a link to somewhere else, or is there and is not a folder"
+  echo "WOULD SAY, if $DATA holds a chain ($DBFILE) already: it is left as it is and the seed goes on from it."
+else
+  if [ -L "$DATA" ]; then
+    echo "$DATA is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
+  fi
+  if [ -e "$DATA" ] && [ ! -d "$DATA" ]; then
+    echo "$DATA is there and is not a folder. Look at it before running this again."; exit 1
+  fi
+  if [ -f "$DATA/$DBFILE" ]; then
+    echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the seed goes on from it."
+  fi
 fi
 run install -d -o "$SEED_USER" -g "$SEED_USER" -m 750 "$DATA"
 
-echo "== Opening the network's ports ($PORTS)"
-# Remote login is allowed first, so that turning the firewall on can never
-# lock you out of the server.
+echo "== The firewall: the network's ports ($PORTS)"
+# This script never turns a firewall on and never adds a rule for remote
+# login. It cannot know which port its owner logs in by (sudo does not hand
+# on SSH_CONNECTION), and a firewall turned on with the wrong port allowed
+# locks him out and cuts off whatever else the server does. Where ufw is on
+# already, the node's ports are added to it. Where it is not, the rules it
+# would need are printed and the run goes on.
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: ufw allow 22/tcp"
-  echo "WOULD RUN, if this login came in by another port (the last number in SSH_CONNECTION): ufw allow THAT_PORT/tcp"
-  echo "WOULD RUN: ufw allow $PORTS/tcp"
-  echo "WOULD RUN: ufw --force enable"
+  echo "WOULD LOOK: ufw status"
+  echo "WOULD RUN, if ufw is installed and turned on: ufw allow $PORTS/tcp"
+  echo "WOULD SAY, if ufw is missing or not turned on: the rules it would need, and go on."
+  echo "NEVER RUN: ufw enable, or ufw allow for remote login."
 else
-  ufw allow 22/tcp >/dev/null
-  # A server whose remote login is on another port: the port this login came
-  # in by is the last number in SSH_CONNECTION, where sudo has kept it.
-  LOGIN_PORT="${SSH_CONNECTION:-}"
-  LOGIN_PORT="${LOGIN_PORT##* }"
-  case "$LOGIN_PORT" in
-    ''|22|*[!0-9]*) ;;
-    *) ufw allow "$LOGIN_PORT"/tcp >/dev/null
-       echo "   This login came in by port $LOGIN_PORT, which is allowed too." ;;
+  FIREWALL=""
+  if command -v ufw >/dev/null 2>&1; then
+    FIREWALL=$(ufw status 2>/dev/null || true)
+  fi
+  case "$FIREWALL" in
+    "Status: active"*)
+      ufw allow "$PORTS"/tcp >/dev/null
+      echo "   ufw is on. $PORTS/tcp is allowed in it." ;;
+    *)
+      echo "   UFW IS NOT TURNED ON on this server, or is not installed. This script does not turn it on,"
+      echo "   and has added no rule. If you turn it on yourself, allow your own remote login first"
+      echo "   (port 22 unless you have moved it), or it will lock you out:"
+      echo "     ufw allow YOUR_LOGIN_PORT/tcp"
+      echo "     ufw allow $PORTS/tcp"
+      echo "     ufw enable"
+      echo "   If the server has another firewall, or its host keeps one in front of it, open $PORTS/tcp there." ;;
   esac
-  ufw allow "$PORTS"/tcp >/dev/null
-  ufw --force enable >/dev/null
 fi
 
 echo "== Installing the service"
@@ -302,14 +495,32 @@ if [ -n "$SEEDS" ]; then
   ARGS="$ARGS --seeds $SEEDS"
 fi
 # A service file of this name that says something else is copied aside before
-# it is replaced. systemd reads only names that end in .service.
-if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
-  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
-  cp -p "$UNIT_FILE" "$KEPT"
+# it is replaced.
+if [ -n "$DRY" ]; then
+  echo "WOULD KEEP a copy of the service file below, if it is there and says something else, beside it: NAME.before-DATE-TIME-NUMBER"
 fi
+keep_copy "$UNIT_FILE"
 # The seed needs little; MemoryMax stops a fault from taking the whole server
 # down. The node may write in its own folder and nowhere else, and can never
 # become another user.
+#
+# The lines from CapabilityBoundingSet on take from the node what it never
+# uses, so that a fault in it, which listens to strangers, reaches less:
+#   - CapabilityBoundingSet= (empty): it runs as a user of its own on ports
+#     above 1024 and needs none of root's powers.
+#   - RestrictAddressFamilies: it speaks IPv4 and IPv6. AF_NETLINK is how it
+#     finds the machine's own address and its router when it asks the router
+#     to open a port, and AF_UNIX is what the system's own lookup of names
+#     may use; with those two left out it could do neither. Raw packets and
+#     every other kind of socket are shut.
+#   - PrivateDevices: it opens no device but the ones this still gives
+#     (/dev/null, /dev/urandom and their like).
+#   - ProtectKernelTunables, ProtectKernelModules, ProtectKernelLogs: it
+#     reads /proc and /sys and changes nothing there.
+#   - LockPersonality: it never changes the kind of system it runs as.
+# MemoryDenyWriteExecute is left out on purpose: the node checks proofs of
+# work with code it writes as it runs, and that line would forbid it. A
+# systemd too old to know one of these lines says so in its log and goes on.
 {
   cat <<EOF
 [Unit]
@@ -336,26 +547,29 @@ ProtectSystem=strict
 ReadWritePaths=$DATA
 ProtectHome=true
 PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
 EOF
 } | write_file "$UNIT_FILE"
-if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
-  if cmp -s "$KEPT" "$UNIT_FILE"; then
-    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
-  else
-    echo "   The service file said something else before. The old one is kept as $KEPT"
-  fi
-fi
+copy_kept_or_dropped "$UNIT_FILE"
 
 # The Go program's seed uses the same ports, so it goes first. It is stopped
 # and disabled, and nothing of it is deleted.
+GO_SEED_STOPPED=""
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if the Go program's seed $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO if it did."
 elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
   systemctl disable --now "$GO_UNIT"
+  GO_SEED_STOPPED=yes
   echo "== STOPPED AND DISABLED THE GO PROGRAM'S SEED, $GO_UNIT: it uses the same ports."
   echo "   Its folder ($GO_DIR), its chain and its service file are left as they are."
   echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
@@ -365,15 +579,21 @@ run systemctl enable "$UNIT"
 run systemctl restart "$UNIT"
 
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: sleep 5; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD RUN: sleep $WAIT; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD, if the seed is not running then and its service file said something else before this run: put the file kept in the dated copy back, restart the seed from it, and say so loudly."
   echo "WOULD STOP with a message if the seed is not running then."
 else
-  sleep 5
+  sleep "$WAIT"
   echo
   systemctl --no-pager --lines=8 status "$UNIT" || true
   echo
   if ! systemctl is-active --quiet "$UNIT"; then
-    echo "The seed did not stay running. The lines above say why; more:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "THE SEED DID NOT STAY RUNNING ON RELEASE $TAG. The lines above say why; more:  journalctl -u $UNIT -n 50 --no-pager"
+    start_again_as_before
+    if [ -n "$GO_SEED_STOPPED" ]; then
+      echo "   The Go program's seed was stopped and disabled by this run and is NOT started again."
+      echo "   To go back to it:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
+    fi
     exit 1
   fi
 fi
@@ -388,6 +608,9 @@ if [ "$NETWORK" = devnet ]; then
 fi
 echo "  Its chain and files:    $DATA (it runs as the user $SEED_USER, not as root)"
 echo "  The program:            $PROG"
+if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
+  echo "  It replaced:            $RAN_BEFORE (left where it is)"
+fi
 echo "  Stop it:                systemctl stop $UNIT"
 echo "Look at it now:"
 echo "  journalctl -u $UNIT -n 30 --no-pager"

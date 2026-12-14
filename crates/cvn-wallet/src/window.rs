@@ -23,6 +23,8 @@ use cvn_core::json::quoted;
 use cvn_core::wallet::{SpendableCoin, WalletError};
 use cvn_core::wire::Transaction;
 
+use zeroize::Zeroizing;
+
 use crate::actions::{
     ActionError, RenewResult, Wallet, begun_shared_transfer, describe_shared_transfer,
     shared_transfer_file_name,
@@ -158,7 +160,14 @@ impl WindowWallet<'_> {
     /// The key a person typed and the public key that goes with it, or the
     /// answer that refuses it. `asked_for` ends the sentence shown when
     /// nothing was typed.
-    fn key_typed(&self, typed: &str, asked_for: &str) -> Result<(String, String), String> {
+    ///
+    /// The private key is wiped from memory when whoever asked is done
+    /// with it (the third round of outside review, part R10, F-04).
+    fn key_typed(
+        &self,
+        typed: &str,
+        asked_for: &str,
+    ) -> Result<(Zeroizing<String>, String), String> {
         let typed = typed.trim();
         if typed.is_empty() {
             return Err(format!(
@@ -167,12 +176,13 @@ impl WindowWallet<'_> {
         }
         self.keys
             .signing_key_from(typed.as_bytes())
+            .map(|(private_key, public_key)| (Zeroizing::new(private_key), public_key))
             .map_err(|why| format!("REJECTED: {why}"))
     }
 
     /// The key a person typed to send with, the public key that goes with
     /// it and the address it sends from; or the answer that refuses it.
-    fn sender_typed(&self, typed: &str) -> Result<(String, String, String), String> {
+    fn sender_typed(&self, typed: &str) -> Result<(Zeroizing<String>, String, String), String> {
         let (private_key, public_key) = self.key_typed(typed, "you are sending from")?;
         let sender =
             address_of_public_key(&public_key).map_err(|why| format!("REJECTED: {why}"))?;
@@ -286,8 +296,8 @@ impl WindowWallet<'_> {
     /// "combine" for the smallest coins of the address, "renew" for those
     /// within a year of their date, "all" for every coin with a date, or
     /// "again" for a renewal this wallet sent that no miner has taken in
-    /// three days, with the fee given or, with none, the one the wallet
-    /// proposes.
+    /// three days, with the fee given: with none given nothing is signed,
+    /// and the answer says the fee the wallet proposes.
     /// Nothing is sent: the answer is as [`WindowWallet::shared_begin`]'s,
     /// and says in its first line what the transfer spends.
     pub fn shared_to_itself(&self, keys: &str, fee: &str, what: &str, key: &str) -> String {
@@ -300,6 +310,24 @@ impl WindowWallet<'_> {
         let what = what.trim();
         if !matches!(what, "combine" | "renew" | "all" | "again") {
             return "REJECTED: Choose to combine the coins or to renew them.".to_string();
+        }
+        // A renewal begun again takes a fee, and the fee signed is one
+        // the holder typed: with none typed nothing is signed, no key is
+        // asked for, and they are told what the wallet proposes (the third
+        // round of outside review, part R10, F-02: the proposed fee was
+        // signed under a question that said the fee was nought).
+        if what == "again" && fee_units <= 0 {
+            return match (self.wallet).shared_renewal_waiting(keys) {
+                Ok(waiting) if waiting.coins.is_empty() => format!(
+                    "REJECTED: {}",
+                    refusal_in_words(&ActionError::NoRenewalWaiting)
+                ),
+                Ok(waiting) => format!(
+                    "REJECTED: Nothing was signed. A renewal is begun again with a fee, since it did not go through without a larger one: the wallet proposes a fee of {} CVN. Enter the fee you agree to in the fee box and choose this again.",
+                    format_units(waiting.proposed_fee_units())
+                ),
+                Err(why) => format!("REJECTED: {}", refusal_in_words(&why)),
+            };
         }
         let (private_key, _) = match self.key_typed(key, "you are signing with") {
             Ok(key) => key,

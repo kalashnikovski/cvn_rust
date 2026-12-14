@@ -76,8 +76,9 @@ on a machine with no network. EXCHANGE_GUIDE.md says how to use it.
       Whether the transfer in a file is sound, as far as can be told
       without the chain. Ends with 0 if it is, 1 if not.
 
-An address three keys share, of which any two spend. No network has such
-addresses yet; where none has, the last three of these refuse.
+An address three keys share, of which any two spend. The test network has
+such addresses from its first block; on a network that has none, the last
+three of these refuse.
 
   cvn_sign public-key FILE
       The public key of the key in a file, to give to the other holders.
@@ -262,18 +263,65 @@ fn said(out: &mut dyn Write, text: &str) -> Result<i32, NotDone> {
     Ok(0)
 }
 
+/// The most of a file that is read for a list of coins or a transfer.
+/// The most coins a transfer spends, as a node lists them, are well
+/// under it.
+const FILE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// The most of a file that is read for a key: a key is one line of 64
+/// characters.
+const KEY_FILE_MAX_BYTES: usize = 4096;
+
 /// A file's bytes. If it cannot be read, only its name and the kind of
 /// failure are said.
 fn read_file(path: &str) -> Result<Zeroizing<Vec<u8>>, NotDone> {
-    std::fs::read(Path::new(path))
-        .map(Zeroizing::new)
-        .map_err(|why| format!("{path} could not be read ({})", why.kind()))
+    read_file_up_to(path, FILE_MAX_BYTES)
+}
+
+/// A file's bytes, of which no more than `most` are read: a larger file,
+/// or one that has no end, is refused and not taken into memory (the
+/// third round of outside review, part R10, F-03). The room for it is
+/// taken once, so that what is read lies in one place and is wiped from
+/// it.
+fn read_file_up_to(path: &str, most: usize) -> Result<Zeroizing<Vec<u8>>, NotDone> {
+    use std::io::Read;
+    let not_read = |why: std::io::Error| format!("{path} could not be read ({})", why.kind());
+    let mut file = std::fs::File::open(Path::new(path)).map_err(not_read)?;
+    // A small file is not given the room of the largest.
+    let room = match file.metadata() {
+        Ok(about) => usize::try_from(about.len()).map_or(most, |length| length.min(most)),
+        Err(_) => most,
+    };
+    let mut held = Zeroizing::new(vec![0u8; room + 1]);
+    let mut read = 0;
+    loop {
+        if read == held.len() {
+            if read > most {
+                return Err(format!(
+                    "{path} is larger than anything this program reads ({most} bytes at most)"
+                ));
+            }
+            // The file grew, or said nothing of its length: room for the
+            // most is taken, and what was read is wiped where it lay.
+            let mut larger = Zeroizing::new(vec![0u8; most + 1]);
+            larger[..read].copy_from_slice(&held);
+            held = larger;
+        }
+        match file.read(&mut held[read..]) {
+            Ok(0) => break,
+            Ok(more) => read += more,
+            Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(why) => return Err(not_read(why)),
+        }
+    }
+    held.truncate(read);
+    Ok(held)
 }
 
 /// Reads a key's file. Nothing of what the file holds is ever shown,
 /// whether it holds a key or not.
 fn read_key(path: &str) -> Result<Zeroizing<String>, NotDone> {
-    let held = read_file(path)?;
+    let held = read_file_up_to(path, KEY_FILE_MAX_BYTES)?;
     let mut key = Zeroizing::new(String::with_capacity(64));
     if let Ok(text) = std::str::from_utf8(&held) {
         let text = text.trim();
@@ -300,7 +348,11 @@ fn address_of_key(private_key_hex: &str) -> Result<String, NotDone> {
 fn new_key(path: &str, outside: &Outside, out: &mut dyn Write) -> Result<i32, NotDone> {
     let (private_key, _, address) =
         new_key_pair(outside.random_bytes).ok_or("this machine gave no random numbers")?;
-    let mut line = Zeroizing::new(private_key);
+    // The line is given its room before the key is put in it, so that the
+    // key is not left behind where a smaller room was (F-04).
+    let private_key = Zeroizing::new(private_key);
+    let mut line = Zeroizing::new(String::with_capacity(private_key.len() + 1));
+    line.push_str(&private_key);
     line.push('\n');
     write_new_private(Path::new(path), line.as_bytes()).map_err(|why| {
         if why.kind() == std::io::ErrorKind::AlreadyExists {

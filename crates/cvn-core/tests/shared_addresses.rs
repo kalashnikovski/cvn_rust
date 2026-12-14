@@ -687,6 +687,26 @@ mod the_wallet {
             ))
         );
 
+        // The third round of outside review, part R10, F-06: what no
+        // node would take is not given a first signature either, so a
+        // holder's key signs nothing that is not a transfer.
+        let mut to_no_address = started(&network, &keys);
+        to_no_address.outputs.as_mut_slice()[0].recipient = "CVN_nobody".to_string();
+        to_no_address.id = transaction_id(&network, &to_no_address);
+        assert_eq!(
+            sign_shared_transfer(&network, &to_no_address, &keys[0].private_key),
+            Err(WalletError::KeysDoNotSign(TransferError::InvalidRecipient))
+        );
+        let mut pays_the_miner_more = started(&network, &keys);
+        pays_the_miner_more.inputs.as_mut_slice()[0].amount_units += 1;
+        pays_the_miner_more.id = transaction_id(&network, &pays_the_miner_more);
+        assert!(matches!(
+            sign_shared_transfer(&network, &pays_the_miner_more, &keys[0].private_key),
+            Err(WalletError::KeysDoNotSign(
+                TransferError::FeeMismatch { .. }
+            ))
+        ));
+
         let mut resent = once.clone();
         resent.witness = keys[0].address.clone();
         assert_eq!(
@@ -1130,10 +1150,12 @@ fn one_identifier_has_three_pairs_of_signers_and_the_chain_holds_one() {
 /// the same block a size must be written as a node writes it: a size of
 /// minus nought reads as nought, and without that rule the one transfer
 /// could be kept and passed on in two writings (the third round's first
-/// reviewer, 14 December 2026). The Go program has neither rule, and the
-/// network as the Go program has it names neither height.
+/// reviewer, 14 December 2026). The Go program has none of the rules the
+/// test network names a height for (these two, the published RandomX and
+/// the root of a block's transactions, the last two since 15 December
+/// 2026), and the network as the Go program has it names none of them.
 #[test]
-fn the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_neither_rule() {
+fn the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_none_of_its_rules() {
     use cvn_core::transfer::size_is_refused_at;
     let testnet = Network::cvn_testnet();
     assert_eq!(testnet.plain_sizes_from, Some(1));
@@ -1148,10 +1170,14 @@ fn the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_neither_
     assert_eq!(as_go.name, "cvn_testnet");
     assert_eq!(as_go.shared_addresses_from, None);
     assert_eq!(as_go.plain_sizes_from, None);
+    assert_eq!(as_go.published_randomx_from, None);
+    assert_eq!(as_go.transactions_root_from, None);
     assert_eq!(
         Network {
             shared_addresses_from: Some(1),
             plain_sizes_from: Some(1),
+            published_randomx_from: Some(1),
+            transactions_root_from: Some(1),
             ..as_go
         },
         testnet

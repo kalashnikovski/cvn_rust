@@ -43,6 +43,10 @@ struct Counted {
     /// How often the chain has changed the balances: a block added, or a
     /// count made by whoever changed the chain.
     changes: u64,
+    /// The last count of whoever changed the chain could not be finished,
+    /// and none has been finished since: what sweeps set aside is not
+    /// known.
+    behind: bool,
 }
 
 /// The running balances (Go: `StateBalanceCache`, `setAsideTotalUnits`).
@@ -97,7 +101,16 @@ impl Balances {
     /// they were. This is the count of whoever has just changed the
     /// chain, and holds it still: it always stands.
     pub fn recount(&self, chain: &StoredChain) {
-        self.count_from(|visit| chain.visit_readable_coins(visit), false);
+        self.recount_of_the_chain_from(|visit| chain.visit_readable_coins(visit));
+    }
+
+    /// [`Balances::recount`], from what `look` shows of the coins, as
+    /// [`Balances::recount_from`] has it. For tests.
+    pub fn recount_of_the_chain_from<E>(
+        &self,
+        look: impl FnOnce(&mut dyn FnMut(&str, &Coin)) -> Result<Option<i64>, E>,
+    ) {
+        self.count_from(look, false);
     }
 
     /// Counts every balance afresh from what `look` shows of the coins:
@@ -154,6 +167,17 @@ impl Balances {
             fresh.set_aside = fresh.set_aside.wrapping_add(coin.held_units);
         });
         let Ok(newest) = newest else {
+            // The balances stay as they were. What sweeps set aside is
+            // then no longer known: it used to be told as it was, as if it
+            // were of the newest block (the third round of outside review,
+            // part R13, N-24). A caller's count that cannot be finished
+            // leaves the balances no worse than they were.
+            if !for_a_caller {
+                self.counted
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .behind = true;
+            }
             return;
         };
         if let Some(newest) = newest {
@@ -219,6 +243,15 @@ impl Balances {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .set_aside
+    }
+
+    /// The same, or nothing if it is not known: when the last count of
+    /// whoever changed the chain could not be finished, and none has been
+    /// finished since. A count is made again with the next block that moves
+    /// coins, and for the page of addresses at most every ten seconds.
+    pub fn set_aside_if_known(&self) -> Option<i64> {
+        let counted = self.counted.read().unwrap_or_else(PoisonError::into_inner);
+        (!counted.behind).then_some(counted.set_aside)
     }
 
     /// The height of the newest block the balances include.

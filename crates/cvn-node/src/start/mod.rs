@@ -33,6 +33,7 @@ pub mod pool_mine;
 pub mod pool_pay;
 pub mod run;
 pub mod speed_test;
+pub mod typing;
 pub mod voice;
 pub mod wallet;
 pub mod window;

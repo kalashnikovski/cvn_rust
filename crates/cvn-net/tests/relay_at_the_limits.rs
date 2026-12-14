@@ -22,7 +22,8 @@ use cvn_net::asks::{
 use cvn_net::chain::Chain;
 use cvn_net::line::{Line, LineId};
 use cvn_net::relay::{
-    Follow, MAX_SUBSCRIBERS, Next, Relay, Subscription, parent_to_ask_for, tip_announcement,
+    BLOCK_ANNOUNCERS_KEPT, BLOCK_FETCH_LIFE, BLOCK_FETCH_PATIENCE, Follow, MAX_SUBSCRIBERS, Next,
+    Relay, SUBSCRIBER_PLACE_TAKING_EVERY, Subscription, parent_to_ask_for, tip_announcement,
 };
 use cvn_net::room::address_key;
 use cvn_net::talk::{Announcement, PLACE_HELD, PLACE_NONE};
@@ -560,6 +561,212 @@ fn a_block_that_has_come_gives_way_first_the_one_that_came_longest_ago() {
         expected,
         "block 200 came first, so it gave way; block 100 and block 0 stay"
     );
+}
+
+/// The name the limits of one of 256 networks of one /56 are kept by.
+fn one_of_a_56(at: u64) -> String {
+    address_key(&format!("2001:db8:0:ab{at:02x}::1"))
+}
+
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-01: the 256 /64 networks of one /56 each announced one block that does
+// not exist and filled the table. Nobody gave way to an address holding none,
+// as nobody held two, and a seed was refused like any other: a large block
+// was asked of nobody. Now a seed, or an address with a good record, is always
+// given the place of a block begun by one that is neither. And a block that
+// everyone who announced it has been asked for, and had their time, gives
+// way to whoever comes, so that the false announcers hold their places four
+// seconds; an address whose block gave way so is not given another place in
+// a full table for thirty seconds, so that they cannot take them back.
+#[test]
+fn a_table_filled_by_the_networks_of_one_56_makes_room_for_a_seed_and_soon_for_anyone() {
+    let (line, _far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    for at in 0..256 {
+        begin(&relay, &line, &one_of_a_56(at), at, base + nanos(at));
+    }
+    assert_eq!(relay.fetches(), 256);
+    assert_eq!(
+        one_of_a_56(0),
+        "2001:db8:0:ab00::/64",
+        "each is a network of its own"
+    );
+
+    // A second on, an address with no good record is refused, as the Go
+    // program refuses it: every block is being asked for.
+    let second = base + secs(1);
+    assert_eq!(
+        follow(&relay, &line, "198.51.100.1", 1000, second),
+        Follow::Nothing
+    );
+    // A seed is not.
+    assert_eq!(
+        relay.follow_announced_block(&line, "203.0.113.9", &announced(1001), true, second),
+        Follow::AskNow,
+        "a seed's block found no room in a table filled by the networks of one /56"
+    );
+    assert_eq!(relay.fetches(), 256, "the table does not grow");
+    assert!(
+        relay.followed(&hash(0)).is_none(),
+        "the oldest of the false announcers' blocks gave way"
+    );
+    // Nor is one seed after another, as long as any block in the table was
+    // begun by an address that is neither a seed nor has a good record.
+    for at in 0..8 {
+        let seed = format!("203.0.113.{}", 10 + at);
+        assert_eq!(
+            relay.follow_announced_block(&line, &seed, &announced(1002 + at), true, second),
+            Follow::AskNow,
+            "seed {seed}"
+        );
+    }
+    assert_eq!(relay.fetches(), 256);
+
+    // Four seconds after they were last asked, the false announcers have
+    // had their time, and nobody else said they hold those blocks. The
+    // first that comes is given the place of the one asked for longest ago.
+    let later = base + secs(5);
+    assert_eq!(
+        follow(&relay, &line, "198.51.100.1", 1000, later),
+        Follow::AskNow,
+        "an honest announcer found no room four seconds on"
+    );
+    assert!(relay.followed(&hash(9)).is_none(), "block 9 gave way");
+    assert_eq!(relay.fetches(), 256);
+    // The false announcers announce afresh. The address whose block gave
+    // way is given no place in the full table. One whose block is still
+    // held takes the place of a block that came to nothing (its own, the
+    // one asked for longest ago now), and is then held back in its turn.
+    assert_eq!(
+        follow(&relay, &line, &one_of_a_56(9), 2009, later),
+        Follow::Nothing,
+        "an address whose block came to nothing took another place at once"
+    );
+    for at in 10..20 {
+        begin(&relay, &line, &one_of_a_56(at), 2000 + at, later);
+        assert!(
+            relay.followed(&hash(at)).is_none(),
+            "{at}'s own block gave way"
+        );
+        assert_eq!(
+            follow(&relay, &line, &one_of_a_56(at), 3000 + at, later),
+            Follow::Nothing,
+            "{at} took a place back a second time"
+        );
+    }
+    assert_eq!(relay.fetches(), 256);
+    // A seed still finds room, at the cost of a false announcer's block
+    // that came to nothing, and not of another seed's.
+    assert_eq!(
+        relay.follow_announced_block(&line, "203.0.113.30", &announced(5000), true, later),
+        Follow::AskNow
+    );
+    for at in 0..9 {
+        let seed = 1001 + at;
+        assert!(relay.followed(&hash(seed)).is_some(), "seed block {seed}");
+    }
+}
+
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-11: a block that was announced ran out only thirty seconds after it was
+// last asked for, and each node asked was kept on the list of those that had
+// announced it. Callers that came one after another, each announcing it a
+// moment before the last one's time was over, kept it, and the thread that
+// waits to ask the next, for ever, and the list grew by one every four
+// seconds. Now it runs out three minutes after it was first asked for, which
+// an honest block never comes near: sixteen are waiting at most, and each is
+// given four seconds.
+#[test]
+fn callers_in_turn_cannot_keep_a_block_followed_past_three_minutes_or_grow_its_lists() {
+    let (line, _far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    let block = hash(1);
+    begin(&relay, &line, "first", 1, base);
+    assert_eq!(BLOCK_FETCH_LIFE, secs(180));
+    // Each one asked was given its four seconds: a list no longer than the
+    // first, the sixteen waiting and one for every four seconds since.
+    let longest = 1
+        + BLOCK_ANNOUNCERS_KEPT
+        + (BLOCK_FETCH_LIFE.as_secs() / BLOCK_FETCH_PATIENCE.as_secs()) as usize;
+    let mut asked = 0;
+    let mut gone_at = None;
+    for turn in 0..150u64 {
+        let now = base + secs(4 * turn + 3);
+        let from = format!("caller{turn:03}");
+        follow(&relay, &line, &from, 1, now);
+        let at_its_time = base + secs(4 * (turn + 1));
+        if let Some(held) = relay.followed(&block) {
+            assert!(
+                held.heard.len() <= longest && held.again.len() <= longest,
+                "{} have announced the block, {} again, after {} seconds",
+                held.heard.len(),
+                held.again.len(),
+                4 * turn + 3
+            );
+            // The one who waits is never told to sleep past the end.
+            let left = relay
+                .patience_left(&block, at_its_time - secs(1))
+                .expect("still followed");
+            assert!(base + BLOCK_FETCH_LIFE >= at_its_time - secs(1) + left);
+        }
+        match relay.next_to_ask(&block, false, at_its_time) {
+            Next::Ask(..) => asked += 1,
+            Next::Gone => {
+                gone_at = Some(at_its_time);
+                break;
+            }
+            Next::Done | Next::NotYet => panic!("turn {turn}: somebody was waiting"),
+        }
+    }
+    let gone_at = gone_at.expect("the block was still followed after ten minutes");
+    assert_eq!(
+        gone_at,
+        base + BLOCK_FETCH_LIFE,
+        "it ran out at three minutes"
+    );
+    assert_eq!(asked, 44, "one asked every four seconds until then");
+    assert!(relay.followed(&block).is_none(), "it is followed no longer");
+    assert_eq!(relay.patience_left(&block, gone_at), None, "the wait ends");
+    // A block that has come is not touched by this: it is kept as long as
+    // ever, so that whoever announces it is not asked for it.
+    let relay = Relay::new();
+    begin(&relay, &line, "first", 1, base);
+    for turn in 0..44u64 {
+        follow(
+            &relay,
+            &line,
+            &format!("caller{turn:03}"),
+            1,
+            base + secs(4 * turn + 3),
+        );
+        assert!(matches!(
+            relay.next_to_ask(&block, false, base + secs(4 * (turn + 1))),
+            Next::Ask(..)
+        ));
+    }
+    assert!(
+        relay
+            .note_announced_block_arrived(&block, base + secs(177))
+            .is_some()
+    );
+    assert_eq!(
+        follow(&relay, &line, "late", 1, base + secs(190)),
+        Follow::Nothing,
+        "a block that came was asked for again"
+    );
+    // And one that runs out unanswered is begun afresh by the next to
+    // announce it, with its lists begun afresh too.
+    let relay = Relay::new();
+    begin(&relay, &line, "first", 1, base);
+    assert_eq!(
+        follow(&relay, &line, "late", 1, base + BLOCK_FETCH_LIFE),
+        Follow::AskNow
+    );
+    let held = relay.followed(&block).expect("begun afresh");
+    assert_eq!(held.first, "late");
+    assert_eq!(held.heard.len(), 1);
 }
 
 // Go: `placeAfterItsParentFrom` reads `until := asked.Add(2 * blockFetchPatience)`
@@ -1898,4 +2105,142 @@ fn a_subscriber_past_the_last_place_is_told_so_once_and_told_when_a_place_is_its
     relay.unregister_subscriber(other.id());
     relay.forget_connection(other.id());
     assert_eq!(relay.place_news(other.id()), None);
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-02: whoever took the 256 places first kept them for as long as
+// their connections lasted, and a node with a good record that came after
+// was told there was no place, like anybody. Now it is given the place of
+// one without a good record, chosen by lot, as a connection is given a
+// place among the 600 (`places.rs`): once in two minutes for one address,
+// and never the place of one that has a good record itself or is a seed.
+// The one that makes way is told so, if it understands.
+#[test]
+fn a_subscriber_with_a_good_record_is_given_the_place_of_one_without() {
+    let relay = Relay::new();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let at = listener.local_addr().expect("its address");
+    let one_line = || {
+        let near = TcpStream::connect(at).expect("a connection to this machine");
+        let (far, _) = listener.accept().expect("the other end");
+        (Line::open(near, &key()), far)
+    };
+    let host_of = |at: usize| format!("10.1.{}.{}", at / 256, at % 256);
+    let mut holding = Vec::new();
+    for at in 0..MAX_SUBSCRIBERS {
+        let (line, far) = one_line();
+        assert_eq!(relay.subscribe(&line, &host_of(at)), Subscription::Taken);
+        holding.push((line, far));
+    }
+    let reached = |relay: &Relay| relay.over_open_connections("a block", "", |_| false).0;
+    let noon = Instant::now();
+    let nobody_keeps = |_: &str| false;
+
+    // One without a good record is given nobody's place, as before.
+    let (stranger, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&stranger, "203.0.113.1", noon, false, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(made_way.is_none());
+
+    // One with a good record, where every holder has one too or is a
+    // seed: nobody makes way.
+    let (pool, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&pool, "203.0.113.2", noon, true, |_| true, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(made_way.is_none());
+    relay.note_understands_place(pool.id());
+    assert_eq!(relay.place_news(pool.id()), Some(PLACE_NONE));
+
+    // Holders 0 to 9 keep their places. The lot is drawn among the other
+    // 246, in the order their connections were opened, and falls on the
+    // fourth of them: holder 13.
+    let first_ten_keep = |host: &str| (0..10).any(|at| host == host_of(at));
+    let among = std::cell::Cell::new(0);
+    let (became, made_way) = relay.subscribe_or_take_a_place(
+        &pool,
+        "203.0.113.2",
+        noon,
+        true,
+        first_ten_keep,
+        |so_many| {
+            among.set(so_many);
+            3
+        },
+    );
+    assert_eq!(
+        became,
+        Subscription::Taken,
+        "a node with a good record was given no place"
+    );
+    assert_eq!(among.get(), MAX_SUBSCRIBERS - 10);
+    let made_way = made_way.expect("the connection that made way");
+    assert_eq!(made_way.id(), holding[13].0.id());
+    assert!(reached(&relay).contains("203.0.113.2"));
+    assert!(
+        !reached(&relay).contains(&host_of(13)),
+        "the one that made way is still pushed blocks"
+    );
+    assert_eq!(reached(&relay).len(), MAX_SUBSCRIBERS, "still 256");
+    // The newcomer had been told it has no place, and is told otherwise.
+    assert_eq!(relay.place_news(pool.id()), Some(PLACE_HELD));
+    // The one that made way is told once, if it understands.
+    assert_eq!(relay.place_news(made_way.id()), None);
+    relay.note_understands_place(made_way.id());
+    assert_eq!(relay.place_news(made_way.id()), Some(PLACE_NONE));
+    assert_eq!(relay.place_news(made_way.id()), None);
+    // It asks again, having no good record: no place, and nobody's.
+    let (became, again) =
+        relay.subscribe_or_take_a_place(&made_way, &host_of(13), noon, false, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(again.is_none());
+
+    // The same address is given another's place once in two minutes, and
+    // a nanosecond short of that it is not.
+    let (second, _far) = one_line();
+    let short = noon + SUBSCRIBER_PLACE_TAKING_EVERY - Duration::from_nanos(1);
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&second, "203.0.113.2", short, true, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace, "twice within two minutes");
+    assert!(made_way.is_none());
+    // A lot outside those who may make way is taken as nought: the one
+    // whose connection was opened first, which is holder 0 now that
+    // nobody keeps a place but the newcomer's own address.
+    let keeps = |host: &str| host == "203.0.113.2";
+    let (became, made_way) = relay.subscribe_or_take_a_place(
+        &second,
+        "203.0.113.2",
+        noon + SUBSCRIBER_PLACE_TAKING_EVERY,
+        true,
+        keeps,
+        |so_many| so_many,
+    );
+    assert_eq!(became, Subscription::Taken, "at two minutes");
+    assert_eq!(
+        made_way.expect("the one that made way").id(),
+        holding[0].0.id()
+    );
+    // Another address with a good record need not wait for the first.
+    let (third, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&third, "203.0.113.3", noon, true, keeps, |_| 0);
+    assert_eq!(became, Subscription::Taken);
+    assert_eq!(
+        made_way.expect("the one that made way").id(),
+        holding[1].0.id()
+    );
+    assert_eq!(
+        reached(&relay).len(),
+        MAX_SUBSCRIBERS - 1,
+        "256 places, two of one address"
+    );
+
+    // While a place is free nobody makes way, good record or none.
+    relay.unregister_subscriber(holding[20].0.id());
+    let (fourth, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&fourth, "203.0.113.4", noon, true, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::Taken);
+    assert!(made_way.is_none());
 }

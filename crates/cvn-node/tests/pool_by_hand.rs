@@ -131,6 +131,7 @@ type Said = Arc<Mutex<Vec<WorkSaid>>>;
 /// A pool, serving its miners on a listener of its own.
 struct Pool {
     node: TestNode,
+    server: Arc<WorkServer>,
     record: Arc<PoolRecord>,
     switches: Arc<MinerSwitches>,
     said: Said,
@@ -189,9 +190,11 @@ impl Pool {
         );
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
         let address = listener.local_addr().expect("its address");
-        std::thread::spawn(move || server.serve(listener));
+        let serving = Arc::clone(&server);
+        std::thread::spawn(move || serving.serve(listener));
         Pool {
             node,
+            server,
             record,
             switches,
             said,
@@ -256,6 +259,11 @@ impl Miner {
     fn logged_in(pool: &Pool, address: &str) -> Miner {
         let stream = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
             .expect("the pool accepts");
+        Miner::logged_in_over(stream, address)
+    }
+
+    /// Logs in as an address over a connection that is open already.
+    fn logged_in_over(stream: TcpStream, address: &str) -> Miner {
         let _ = stream.set_nodelay(true);
         let mut miner = Miner {
             stream,
@@ -658,8 +666,78 @@ fn a_miner_that_answers_fast_is_asked_for_more_and_sent_new_work_at_once() {
         .next_push(Duration::from_secs(3))
         .expect("work at the new difficulty is pushed");
     assert_eq!(asked_by(&pushed), 400);
-    // Work it was given before is still answered at what that work asked.
-    assert_eq!(miner.submit(102), None);
+    // Go: work it was given before is still answered at what that work
+    // asked. A miner could then wait until it was asked for the least,
+    // and hand in shares against that work as fast as it liked, each one
+    // a writing to the pool's record. Not here (the third round of outside
+    // review, part R11, W-02): once it is asked for more, an answer to
+    // work that asked for less is a share only if it meets what the miner
+    // is asked for now.
+    let held = pool.record.shares_held();
+    assert_eq!(
+        miner.submit(102).as_deref(),
+        Some("stale job: this miner is asked for more now")
+    );
+    assert_eq!(pool.record.shares_held(), held);
+    // What does not meet even what the old work asked is an answer
+    // without the work, as before.
+    assert_eq!(miner.submit(50).as_deref(), Some("low difficulty share"));
+    // What meets the new difficulty counts, and weighs that: a block found
+    // on such work is not lost.
+    assert_eq!(miner.submit(401), None);
+    let (_, work) = pool.record.account(&address_of("anna"), NETWORK_DIFFICULTY);
+    assert_eq!(work, 100 + 100 + 400);
+    // The work at the new difficulty is answered as ever.
+    miner.job = pushed;
+    assert_eq!(miner.submit(399).as_deref(), Some("low difficulty share"));
+    assert_eq!(miner.submit(400), None);
+}
+
+// A miner that is asked for less, having sent little, may still answer the
+// work that asked for more: that share weighs what its work asked.
+#[test]
+fn work_that_asked_for_more_than_the_miner_is_asked_now_is_still_answered() {
+    let shares = ShareSettings {
+        retarget_after: Duration::from_secs(120),
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let first = miner.job.clone();
+    assert_eq!(asked_by(&first), ASKED);
+    pool.node.clock.move_on(Duration::from_secs(121));
+    let pushed = miner
+        .next_push(Duration::from_secs(3))
+        .expect("work at the new difficulty is pushed");
+    assert!(asked_by(&pushed) < ASKED, "{pushed}");
+    assert_eq!(miner.submit(100), None);
+    let (_, work) = pool.record.account(&address_of("anna"), NETWORK_DIFFICULTY);
+    assert_eq!(work, ASKED);
+}
+
+// The third round of outside review, part R11, W-01 (the Go program has the
+// same shape): the system may refuse to hand over a connection for a
+// moment, as when the program has as many files open as it may. The work
+// server ended for good at the first such refusal, and no miner could
+// connect until the pool was started again.
+#[test]
+fn the_work_server_goes_on_after_a_connection_could_not_be_taken() {
+    let pool = Pool::serving();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let calling = TcpStream::connect_timeout(
+        &listener.local_addr().expect("its address"),
+        Duration::from_secs(3),
+    )
+    .expect("the port is open");
+    let (taken, _) = listener.accept().expect("the connection");
+    let server = Arc::clone(&pool.server);
+    std::thread::spawn(move || {
+        server.serve_callers(
+            vec![Err(std::io::Error::other("too many open files")), Ok(taken)].into_iter(),
+        )
+    });
+    let mut miner = Miner::logged_in_over(calling, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
 }
 
 // Go: `shareDifficultyFor`, "or the network's if that is lower".
@@ -711,6 +789,45 @@ fn a_pool_holds_a_miner_on_this_machine_to_the_limits_too() {
     let _ = again.write_all(b"{\"id\":1,\"method\":\"keepalived\",\"params\":{}}\n");
     let mut piece = [0u8; 64];
     assert!(matches!(again.read(&mut piece), Ok(0) | Err(_)));
+}
+
+// The third round of outside review, part R11, W-04: a caller for whom
+// there is no place was given a thread of its own before it was told so,
+// and a machine can be made to start threads far faster than it can be made
+// to keep connections. A place is asked for first, where the connection is
+// taken, and a caller without one costs no thread.
+#[test]
+fn a_caller_without_a_place_is_given_no_thread() {
+    use cvn_node::work_server::CONNECTIONS_PER_HOST;
+    let pool = Pool::serving();
+    let callers: Vec<TcpStream> = (0..CONNECTIONS_PER_HOST)
+        .map(|_| {
+            TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+                .expect("the port is open")
+        })
+        .collect();
+    assert!(until(
+        || pool.server.limits.held("127.0.0.1").1 == CONNECTIONS_PER_HOST,
+        Duration::from_secs(5)
+    ));
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST);
+    for _ in 0..5 {
+        let mut one_more = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+            .expect("the port is open");
+        let _ = one_more.set_read_timeout(Some(Duration::from_secs(3)));
+        let mut piece = [0u8; 64];
+        assert!(matches!(one_more.read(&mut piece), Ok(0) | Err(_)));
+    }
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST);
+    // A place given back is a place again.
+    drop(callers);
+    assert!(until(
+        || pool.server.limits.held("127.0.0.1").1 == 0,
+        Duration::from_secs(5)
+    ));
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST + 1);
 }
 
 // Go: `handleStratumClient`: "[POOL] A miner joined: ADDRESS (REMOTE)." and
@@ -903,6 +1020,7 @@ impl PayingPool {
             node: node.clone(),
             clock: Arc::clone(&pool.node.clock) as Arc<dyn Clock>,
             tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
+            names: std::sync::OnceLock::new(),
         });
         let serving = serve(
             "127.0.0.1:0",
@@ -910,6 +1028,13 @@ impl PayingPool {
             Limits::default(),
         )
         .expect("a port for the paying command");
+        pages
+            .names
+            .set(cvn_pool::local::pay_port_names(
+                "127.0.0.1",
+                serving.address().port(),
+            ))
+            .expect("named once");
         PayingPool {
             pool,
             paying,
@@ -941,8 +1066,13 @@ impl PayingPool {
     /// Runs `--pool-pay --password-file` with a file that holds `key`, and
     /// gives the program's answer and what it printed.
     fn pay_with(&self, key: &str) -> (i32, String) {
+        self.pay_with_file_holding(&format!("{key}\n"))
+    }
+
+    /// The same with a file that holds this, to the byte.
+    fn pay_with_file_holding(&self, held: &str) -> (i32, String) {
         let file = self.folder.path().join("the pool's key");
-        std::fs::write(&file, format!("{key}\n")).expect("a password file");
+        std::fs::write(&file, held).expect("a password file");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -996,11 +1126,24 @@ impl PayingPool {
 
     /// Asks the pool's port by hand, and gives the status and the answer.
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let host = self.serving.address().to_string();
+        self.ask_as(&host, method, path, headers, body)
+    }
+
+    /// The same, calling the port by a name of the test's choosing.
+    fn ask_as(
+        &self,
+        host: &str,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &str,
+    ) -> (u16, String) {
         let mut stream =
             TcpStream::connect_timeout(&self.serving.address(), Duration::from_secs(3))
                 .expect("the pool's port is open");
         let request = format!(
-            "{method} {path} HTTP/1.1\r\nHost: pool\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         stream
@@ -1096,6 +1239,39 @@ fn what_a_pool_owes_is_signed_by_the_command_mined_and_settled() {
         world.told.lock().unwrap()
     );
 
+    // The third round of outside review, part R11, W-03: work made for two
+    // miners carries the waiting transfer in one list that both hold, and
+    // the block of each is still its own reward and then that transfer.
+    // (The transfers chosen for a block are chosen afresh every five
+    // seconds, and work may have been made just before this one came.)
+    pool.node.clock.move_on(Duration::from_secs(6));
+    let jobs = [
+        pool.server.build_job(&anna).expect("work to hand out"),
+        pool.server
+            .build_job(&address_of("ben"))
+            .expect("work to hand out"),
+    ];
+    assert_eq!(jobs[0].transfers.len(), 1);
+    assert!(Arc::ptr_eq(&jobs[0].transfers, &jobs[1].transfers));
+    for (job, paid) in jobs.iter().zip([&anna, &address_of("ben")]) {
+        let block = job.block();
+        assert_eq!(block.transactions.len(), 2);
+        assert_eq!(&block.transactions[0].outputs[0].recipient, paid);
+        assert_eq!(block.transactions[1].id, payment.txid);
+        assert_eq!(
+            job.tx_digest,
+            cvn_core::block::transactions_digest(
+                pool.node.keeper.network(),
+                block.height,
+                &block.transactions
+            )
+        );
+        assert_eq!(
+            job.commitment,
+            cvn_core::block::block_hash_with_digest(&block, &job.tx_digest)
+        );
+    }
+
     // The next block carries it.
     let mined_at = pool.height() + 1;
     world.mine_to(&mut miner, mined_at);
@@ -1185,6 +1361,24 @@ fn by_hand_nothing_is_signed_without_a_yes() {
         screen.contains(" Type YES to sign and send them: "),
         "{screen}"
     );
+    // The third round of outside review, part R11, P-01: before the
+    // question, every transfer is shown with the coins it spends and every
+    // address it pays, so that the person who types YES has seen who is
+    // paid. The Go program shows the total and how many.
+    let prepared = record.payment(1).expect("the payment");
+    let units = cvn_core::amount::format_units;
+    let shown = format!(
+        " Payment 1 spends {} CVN:\n   coin {} #{} of {} CVN\n   pays {} {} CVN, which is the {} CVN it is owed less its part of the fee\n Type YES",
+        units(prepared.inputs[0].units),
+        prepared.inputs[0].txid,
+        prepared.inputs[0].index,
+        units(prepared.inputs[0].units),
+        address_of("anna"),
+        units(prepared.lines[0].receives),
+        units(prepared.lines[0].debit),
+    );
+    assert_eq!((prepared.inputs.len(), prepared.change_units), (1, 0));
+    assert!(screen.contains(&shown), "{screen}\n\nwanted:\n{shown}");
     assert!(
         screen.contains(" Nothing was signed. The amounts are still owed.\n"),
         "{screen}"
@@ -1200,6 +1394,41 @@ fn by_hand_nothing_is_signed_without_a_yes() {
     assert_eq!(
         record.payment(2).expect("the payment").state,
         PaymentState::Sent
+    );
+}
+
+// The third round of outside review, part R11, P-04: the password file was
+// read whole into memory whatever its size. No key, no recovery words and
+// no password a person keeps is longer than 4,096 bytes; a file that is, is
+// not the file that was meant, and is not read.
+#[test]
+fn a_password_file_longer_than_any_key_or_password_is_not_used() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let long = format!("{}\n{}", world.private_key, " ".repeat(5_000));
+    let (answer, screen) = world.pay_with_file_holding(&long);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" holds more than 4096 bytes, which is more than a key, recovery words or a password come to. Nothing was read from it.\n"),
+        "{screen}"
+    );
+    assert_eq!(world.pool.record.payment(1), None);
+
+    // As much as it may hold, to the byte, is read.
+    let full = format!("{}\n", world.private_key);
+    let full = format!("{full}{}", " ".repeat(4_096 - full.len()));
+    let (answer, screen) = world.pay_with_file_holding(&full);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    // Where a file's readers are not written as Linux writes them, the
+    // command says that it could not look, and does not pretend it did.
+    assert_eq!(
+        screen.contains("could not check who else on this machine may read "),
+        cfg!(not(unix)),
+        "{screen}"
     );
 }
 
@@ -1307,6 +1536,170 @@ fn a_payment_is_sent_only_if_the_pool_answers_for_that_very_transfer() {
     );
 }
 
+/// A way to the pool on which a signed transfer is answered under its own
+/// identifier, with a status that says it was not taken, without the pool
+/// ever seeing it.
+struct AnswersWithAnotherStatus;
+
+impl Web for AnswersWithAnotherStatus {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        if url.ends_with("/signed") {
+            let (_, transfer) =
+                cvn_pool::local::read_signed_request(body).expect("a signed transfer");
+            let signed =
+                cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
+            return Ok(Answer {
+                status: 400,
+                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                whole: true,
+            });
+        }
+        OverHttp.post_json(url, body, within, at_most)
+    }
+}
+
+// The third round of outside review, part R11, P-06 (the Go program has it
+// too): the status of the answer to a signed transfer was not looked at,
+// and one that named the transfer was taken as "sent" whatever it said.
+#[test]
+fn a_payment_is_sent_only_if_the_pool_says_it_took_it() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &AnswersWithAnotherStatus, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" ❌ Payment 1 was not sent: the pool answered with status 400\n"),
+        "{screen}"
+    );
+    assert!(!screen.contains("✅"), "{screen}");
+}
+
+/// A way to the pool on which the payments prepared come with one more,
+/// which spends the same coin as the first.
+struct OneCoinTwice;
+
+impl Web for OneCoinTwice {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        if url.ends_with("/prepare") {
+            let mut prepared =
+                cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
+            let mut again = prepared.payments[0].clone();
+            again.serial += 1;
+            prepared.payments.push(again);
+            answer.body = prepared.to_json().into_bytes();
+        }
+        Ok(answer)
+    }
+}
+
+// The same: a coin spent in two payments of one run was signed into both.
+#[test]
+fn a_run_that_spends_a_coin_in_two_payments_is_not_signed() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &OneCoinTwice, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(
+            "❌ The payments from the pool's node do not hang together (payments 1 and 2 spend the same coin). Nothing was signed.\n"
+        ),
+        "{screen}"
+    );
+    assert!(!screen.contains("Type YES"), "{screen}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Returned,
+        "{screen}"
+    );
+}
+
+/// A way to the pool on which its answer to what is prepared is cut off on
+/// its way, or is longer than any the pool gives.
+struct CutOff {
+    longer: bool,
+}
+
+impl Web for CutOff {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        if url.ends_with("/prepare") {
+            if self.longer {
+                answer.body = vec![b' '; usize::try_from(at_most).expect("a length")];
+            } else {
+                answer.whole = false;
+            }
+        }
+        Ok(answer)
+    }
+}
+
+// The third round of outside review, part R11, M-02: an answer cut off on
+// its way was said to be longer than any the pool gives.
+#[test]
+fn an_answer_cut_off_on_its_way_is_said_to_be_so() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    for (longer, said) in [
+        (false, "the pool's answer was cut off on its way"),
+        (true, "the pool's answer was longer than any it gives"),
+    ] {
+        let (answer, screen) = world.command_through(&[], &typed, &CutOff { longer }, &network);
+        assert_eq!(answer, 1, "{screen}");
+        assert!(
+            screen.contains(&format!(
+                "❌ The pool's node on this machine did not answer ({said}).\n"
+            )),
+            "{screen}"
+        );
+    }
+}
+
 // Go: `fromThisMachine` and the `local` wrapper of `poolPayAPI`.
 #[test]
 fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {
@@ -1333,6 +1726,20 @@ fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here
             );
         }
     }
+    // The third round of outside review, part R11, P-05: a caller who
+    // sends such a header with nothing in it, before the web server in
+    // front adds its own, was taken to have come straight here, since
+    // only the first of a name was looked at. A header of such a name says
+    // it whatever it holds, and however many there are.
+    for said in [
+        "X-Forwarded-For:\r\nX-Forwarded-For: 198.51.100.7\r\n",
+        "Via:\r\nVia: 1.1 proxy\r\n",
+        "X-Real-Ip:\r\n",
+        "Forwarded: \r\n",
+    ] {
+        let (status, body) = world.ask("POST", "/prepare", &format!("{AS_JSON}{said}"), "{}");
+        assert_eq!(status, 403, "{said}: {body}");
+    }
     // A caller from another machine, if the port were ever open to one.
     let request = request_from_bytes(
         b"POST /prepare HTTP/1.1\r\nHost: pool\r\nContent-Type: application/json\r\n\r\n",
@@ -1358,6 +1765,53 @@ fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here
     assert_eq!(world.ask("POST", "/prepare/", AS_JSON, "{}").0, 404);
     // None of that prepared anything.
     assert_eq!(world.pool.record.payment(1), None);
+}
+
+// The third round of outside review, part R11, P-02: a page open in a
+// browser on the pool's machine, from a site whose name has been pointed at
+// this machine, can have the browser post here as to the site's own
+// address, content type and all. The browser still names the site as the
+// host; the paying command names this machine and the port. Anything else
+// is refused before a line of it is read.
+#[test]
+fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let port = world.serving.address().port();
+    for host in [
+        format!("pool.example:{port}"),
+        "pool.example".to_string(),
+        "127.0.0.1".to_string(),
+        format!("127.0.0.1:{}", port.wrapping_add(1)),
+        format!("127.0.0.1.pool.example:{port}"),
+        format!("localhost.pool.example:{port}"),
+        String::new(),
+    ] {
+        for path in ["/prepare", "/signed", "/release"] {
+            let (status, body) = world.ask_as(&host, "POST", path, AS_JSON, "{}");
+            assert_eq!(status, 403, "{host}{path}: {body}");
+            assert!(
+                body.contains("this port answers only a command that calls it by its own address on this machine"),
+                "{body}"
+            );
+        }
+    }
+    // None of that prepared anything, though something is owed.
+    assert_eq!(world.pool.record.payment(1), None);
+    for host in [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("LocalHost:{port}"),
+        format!("[::1]:{port}"),
+    ] {
+        let (status, body) = world.ask_as(&host, "POST", "/release", AS_JSON, "{}");
+        assert_eq!(status, 400, "{host}: {body}");
+    }
+    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert!(world.pool.record.payment(1).is_some());
 }
 
 // Go: the `/signed` and `/release` pages of `poolPayAPI`.
@@ -1419,17 +1873,22 @@ fn pages_of(pool: &Pool, pools_address: &str, depth: i64, shares: ShareSettings)
         Vec::new(),
         Box::new(|| None),
     );
-    pages.set_pool(Arc::new(PoolPages::new(PoolShown {
+    pages.set_pool(Arc::new(pool_pages_of(pool, pools_address, depth, shares)));
+    pages
+}
+
+fn pool_pages_of(pool: &Pool, pools_address: &str, depth: i64, shares: ShareSettings) -> PoolPages {
+    PoolPages::new(PoolShown {
         record: Arc::clone(&pool.record),
         keeper: Arc::clone(&pool.node.keeper),
         switches: Arc::clone(&pool.switches),
+        working: pool.server.miners_working(),
         pools_address: pools_address.to_string(),
         work_port: WORK_PORT,
         depth,
         paying: Settings::default(),
         shares,
-    })));
-    pages
+    })
 }
 
 fn page_asked_as(pages: &Pages, method: &str, target: &str, host: &str) -> Response {
@@ -1895,18 +2354,31 @@ fn the_pools_figures_are_given_under_the_names_trackers_read() {
 
 // The network's speed is worked out as the explorer works it out
 // (`endpoint_spec.md`, A2), so that the two never give two figures: the
-// difficulties of the last 120 blocks added up, over the seconds between
-// the first and the last of them.
+// difficulties of the last 120 blocks added up, but the oldest's, over the
+// seconds between the first and the last of them. The oldest block's work
+// was done before its date, which is where the time begins: counting it
+// gave a figure too high by half for three blocks (the third round of
+// outside review, part R13, N-06).
 #[test]
 fn the_networks_speed_is_the_work_of_the_last_blocks_over_the_time_they_took() {
     use cvn_node::pool_page::{SPEED_BLOCKS, network_speed};
     assert_eq!(SPEED_BLOCKS, 120);
-    // Newest first: a difficulty and a date.
+    // Newest first: a difficulty and a date. Two blocks of 900 hashes
+    // were found in the 90 seconds after the oldest.
     assert_eq!(
         network_speed(&[(900, 1_090), (900, 1_045), (900, 1_000)]),
-        30
+        20
     );
-    assert_eq!(network_speed(&[(1_000, 2_007), (500, 2_000)]), 214);
+    assert_eq!(network_speed(&[(1_000, 2_007), (500, 2_000)]), 142);
+    // Blocks found steadily, one of 4,500 hashes every 45 seconds, are a
+    // hundred hashes a second however many of them are looked at.
+    for blocks in [2, 3, 120] {
+        let steady: Vec<(i64, i64)> = (0..blocks)
+            .rev()
+            .map(|block| (4_500, 1_000 + 45 * block))
+            .collect();
+        assert_eq!(network_speed(&steady), 100, "{blocks}");
+    }
     // Too few blocks, and blocks that took no time or less.
     assert_eq!(network_speed(&[]), 0);
     assert_eq!(network_speed(&[(900, 1_000)]), 0);
@@ -1914,7 +2386,7 @@ fn the_networks_speed_is_the_work_of_the_last_blocks_over_the_time_they_took() {
     assert_eq!(network_speed(&[(900, 1_000), (900, 1_045)]), 0);
     // Figures too large for one number's room are added up all the same.
     assert_eq!(
-        network_speed(&[(i64::MAX, 1_002), (i64::MAX, 1_000)]),
+        network_speed(&[(i64::MAX, 1_002), (i64::MAX, 1_001), (i64::MAX, 1_000)]),
         i64::MAX
     );
 }
@@ -1958,6 +2430,102 @@ fn the_record_is_read_for_the_page_at_most_every_few_seconds() {
     assert_eq!(work(&pages), 0);
     pool.node.clock.move_on(Duration::from_secs(2));
     assert_eq!(work(&pages), ASKED);
+}
+
+// The third round of outside review, part R11, G-01: the page for one
+// address read the record afresh at every request, holding it while it
+// did, however often it was asked; and it set the address's work as it was
+// then against the window of the reading of a moment ago, so that an
+// address could be said to have more than all of the window.
+#[test]
+fn the_page_for_one_address_is_answered_from_the_reading_of_a_moment_ago() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let anna = address_of("anna");
+    let of_anna = |pages: &Pages| {
+        let said = json_of(&page(pages, &format!("/pool.json?address={anna}")));
+        (said["window_work"].clone(), said["window_percent"].clone())
+    };
+    let mut miner = Miner::logged_in(&pool, &anna);
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(of_anna(&pages), (ASKED.into(), 100.into()));
+    assert_eq!(miner.submit(101), None);
+    assert_eq!(
+        of_anna(&pages),
+        (ASKED.into(), 100.into()),
+        "the reading of a moment ago is given"
+    );
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(of_anna(&pages), ((2 * ASKED).into(), 100.into()));
+}
+
+// The third round of outside review, part R11, G-02: the page for a person
+// was written afresh at every request.
+#[test]
+fn the_page_for_a_person_is_written_once_for_each_reading_of_the_record() {
+    let pool = Pool::serving();
+    let pages = pool_pages_of(&pool, &pools_address(), 7, share_settings());
+    let first = pages.html("pool.example.org");
+    let other = pages.html("203.0.113.9:8080");
+    assert_eq!(pages.html("pool.example.org"), first);
+    assert_eq!(pages.pages_written(), 1);
+    let text = String::from_utf8(other).expect("a page");
+    assert!(
+        text.contains("--pool-mine 203.0.113.9</code>") && text.contains("-o 203.0.113.9:28083 "),
+        "the name it was reached by is the visitor's own"
+    );
+    assert!(!text.contains('\u{0}'));
+    pool.node.clock.move_on(Duration::from_secs(6));
+    pages.html("pool.example.org");
+    assert_eq!(pages.pages_written(), 2);
+}
+
+// The same: the page said the addresses it had no room for were in
+// pool.json, which has no room for them either.
+#[test]
+fn the_page_for_a_person_says_truly_where_the_addresses_it_cannot_list_are() {
+    let pool = Pool::serving();
+    let pages = pool_pages_of(&pool, &pools_address(), 7, share_settings());
+    for number in 0..=cvn_node::pool_page::PAGE_ADDRESSES {
+        pool.record
+            .add_share(
+                &address_of(&format!("miner {number}")),
+                1,
+                support::NOW,
+                1_000_000,
+            )
+            .expect("a share");
+    }
+    let text = String::from_utf8(pages.html("pool.example.org")).expect("a page");
+    assert!(!text.contains("more addresses are in"), "{text}");
+    assert!(
+        text.contains("<p class=\"quiet\">1 more address(es) are not listed here. <code>pool.json?address=</code> and an address gives any one of them.</p>"),
+        "{text}"
+    );
+    let whole: Value = serde_json::from_slice(&pages.json()).expect("figures");
+    assert_eq!(whole["addresses_not_shown"], 1);
+}
+
+// The same: a miner was counted as connected from the moment it logged in,
+// whether it ever did any work or not.
+#[test]
+fn the_page_counts_the_miners_that_are_at_work() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let connected = |pages: &Pages| json_of(&page(pages, "/pool.json"))["miners_connected"].clone();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let idle = Miner::logged_in(&pool, &address_of("bert"));
+    assert_eq!(connected(&pages), 0);
+    assert_eq!(miner.submit(100), None);
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(connected(&pages), 1);
+    drop((miner, idle));
+    assert!(until(
+        || pool.switches.external_miners.load(Ordering::SeqCst) == 0,
+        Duration::from_secs(3)
+    ));
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(connected(&pages), 0);
 }
 
 // Go: `readPoolPage`, the payments, and what the pool's address holds.

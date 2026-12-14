@@ -357,8 +357,20 @@ impl Paying {
             // changed.
             if payment.mined_at_height > 0
                 && node.hash_at(payment.mined_at_height) != payment.mined_in_block
-                && record.note_mined(serial, 0, "").is_ok()
             {
+                // Go: where the record cannot be told, the payment goes on
+                // with the height of the block that is gone, and is
+                // settled on it once the chain is high enough: amounts
+                // counted as paid for a transfer that is in no block. That
+                // is mended here: it is left as it is and looked at again
+                // (the third round of outside review, part R11, R-02).
+                if let Err(error) = record.note_mined(serial, 0, "") {
+                    told.said.push(format!(
+                        "⚠️ [POOL] Payment {serial} is no longer in block #{}, and that could not be written into the pool's record: {error}. Nothing is settled; it is looked at again.",
+                        payment.mined_at_height
+                    ));
+                    continue;
+                }
                 payment.mined_at_height = 0;
                 payment.mined_in_block = String::new();
                 if let Some(resent) = self.resent().get_mut(&serial) {
@@ -567,6 +579,15 @@ pub fn payment_looks_right(
                 "it pays nobody and is not a combining of the pool's own coins".to_string(),
             );
         }
+        // Go: the coin it makes is not held to the smallest a coin may be,
+        // and no node would take it (the third round of outside review,
+        // part R11, P-06).
+        if spent < min_output_units.max(1) {
+            return Err(format!(
+                "it makes one coin of {} CVN, which is too small to be one",
+                format_units(spent)
+            ));
+        }
         return Ok(());
     }
     if payment.inputs.is_empty()
@@ -596,6 +617,19 @@ pub fn payment_looks_right(
         .any(|line| !paid_seen.insert(line.address.as_str()))
     {
         return Err("it pays one address twice".to_string());
+    }
+    // Go: change below nought is no output, and is taken from what the
+    // transfer spends all the same, so that a payment that pays out more
+    // than its coins hold adds up; and change too small to be a coin, which
+    // no node takes, is let through. Change is nought, or a coin (the third
+    // round of outside review, part R11, P-06).
+    if payment.change_units < 0
+        || (payment.change_units > 0 && payment.change_units < min_output_units.max(1))
+    {
+        return Err(format!(
+            "its change is {} CVN",
+            format_units(payment.change_units)
+        ));
     }
     let has_change = payment.change_units > 0;
     if payment.outputs.len() != payment.lines.len() + usize::from(has_change) {
@@ -645,4 +679,173 @@ pub fn payment_looks_right(
         ));
     }
     Ok(())
+}
+
+/// Whether any coin is spent by two payments of one run: no more than one
+/// of them could be mined, and the other would wait two hours with its
+/// amounts on their way (the third round of outside review, part R11,
+/// P-06; the Go program does not ask).
+pub fn no_coin_in_two_payments(payments: &[Payment]) -> Result<(), String> {
+    let mut spent_by: BTreeMap<String, u64> = BTreeMap::new();
+    for payment in payments {
+        for input in &payment.inputs {
+            let coin = coin_key(&input.txid, input.index);
+            match spent_by.get(&coin) {
+                Some(first) if *first != payment.serial => {
+                    return Err(format!(
+                        "payments {first} and {} spend the same coin",
+                        payment.serial
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    spent_by.insert(coin, payment.serial);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::*;
+    use crate::chain::SeenBlock;
+    use crate::payments::PaymentPlan;
+    use crate::{Found, Part};
+
+    /// A chain of twenty blocks that carry no transfers, none of them the
+    /// block the record says the payment was mined in.
+    struct OtherBlocks;
+
+    impl Chain for OtherBlocks {
+        fn tip_height(&self) -> i64 {
+            20
+        }
+
+        fn block_at(&self, height: i64) -> Option<SeenBlock> {
+            (1..=20).contains(&height).then(|| SeenBlock {
+                height,
+                hash: format!("other{height}"),
+                prev_hash: format!("other{}", height - 1),
+                reward_tx: String::new(),
+                transfers: Vec::new(),
+            })
+        }
+
+        fn changing(&self) -> bool {
+            false
+        }
+    }
+
+    impl Node for OtherBlocks {
+        fn catching_up(&self) -> bool {
+            false
+        }
+
+        fn min_output_units(&self) -> i64 {
+            10_000
+        }
+
+        fn coin_usable(&self, _: &Coin) -> bool {
+            true
+        }
+
+        fn signer_of(&self, _: &Transaction) -> Result<String, String> {
+            Err("nothing is signed in this test".to_string())
+        }
+
+        fn would_take(&self, _: &Transaction) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn hand_to_network(&self, _: &Transaction) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    // The third round of outside review, part R11, R-02 (the Go program
+    // has it too): a payment's block was replaced, and the record could
+    // not be told. The payment went on with the height of the block that
+    // is gone, and was settled on it: the amounts counted as paid, the
+    // coins gone from the record and change recorded that is no coin,
+    // for a transfer that is in no block.
+    #[test]
+    fn a_payment_whose_block_was_replaced_is_not_settled_when_the_record_cannot_be_told() {
+        const CVN: i64 = 100_000_000;
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let record = PoolRecord::open(folder.path().join("pool_devnet.db"), 100).expect("a record");
+        let address = |number: u32| {
+            cvn_core::address::complete_older_address(&format!(
+                "{}{number:040x}",
+                cvn_core::address::ADDRESS_PREFIX
+            ))
+            .expect("an address")
+        };
+        let (miner, pool) = (address(1), address(2));
+        record
+            .add_block(Found {
+                height: 7,
+                hash: "h7".to_string(),
+                at: 100,
+                finder: miner.clone(),
+                difficulty: 50,
+                reward_units: 3 * CVN,
+                window_work: 100,
+                parts: vec![Part {
+                    address: miner.clone(),
+                    units: 3 * CVN,
+                    work: 100,
+                    in_block: false,
+                }],
+                pool_output: 0,
+                pool_units: 3 * CVN,
+            })
+            .expect("the block is recorded");
+        record
+            .decide(7, "h7", true, 10, "reward-of-7")
+            .expect("the block is counted");
+        let settings = Settings::default();
+        let (prepared, _) = record
+            .prepare_payments(&PaymentPlan {
+                now: 1_000,
+                pool_address: &pool,
+                minimum_units: settings.minimum_payment_units,
+                fee_units: settings.payment_fee_units,
+                smallest_units: 0,
+                not_paid_since: 0,
+                min_output_units: 10_000,
+                usable: &|_| true,
+            })
+            .expect("a run");
+        assert_eq!(prepared.len(), 1);
+        record
+            .mark_sent(1, "t1", "{}".to_string(), 1_010, 10)
+            .expect("written")
+            .expect("it was prepared");
+        // Mined in block 11, which has since been replaced.
+        record.note_mined(1, 11, "h11").expect("written");
+
+        let paying = Paying::new(settings, &pool, 3);
+        let mut told = Told::default();
+        record.writings_to_fail.store(1, Ordering::SeqCst);
+        let settled = paying.settle_payments(&record, &OtherBlocks, 1_020, &mut told);
+        assert_eq!(settled, 0, "{:?}", told.said);
+        let kept = record.payment(1).expect("kept");
+        assert_eq!(kept.state, PaymentState::Sent);
+        assert_eq!(record.account(&miner, 50).0.paid, 0);
+        assert!(
+            told.said
+                .iter()
+                .any(|line| line.contains("could not be written")),
+            "{:?}",
+            told.said
+        );
+        // Once the record can be written again, the transfer is looked for
+        // afresh.
+        paying.settle_payments(&record, &OtherBlocks, 1_030, &mut told);
+        assert_eq!(record.payment(1).expect("kept").mined_at_height, 0);
+    }
 }

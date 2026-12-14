@@ -15,7 +15,7 @@ mod node;
 mod support;
 
 use std::cell::Cell;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -998,6 +998,202 @@ fn two_workers_on_one_node_make_a_single_line_of_blocks() {
         let wanted: Vec<i64> = (ready.start.height + 1..=height).collect();
         assert_eq!(heights, wanted, "heights {kind} once each");
     }
+}
+
+/// A claim is of the block that stands on one newest block, and is gone when
+/// that block is no longer the newest. The Go program's claim is of a height
+/// alone and is never lowered (line 181), so when the newest block gives way
+/// to one a block lower, as it does when a heavier branch of fewer blocks
+/// takes its place, every block its workers find at the height once claimed
+/// is thrown away until another node's blocks carry the chain past it (the
+/// third round of outside review, part R12, F-01).
+#[test]
+fn the_workers_mine_on_when_the_newest_block_gives_way_to_a_lower_one() {
+    let ready = ready();
+    let keeper = ready.keeper();
+    let switches = MinerSwitches::default();
+    work_until(
+        keeper,
+        &switches,
+        &ready.address,
+        &[0, 1],
+        LONG_ENOUGH,
+        || keeper.height() >= ready.start.height + 2,
+    );
+    let reached = keeper.height();
+    assert!(reached >= ready.start.height + 2, "two blocks were mined");
+    // The newest block is taken off: the one below it is the newest again,
+    // and the height that was claimed is free to be mined.
+    {
+        let _still = keeper.hold_still();
+        assert_eq!(keeper.roll_back_to(reached - 1).len(), 1);
+    }
+    keeper.wait_for_background();
+    let lower = keeper.tip();
+    assert_eq!(lower.height, reached - 1);
+    let said = work_until(
+        keeper,
+        &switches,
+        &ready.address,
+        &[0, 1],
+        Duration::from_secs(10),
+        || keeper.height() >= reached,
+    );
+    assert!(
+        keeper.height() >= reached,
+        "no block was stored at the height that had been claimed: {said:?}"
+    );
+    let again = keeper.block_at(reached).expect("the block mined again");
+    assert_eq!(again.prev_hash, lower.hash);
+    assert_eq!(
+        switches.claimed.load(Ordering::SeqCst),
+        keeper.height() as u64,
+        "the claim ends at the height of the chain"
+    );
+}
+
+/// Waits until `done` says so, and says whether it did in time.
+fn in_time(time_out: Duration, done: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + time_out;
+    while !done() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    done()
+}
+
+/// Tells the workers of these switches to stop when it is let go of.
+struct StopsWhenDropped<'a>(&'a MinerSwitches);
+
+impl Drop for StopsWhenDropped<'_> {
+    fn drop(&mut self) {
+        self.0.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// A worker whose block was not stored gives back the claim it holds itself,
+/// and no other. The Go program's worker writes the height below its own
+/// over the claim whatever the claim is by then (line 207): if the newest
+/// block changed while it was placing, and another worker has claimed the
+/// block after the new one, that claim is taken from it while it still
+/// places, and a third worker claims the same block (the third round of
+/// outside review, part R12, F-02).
+///
+/// Here the first worker is stopped between claiming and placing, a block
+/// from elsewhere takes the place it was after, and the second worker is
+/// stopped between claiming the block after that one and placing it. The
+/// first is then let go on: its block is refused, the claim is still the
+/// second worker's, and whatever the first finds next stands where the
+/// second worker's block does.
+#[test]
+fn a_worker_whose_block_is_refused_gives_back_its_own_claim_and_no_other() {
+    let ready = ready();
+    let keeper = ready.keeper();
+    let switches = MinerSwitches::default();
+    // Somebody else's miner, with switches of its own: its block comes to
+    // this node's workers as one from another node does.
+    let elsewhere = MinerSwitches::default();
+    let other_address = test_address("a miner somewhere else");
+    let (first_has_claimed, first_may_go_on) = (AtomicBool::new(false), AtomicBool::new(false));
+    let (second_has_claimed, second_may_go_on) = (AtomicBool::new(false), AtomicBool::new(false));
+    let claimed_twice = AtomicBool::new(false);
+    let seconds_block = Mutex::new(None);
+    let wait_for = |flag: &AtomicBool| {
+        in_time(LONG_ENOUGH, || {
+            flag.load(Ordering::SeqCst) || switches.stop.load(Ordering::SeqCst)
+        });
+    };
+    let first_says = |said: MinerSaid| {
+        let MinerSaid::Mined { height, .. } = said else {
+            return;
+        };
+        if !first_has_claimed.swap(true, Ordering::SeqCst) {
+            wait_for(&first_may_go_on);
+        } else if height == ready.start.height + 2 && !second_may_go_on.load(Ordering::SeqCst) {
+            // The second worker holds this very block and has not placed it.
+            claimed_twice.store(true, Ordering::SeqCst);
+        }
+    };
+    let second_says = |said: MinerSaid| {
+        if let MinerSaid::Mined { hash, .. } = said
+            && !second_has_claimed.swap(true, Ordering::SeqCst)
+        {
+            *seconds_block.lock().unwrap() = Some(hash);
+            wait_for(&second_may_go_on);
+        }
+    };
+    std::thread::scope(|scope| {
+        // Should an assertion here fail, the workers are told to stop, and
+        // the scope does not wait for them for ever.
+        let _stops = StopsWhenDropped(&switches);
+        scope.spawn(|| {
+            mining_worker(
+                keeper,
+                &NoRandomX,
+                &switches,
+                &ready.address,
+                0,
+                &first_says,
+            )
+        });
+        assert!(
+            in_time(LONG_ENOUGH, || first_has_claimed.load(Ordering::SeqCst)),
+            "the first worker found no block"
+        );
+        // A block from elsewhere is stored where the first worker's would be.
+        mining_worker(keeper, &NoRandomX, &elsewhere, &other_address, 5, &|said| {
+            if matches!(said, MinerSaid::Stored { .. }) {
+                elsewhere.stop.store(true, Ordering::SeqCst);
+            }
+        });
+        assert_eq!(keeper.height(), ready.start.height + 1);
+        scope.spawn(|| {
+            mining_worker(
+                keeper,
+                &NoRandomX,
+                &switches,
+                &ready.address,
+                1,
+                &second_says,
+            )
+        });
+        assert!(
+            in_time(LONG_ENOUGH, || second_has_claimed.load(Ordering::SeqCst)),
+            "the second worker found no block"
+        );
+        // The first worker's block is refused. Nothing else of this miner's
+        // is hashing, so once a hash is counted the first worker is mining
+        // on, on the block from elsewhere, and has given back what it gives
+        // back. The second worker's claim is still there.
+        let hashes = switches.hashes.load(Ordering::SeqCst);
+        first_may_go_on.store(true, Ordering::SeqCst);
+        assert!(
+            in_time(LONG_ENOUGH, || switches.hashes.load(Ordering::SeqCst)
+                > hashes),
+            "the first worker did not mine on"
+        );
+        assert_eq!(
+            switches.claimed.load(Ordering::SeqCst),
+            (ready.start.height + 2) as u64,
+            "the second worker's claim was taken from it"
+        );
+        // And the first worker, mining on for a while, finds blocks it may
+        // not hand in.
+        in_time(Duration::from_secs(2), || {
+            claimed_twice.load(Ordering::SeqCst)
+        });
+        second_may_go_on.store(true, Ordering::SeqCst);
+        in_time(LONG_ENOUGH, || keeper.height() >= ready.start.height + 2);
+        switches.stop.store(true, Ordering::SeqCst);
+    });
+    assert!(
+        !claimed_twice.load(Ordering::SeqCst),
+        "two workers held the claim to one block at once"
+    );
+    // The second worker's claim stood, so its block is the one stored.
+    assert_eq!(
+        Some(keeper.hash_at(ready.start.height + 2)),
+        *seconds_block.lock().unwrap()
+    );
 }
 
 /// Line 37: `var nonce int64 = workerID * 100000000`, and line 63:

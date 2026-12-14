@@ -303,10 +303,17 @@ impl TextWallet<'_> {
 
     /// The key a person typed, the public key that goes with it, and its
     /// address. Nothing, with the reason shown, when it is no key.
-    fn key_typed(&self, t: &mut Terminal, prompt: &str) -> Option<(String, String, String)> {
+    ///
+    /// The private key is wiped from memory when whoever asked is done
+    /// with it (the third round of outside review, part R10, F-04).
+    fn key_typed(
+        &self,
+        t: &mut Terminal,
+        prompt: &str,
+    ) -> Option<(Zeroizing<String>, String, String)> {
         let typed = t.ask_unseen(prompt);
         let (private_key, public_key) = match self.keys.signing_key_from(&typed) {
-            Ok(key) => key,
+            Ok((private_key, public_key)) => (Zeroizing::new(private_key), public_key),
             Err(why) => {
                 t.say(&format!("❌ {why}"));
                 return None;
@@ -496,6 +503,17 @@ impl TextWallet<'_> {
             ));
         }
         t.say(&format!(" Fee:    {} CVN", format_units(fee_units)));
+        if gift_units > 0 {
+            t.say(&format!(
+                " In all: {} CVN leaves the shared address (and change of less than {} CVN, if there is any)",
+                format_units(
+                    amount_units
+                        .wrapping_add(gift_units)
+                        .wrapping_add(fee_units)
+                ),
+                format_units(self.wallet.network.minimum_output_units())
+            ));
+        }
         t.say(LINE);
         if !t.yes("Sign this transfer as the first of two? Nothing is sent yet. (y/n): ") {
             t.say("Nothing was signed.");
@@ -657,14 +675,19 @@ impl TextWallet<'_> {
             t.say("Nothing was signed.");
             return true;
         }
-        let begun =
-            match (self.wallet).start_shared_renewal_again(&private_key, keys_text, fee_units) {
-                Ok(begun) => begun,
-                Err(why) => {
-                    t.say(&format!("❌ Not signed: {why}"));
-                    return true;
-                }
-            };
+        // Of the coins just told of: the node is not asked again.
+        let begun = match (self.wallet).start_shared_renewal_again_of(
+            &private_key,
+            keys_text,
+            fee_units,
+            waiting,
+        ) {
+            Ok(begun) => begun,
+            Err(why) => {
+                t.say(&format!("❌ Not signed: {why}"));
+                return true;
+            }
+        };
         t.say(&format!("\n{LINE}"));
         for line in describe_shared_transfer(&begun) {
             t.say(&format!(" {line}"));
@@ -1288,7 +1311,7 @@ impl TextWallet<'_> {
             "a" => {
                 let typed = t.ask_unseen(KEY_PROMPT);
                 let (private_key, public_key) = match self.keys.signing_key_from(&typed) {
-                    Ok(key) => key,
+                    Ok((private_key, public_key)) => (Zeroizing::new(private_key), public_key),
                     Err(why) => {
                         t.say(&format!("❌ {why}"));
                         return;
@@ -1339,7 +1362,7 @@ impl TextWallet<'_> {
                     "Private key or 24 recovery words to save (not shown while typing): ",
                 );
                 let private_key = match self.keys.signing_key_from(&typed) {
-                    Ok((private_key, _)) => private_key,
+                    Ok((private_key, _)) => Zeroizing::new(private_key),
                     Err(why) => {
                         t.say(&format!("❌ {why}"));
                         return;

@@ -123,7 +123,32 @@
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${String(sharedGiftTo).trim() || String(sharedGift).trim() ? `\nGift: ${String(sharedGift).trim()} to ${String(sharedGiftTo).trim()}, in addition to the amount` : ""}\n\nNothing is sent until a second holder signs it.`)) {
+		// A gift needs both its address and its amount, and its figures
+		// (what a share such as 10% comes to in CVN, and everything that
+		// leaves the shared address) are worked out by the program and
+		// shown before the holder agrees, as for a transfer of one's own.
+		const giftTo = String(sharedGiftTo ?? "").trim();
+		const giftAmount = String(sharedGift ?? "").trim();
+		if ((giftTo === "") !== (giftAmount === "")) {
+			sharedStatus = "❌ ERROR: To give something, fill in both the address to give to and the amount. To give nothing, leave both empty.";
+			return;
+		}
+		let giftInWords = "";
+		if (giftTo !== "") {
+			let preview = "";
+			try {
+				preview = await GiftPreview(String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), giftTo, giftAmount);
+			} catch (error) {
+				sharedStatus = `❌ The wallet could not work out the gift, so nothing was signed: ${error?.message ?? error}`;
+				return;
+			}
+			if (!preview.startsWith("GIFT: ")) {
+				sharedStatus = `🚨 ${preview.replace("Nothing was sent.", "Nothing was signed.")}`;
+				return;
+			}
+			giftInWords = `\n\n${preview.slice("GIFT: ".length).replaceAll("this wallet", "the shared address")}`;
+		}
+		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${giftInWords}\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;
 		}
@@ -149,11 +174,23 @@
 			sharedStatus = "❌ ERROR: Enter the keys line of the shared address.";
 			return;
 		}
+		// A renewal begun again is signed only with a fee that was typed.
+		// With none typed the wallet is asked, with no key, what it
+		// proposes, and says so: nothing is signed.
+		if (what === "again" && !(Number(String(sharedFee).trim()) > 0)) {
+			try {
+				const told = await SharedTransferToItself(String(sharedKeysLine).trim(), "", "again", "");
+				sharedStatus = `🚨 ${told}`;
+			} catch (error) {
+				sharedStatus = `❌ The wallet could not ask for the fee: ${error?.message ?? error}`;
+			}
+			return;
+		}
 		if (!sharedKey) {
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		const doing = what === "again" ? "renews again, with the fee below or the one the wallet proposes if it is 0, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
+		const doing = what === "again" ? "renews again, with the fee below, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
 		if (!window.confirm(`Sign, as the first of two holders, a transfer that ${doing}?\n\nIt pays nobody: the coins come back to the shared address as one new coin.\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;

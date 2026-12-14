@@ -17,8 +17,9 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cvn_net::router::upnp::UpnpError;
 use cvn_net::router::{
@@ -54,6 +55,15 @@ enum Mood {
     /// Grants, and puts this between the tags its outside address is read
     /// from.
     SaysItsAddressIs(&'static str),
+    /// Grants the first of the two ports, and refuses the second with
+    /// "ConflictInMappingEntry" (error 718).
+    RefusesTheSecondPort,
+    /// Grants, and when it is asked to forward a port no longer keeps the
+    /// connection open and never answers.
+    SilentWhenAskedToGiveBack,
+    /// Grants the two ports once, and when it is asked for them again keeps
+    /// the connection open and never answers.
+    SilentWhenAskedAgain,
 }
 
 /// One request the pretend router was sent over HTTP.
@@ -200,6 +210,7 @@ impl UpnpRouter {
         let asked = router.asked.clone();
         let sends_on = router.sends_on.clone();
         std::thread::spawn(move || {
+            let mut asked_to_forward = 0;
             for stream in http.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let Some((first_line, headers, body)) = read_request(&mut stream) else {
@@ -223,6 +234,9 @@ impl UpnpRouter {
                     let sends_on = sends_on.lock().expect("where it sends on");
                     (sends_on.description.clone(), sends_on.requests.clone())
                 };
+                if soap_action.ends_with("#AddPortMapping\"") {
+                    asked_to_forward += 1;
+                }
                 if first_line.starts_with("GET /rootDesc.xml ") {
                     match description_elsewhere {
                         Some(to) => redirect(&mut stream, "302 Found", &to),
@@ -230,6 +244,15 @@ impl UpnpRouter {
                     }
                 } else if let Some(to) = requests_elsewhere {
                     redirect(&mut stream, "307 Temporary Redirect", &to);
+                } else if soap_action.ends_with("#AddPortMapping\"")
+                    && mood == Mood::SilentWhenAskedAgain
+                    && asked_to_forward > PORTS.len()
+                {
+                    // Held open, unanswered, while it goes on hearing.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(20));
+                        drop(stream);
+                    });
                 } else if soap_action.ends_with("#AddPortMapping\"") {
                     let expires = !body.contains("<NewLeaseDuration>0</NewLeaseDuration>");
                     let error = |code: u16, description: &str| {
@@ -237,7 +260,14 @@ impl UpnpRouter {
                             "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>{code}</errorCode><errorDescription>{description}</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
                         )
                     };
+                    let second_port =
+                        body.contains(&format!("<NewExternalPort>{}</NewExternalPort>", PORTS[1]));
                     match mood {
+                        Mood::RefusesTheSecondPort if second_port => answer(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            &error(718, "ConflictInMappingEntry"),
+                        ),
                         Mood::Refuses => answer(
                             &mut stream,
                             "500 Internal Server Error",
@@ -257,6 +287,14 @@ impl UpnpRouter {
                             "<s:Envelope><s:Body><u:AddPortMappingResponse/></s:Body></s:Envelope>",
                         ),
                     }
+                } else if soap_action.ends_with("#DeletePortMapping\"")
+                    && mood == Mood::SilentWhenAskedToGiveBack
+                {
+                    // Held open, unanswered, while it goes on hearing.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(20));
+                        drop(stream);
+                    });
                 } else if soap_action.ends_with("#DeletePortMapping\"") {
                     answer(
                         &mut stream,
@@ -1190,6 +1228,119 @@ fn another_outside_port_than_the_one_asked_for_is_of_no_use_and_is_given_back() 
     );
 }
 
+// The third round of outside review, part R13, N-07 (a). A node is of no use
+// to others with one of its two ports passed to it, so a router that grants
+// the first and refuses the second is asked to give the first back before
+// the refusal is told. Before the mend the first stayed passed to the
+// machine: for its hour, or for good where the router grants only mappings
+// that never run out. The Go program, which asks by UPnP alone, leaves it so.
+#[test]
+fn a_router_that_grants_the_first_port_and_refuses_the_second_is_asked_to_give_the_first_back() {
+    // By UPnP. The refused port is not asked to be given back: a router
+    // that holds it for another machine might take that machine's away.
+    let router = UpnpRouter::start(Mood::RefusesTheSecondPort);
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("the router refuses the second port");
+    assert_eq!(
+        refused.upnp,
+        UpnpError::Refused {
+            port: PORTS[1],
+            reason: "ConflictInMappingEntry".to_string()
+        }
+    );
+    let asked: Vec<String> = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.contains("PortMapping"))
+        .map(|request| {
+            let action = request.soap_action.rsplit('#').next().unwrap_or_default();
+            let port = PORTS
+                .iter()
+                .find(|port| {
+                    request
+                        .body
+                        .contains(&format!("<NewExternalPort>{port}</NewExternalPort>"))
+                })
+                .copied()
+                .unwrap_or_default();
+            format!("{} {port}", action.trim_end_matches('"'))
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "AddPortMapping 18080",
+            "AddPortMapping 18081",
+            "DeletePortMapping 18080"
+        ]
+    );
+
+    // By PCP: the first port is given back under the number it was asked
+    // with.
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| {
+        let lifetime = u32::from_be_bytes([request[4], request[5], request[6], request[7]]);
+        let port = inside_port_of_pcp(request);
+        (request[0] == 2).then(|| match (port, lifetime) {
+            // Result 8: the router can make no more mappings.
+            (18081, 1..) => pcp_answer(request, 8, 0, Ipv4Addr::UNSPECIFIED, 0),
+            (_, 0) => pcp_answer(request, 0, 0, OUTSIDE, 0),
+            _ => pcp_answer(request, 0, port, OUTSIDE, 3600),
+        })
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses the second port");
+    assert!(
+        matches!(
+            refused.fallback,
+            FallbackError::Refused { way: Way::Pcp, .. }
+        ),
+        "{refused}"
+    );
+    let heard = router.heard();
+    assert_eq!(heard.len(), 3, "{heard:?}");
+    assert_eq!(inside_port_of_pcp(&heard[2]), PORTS[0]);
+    assert_eq!(heard[2][4..8], [0, 0, 0, 0], "the lifetime");
+    assert_eq!(heard[2][24..36], heard[0][24..36], "the nonce");
+    assert_eq!(heard[2][42..44], [0, 0], "the outside port");
+
+    // By NAT-PMP.
+    let router = MappingRouter::start(|request| {
+        let asked_for = |port: u16| request.len() >= 6 && request[4..6] == port.to_be_bytes();
+        let lifetime = request.get(8..12).map(|lifetime| lifetime != [0; 4]);
+        match request[0] {
+            // Result 4: out of resources.
+            0 if request[1] == 2 && asked_for(PORTS[1]) && lifetime == Some(true) => Some(vec![
+                0, 130, 0, 4, 0, 0, 0, 77, request[4], request[5], 0, 0, 0, 0, 0, 0,
+            ]),
+            _ => natpmp_answer(request, |port| port, 3600),
+        }
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses the second port");
+    assert!(
+        matches!(
+            refused.fallback,
+            FallbackError::Refused {
+                way: Way::NatPmp,
+                ..
+            }
+        ),
+        "{refused}"
+    );
+    let heard = router.heard();
+    assert_eq!(
+        heard.last().expect("a datagram"),
+        &[0, 2, 0, 0, 0x46, 0xA0, 0, 0, 0, 0, 0, 0],
+        "{heard:?}"
+    );
+}
+
 #[test]
 fn an_answer_that_does_not_come_from_the_router_is_passed_over() {
     let (_quiet, search_address) = nobody_answers_the_search();
@@ -1644,12 +1795,14 @@ fn keep_and_give_back(settings: &Settings, rounds: usize) -> Vec<Said> {
     keep_ports_mapped_and_give_them_back(
         settings,
         &a_public_node(),
+        || {},
         |line| said.push(line),
         |_| {},
         |_| {
             waits += 1;
             waits < rounds
         },
+        || false,
     );
     said
 }
@@ -1684,6 +1837,17 @@ fn a_node_that_ends_has_a_upnp_router_forward_its_ports_no_longer() {
             .iter()
             .all(|request| request.soap_action.ends_with("#DeletePortMapping\""))
     );
+    // The two are asked at the same time, so either may come first.
+    let deletions = in_the_ports_order(deletions, |deletion| {
+        PORTS
+            .into_iter()
+            .find(|port| {
+                deletion
+                    .body
+                    .contains(&format!("<NewExternalPort>{port}</NewExternalPort>"))
+            })
+            .unwrap_or_default()
+    });
     for (deletion, port) in deletions.iter().zip(PORTS) {
         // Asked where the mapping was asked for, as the standard draws it
         // (WANIPConnection:1, 2.4.17): any caller, the outside port, TCP.
@@ -1725,6 +1889,19 @@ fn settings_for(router: &UpnpRouter, fallback: &MappingRouter) -> Settings {
     settings(router.search_address, fallback.address)
 }
 
+/// What the router was asked for each port, in the order of `PORTS`. The
+/// ports are given back at the same time, so either may come first.
+/// `port_of` says which port a request is for.
+fn in_the_ports_order<T>(mut asked: Vec<T>, port_of: impl Fn(&T) -> u16) -> Vec<T> {
+    asked.sort_by_key(|request| PORTS.iter().position(|port| *port == port_of(request)));
+    asked
+}
+
+/// The inside port a NAT-PMP request to forward one is for.
+fn inside_port_of_natpmp(request: &[u8]) -> u16 {
+    u16::from_be_bytes([request[4], request[5]])
+}
+
 #[test]
 fn a_node_that_ends_gives_its_ports_back_by_pcp_under_the_numbers_it_asked_with() {
     let (_quiet, search_address) = nobody_answers_the_search();
@@ -1733,7 +1910,8 @@ fn a_node_that_ends_gives_its_ports_back_by_pcp_under_the_numbers_it_asked_with(
     assert_eq!(keep_and_give_back(&settings, 1), mapped_and_given_back());
     let heard = router.heard();
     assert_eq!(heard.len(), 4, "{heard:?}");
-    for (port, (asked, given_back)) in PORTS.iter().zip(heard[..2].iter().zip(&heard[2..])) {
+    let given_back = in_the_ports_order(heard[2..].to_vec(), |request| inside_port_of_pcp(request));
+    for (port, (asked, given_back)) in PORTS.iter().zip(heard[..2].iter().zip(&given_back)) {
         assert_eq!(asked[4..8], 3600u32.to_be_bytes());
         // RFC 6887, section 15: a lifetime of nought, no outside port, and
         // the nonce of the mapping, without which a router refuses.
@@ -1761,9 +1939,10 @@ fn the_numbers_named_by_pcp_are_those_of_the_newest_mapping() {
     assert_eq!(keep_and_give_back(&settings, 3), mapped_and_given_back());
     let heard = router.heard();
     assert_eq!(heard.len(), 8, "{heard:?}");
-    assert_eq!(heard[6][24..36], heard[4][24..36]);
-    assert_eq!(heard[7][24..36], heard[5][24..36]);
-    assert_ne!(heard[6][24..36], heard[0][24..36]);
+    let given_back = in_the_ports_order(heard[6..].to_vec(), |request| inside_port_of_pcp(request));
+    assert_eq!(given_back[0][24..36], heard[4][24..36]);
+    assert_eq!(given_back[1][24..36], heard[5][24..36]);
+    assert_ne!(given_back[0][24..36], heard[0][24..36]);
 }
 
 #[test]
@@ -1778,6 +1957,7 @@ fn a_node_that_ends_gives_its_ports_back_by_nat_pmp() {
         .filter(|request| request.len() == 12 && request[0] == 0 && request[8..12] == [0; 4])
         .collect();
     assert_eq!(given_back.len(), 2, "{heard:?}");
+    let given_back = in_the_ports_order(given_back, |request| inside_port_of_natpmp(request));
     for (request, port) in given_back.iter().zip(PORTS) {
         // RFC 6886, section 3.4: the inside port, no outside port, a
         // lifetime of nought.
@@ -1815,6 +1995,221 @@ fn a_router_that_does_not_answer_is_asked_twice_for_each_port_and_nothing_is_sai
     assert_eq!(given_back, 4, "{heard:?}");
 }
 
+// The third round of outside review, part R13, N-07 (d). A program that is
+// ending waits 4.5 seconds at the most for its ports to be given back, and
+// each request to give one back by UPnP may take two. Asked one after the
+// other, the two ports of a router that does not answer took over four, and
+// the second could be cut off. They are asked at the same time.
+#[test]
+fn the_two_ports_are_given_back_at_the_same_time() {
+    let router = UpnpRouter::start(Mood::SilentWhenAskedToGiveBack);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let mut said = Vec::new();
+    let mut told_to_end = None;
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        || {},
+        |line| said.push(line),
+        |_| {},
+        |_| {
+            told_to_end = Some(std::time::Instant::now());
+            false
+        },
+        || false,
+    );
+    let took = told_to_end.expect("the end was told").elapsed();
+    // Nothing is said: the router did not agree.
+    assert!(matches!(said[..], [Said::Mapped { .. }]), "{said:?}");
+    let asked_to_give_back = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+        .count();
+    assert_eq!(asked_to_give_back, 2);
+    // One wait of two seconds, and not two.
+    assert!(took < Duration::from_secs(3), "it took {took:?}");
+}
+
+/// The word to end, as a node is told it: at any moment, from another
+/// thread.
+#[derive(Clone, Default)]
+struct TheEnd(Arc<AtomicBool>);
+
+impl TheEnd {
+    /// Has the word come `after` so long, and gives the moment it comes.
+    fn comes_after(&self, after: Duration) -> Instant {
+        let told = self.0.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            told.store(true, Ordering::SeqCst);
+        });
+        Instant::now() + after
+    }
+
+    fn has_come(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+// The third round of outside review, part R13, N-07 (c). The end was looked
+// at only between one asking of the router and the next. A node told to end
+// while it was asking, at the start or at a renewal, went on waiting for
+// answers that do not come, some ten seconds by the three ways, while the
+// program gave it four and a half to give its ports back. It is looked at
+// between the steps of asking, and in the middle of each wait.
+#[test]
+fn an_end_while_the_router_is_being_asked_is_heard_between_the_steps_of_asking() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::silent();
+    // The search waited on, and the requests sent, as a node waits and
+    // sends them.
+    let settings = Settings {
+        ssdp_wait: Duration::from_secs(3),
+        first_wait: Duration::from_millis(250),
+        tries: 4,
+        ..settings(search_address, router.address)
+    };
+    let the_end = TheEnd::default();
+    let mut said = Vec::new();
+    let ends_at = the_end.comes_after(Duration::from_millis(300));
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        || {},
+        |line| said.push(line),
+        |_| {},
+        |_| !the_end.has_come(),
+        || the_end.has_come(),
+    );
+    let took = ends_at.elapsed();
+    assert!(
+        took < Duration::from_secs(1),
+        "it took {took:?} after the end"
+    );
+    // The router granted nothing, so nothing is given back, and the owner
+    // is not told that it forwards nothing as the program ends.
+    assert_eq!(said, []);
+    // Nor is it asked another way once the end has come.
+    assert!(router.heard().is_empty(), "{:?}", router.heard());
+}
+
+// The same, for a renewal sent to a router that does not answer it. It was
+// waited for as long as any request, five seconds, and then the other two
+// ways were tried, before the ports were given back. The answer to a request
+// already sent is waited for a moment once the end has come, and no longer.
+#[test]
+fn a_renewal_the_router_does_not_answer_leaves_the_time_to_give_the_ports_back() {
+    let router = UpnpRouter::start(Mood::SilentWhenAskedAgain);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let the_end = TheEnd::default();
+    let mut ends_at = None;
+    let mut said = Vec::new();
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        || {},
+        |line| said.push(line),
+        |_| {},
+        |_| {
+            // The renewal is sent at once, and the end comes while the
+            // router is silent over it.
+            if ends_at.is_none() {
+                ends_at = Some(the_end.comes_after(Duration::from_millis(600)));
+            }
+            !the_end.has_come()
+        },
+        || the_end.has_come(),
+    );
+    let took = ends_at.expect("the end came").elapsed();
+    assert!(
+        took < Duration::from_secs(2),
+        "it took {took:?} after the end"
+    );
+    assert_eq!(said, mapped_and_given_back());
+    let given_back = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+        .count();
+    assert_eq!(given_back, 2);
+}
+
+// The third round of outside review, part R13, N-07 (b). The way to be
+// told of the end was put in place when the owner was told the ports were
+// forwarded, after the router had granted them. A node ended in between, as
+// one is when its owner presses Ctrl-C as the first lines show, left them
+// passed to the machine. It is put in place before the router is first
+// asked, and only by a node that asks its router at all: any other ends as
+// the Go program does.
+#[test]
+fn the_end_is_listened_for_before_the_router_is_first_asked() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let mut heard_by_then = Vec::new();
+    let mut said = Vec::new();
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        || heard_by_then.push(router.searches.lock().expect("the list").len()),
+        |line| said.push(line),
+        |_| {},
+        |_| false,
+        || false,
+    );
+    assert_eq!(heard_by_then, [0], "listened for once, before any asking");
+    assert_eq!(said, mapped_and_given_back());
+
+    // Nothing is listened for where the router is not asked.
+    let mut as_a_node_has_it = settings.clone();
+    as_a_node_has_it.behind_nat = is_behind_nat_address;
+    for (settings, setup) in [
+        (
+            &settings,
+            Setup {
+                asks_its_router: false,
+                ..a_public_node()
+            },
+        ),
+        (
+            &settings,
+            Setup {
+                listens_on_one_address: true,
+                ..a_public_node()
+            },
+        ),
+        (
+            &settings,
+            Setup {
+                disabled: true,
+                ..a_public_node()
+            },
+        ),
+        (
+            &as_a_node_has_it,
+            Setup {
+                local_ip: Some(Ipv4Addr::new(203, 0, 113, 50)),
+                ..a_public_node()
+            },
+        ),
+    ] {
+        let mut listened = false;
+        keep_ports_mapped_and_give_them_back(
+            settings,
+            &setup,
+            || listened = true,
+            |_| {},
+            |_| {},
+            |_| false,
+            || false,
+        );
+        assert!(!listened, "{setup:?}");
+    }
+}
+
 #[test]
 fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
     let (_quiet, search_address) = nobody_answers_the_search();
@@ -1836,9 +2231,11 @@ fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
     keep_ports_mapped_and_give_them_back(
         &settings,
         &private,
+        || {},
         |line| said.push(line),
         |_| {},
         |_| false,
+        || false,
     );
     assert_eq!(said, []);
 }

@@ -417,8 +417,10 @@ pub fn send_frame(connection: &TcpStream, key: &MessageKey, payload: &[u8]) -> b
 }
 
 /// The same, with the time a whole frame is allowed given by the caller.
-/// Every node allows `WRITE_TIMEOUT`; another figure is for tests.
-fn send_frame_within(
+/// Every node allows `WRITE_TIMEOUT`, but for a word to a connection it
+/// does not serve, which is allowed less ([`crate::line::Line::send_within`]);
+/// another figure is for tests.
+pub(crate) fn send_frame_within(
     mut connection: &TcpStream,
     key: &MessageKey,
     payload: &[u8],

@@ -452,9 +452,23 @@ fn the_development_network_names_height_one_for_the_root() {
     }
 }
 
+// The CVN Testnet names its first block for the root, as the development
+// network does (15 December 2026: the third round of outside review, part
+// R13; without it the Testnet has no `/proof` and the root is first tried
+// on a network that counts).
+#[test]
+fn the_test_network_names_height_one_for_the_root() {
+    let network = Network::cvn_testnet();
+    assert_eq!(network.transactions_root_from, Some(1));
+    assert!(!network.transactions_have_a_root_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(network.transactions_have_a_root_at(height));
+    }
+}
+
 #[test]
 fn no_network_the_go_program_knows_names_a_height_for_the_root() {
-    for network in [Network::devnet_as_go(), Network::cvn_testnet()] {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet_as_go()] {
         assert_eq!(network.transactions_root_from, None, "{}", network.name);
         for height in [0, 1, 2, 1_000_000, i64::MAX] {
             assert!(!network.transactions_have_a_root_at(height));

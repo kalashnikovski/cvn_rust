@@ -230,11 +230,37 @@ pub fn usable_fast_miner(
     Ok(whole)
 }
 
+/// A whole path to the miner, as the message that refuses another gives
+/// it.
+#[cfg(windows)]
+const WHOLE_PATH_FOR_EXAMPLE: &str = r"C:\cvn\xmrig-cvn\xmrig.exe";
+#[cfg(not(windows))]
+const WHOLE_PATH_FOR_EXAMPLE: &str = "/opt/cvn/xmrig-cvn/xmrig";
+
+/// Whether a path the settings file gives for the miner may be run: a
+/// whole path, from a drive's root on Windows, and not one that begins
+/// with two slashes of either kind, which names a shared folder of another
+/// machine (`\\host\share`, `//host/share`) or a device (`\\?\`,
+/// `\\.\`). The program runs what it names to ask which edition it is,
+/// before anything else is known of it. A path from the folder the
+/// program was started in is refused too: that folder may be anybody's
+/// (the third round of outside review, part R13, N-03).
+fn is_a_whole_local_path(given: &str) -> bool {
+    let two_slashes = given
+        .as_bytes()
+        .get(..2)
+        .is_some_and(|start| start.iter().all(|byte| matches!(byte, b'\\' | b'/')));
+    Path::new(given).is_absolute() && !two_slashes
+}
+
 /// Finds the CVN edition of XMRig on this machine (Go: `locateFastMiner`):
 /// where `--xmrig-path` says, then where `"xmrig_path"` in the settings
 /// file says, then beside the program itself. Only beside the program:
 /// looking in the folder the program was started from as well would run
-/// whatever file of that name happened to be there.
+/// whatever file of that name happened to be there. The settings file may
+/// name the miner by its whole path on this machine only. The Go program
+/// takes any path there, and reads one that is not whole from the folder
+/// it was started in.
 pub fn locate_fast_miner(
     args: &[String],
     settings: &SettingsFile,
@@ -248,6 +274,11 @@ pub fn locate_fast_miner(
     }
     let given = settings.text("xmrig_path");
     if !given.is_empty() {
+        if !is_a_whole_local_path(given) {
+            return Err(format!(
+                "\"xmrig_path\" in miner_config.json must be the whole path of the miner on this machine, such as {WHOLE_PATH_FOR_EXAMPLE}, and {given} is not; a path from the folder the program was started in, a shared folder of another machine and a device are not taken from that file"
+            ));
+        }
         return usable_fast_miner(Path::new(given), started_in, version_of);
     }
     let found = program_folder.and_then(|folder| {

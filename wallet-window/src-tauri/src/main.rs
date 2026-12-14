@@ -93,6 +93,9 @@ async fn broadcast_local_transaction_submit(
     fee: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| {
         wallet.send(&recipient, &amount, &fee, &key)
     })
@@ -109,6 +112,9 @@ async fn send_with_gift_submit(
     gift: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| {
         wallet.send_with_gift(&recipient, &amount, &fee, &gift_to, &gift, &key)
     })
@@ -137,6 +143,9 @@ async fn renew_coins_submit(
     key: String,
     mode: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| wallet.renew(&fee, &key, &mode)).await
 }
 
@@ -146,6 +155,9 @@ async fn combine_coins_submit(
     fee: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| wallet.combine(&fee, &key)).await
 }
 
@@ -163,6 +175,9 @@ async fn shared_public_key(
     machine: State<'_, Arc<Machine>>,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| wallet.shared_public_key(&key)).await
 }
 
@@ -192,6 +207,9 @@ async fn shared_transfer_begin(
     gift: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| {
         wallet.shared_begin(&keys, &recipient, &amount, &fee, &gift_to, &gift, &key)
     })
@@ -206,6 +224,9 @@ async fn shared_transfer_to_itself(
     what: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| {
         wallet.shared_to_itself(&keys, &fee, &what, &key)
     })
@@ -226,6 +247,9 @@ async fn shared_transfer_sign_and_send(
     transfer: String,
     key: String,
 ) -> Result<String, String> {
+    // Wiped when this is done with it (the third round of outside
+    // review, part R10, F-04).
+    let key = zeroize::Zeroizing::new(key);
     answered(&machine, move |wallet| {
         wallet.shared_sign_and_send(&transfer, &key)
     })

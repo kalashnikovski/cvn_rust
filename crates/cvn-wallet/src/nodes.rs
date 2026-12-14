@@ -64,8 +64,9 @@ pub trait Web {
 
 /// Whether a list of one address's coins is one a chain could hold: the
 /// coins together are no more than a sum of 64 bits holds, what is set
-/// aside on a coin is neither below nought nor more than the coin, and no
-/// date is below nought. A node that answers honestly never gives another.
+/// aside on a coin is neither below nought nor more than the coin, no
+/// date is below nought, and every coin is one a transfer could name, and
+/// is named once. A node that answers honestly never gives another.
 ///
 /// What a wallet cannot tell is a figure that could be true and is not: a
 /// date that is nearer than the coin's own, or a part set aside that is
@@ -73,9 +74,24 @@ pub trait Web {
 /// not; the renewal costs the fee the owner chooses, which may be none.
 pub fn a_chain_could_hold(coins: &[SpendableCoin]) -> bool {
     let mut together: i64 = 0;
+    let mut named = std::collections::HashSet::with_capacity(coins.len());
     for coin in coins {
         let units = coin.amount.units();
         if units < 0 || coin.sweep_at < 0 || coin.held_units < 0 || coin.held_units > units {
+            return false;
+        }
+        // A coin a transfer could not name, or one named twice: its
+        // amount would be counted twice, and a transfer that spends it
+        // twice is one no node takes (the third round of outside review,
+        // part R10, F-06).
+        //
+        // A coin with no name at all is left as the Go wallet has it,
+        // whose answers this one is held to: a `null` in the list is such
+        // a coin, of no amount, and is counted as a coin.
+        if coin.tx_id.len() > 200
+            || coin.index < 0
+            || (!coin.tx_id.is_empty() && !named.insert((coin.tx_id.as_str(), coin.index)))
+        {
             return false;
         }
         match together.checked_add(units) {
@@ -321,6 +337,28 @@ impl Nodes<'_> {
             }
             _ => Err(NodesError::RefusedWithStatus(answer.status)),
         }
+    }
+
+    /// Hands a signed transfer to the first node that answers, and gives
+    /// that node. A node that is not reached, or has no such page, is
+    /// passed over for the next; a node's refusal is an answer, and the
+    /// transfer is not taken from node to node after it. For a transfer
+    /// the wallet did not choose the coins of, so that no node was asked
+    /// for a list first (the third round of outside review, part R10,
+    /// F-08: a list was asked for only to find a node, and a node with a
+    /// list too long or not to be believed kept a sound transfer back).
+    pub fn submit_to_any(&self, transfer: &Transaction) -> Result<String, NodesError> {
+        let mut last = NodesError::NoNodeAnswered;
+        for gateway in &self.gateways {
+            match self.submit(gateway, transfer) {
+                Ok(()) => return Ok(gateway.clone()),
+                Err(why @ (NodesError::NotReached(_) | NodesError::RefusedWithStatus(404))) => {
+                    last = why;
+                }
+                Err(why) => return Err(why),
+            }
+        }
+        Err(last)
     }
 
     /// The address the miner on this machine says it mines to, if one is

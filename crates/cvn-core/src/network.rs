@@ -223,9 +223,18 @@ impl Network {
             // two writings on a network that has shared addresses (the
             // third round of outside review, part R9).
             plain_sizes_from: Some(1),
-            // Not decided for this network, which has not started.
-            published_randomx_from: None,
-            transactions_root_from: None,
+            // The published RandomX and the root of a block's transactions
+            // from this network's first block, as on the development
+            // network, where both have run since it was begun afresh (15
+            // December 2026; the third round of outside review, part R13).
+            // The RandomX the Go program made can draw a key for which
+            // no programs can be made, which would stop the chain for
+            // good 101 blocks later, and on other keys shuts outside
+            // miners out for 1,920 blocks. Nothing holds this network to
+            // the Go program's blocks: it has two rules of its own from
+            // block 1 already.
+            published_randomx_from: Some(1),
+            transactions_root_from: Some(1),
             // Decided 14 December 2026: transfers from an address three
             // keys share are taken from this network's first block on.
             shared_addresses_from: Some(1),
@@ -233,12 +242,14 @@ impl Network {
         }
     }
 
-    /// The CVN Testnet as the Go program has it: with neither of the rules
+    /// The CVN Testnet as the Go program has it: with none of the rules
     /// the Rust program names a height for there. For what is held to the
     /// Go program's answers; no node is started on it.
     pub fn cvn_testnet_as_go() -> Self {
         Network {
             plain_sizes_from: None,
+            published_randomx_from: None,
+            transactions_root_from: None,
             shared_addresses_from: None,
             ..Network::cvn_testnet()
         }
