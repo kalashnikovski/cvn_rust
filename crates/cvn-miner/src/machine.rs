@@ -305,6 +305,28 @@ pub fn tell_of_the_end(ending: std::sync::Arc<cvn_node::start::ending::Ending>) 
     }
 }
 
+/// Has the end be told after a fault that ends the program, and waits for
+/// what is to be done first as long as at any other end, and no longer.
+/// Nothing is waited for where the end waits for nothing.
+///
+/// A fault ended the program at once, with 2 as a Go program's does, and a
+/// node whose router forwarded its ports left them passed to the machine:
+/// for good, where the router grants only mappings that never run out (the
+/// third round of outside review, part R13, N-07 (f)). Nothing here can
+/// fall over in its turn: the word is two plain values under a lock that a
+/// fault cannot leave unusable, and the wait has an end.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn tell_of_the_end_after_a_fault() {
+    if let Some(ending) = ENDING.get() {
+        ending.tell();
+        ending.wait_for_the_work(THE_END_WAITS);
+    }
+}
+
+/// Elsewhere a fault ends the program at once, as it always did.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn tell_of_the_end_after_a_fault() {}
+
 /// Elsewhere the program ends as it always did. The Linux code could serve
 /// macOS and the BSDs too, but it needs the `libc` crate, which this
 /// program takes on Linux alone, and no release is built for them (the
@@ -1623,6 +1645,70 @@ mod tests {
             use std::os::unix::process::ExitStatusExt;
             assert_eq!(ended.signal(), Some(libc::SIGTERM), "{ended}");
         }
+    }
+
+    /// What the test below runs as a program of its own: one with something
+    /// to do at the end, that falls over. Run as a test among the others it
+    /// does nothing.
+    #[cfg(any(windows, target_os = "linux"))]
+    const FALLS_OVER_WITH_WORK_LEFT: &str = "CVN_TEST_FALLS_OVER_WITH_WORK_LEFT";
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn falls_over_with_something_left_to_do() {
+        use cvn_node::start::ending::Ending;
+        let Some(file) = std::env::var_os(FALLS_OVER_WITH_WORK_LEFT) else {
+            return;
+        };
+        let file = std::path::PathBuf::from(file);
+        crate::end_the_program_on_a_fault();
+        let ending = Ending::new();
+        let work = ending.work();
+        tell_of_the_end(std::sync::Arc::clone(&ending));
+        {
+            let ending = std::sync::Arc::clone(&ending);
+            std::thread::spawn(move || {
+                while ending.sleep(std::time::Duration::from_secs(60)) {}
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let _ = std::fs::write(&file, "the work was done");
+                drop(work);
+            });
+        }
+        panic!("a fault that nothing catches");
+    }
+
+    // The third round of outside review, part R13, N-07 (f). A fault that
+    // nothing catches ends the program with 2, as a Go program's does, and
+    // it ended so at once: a node whose router forwarded its ports left
+    // them passed to the machine, for good where the router grants only
+    // mappings that never run out. The end is told first, and waited for a
+    // moment as at any other end.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_program_that_falls_over_does_what_is_left_to_do_and_then_ends_with_two() {
+        use std::process::{Command, Stdio};
+        let folder = std::env::temp_dir().join(format!("cvn_falls_over_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        let file = folder.join("found.txt");
+        let began = std::time::Instant::now();
+        let ended = Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "machine::tests::falls_over_with_something_left_to_do",
+                "--nocapture",
+            ])
+            .env(FALLS_OVER_WITH_WORK_LEFT, &file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("the test starts itself again");
+        let took = began.elapsed();
+        let found = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(found, "the work was done", "it ended with {ended}");
+        assert_eq!(ended.code(), Some(crate::ENDED_BY_A_FAULT), "{ended}");
+        assert!(took < THE_END_WAITS, "it took {took:?}");
     }
 
     // The third round of outside review, part R13, N-07 (e). A node whose
