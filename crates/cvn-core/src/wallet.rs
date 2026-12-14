@@ -6,14 +6,20 @@
 
 use std::collections::HashSet;
 
-use crate::address::{AddressError, address_of_public_key, looks_like_address};
+use crate::address::{
+    AddressError, SHARED_SIGNERS, address_of_public_key, address_of_shared_keys,
+    looks_like_address, shared_keys,
+};
 use crate::amount::{Amount, AmountError, MAX_AMOUNT_UNITS, add_units, format_units};
 use crate::chain::Chain;
 use crate::economics::TX_MAX_INPUTS;
 use crate::json::{self, GoList, JsonError, Reader};
 use crate::network::Network;
-use crate::signature::{SigningError, sign};
-use crate::transfer::{Coin, TransferError, check_transfer_standalone, coin_key, transaction_id};
+use crate::signature::{SigningError, public_key_of, sign};
+use crate::transfer::{
+    Coin, SHARED_TRANSFER_VERSION, TransferError, check_transfer_standalone, coin_key,
+    transaction_id,
+};
 use crate::wire::{Input, Output, Transaction, read_amount};
 
 /// One unspent coin owned by an address.
@@ -134,6 +140,24 @@ pub enum WalletError {
         format_units(*.total), format_units(*.fee)
     )]
     NotEnoughToLeaveACoin { total: i64, fee: i64 },
+    #[error("this network has no shared addresses")]
+    NoSharedAddressesHere,
+    #[error(
+        "these are not the keys of a shared address: three public keys of 128 lower-case hex digits each, in rising order, with a bar between"
+    )]
+    NotSharedKeys,
+    #[error("this is not a transfer from a shared address")]
+    NotASharedTransfer,
+    #[error("this transfer was changed after it was made; do not sign it: {0}")]
+    SharedTransferChanged(TransferError),
+    #[error("this key is not one of the three keys of the shared address")]
+    NotOneOfTheKeys,
+    #[error("this key has already signed the transfer")]
+    AlreadySigned,
+    #[error("nobody has signed this transfer yet; the holder who made it signs first")]
+    NotBegun,
+    #[error("the transfer already has the two signatures it needs")]
+    AlreadyHasTwo,
     /// Why a gift could not go with a transfer (`giving.rs`).
     #[error(transparent)]
     Gift(#[from] crate::giving::GiftError),
@@ -302,6 +326,33 @@ pub fn build_signed_transfer(
         return Err(WalletError::NegativeFee);
     }
     let sender = address_of_public_key(public_key_hex)?;
+    let (inputs, outputs, fee_units) =
+        choose_payment(network, &sender, recipient, amount_units, fee_units, coins)?;
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &sender,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}
+
+/// The coins a payment spends and what it pays, with change back to the
+/// sender: the coins are taken in the order given until they cover the
+/// payment. Returns the fee too, which takes in any change too small to be
+/// a coin. The recipient, the amount and the fee have been looked at.
+fn choose_payment(
+    network: &Network,
+    sender: &str,
+    recipient: &str,
+    amount_units: i64,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+) -> Result<(Vec<Input>, Vec<Output>, i64), WalletError> {
+    let minimum = network.minimum_output_units();
     let needed = add_units(amount_units, fee_units)?;
     let mut inputs = Vec::new();
     let mut gathered = 0i64;
@@ -338,22 +389,138 @@ pub fn build_signed_transfer(
     let change = gathered - needed;
     if change >= minimum {
         outputs.push(Output {
-            recipient: sender.clone(),
+            recipient: sender.to_string(),
             amount: Amount::from_units(change),
         });
     } else {
         fee_units += change;
     }
-    sign_transfer(
-        network,
-        private_key_hex,
-        public_key_hex,
-        &sender,
-        inputs,
-        outputs,
-        fee_units,
+    Ok((inputs, outputs, fee_units))
+}
+
+/// Puts together a transfer from the address three keys share: it pays
+/// `amount_units` to `recipient` and `fee_units` to the miner, with change
+/// back to the shared address. It has its identifier and no signature yet;
+/// two of the three keys sign it, one after the other
+/// ([`sign_shared_transfer`]). `keys_text` is the three public keys as the
+/// address is made from them (`address::shared_keys_text`).
+pub fn build_shared_transfer(
+    network: &Network,
+    keys_text: &str,
+    recipient: &str,
+    amount_units: i64,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let recipient = recipient.trim();
+    if !looks_like_address(recipient) {
+        return Err(WalletError::InvalidRecipient);
+    }
+    if amount_units < network.minimum_output_units() {
+        return Err(WalletError::AmountTooSmall(network.minimum_output_units()));
+    }
+    if fee_units < 0 {
+        return Err(WalletError::NegativeFee);
+    }
+    let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+    let (inputs, outputs, fee_units) =
+        choose_payment(network, &sender, recipient, amount_units, fee_units, coins)?;
+    start_shared_transfer(network, keys_text, inputs, outputs, fee_units, timestamp)
+}
+
+/// Turns chosen inputs and outputs into a transfer from the address three
+/// keys share, dated `timestamp`, with its identifier and no signature
+/// yet. Nothing is looked at but the keys: the rules look at the rest
+/// when the second signature is added.
+pub fn start_shared_transfer(
+    network: &Network,
+    keys_text: &str,
+    inputs: Vec<Input>,
+    outputs: Vec<Output>,
+    fee_units: i64,
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+    let mut tx = Transaction {
+        version: SHARED_TRANSFER_VERSION,
+        inputs: GoList::from(inputs),
+        outputs: GoList::from(outputs),
+        public_key: keys_text.to_string(),
         timestamp,
-    )
+        fee: Amount::from_units(fee_units),
+        witness: sender,
+        // Three places, all empty.
+        signature: ",,".to_string(),
+        ..Transaction::default()
+    };
+    tx.id = transaction_id(network, &tx);
+    Ok(tx)
+}
+
+/// How many of its keys have signed a transfer from a shared address, or
+/// nothing if its signatures are not written in three places.
+pub fn shared_signatures_made(tx: &Transaction) -> Option<usize> {
+    let places: Vec<&str> = tx.signature.split(',').collect();
+    (tx.version == SHARED_TRANSFER_VERSION && places.len() == 3)
+        .then(|| places.iter().filter(|place| !place.is_empty()).count())
+}
+
+/// Adds one key's signature to a transfer from a shared address, in that
+/// key's place.
+///
+/// The transfer is looked at first: its sender must be the address its
+/// three keys make and its identifier must be its own, so that what the
+/// holder of the key was shown (who is paid, how much, from which coins)
+/// is what the key signs. With the second signature the transfer is
+/// complete, and is checked by the rules as any other before it is handed
+/// back.
+pub fn sign_shared_transfer(
+    network: &Network,
+    tx: &Transaction,
+    private_key_hex: &str,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let made = shared_signatures_made(tx).ok_or(WalletError::NotASharedTransfer)?;
+    let keys = shared_keys(&tx.public_key).ok_or(WalletError::NotASharedTransfer)?;
+    if address_of_shared_keys(&tx.public_key).as_deref() != Some(tx.witness.as_str()) {
+        return Err(WalletError::SharedTransferChanged(
+            TransferError::SenderField,
+        ));
+    }
+    if tx.id != transaction_id(network, tx) {
+        return Err(WalletError::SharedTransferChanged(
+            TransferError::IdMismatch,
+        ));
+    }
+    let own = public_key_of(private_key_hex)?;
+    let place = keys
+        .iter()
+        .position(|key| *key == own)
+        .ok_or(WalletError::NotOneOfTheKeys)?;
+    let mut places: Vec<String> = tx.signature.split(',').map(str::to_string).collect();
+    if !places[place].is_empty() {
+        return Err(WalletError::AlreadySigned);
+    }
+    if made >= SHARED_SIGNERS {
+        return Err(WalletError::AlreadyHasTwo);
+    }
+    let (r, s) = sign(private_key_hex, &tx.id)?;
+    places[place] = format!("{r}|{s}");
+    let mut signed = tx.clone();
+    signed.signature = places.join(",");
+    if made + 1 == SHARED_SIGNERS {
+        check_transfer_standalone(network, &signed).map_err(WalletError::KeysDoNotSign)?;
+    }
+    Ok(signed)
 }
 
 /// Builds one transfer that spends every coin given and pays their total,
@@ -413,6 +580,28 @@ fn build_transfer_to_self(
     coins: &[SpendableCoin],
     timestamp: i64,
 ) -> Result<Transaction, WalletError> {
+    let owner = address_of_public_key(public_key_hex)?;
+    let (inputs, outputs) = to_self(network, &owner, fee_units, coins)?;
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &owner,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}
+
+/// The inputs and the one output of a transfer that spends every coin given
+/// and pays their total, less the fee, back to `owner` as one coin.
+fn to_self(
+    network: &Network,
+    owner: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+) -> Result<(Vec<Input>, Vec<Output>), WalletError> {
     if coins.is_empty() {
         return Err(WalletError::NoCoinsGiven);
     }
@@ -422,7 +611,6 @@ fn build_transfer_to_self(
     if fee_units < 0 {
         return Err(WalletError::NegativeFee);
     }
-    let owner = address_of_public_key(public_key_hex)?;
     let mut inputs = Vec::with_capacity(coins.len());
     let mut total = 0i64;
     for coin in coins {
@@ -443,17 +631,44 @@ fn build_transfer_to_self(
         });
     }
     let outputs = vec![Output {
-        recipient: owner.clone(),
+        recipient: owner.to_string(),
         amount: Amount::from_units(left),
     }];
-    sign_transfer(
-        network,
-        private_key_hex,
-        public_key_hex,
-        &owner,
-        inputs,
-        outputs,
-        fee_units,
-        timestamp,
-    )
+    Ok((inputs, outputs))
+}
+
+/// Puts together a transfer that spends every coin given of the address
+/// three keys share and pays their total, less the fee, back to that
+/// address as one coin. It needs two coins at least. It has its identifier
+/// and no signature yet, as [`build_shared_transfer`] leaves one.
+pub fn build_shared_combine(
+    network: &Network,
+    keys_text: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if coins.len() < 2 {
+        return Err(WalletError::CombiningNeedsTwoCoins);
+    }
+    build_shared_renewal(network, keys_text, fee_units, coins, timestamp)
+}
+
+/// Puts together a transfer that spends every coin given of the address
+/// three keys share and pays their total, less the fee, back to that
+/// address as one new coin, with a new date. One coin is enough. It has
+/// its identifier and no signature yet.
+pub fn build_shared_renewal(
+    network: &Network,
+    keys_text: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let owner = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+    let (inputs, outputs) = to_self(network, &owner, fee_units, coins)?;
+    start_shared_transfer(network, keys_text, inputs, outputs, fee_units, timestamp)
 }

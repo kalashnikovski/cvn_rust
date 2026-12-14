@@ -14,12 +14,16 @@
 //! the sender's coins and hands the transfer in, which is the wallet's
 //! (`cvn-node`).
 
-use crate::address::{address_form_description, address_of_public_key, looks_like_address};
+use crate::address::{
+    address_form_description, address_of_public_key, address_of_shared_keys, looks_like_address,
+};
 use crate::amount::{Amount, MAX_AMOUNT_UNITS, UNITS_PER_CVN, add_units, format_units, parse_cvn};
 use crate::economics::TX_MAX_INPUTS;
 use crate::network::Network;
-use crate::wallet::{SpendableCoin, WalletError, sign_transfer, wallet_input};
-use crate::wire::{Output, Transaction};
+use crate::wallet::{
+    SpendableCoin, WalletError, sign_transfer, start_shared_transfer, wallet_input,
+};
+use crate::wire::{Input, Output, Transaction};
 
 /// How finely a share of the amount can be named: hundredths of one per
 /// cent.
@@ -148,6 +152,45 @@ pub fn build_signed_transfer_with_gift(
     coins: &[SpendableCoin],
     timestamp: i64,
 ) -> Result<Transaction, WalletError> {
+    let (sender, inputs, outputs, fee_units) = gift_payment(
+        network,
+        || Ok(address_of_public_key(public_key_hex)?),
+        recipient,
+        amount_units,
+        gift_to,
+        gift_units,
+        fee_units,
+        coins,
+    )?;
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &sender,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}
+
+/// The coins a transfer with a gift spends and what it pays, with change
+/// back to the sender, after everything about it has been looked at in the
+/// order the Go program looks. `sender` gives the sender's address, and is
+/// asked only once the two addresses paid have been looked at. Returns the
+/// sender and the fee too, which takes in any change too small to be a
+/// coin.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn gift_payment(
+    network: &Network,
+    sender: impl FnOnce() -> Result<String, WalletError>,
+    recipient: &str,
+    amount_units: i64,
+    gift_to: &str,
+    gift_units: i64,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+) -> Result<(String, Vec<Input>, Vec<Output>, i64), WalletError> {
     let (recipient, gift_to) = (recipient.trim(), gift_to.trim());
     if !looks_like_address(recipient) {
         return Err(WalletError::InvalidRecipient);
@@ -157,7 +200,7 @@ pub fn build_signed_transfer_with_gift(
     if !looks_like_address(gift_to) {
         return Err(GiftError::NotAnAddress.into());
     }
-    let sender = address_of_public_key(public_key_hex)?;
+    let sender = sender()?;
     if gift_to == recipient {
         return Err(GiftError::ToTheRecipient.into());
     }
@@ -225,16 +268,41 @@ pub fn build_signed_transfer_with_gift(
     } else {
         fee_units += change;
     }
-    sign_transfer(
+    Ok((sender, inputs, outputs, fee_units))
+}
+
+/// Puts together a transfer from the address three keys share that pays
+/// `amount_units` to `recipient` and `gift_units` to `gift_to`, plus
+/// `fee_units` to the miner, with change back to the shared address. The
+/// gift is looked at as an ordinary transfer's is
+/// ([`build_signed_transfer_with_gift`]). It has its identifier and no
+/// signature yet (`wallet::build_shared_transfer`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_shared_transfer_with_gift(
+    network: &Network,
+    keys_text: &str,
+    recipient: &str,
+    amount_units: i64,
+    gift_to: &str,
+    gift_units: i64,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let (_, inputs, outputs, fee_units) = gift_payment(
         network,
-        private_key_hex,
-        public_key_hex,
-        &sender,
-        inputs,
-        outputs,
+        || address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys),
+        recipient,
+        amount_units,
+        gift_to,
+        gift_units,
         fee_units,
-        timestamp,
-    )
+        coins,
+    )?;
+    start_shared_transfer(network, keys_text, inputs, outputs, fee_units, timestamp)
 }
 
 /// Settles what a sender typed in the two gift fields of a wallet, for a

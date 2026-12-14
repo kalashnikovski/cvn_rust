@@ -4,8 +4,14 @@
 //! first 20 bytes of the SHA-256 hash of the public key in hex, then four
 //! more bytes in hex: a checksum of the rest. A slip of the hand gives
 //! something that is not an address at all.
+//!
+//! Three keys can share an address. It is made the same way from the three
+//! public keys written in rising order with a bar between, after the words
+//! `CVN shared address v1|`, and looks like any other address. Two of the
+//! three keys spend its coins (`transfer.rs`, "Two of three").
 
 use crate::hash::{hex_lower, is_lower_hex, sha256};
+use crate::signature::is_public_key;
 
 /// What every address starts with.
 pub const ADDRESS_PREFIX: &str = "CVN_";
@@ -42,6 +48,69 @@ pub fn address_of_public_key(public_key_hex: &str) -> Result<String, AddressErro
     }
     let hash = sha256(public_key_hex.as_bytes());
     Ok(address_with_body(&hex_lower(&hash[..20])))
+}
+
+/// How many keys share a shared address.
+pub const SHARED_KEYS: usize = 3;
+/// How many of them must sign to spend its coins.
+pub const SHARED_SIGNERS: usize = 2;
+/// What is hashed before the keys of a shared address. No public key
+/// begins with it, so no text is both one key and three.
+pub const SHARED_ADDRESS_TAG: &str = "CVN shared address v1|";
+
+/// The keys of a shared address, if `text` is the one way they are
+/// written: three public keys of 128 lower-case hex digits each, with a
+/// bar between, in rising order. Rising order means no key is there twice,
+/// and three keys have one text and so one address, whoever writes them
+/// down. Each must be a point of the curve, a key somebody could hold: an
+/// address made with two that are not would hold its coins for ever.
+pub fn shared_keys(text: &str) -> Option<[&str; SHARED_KEYS]> {
+    let mut parts = text.split('|');
+    let keys = [parts.next()?, parts.next()?, parts.next()?];
+    if parts.next().is_some() || keys.iter().any(|key| !is_lower_hex(key, 128)) {
+        return None;
+    }
+    if !(keys[0] < keys[1] && keys[1] < keys[2]) {
+        return None;
+    }
+    keys.iter().all(|key| is_public_key(key)).then_some(keys)
+}
+
+/// Why three keys could not be written as the keys of a shared address.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SharedKeysError {
+    #[error("a public key must be 128 characters, each a digit or a letter from a to f")]
+    KeyForm,
+    #[error("the same public key was given twice; a shared address needs three different keys")]
+    KeyTwice,
+    #[error(
+        "one of these is not a public key: it was mistyped or cut short. Ask its holder for it again"
+    )]
+    NotAKey,
+}
+
+/// Three public keys written as the keys of a shared address: in rising
+/// order, whatever order they were given in.
+pub fn shared_keys_text(mut keys: [&str; SHARED_KEYS]) -> Result<String, SharedKeysError> {
+    if keys.iter().any(|key| !is_lower_hex(key, 128)) {
+        return Err(SharedKeysError::KeyForm);
+    }
+    if keys.iter().any(|key| !is_public_key(key)) {
+        return Err(SharedKeysError::NotAKey);
+    }
+    keys.sort_unstable();
+    if keys[0] == keys[1] || keys[1] == keys[2] {
+        return Err(SharedKeysError::KeyTwice);
+    }
+    Ok(keys.join("|"))
+}
+
+/// The address three keys share, or nothing if `keys_text` is not how the
+/// keys of a shared address are written.
+pub fn address_of_shared_keys(keys_text: &str) -> Option<String> {
+    shared_keys(keys_text)?;
+    let hash = sha256(format!("{SHARED_ADDRESS_TAG}{keys_text}").as_bytes());
+    Some(address_with_body(&hex_lower(&hash[..20])))
 }
 
 /// What an address looks like on this network, in words for a person (Go:

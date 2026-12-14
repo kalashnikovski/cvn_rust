@@ -28,7 +28,7 @@ use cvn_core::economics::FREE_SHARE_OF_BLOCK;
 use cvn_core::network::Network;
 use cvn_core::transfer::{
     Coin, SpentCoin, TransferError, check_transfer_against_coins, check_transfer_standalone,
-    coin_key, size_is_refused_at,
+    coin_key, size_is_refused_at, version_is_refused_at,
 };
 use cvn_core::wire::{Block, Transaction};
 
@@ -98,6 +98,13 @@ pub enum NotAdmitted {
     /// (`Network::plain_sizes_from`). The Go program has no such rule, and
     /// no network names a height yet.
     SizeOddlyWritten,
+    /// It is from an address three keys share, and the next block is below
+    /// the height from which the network has such addresses
+    /// (`Network::shared_addresses_from`). The Go program has no such
+    /// rule, and no network names a height yet.
+    SharedAddressesNotYet {
+        from: i64,
+    },
 }
 
 /// A transfer that was not taken in: why, and whether it passed the checks
@@ -130,6 +137,11 @@ impl std::fmt::Display for NotAdmitted {
             // This sentence is the Rust program's own.
             NotAdmitted::SizeOddlyWritten => f.write_str(
                 "transfer gives its size in a form no node writes, and the next block may not carry such a transfer",
+            ),
+            // And this one.
+            NotAdmitted::SharedAddressesNotYet { from } => write!(
+                f,
+                "transfers from a shared address are taken from block {from} on, and the next block is below it; send it again then"
             ),
         }
     }
@@ -332,6 +344,15 @@ impl Waiting {
         if size_is_refused_at(network, next_height, &tx) {
             return Err(NotAdmitted::SizeOddlyWritten);
         }
+        // Nor is a transfer from a shared address, while the next block
+        // is below the height from which the network has such addresses.
+        // On a network that names no height the transfer was refused
+        // before it came here, for its version.
+        if version_is_refused_at(network, next_height, &tx) {
+            return Err(NotAdmitted::SharedAddressesNotYet {
+                from: network.shared_addresses_from.unwrap_or(i64::MAX),
+            });
+        }
         let mut held = locked(&self.held);
         if held.contains_key(&tx.id) {
             return Err(NotAdmitted::AlreadyKnown);
@@ -478,6 +499,12 @@ impl Waiting {
                 // is still noted here: any other is written back as `0`,
                 // and lost its note when the transfer was let in.
                 if size_is_refused_at(network, next_height, &entry.tx) {
+                    return false;
+                }
+                // One from a shared address that was let in at the height
+                // a network names for them, where the chain has since gone
+                // back below it: no block there can carry it.
+                if version_is_refused_at(network, next_height, &entry.tx) {
                     return false;
                 }
                 match check_transfer_against_coins(network, &entry.tx, lookup, &nothing_pending) {

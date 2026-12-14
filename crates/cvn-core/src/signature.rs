@@ -50,6 +50,27 @@ fn as_32_bytes(number: &BigUint) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// The key written as 128 lower-case hex digits, if they are the two
+/// coordinates of a point of the curve.
+fn verifying_key(public_key_hex: &str) -> Option<VerifyingKey> {
+    if !is_lower_hex(public_key_hex, 128) {
+        return None;
+    }
+    let key = decode_hex(public_key_hex)?;
+    let (x, y) = key.split_at(32);
+    let mut point = [0u8; 65];
+    point[0] = 4; // both coordinates follow, in full
+    point[1..33].copy_from_slice(x);
+    point[33..].copy_from_slice(y);
+    VerifyingKey::from_sec1_bytes(&point).ok()
+}
+
+/// Whether `public_key_hex` is a public key somebody could hold: 128
+/// lower-case hex digits that are the coordinates of a point of the curve.
+pub fn is_public_key(public_key_hex: &str) -> bool {
+    verifying_key(public_key_hex).is_some()
+}
+
 /// Whether the two numbers `r` and `s` are a signature of `message` by the
 /// key `public_key_hex`.
 ///
@@ -64,22 +85,15 @@ pub fn verify_signature(public_key_hex: &str, message: &str, r: &str, s: &str) -
     if !is_lower_hex(public_key_hex, 128) || !is_lower_hex(r, 64) || !is_lower_hex(s, 64) {
         return false;
     }
-    let (Some(key), Some(r), Some(s)) = (decode_hex(public_key_hex), decode_hex(r), decode_hex(s))
+    let (Some(key), Some(r), Some(s)) =
+        (verifying_key(public_key_hex), decode_hex(r), decode_hex(s))
     else {
-        return false;
+        return false; // the key is not a point of the curve
     };
     // Neither number of a signature may be nought.
     if r.iter().all(|byte| *byte == 0) || s.iter().all(|byte| *byte == 0) {
         return false;
     }
-    let (x, y) = key.split_at(32);
-    let mut point = [0u8; 65];
-    point[0] = 4; // both coordinates follow, in full
-    point[1..33].copy_from_slice(x);
-    point[33..].copy_from_slice(y);
-    let Ok(key) = VerifyingKey::from_sec1_bytes(&point) else {
-        return false; // not a point of the curve
-    };
     let mut both = [0u8; 64];
     both[..32].copy_from_slice(&r);
     both[32..].copy_from_slice(&s);

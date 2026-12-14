@@ -7641,6 +7641,238 @@ In the order they are meant to be done.
     `audit/load_test/` holds the stand-ins (`miners.py`), the
     figures and the trial's file.
 
+58. **Three keys can share an address, and two of them spend its
+    coins.** Asked for by Nikola on 14 December 2026 ("i would like to
+    have 2 signatures done before testnet if thats recommended"; then
+    "Yes, two of three"; the design was put to him and he said "Yes,
+    approved"). It is a rule of the chain that the Go program does not
+    have and will not get, the Go program being about to be frozen. It
+    is on the branch `two-of-three`, cut from `eee8b84`, and is in no
+    release: release candidate 18 is to be cut without it.
+
+    *What it is.* Only two of three; no other numbers. The address
+    (`address.rs`): `CVN_`, the first 20 bytes of the SHA-256 hash of
+    `CVN shared address v1|` followed by the three public keys in
+    rising order with a bar between, and the checksum every address
+    has. Rising order means three keys make one address whoever
+    writes them down, and no key is there twice. The address looks
+    like any other, so anything that pays an address pays it: a
+    transfer, a reward, a pool's payout, the Go program. The transfer
+    (`transfer.rs`, "Two of three"): version 2; `public_key` holds
+    the three keys as the address is made from them; `signature`
+    holds three places with a comma between, one for each key in its
+    order, two of them a signature of the transfer's identifier by
+    that place's key, written as an ordinary transfer writes one
+    (lower form only), and the third empty. The sender field holds
+    the shared address. Nothing else differs, and no field was added
+    to what a node sends or stores. The identifier covers the version
+    and the three keys, so what a key signs cannot be read as an
+    ordinary transfer or as a transfer of other keys. The longest
+    such signature is 260 characters, under the 300 a signature was
+    already held to.
+
+    *From a height.* `Network::shared_addresses_from`, beside the
+    three heights a network already names. No network names one yet,
+    the development network included, and with none named nothing
+    about any block or transfer is judged otherwise than before:
+    version 2 is refused as a version nobody knows, with the words
+    and at the place it was refused before. With a height named, a
+    block below it that holds such a transfer breaks a rule
+    (`validate_block_transactions`, and `no_chain_could_hold`), and a
+    node does not keep one waiting while the next block is below the
+    height: it refuses it with words of its own, "transfers from a
+    shared address are taken from block N on, and the next block is
+    below it; send it again then", holds its sender to nothing, and
+    drops one that waits if the chain goes back below the height
+    (`waiting.rs`).
+
+    *The wallet's side* (`wallet.rs` in `cvn-core`, `actions.rs` in
+    `cvn-wallet`). One holder puts the transfer together from the
+    address's coins, with change back to the shared address, and
+    signs it; nothing is sent. It travels to a second holder as a
+    transfer is written. The second signs and sends. Before a key
+    signs, the sender must be the address the three keys make and
+    the identifier must be the transfer's own, so that what the
+    holder is shown is what the key signs; a transfer remade to pay
+    somebody else between the two signatures leaves the first
+    signature a signature of something else, and does not pass. A
+    key signs once, only a key of the address signs, and a third
+    signature is not added.
+
+    *Tests*, written before what they test where that could be done
+    (the commits beginning "Tests:"): `crates/cvn-core/tests/
+    shared_addresses.rs`, 18, which make the address and the transfer
+    by hand from the recipe above and not with the program's own
+    functions; one in `crates/cvn-node/tests/waiting_by_hand.rs`; one
+    in `crates/cvn-wallet/tests/by_hand.rs`, against a stand-in node.
+
+    *A reviewer read the branch* the same night, with nothing but
+    the code (a second session, told to look for ways round the
+    rule). It found no way to spend with fewer than two keys, to
+    spend an ordinary address's coins, to get such a transfer into a
+    block below the height, or to write one transfer two ways; and
+    that with no height named every check is made where it was. It
+    found two things, both mended with a failing test first. A
+    shared address could be made with a "key" that is 128 hex digits
+    and no point of the curve: with two such, the coins could never
+    be spent, and a mistyped key is no point about half the time.
+    Now each of the three must be a point, in the rule and in the
+    wallet ("one of these is not a public key"). And the wallet
+    program's second step would have signed and sent a transfer
+    nobody had signed first, which a node refuses; now it refuses
+    it itself. It also raised the 2^80 point below.
+
+    *The menu, the window and `cvn_sign`*, asked for by Nikola on
+    14 December 2026 ("build the wallet's menus and window for shared
+    addresses next: show my public key, make the address, begin a
+    transfer, sign second and send. Then cvn_sign"). All three do the
+    same four things, and all three show them only where the network
+    has shared addresses, which none has: on every network of today
+    the text menu is the Go program's to the letter (its answers file
+    still holds), the window shows no new panel, and `cvn_sign`
+    refuses to build or sign.
+
+    - *The text menu* (`text.rs`): a line 7, "Shared address (three
+      keys, any two sign)", with Exit moved to 8, and under it: show
+      my public key; make a shared address from three public keys;
+      begin a transfer (first signature); sign a transfer another
+      holder began, and send it. Making the address prints the
+      address and its *keys line*, the three public keys as the
+      address is made from them, and says that every holder must
+      keep it: the coins are not spent without it and the address
+      alone does not tell it. Beginning writes the half-signed
+      transfer to `shared_transfer_<12 characters>.json` beside the
+      settings file and sends nothing. Signing second reads that
+      file, shows who is paid, how much, the change and the fee, and
+      only then asks for a key.
+    - *The window* (`window.rs`, `wallet-window`): a panel of the
+      same four steps with a key field of its own, which is cleared
+      after each use as the other is. Six calls of the Rust
+      program's own beside the Go program's seven. The half-signed
+      transfer is shown as text to copy, and is written to the same
+      file. The second holder pastes it, presses "Show what it
+      pays", and the button that signs appears only then; what is
+      signed is the text that was shown, not whatever is in the box
+      when the button is pressed.
+    - *`cvn_sign`*: `public-key FILE`, `shared-address KEY KEY KEY`,
+      `build-shared` (as `build`, with `--keys`) and `sign-shared`,
+      which says what the transfer pays beside its output.
+
+    A transfer that is not what one holder signed (no signature or
+    two, a sender that is not the address its keys make, an
+    identifier that is not its own on this network) is shown to
+    nobody and no key is asked for it: the menu, the window and
+    `cvn_sign` read it with one function
+    (`actions::begun_shared_transfer`). Tests: two more in
+    `crates/cvn-wallet/tests/by_hand.rs` that walk three holders
+    through the menu and through the window's answers; one in
+    `wallet-window/src-tauri/src/wiring.rs` that sends the six calls
+    through a real window, with an amount and a fee that would show
+    if they were swapped on the way; two in
+    `crates/cvn-sign/tests/by_hand.rs`.
+    **Not tried:** the window's panel has been seen by nobody. It
+    is hidden on every network there is, so it was not looked at in
+    a running window, only built and tested through its calls. Its
+    looks and its words want Nikola's eye before a network has the
+    rule.
+
+    *The guides, the white paper and the explorer*, asked for by
+    Nikola on 14 December 2026 ("Write shared addresses into the
+    guides (EXCHANGE_GUIDE.md and the wallet guide) and the white
+    paper, and check how the explorer shows a version-2 transfer.
+    Then build renewing and combining for a shared address").
+    `EXCHANGE_GUIDE.md`, `Installation_Guide.md` (section 8) and
+    `WHITEPAPER.md` (sections 8 and 13) each say what a shared
+    address is and, first of all, that no network has it. The white
+    paper does not say the test network is to have it: that is not
+    decided. The explorer (`cvn_explorer`) reads of a transfer its
+    identifier, its coins, what it pays, its date, its fee and
+    `witness`, and never `version`, `public_key` or `signature`. So
+    it reads and shows a transfer from a shared address as any
+    other, "Signed by" the shared address, and nothing on its pages
+    says the address is shared or which two keys signed. A test in
+    its `src/node.rs` holds that such a transfer is read. Whether
+    its page should say more is Nikola's to choose; it would need
+    the index made again.
+
+    *Combining and renewing.* Both are one transfer that pays
+    nobody: coins of the shared address come back to it as one new
+    coin, less the fee (`wallet::build_shared_combine`,
+    `build_shared_renewal`). Like any transfer from the address it
+    is begun by one holder and sent by another, and the second
+    holder is told "Pays nobody" and how much comes back
+    (`actions::describe_shared_transfer`). The wallet's actions
+    (`start_shared_combine`, `start_shared_renewal`) choose coins as
+    the wallet does for a key of one's own (`plan_combine`,
+    `plan_renewal`), with two differences. **One transfer a time**,
+    200 coins at most, where an ordinary combine or renewal sends
+    up to 25: each must be carried to a second holder. And **no
+    note is kept** of a renewal with no fee, so the wallet does not
+    say when one has not gone through: it did not send it. The text
+    menu has two lines more under "Shared address" (5 and 6, Back
+    at 7); the window three buttons under its step 3 and a seventh
+    call of its own, `shared_transfer_to_itself`; `cvn_sign` a fifth
+    command, `renew-shared`, which spends every coin in the file it
+    is given. Tests: one more in each of
+    `crates/cvn-wallet/tests/by_hand.rs` (the actions),
+    the same file (the menu) and `crates/cvn-sign/tests/by_hand.rs`,
+    and the window's test of its calls sends the seventh.
+
+    *Giving, and renewing again with a fee*, asked for by Nikola on
+    14 December 2026 ("Build giving from a shared address and renew
+    again with a fee for one, tests first"). A transfer from a
+    shared address can give to another address in addition to the
+    amount, looked at as a gift from a key of one's own is, in the
+    same order (`giving::build_shared_transfer_with_gift`, which
+    shares `gift_payment` with the ordinary builder). The menu asks
+    for the gift after the key, as `send` does; the window has two
+    gift fields in its step 3, and `shared_transfer_begin` takes
+    `giftTo` and `gift`. The second holder is shown the gift as a
+    payment like the other: nothing in a transfer says which of two
+    payments was the gift. `cvn_sign build-shared` always took
+    several `--pay`, so it needed nothing.
+
+    A renewal of a shared address's coins is noted **by the wallet
+    that sends it** (`Wallet::complete_shared_transfer`: any
+    transfer it sends that pays the shared address alone, with its
+    fee, under the shared address in the same record as renewals of
+    one's own). **This differs from what was written above** on
+    14 December ("no note is kept"): that holds only for the holder
+    who began it. Three days on, if a node still lists those coins,
+    that wallet offers to begin the renewal again with a fee: the
+    small fee, or twice the last one (`start_shared_renewal_again`,
+    one transfer of 200 coins at most). It is only begun, and goes
+    to another holder as before. The menu offers it under "Renew
+    the coins of a shared address" before anything else; the window
+    has a fourth button, which sends `again` to
+    `shared_transfer_to_itself`. A combining is noted too, since no
+    transfer says whether it was a combining or a renewal, and it
+    renews as well. If the note cannot be written the transfer is
+    sent all the same and nothing is said: the note is only for the
+    reminder. With `cvn_sign` a second try is `renew-shared` with
+    `--fee`; it keeps no notes at all. Tests: two more of the
+    actions and one of the menu in
+    `crates/cvn-wallet/tests/by_hand.rs`, and the window's test of
+    its calls gives, and asks for a second try where none waits.
+
+    **Not done:** the holder who began a renewal has no reminder of
+    one left half-signed; only the wallet that sent one has a note.
+    Not tried on any running network: only in tests, on chains in
+    memory. No outside review has read it.
+
+    **To be weighed by Nikola before the Testnet:** the address is 20
+    bytes of a hash, as every address is. For an ordinary address
+    that is ample. For a shared one there is a known weaker point,
+    the same as Bitcoin's older shared addresses had: somebody who
+    chooses one of the three keys last, and can do about 2^80 hashes
+    of work, could look for a set of keys the others agreed to and a
+    second set of their own that make the same address. It is far
+    out of reach today and needs the attacker to be one of the three
+    at the making of the address. A longer address for shared ones
+    would close it and would make them look different from other
+    addresses, which is the opposite of what was approved. Left as
+    approved.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

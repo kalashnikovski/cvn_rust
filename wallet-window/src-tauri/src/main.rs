@@ -5,7 +5,8 @@
 //! machine first and then the public seeds, so it can run beside the miner.
 //!
 //! The screen came from the Go program (`frontend/src/App.svelte` there)
-//! and makes the same seven calls. Since 10 December 2026 it differs from
+//! and makes the same seven calls, and six of its own for an address three
+//! keys share. Since 10 December 2026 it differs from
 //! that file in more than where the calls come from: it reads a success
 //! by the answer's first word in all three places, and clears the key
 //! typed once it has been used (number 135 in `PARITY.md`). What answers
@@ -148,7 +149,90 @@ async fn combine_coins_submit(
     answered(&machine, move |wallet| wallet.combine(&fee, &key)).await
 }
 
-/// Puts the machine and the seven calls into a window's program. The program
+// The seven calls that follow are the Rust program's own: what three
+// holders of a shared address do (`WindowWallet`, "shared"). The Go
+// program's window has none of them.
+
+#[tauri::command]
+async fn shared_addresses_here(machine: State<'_, Arc<Machine>>) -> Result<bool, String> {
+    answered(&machine, |wallet| wallet.shared_here()).await
+}
+
+#[tauri::command]
+async fn shared_public_key(
+    machine: State<'_, Arc<Machine>>,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| wallet.shared_public_key(&key)).await
+}
+
+#[tauri::command]
+async fn shared_address_make(
+    machine: State<'_, Arc<Machine>>,
+    first: String,
+    second: String,
+    third: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.shared_address(&first, &second, &third)
+    })
+    .await
+}
+
+// One argument for each field of the page's step, and the machine.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn shared_transfer_begin(
+    machine: State<'_, Arc<Machine>>,
+    keys: String,
+    recipient: String,
+    amount: String,
+    fee: String,
+    gift_to: String,
+    gift: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.shared_begin(&keys, &recipient, &amount, &fee, &gift_to, &gift, &key)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn shared_transfer_to_itself(
+    machine: State<'_, Arc<Machine>>,
+    keys: String,
+    fee: String,
+    what: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.shared_to_itself(&keys, &fee, &what, &key)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn shared_transfer_preview(
+    machine: State<'_, Arc<Machine>>,
+    transfer: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| wallet.shared_preview(&transfer)).await
+}
+
+#[tauri::command]
+async fn shared_transfer_sign_and_send(
+    machine: State<'_, Arc<Machine>>,
+    transfer: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.shared_sign_and_send(&transfer, &key)
+    })
+    .await
+}
+
+/// Puts the machine and the fourteen calls into a window's program. The program
 /// and its tests both build it here, so that what the tests call is what the
 /// screen calls.
 fn wired<R: tauri::Runtime>(
@@ -165,6 +249,13 @@ fn wired<R: tauri::Runtime>(
             gift_preview,
             renew_coins_submit,
             combine_coins_submit,
+            shared_addresses_here,
+            shared_public_key,
+            shared_address_make,
+            shared_transfer_begin,
+            shared_transfer_to_itself,
+            shared_transfer_preview,
+            shared_transfer_sign_and_send,
         ])
 }
 

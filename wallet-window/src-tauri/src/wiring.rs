@@ -8,7 +8,7 @@
 //! held here:
 //!
 //! - The screen's names. `src/calls.js` is read as text, and each of its
-//!   seven functions is held to one table written below: the command it
+//!   fourteen functions is held to one table written below: the command it
 //!   calls and the names it hands over, in the Go program's order.
 //! - Every call of the Go program's answer file, made through the real
 //!   commands as the screen makes them: a window of Tauri's test runtime,
@@ -44,10 +44,12 @@ use stand_ins::{
     without_second_asks, without_the_recipient_shown_back, write_before,
 };
 
-/// The seven calls: the Go program's name for each, the command in
-/// `main.rs`, and the names of its arguments in the Go program's order, as
-/// the page writes them (Rust's `gift_to` is `giftTo` there).
-const CALLS: [(&str, &str, &[&str]); 7] = [
+/// The fourteen calls. The first seven are the Go program's: its name for
+/// each, the command in `main.rs`, and the names of its arguments in the
+/// Go program's order, as the page writes them (Rust's `gift_to` is
+/// `giftTo` there). The last seven are the Rust program's own, for an
+/// address three keys share.
+const CALLS: [(&str, &str, &[&str]); 14] = [
     ("GetLocalNodeTelemetry", "get_local_node_telemetry", &[]),
     (
         "FetchWalletBalanceQuery",
@@ -79,13 +81,48 @@ const CALLS: [(&str, &str, &[&str]); 7] = [
         "combine_coins_submit",
         &["fee", "key"],
     ),
+    ("SharedAddressesHere", "shared_addresses_here", &[]),
+    ("SharedPublicKey", "shared_public_key", &["key"]),
+    (
+        "SharedAddressMake",
+        "shared_address_make",
+        &["first", "second", "third"],
+    ),
+    (
+        "SharedTransferBegin",
+        "shared_transfer_begin",
+        &[
+            "keys",
+            "recipient",
+            "amount",
+            "fee",
+            "giftTo",
+            "gift",
+            "key",
+        ],
+    ),
+    (
+        "SharedTransferToItself",
+        "shared_transfer_to_itself",
+        &["keys", "fee", "what", "key"],
+    ),
+    (
+        "SharedTransferPreview",
+        "shared_transfer_preview",
+        &["transfer"],
+    ),
+    (
+        "SharedTransferSignAndSend",
+        "shared_transfer_sign_and_send",
+        &["transfer", "key"],
+    ),
 ];
 
 fn entry(method: &str) -> &'static (&'static str, &'static str, &'static [&'static str]) {
     CALLS
         .iter()
         .find(|one| one.0 == method)
-        .unwrap_or_else(|| panic!("{method} is not one of the seven"))
+        .unwrap_or_else(|| panic!("{method} is not one of the fourteen"))
 }
 
 fn read_beside(relative: &str) -> String {
@@ -140,7 +177,7 @@ fn functions_of(text: &str) -> Vec<Written> {
 #[test]
 fn the_screens_names_are_those_of_the_table() {
     let written = functions_of(&read_beside("../src/calls.js"));
-    assert_eq!(written.len(), 7, "how many functions calls.js has");
+    assert_eq!(written.len(), 14, "how many functions calls.js has");
     for (method, command, names) in CALLS {
         let found: Vec<&Written> = written.iter().filter(|one| one.name == method).collect();
         assert_eq!(found.len(), 1, "{method} in calls.js");
@@ -150,7 +187,7 @@ fn the_screens_names_are_those_of_the_table() {
         assert_eq!(one.command, command, "{method}: its command");
     }
 
-    // The screen takes in these seven and no others.
+    // The screen takes in these fourteen and no others.
     let screen = read_beside("../src/App.svelte");
     let end = screen
         .find("from './calls.js'")
@@ -199,20 +236,39 @@ fn the_screen_reads_a_success_by_its_first_word_and_keeps_no_key_it_has_used() {
         screen
             .matches("resultMessage.startsWith(\"SUCCESS\")")
             .count(),
-        3,
-        "sending, combining and renewing each read the first word"
+        9,
+        "sending, combining and renewing each read the first word, and so do the six answers for a shared address"
     );
     // Each of the three hands the key over inside a `try`, and whatever
-    // comes of it the key is cleared when the `try` is left.
+    // comes of it the key is cleared when the `try` is left. So do the
+    // four for a shared address that take a key, which has a field of
+    // its own there.
     let cleared: Vec<&str> = screen.split("} finally {").skip(1).collect();
-    assert_eq!(cleared.len(), 3, "sending, combining and renewing");
+    assert_eq!(
+        cleared.len(),
+        7,
+        "sending, combining and renewing; a public key shown, a transfer begun, one that pays the address itself begun, and one signed"
+    );
+    let (mut own, mut shared) = (0, 0);
     for after in cleared {
-        assert!(
-            after.trim_start().starts_with("txPrivateKey = \"\";"),
-            "the key is not cleared first: {}",
-            &after[..after.len().min(80)]
-        );
+        let after = after.trim_start();
+        if after.starts_with("txPrivateKey = \"\";") {
+            own += 1;
+        } else if after.starts_with("sharedKey = \"\";") {
+            shared += 1;
+        } else {
+            panic!(
+                "the key is not cleared first: {}",
+                &after[..after.len().min(80)]
+            );
+        }
     }
+    assert_eq!((own, shared), (3, 4));
+    assert_eq!(
+        screen.matches("String(sharedKey).trim()").count(),
+        4,
+        "set-up: how often the key of a shared address's holder is handed over"
+    );
     assert_eq!(
         screen.matches("String(txPrivateKey).trim()").count(),
         7,
@@ -288,7 +344,7 @@ fn the_built_screen_is_built_from_the_screen_as_it_stands() {
     );
 }
 
-/// The built screen itself, the file the program carries: each of the seven
+/// The built screen itself, the file the program carries: each of the fourteen
 /// commands is called in it once, with the table's names in the table's
 /// order, each given the argument that stands in its place.
 #[test]
@@ -334,7 +390,7 @@ fn the_built_screen_hands_over_the_names_of_the_table() {
 /// address to fetch a screen from, and with `custom-protocol` every build
 /// carries its screen. That screen may load nothing from outside and ask
 /// nothing but the program. No capability is given, so no page from
-/// elsewhere may call the seven commands and the screen may call none of
+/// elsewhere may call the fourteen commands and the screen may call none of
 /// Tauri's own. A change to any of these is a change to a wallet's safety,
 /// and is to be made here in the same breath.
 #[test]
@@ -955,4 +1011,262 @@ fn an_asking_that_comes_while_the_last_is_still_going_asks_no_node() {
             .is_some()
     );
     assert!(*node.asked.lock().unwrap() > asked_before);
+}
+
+/// A node that lists one coin of 50 CVN for any address and takes any
+/// transfer, noting what it was sent.
+struct OneCoin {
+    posted: Mutex<Vec<String>>,
+}
+
+impl Web for OneCoin {
+    fn get(&self, url: &str, _within: Duration, _at_most: u64) -> Option<Answer> {
+        url.contains("/utxos").then(|| Answer {
+            status: 200,
+            body: b"[{\"tx_id\":\"SHARED_COIN\",\"output_index\":0,\"amount\":5000000000,\"sweep_at\":99999}]".to_vec(),
+            whole: true,
+        })
+    }
+
+    fn post_json(
+        &self,
+        _url: &str,
+        body: &[u8],
+        _within: Duration,
+        _at_most: u64,
+    ) -> Result<Answer, String> {
+        self.posted
+            .lock()
+            .unwrap()
+            .push(String::from_utf8_lossy(body).into_owned());
+        Ok(Answer {
+            status: 200,
+            body: b"{}".to_vec(),
+            whole: true,
+        })
+    }
+}
+
+/// The seven calls for a shared address are the Rust program's own, so no
+/// answer of the Go program holds them. Here each goes through the real
+/// command, with the names of the table, on a network that is given
+/// shared addresses: three holders, from their keys to a transfer sent.
+/// The amount is 10 and the fee 1, so that the two swapped on the way
+/// would show in what the second holder is told it pays.
+#[test]
+fn the_seven_calls_for_a_shared_address_go_through_the_real_commands() {
+    use cvn_core::signature::public_key_of;
+
+    const KEYS: [&str; 3] = [
+        "641c8893f0a2b60c625765cb0cfe0e63e2a2cfba7e8d50ccc7b7fcea5dcc3c30",
+        "0000000000000000000000000000000000000000000000000000000000000002",
+        "0000000000000000000000000000000000000000000000000000000000000003",
+    ];
+    let recipient = "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda";
+    let folder = tempfile::tempdir().unwrap();
+    let (_, chosen) = start(
+        &[
+            "cvn".to_string(),
+            "--network".to_string(),
+            "devnet".to_string(),
+        ],
+        &|_: &str| String::new(),
+        folder.path(),
+    );
+    let mut chosen = chosen.expect("the devnet");
+    let node = Arc::new(OneCoin {
+        posted: Mutex::new(Vec::new()),
+    });
+    struct Through(Arc<OneCoin>);
+    impl Web for Through {
+        fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+            self.0.get(url, within, at_most)
+        }
+        fn post_json(
+            &self,
+            url: &str,
+            body: &[u8],
+            within: Duration,
+            at_most: u64,
+        ) -> Result<Answer, String> {
+            self.0.post_json(url, body, within, at_most)
+        }
+    }
+    let machine_on = |chosen: &cvn_node::start::places::Chosen| {
+        Arc::new(Machine {
+            args: vec!["cvn".to_string()],
+            chosen: chosen.clone(),
+            folder: folder.path().to_path_buf(),
+            web: Arc::new(Through(Arc::clone(&node))),
+            clock: Arc::new(FixedClock),
+            east_of_utc: Arc::new(|| 0),
+            asked_again: Default::default(),
+            newest_block_asked: Default::default(),
+            balance_asked: Default::default(),
+        })
+    };
+    let call_on = |machine: Arc<Machine>, method: &str, given: &[&str]| -> Value {
+        let app = wired(mock_builder(), machine)
+            .build(mock_context(noop_assets()))
+            .expect("the app");
+        let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("the window");
+        let (_, command, names) = entry(method);
+        assert_eq!(given.len(), names.len(), "{method}");
+        let body: Map<String, Value> = names
+            .iter()
+            .zip(given)
+            .map(|(key, text)| (key.to_string(), Value::String(text.to_string())))
+            .collect();
+        get_ipc_response(
+            &window,
+            InvokeRequest {
+                cmd: command.to_string(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: InvokeBody::Json(Value::Object(body)),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .unwrap_or_else(|fault| panic!("{method}: the command failed: {fault}"))
+        .deserialize::<Value>()
+        .expect("an answer")
+    };
+
+    // The development network as it stands has no shared addresses.
+    assert_eq!(
+        call_on(machine_on(&chosen), "SharedAddressesHere", &[]),
+        Value::Bool(false)
+    );
+
+    chosen.network.shared_addresses_from = Some(1);
+    let call = |method: &str, given: &[&str]| call_on(machine_on(&chosen), method, given);
+    let text = |answer: Value| answer.as_str().expect("a text").to_string();
+    assert_eq!(call("SharedAddressesHere", &[]), Value::Bool(true));
+
+    let public: Vec<String> = KEYS.iter().map(|key| public_key_of(key).unwrap()).collect();
+    for (key, public) in KEYS.iter().zip(&public) {
+        assert_eq!(
+            text(call("SharedPublicKey", &[key])),
+            format!("SUCCESS: {public}")
+        );
+    }
+    let made = text(call(
+        "SharedAddressMake",
+        &[&public[2], &public[0], &public[1]],
+    ));
+    let (address, keys_line) = made
+        .strip_prefix("SUCCESS: ")
+        .and_then(|rest| rest.split_once('\n'))
+        .unwrap_or_else(|| panic!("{made}"));
+    let mut sorted = public.clone();
+    sorted.sort();
+    assert_eq!(keys_line, sorted.join("|"));
+
+    let begun = text(call(
+        "SharedTransferBegin",
+        &[keys_line, recipient, "10", "1", "", "", KEYS[0]],
+    ));
+    let (said, transfer) = begun.split_once('\n').unwrap_or_else(|| panic!("{begun}"));
+    assert!(said.starts_with("SUCCESS: Signed by one key."), "{said}");
+    assert!(node.posted.lock().unwrap().is_empty());
+
+    let shown = text(call("SharedTransferPreview", &[transfer]));
+    let want = format!(
+        "SUCCESS: From:   {address} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nChange: 39 CVN back to the shared address\nFee:    1 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: "
+    );
+    assert!(shown.starts_with(&want), "{shown}");
+
+    // The key and the transfer the wrong way round are neither.
+    let swapped = text(call("SharedTransferSignAndSend", &[KEYS[2], transfer]));
+    assert_eq!(swapped, "REJECTED: that does not hold a transfer.");
+    assert!(node.posted.lock().unwrap().is_empty());
+
+    let sent = text(call("SharedTransferSignAndSend", &[transfer, KEYS[2]]));
+    assert!(sent.starts_with("SUCCESS: Transfer TX_"), "{sent}");
+    let posted = node.posted.lock().unwrap();
+    assert_eq!(posted.len(), 1);
+    // What reached the node is a transfer two keys signed, and holds none
+    // of the private keys.
+    let handed_in: Value = serde_json::from_str(&posted[0]).expect("JSON");
+    assert_eq!(handed_in["version"], 2);
+    assert_eq!(handed_in["witness"], address);
+    let places: Vec<&str> = handed_in["signature"]
+        .as_str()
+        .unwrap()
+        .split(',')
+        .collect();
+    assert_eq!(places.len(), 3);
+    assert_eq!(places.iter().filter(|place| !place.is_empty()).count(), 2);
+    for key in KEYS {
+        assert!(!posted[0].contains(key));
+    }
+    drop(posted);
+
+    // Renewing every coin pays the address its one coin back, less the
+    // fee, and is only begun: nothing more reaches the node. The fee and
+    // what is asked for swapped on the way would be refused.
+    let renewal = text(call(
+        "SharedTransferToItself",
+        &[keys_line, "1", "all", KEYS[1]],
+    ));
+    let (said, transfer) = (renewal.split_once('\n')).unwrap_or_else(|| panic!("{renewal}"));
+    assert!(
+        said.starts_with("SUCCESS: Signed by one key. Nothing has been sent. It spends 1 coin(s) of the shared address and pays 49 CVN back to it as one new coin, with a fee of 1 CVN. The coins are renewed only once"),
+        "{said}"
+    );
+    let shown = text(call("SharedTransferPreview", &[transfer]));
+    let want = format!(
+        "SUCCESS: From:   {address} (shared)\nPays nobody: 49 CVN comes back to the shared address as one new coin\nFee:    1 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: "
+    );
+    assert!(shown.starts_with(&want), "{shown}");
+    assert_eq!(
+        text(call(
+            "SharedTransferToItself",
+            &[keys_line, "all", "1", KEYS[1]]
+        )),
+        "REJECTED: The fee must be zero or a positive number, with at most 8 decimal places."
+    );
+    // A transfer that gives a tenth of the amount to another address
+    // too: the second holder is shown it as a payment.
+    let gift_to = "CVN_f2a9798145702ab434964ed33c42b5568679a7378702e642";
+    let given = text(call(
+        "SharedTransferBegin",
+        &[keys_line, recipient, "10", "1", gift_to, "10%", KEYS[0]],
+    ));
+    let (said, transfer) = given.split_once('\n').unwrap_or_else(|| panic!("{given}"));
+    assert!(said.starts_with("SUCCESS: Signed by one key."), "{said}");
+    let shown = text(call("SharedTransferPreview", &[transfer]));
+    let want = format!(
+        "SUCCESS: From:   {address} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nTo:     {gift_to}\nAmount: 1 CVN\nChange: 38 CVN back to the shared address\nFee:    1 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: "
+    );
+    assert!(shown.starts_with(&want), "{shown}");
+    // A gift with no address to give to is refused, and nothing is signed.
+    let half = text(call(
+        "SharedTransferBegin",
+        &[keys_line, recipient, "10", "1", "", "10%", KEYS[0]],
+    ));
+    assert!(half.starts_with("REJECTED: "), "{half}");
+    assert!(half.ends_with("Nothing was signed."), "{half}");
+    // No renewal of this address was sent from here, so none is begun
+    // again.
+    let again = text(call(
+        "SharedTransferToItself",
+        &[keys_line, "", "again", KEYS[1]],
+    ));
+    assert_eq!(
+        again,
+        "REJECTED: no renewal of this wallet is waiting to be sent again"
+    );
+    // One coin is nothing to combine.
+    let combine = text(call(
+        "SharedTransferToItself",
+        &[keys_line, "0", "combine", KEYS[1]],
+    ));
+    assert!(combine.starts_with("REJECTED: "), "{combine}");
+    assert!(combine.contains("nothing to combine"), "{combine}");
+    assert_eq!(node.posted.lock().unwrap().len(), 1);
 }

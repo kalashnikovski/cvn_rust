@@ -122,6 +122,39 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 
 **A waiting transfer.** The Rust node keeps waiting transfers in memory only, so a restart forgets them. It drops one that has waited two hours when it chooses transfers for a block it is building, and when its list is full and it must make room. A node that does not mine builds no block. So a node that does not mine, as yours is, keeps a waiting transfer until it is in a block, or is replaced, or the list fills, or the node is restarted, and all that time `/utxos` leaves its coins out. As in the Go guide, the sure way to end a transfer that has not been mined is to spend one of its coins in another transfer that pays a higher fee, and to wait until that one is final. (This is the same as the Go node's. [PORTING.md](PORTING.md) lists it among the things to decide after the change-over.)
 
+### An address three keys share
+
+**Not on any network yet.** The rule is built and tested in this repository, on a branch, and is in no release. A network has it only from a block height it names, and no network names one: not the development network, and nothing is decided for the CVN Testnet. Until one does, the wallets do not show it and `cvn_sign` refuses to build such a transfer. It has not been tried on a running network.
+
+Three keys can share one address, and any two of them together spend its coins. No one of them can alone, and if one key is lost or stolen the coins are neither lost nor taken. It suits a store of coins that no single machine or person should be able to move: for instance one key on the machine that pays out, one held by an officer, and one kept offline as a spare.
+
+- **The address looks like any other** and is paid like any other: `CVN_` and 48 characters. Nothing changes for whoever pays it, for `/balance`, or for `/utxos`. You cannot tell from an address that it is shared.
+- **Each holder makes a key and gives the others its public key,** which spends nothing. The address is made from the three public keys. With it comes its *keys line*: the three public keys in the one order the address is made from. Every holder must keep the keys line. The coins cannot be spent without it, and the address alone does not tell it. It is not secret.
+- **Each holder should make the address themselves** from the three public keys and see that all three got the same one, before any coins go there. A holder who supplied a wrong key in place of their own would otherwise not be found out until the coins are to be spent.
+- **Spending takes two steps on two machines.** One holder builds the transfer and signs it. That output is not yet a transfer a node takes. It goes, by any means, to a second holder, who is told what it pays, signs it too, and hands it to a node. It holds no private key at any point.
+
+```
+cvn_sign public-key officer.key
+cvn_sign shared-address PUBLICKEY1 PUBLICKEY2 PUBLICKEY3
+curl "http://127.0.0.1:18081/utxos?address=CVN_...the shared address" > coins.json
+cvn_sign build-shared --network NAME --keys "KEYSLINE" --key hot.key --coins coins.json --fee 0.001 --pay CVN_...=20 > begun.json
+cvn_sign sign-shared --network NAME --key officer.key begun.json > transfer.json
+cvn_sign verify --network NAME transfer.json
+```
+
+`shared-address` writes the address on one line and the keys line on the next. `build-shared` chooses coins and makes change as `build` does, the change going back to the shared address. `sign-shared` says beside its output who is paid, how much, the change and the fee: read it, and hand `transfer.json` to a node only if it is what was agreed. It refuses a file that is not what one holder signed, one changed on its way among them, and it will not add a second signature with the key that made the first.
+
+**If your own programs read transfers** from `/block` or `/tx`, note what differs in one from a shared address. Its `version` is 2, where every other transfer's is 1. Its `public_key` holds the three keys with a bar between (386 characters, not 128). Its `signature` holds three places with a comma between, two of them filled and one empty. Its sender is in `witness`, as always. Everything else is as in any transfer, and a deposit paid from a shared address is a deposit like any other. A node that does not have the rule refuses such a transfer with `transfer version 2 is not known`. A node that has it, sent one before the height, answers `transfers from a shared address are taken from block N on, and the next block is below it; send it again then`.
+
+**Combining and renewing its coins.** The coins of a shared address are swept at seven years like any others, and many small ones make a transfer large. Both are mended by one transfer that pays nobody: every coin you give it comes back to the shared address as one new coin, with a new seven-year count.
+
+```
+cvn_sign renew-shared --network NAME --keys "KEYSLINE" --key hot.key --coins coins.json --fee 0 > begun.json
+cvn_sign sign-shared --network NAME --key officer.key begun.json > transfer.json
+```
+
+It spends every coin in `coins.json`, 200 at most, so leave in that file only the coins you mean. `sign-shared` says `Pays nobody` and how much comes back, where it would name who is paid. The coins are renewed only once the second holder has signed and the transfer is in a block. `cvn_sign` keeps no notes and reminds you of nothing: if a renewal with no fee has not been mined after some days, build it again with `--fee 0.001`. To give to a second address in a transfer from the shared address, give `build-shared` a second `--pay`.
+
 **Change cannot be spent until it is in a block.** Pay several withdrawals in one transfer, and keep your paying address's coins in a number of coins, as the Go guide's section 6.5 says.
 
 ---

@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { GetLocalNodeTelemetry, FetchWalletBalanceQuery, BroadcastLocalTransactionSubmit, CombineCoinsSubmit, RenewCoinsSubmit, SendWithGiftSubmit, GiftPreview } from './calls.js';
+	import { GetLocalNodeTelemetry, FetchWalletBalanceQuery, BroadcastLocalTransactionSubmit, CombineCoinsSubmit, RenewCoinsSubmit, SendWithGiftSubmit, GiftPreview, SharedAddressesHere, SharedPublicKey, SharedAddressMake, SharedTransferBegin, SharedTransferToItself, SharedTransferPreview, SharedTransferSignAndSend } from './calls.js';
 
 	let localHeight = $state(0);
 	let globalTip = $state(0); 
@@ -52,7 +52,184 @@
 		}
 	}
 
+	// An address three keys share, of which any two spend. The panel is
+	// shown only on a network that has such addresses.
+	let sharedHere = $state(false);
+	let sharedKey = $state("");
+	let sharedPublicKey = $state("");
+	let sharedKeyOne = $state("");
+	let sharedKeyTwo = $state("");
+	let sharedKeyThree = $state("");
+	let sharedAddress = $state("");
+	let sharedKeysLine = $state("");
+	let sharedRecipient = $state("");
+	let sharedAmount = $state("");
+	let sharedFee = $state("0");
+	let sharedGiftTo = $state("");
+	let sharedGift = $state("");
+	let sharedBegun = $state("");
+	let sharedReceived = $state("");
+	let sharedPreviewed = $state("");
+	let sharedPreview = $state("");
+	let sharedStatus = $state("");
+
+	// What follows the word and the colon in an answer.
+	function afterTheWord(resultMessage) {
+		return resultMessage.slice(resultMessage.indexOf(":") + 1).trim();
+	}
+
+	async function handleSharedPublicKey() {
+		if (!sharedKey) {
+			sharedStatus = "❌ ERROR: Enter your private key, 24 words or saved-key password to show its public key.";
+			return;
+		}
+		try {
+			const resultMessage = await SharedPublicKey(String(sharedKey).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				sharedPublicKey = afterTheWord(resultMessage);
+				sharedStatus = "✅ Your public key is shown below. It is safe to give to the other holders; it spends nothing.";
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not show the public key: ${error?.message ?? error}`;
+		} finally {
+			sharedKey = "";
+		}
+	}
+
+	async function handleSharedAddress() {
+		try {
+			const resultMessage = await SharedAddressMake(String(sharedKeyOne).trim(), String(sharedKeyTwo).trim(), String(sharedKeyThree).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				const lines = afterTheWord(resultMessage).split("\n");
+				sharedAddress = lines[0];
+				sharedKeysLine = lines[1] ?? "";
+				sharedStatus = "✅ The shared address and its keys line are shown below. Every holder must keep the keys line: the coins cannot be spent without it.";
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not make the address: ${error?.message ?? error}`;
+		}
+	}
+
+	async function handleSharedBegin() {
+		if (!sharedKeysLine || !sharedRecipient || !sharedAmount) {
+			sharedStatus = "❌ ERROR: Enter the keys line of the shared address, a recipient address and an amount.";
+			return;
+		}
+		if (!sharedKey) {
+			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			return;
+		}
+		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${String(sharedGiftTo).trim() || String(sharedGift).trim() ? `\nGift: ${String(sharedGift).trim()} to ${String(sharedGiftTo).trim()}, in addition to the amount` : ""}\n\nNothing is sent until a second holder signs it.`)) {
+			sharedStatus = "Nothing was signed.";
+			return;
+		}
+		sharedStatus = "⏳ Signing...";
+		try {
+			const resultMessage = await SharedTransferBegin(String(sharedKeysLine).trim(), String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), String(sharedGiftTo).trim(), String(sharedGift).trim(), String(sharedKey).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				const at = resultMessage.indexOf("\n");
+				sharedBegun = resultMessage.slice(at + 1);
+				sharedStatus = `✅ ${afterTheWord(resultMessage.slice(0, at))}`;
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not sign the transfer: ${error?.message ?? error}`;
+		} finally {
+			sharedKey = "";
+		}
+	}
+
+	async function handleSharedToItself(what) {
+		if (!sharedKeysLine) {
+			sharedStatus = "❌ ERROR: Enter the keys line of the shared address.";
+			return;
+		}
+		if (!sharedKey) {
+			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			return;
+		}
+		const doing = what === "again" ? "renews again, with the fee below or the one the wallet proposes if it is 0, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
+		if (!window.confirm(`Sign, as the first of two holders, a transfer that ${doing}?\n\nIt pays nobody: the coins come back to the shared address as one new coin.\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
+			sharedStatus = "Nothing was signed.";
+			return;
+		}
+		sharedStatus = "⏳ Signing...";
+		try {
+			const resultMessage = await SharedTransferToItself(String(sharedKeysLine).trim(), String(sharedFee).trim(), what, String(sharedKey).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				const at = resultMessage.indexOf("\n");
+				sharedBegun = resultMessage.slice(at + 1);
+				sharedStatus = `✅ ${afterTheWord(resultMessage.slice(0, at))}`;
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not sign the transfer: ${error?.message ?? error}`;
+		} finally {
+			sharedKey = "";
+		}
+	}
+
+	async function handleSharedPreview() {
+		sharedPreview = "";
+		sharedPreviewed = "";
+		if (!sharedReceived) {
+			sharedStatus = "❌ ERROR: Paste the transfer the other holder gave you.";
+			return;
+		}
+		try {
+			const resultMessage = await SharedTransferPreview(String(sharedReceived));
+			if (resultMessage.startsWith("SUCCESS")) {
+				sharedPreview = afterTheWord(resultMessage);
+				sharedPreviewed = String(sharedReceived);
+				sharedStatus = "Check the address and the amount below with the holder who began it, by voice or in person, before you sign.";
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not read the transfer: ${error?.message ?? error}`;
+		}
+	}
+
+	async function handleSharedSend() {
+		// Only the transfer that was shown is signed.
+		if (!sharedPreview || sharedPreviewed !== String(sharedReceived)) {
+			sharedStatus = "❌ ERROR: Press \"Show what it pays\" first, and read it.";
+			return;
+		}
+		if (!sharedKey) {
+			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			return;
+		}
+		if (!window.confirm(`Sign and send this transfer? It cannot be undone.\n\n${sharedPreview}`)) {
+			sharedStatus = "Nothing was sent.";
+			return;
+		}
+		sharedStatus = "⏳ Signing and sending...";
+		try {
+			const resultMessage = await SharedTransferSignAndSend(sharedPreviewed, String(sharedKey).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				sharedStatus = `✅ ${resultMessage}`;
+				sharedReceived = "";
+				sharedPreview = "";
+				sharedPreviewed = "";
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not send the transfer: ${error?.message ?? error}`;
+		} finally {
+			sharedKey = "";
+		}
+	}
+
 	onMount(() => {
+		SharedAddressesHere().then((here) => { sharedHere = here === true; }).catch(() => {});
 		updateNodeTelemetry();
 		const loopInterval = setInterval(updateNodeTelemetry, 1500);
 		return () => clearInterval(loopInterval);
@@ -366,5 +543,82 @@
 			</div>
 
 		</div>
+
+		{#if sharedHere}
+		<!-- An address three keys share -->
+		<div style="border: 1px solid #e6c229; padding: 1.5rem; border-radius: 4px; background: #0e0e18; box-shadow: 0 0 15px rgba(230,194,41,0.1); display: flex; flex-direction: column; gap: 1rem;">
+			<div>
+				<h2 style="color: #e6c229; margin-top: 0;">🔑🔑 SHARED ADDRESS</h2>
+				<p style="color: #8a8a9e; font-size: 0.85rem; margin: 0;">A shared address belongs to three keys. Any two of them together can spend its coins; no one of them can alone, and losing one key loses nothing. Each holder keeps their own private key to themselves.</p>
+			</div>
+
+			<div style="display: flex; flex-direction: column; gap: 0.3rem; border-top: 1px solid #222; padding-top: 1rem;">
+				<label for="sharedKeyInput" style="color: #8a8a9e; font-size: 0.8rem;">YOUR PRIVATE KEY, 24 RECOVERY WORDS, OR SAVED-KEY PASSWORD (used on this computer for the step you press, never sent, and cleared after each use)</label>
+				<input id="sharedKeyInput" type="password" autocomplete="off" bind:value={sharedKey} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #e6c229;" />
+			</div>
+
+			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
+				<span style="color: #e6c229;">1. SHOW MY PUBLIC KEY, TO GIVE TO THE OTHER TWO HOLDERS</span>
+				<button type="button" onclick={handleSharedPublicKey} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Show my public key</button>
+				{#if sharedPublicKey}<div style="background: #06060a; border: 1px dashed #333; color: #00ff66; padding: 0.6rem; font-family: monospace; font-size: 0.75rem; border-radius: 3px; word-break: break-all; white-space: pre-wrap;">{sharedPublicKey}</div>{/if}
+			</div>
+
+			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
+				<span style="color: #e6c229;">2. MAKE THE SHARED ADDRESS FROM THE THREE PUBLIC KEYS</span>
+				<input type="text" autocomplete="off" bind:value={sharedKeyOne} placeholder="First holder's public key" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				<input type="text" autocomplete="off" bind:value={sharedKeyTwo} placeholder="Second holder's public key" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				<input type="text" autocomplete="off" bind:value={sharedKeyThree} placeholder="Third holder's public key" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				<button type="button" onclick={handleSharedAddress} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Make the shared address</button>
+				{#if sharedAddress}
+					<span style="color: #8a8a9e; font-size: 0.8rem;">THE SHARED ADDRESS. COINS ARE SENT TO IT LIKE TO ANY OTHER. EACH HOLDER SHOULD MAKE IT ON THEIR OWN COMPUTER AND SEE THAT IT IS THIS ONE.</span>
+					<div style="background: #06060a; border: 1px dashed #333; color: #00ff66; padding: 0.6rem; font-family: monospace; font-size: 0.75rem; border-radius: 3px; word-break: break-all; white-space: pre-wrap;">{sharedAddress}</div>
+				{/if}
+			</div>
+
+			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
+				<span style="color: #e6c229;">3. BEGIN A TRANSFER FROM THE SHARED ADDRESS (FIRST SIGNATURE)</span>
+				<label for="sharedKeysLineInput" style="color: #8a8a9e; font-size: 0.8rem;">THE KEYS LINE OF THE SHARED ADDRESS (made in step 2; every holder keeps a copy; it is not secret)</label>
+				<textarea id="sharedKeysLineInput" rows="3" bind:value={sharedKeysLine} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.75rem;"></textarea>
+				<input type="text" autocomplete="off" bind:value={sharedRecipient} placeholder="The recipient's CVN address..." style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+					<input type="number" step="any" bind:value={sharedAmount} placeholder="Amount" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #00ff66; font-weight: bold;" />
+					<input type="text" bind:value={sharedFee} placeholder="Voluntary fee" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #00ffff;" />
+				</div>
+				<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
+					<input type="text" autocomplete="off" bind:value={sharedGiftTo} placeholder="Optional: an address to give to as well" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+					<input type="text" autocomplete="off" bind:value={sharedGift} placeholder="Gift: CVN or 10%" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				</div>
+				<button type="button" onclick={handleSharedBegin} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Sign as the first holder (nothing is sent yet)</button>
+				<span style="color: #8a8a9e; font-size: 0.8rem;">OR A TRANSFER THAT PAYS NOBODY: THE ADDRESS'S OWN COINS COME BACK TO IT AS ONE NEW COIN. IT USES THE KEYS LINE AND THE FEE ABOVE, AND A SECOND HOLDER SIGNS AND SENDS IT LIKE ANY OTHER.</span>
+				<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
+					<button type="button" onclick={() => handleSharedToItself("combine")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Combine its coins</button>
+					<button type="button" onclick={() => handleSharedToItself("renew")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew coins near their date</button>
+					<button type="button" onclick={() => handleSharedToItself("all")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew every coin</button>
+				</div>
+				<button type="button" onclick={() => handleSharedToItself("again")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Begin again, with a fee, a renewal no miner took</button>
+				{#if sharedBegun}
+					<span style="color: #8a8a9e; font-size: 0.8rem;">THE TRANSFER, SIGNED BY ONE KEY. GIVE ALL OF IT TO ANOTHER HOLDER. IT HOLDS NO PRIVATE KEY.</span>
+					<textarea readonly rows="5" value={sharedBegun} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.7rem; color: #00ff66;"></textarea>
+					<button type="button" onclick={() => { navigator.clipboard.writeText(sharedBegun); sharedStatus = "📋 Transfer copied."; }} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">📋 Copy the transfer</button>
+				{/if}
+			</div>
+
+			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
+				<span style="color: #e6c229;">4. SIGN A TRANSFER ANOTHER HOLDER BEGAN, AND SEND IT (SECOND SIGNATURE)</span>
+				<textarea rows="5" bind:value={sharedReceived} placeholder="Paste the transfer the other holder gave you..." style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.7rem;"></textarea>
+				<button type="button" onclick={handleSharedPreview} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Show what it pays</button>
+				{#if sharedPreview}
+					<div style="background: #06060a; border: 1px dashed #333; color: #00ff66; padding: 0.6rem; font-family: monospace; font-size: 0.75rem; border-radius: 3px; word-break: break-all; white-space: pre-wrap; color: #fff; font-size: 0.8rem;">{sharedPreview}</div>
+					<button type="button" onclick={handleSharedSend} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px; background: #e6c229; color: #000;">🚀 Sign as the second holder and send</button>
+				{/if}
+			</div>
+
+			{#if sharedStatus}
+				<div style="background: #06060a; padding: 0.8rem; border-radius: 3px; font-size: 0.85rem; text-align: center; border: 1px dashed #333; color: #e6c229;">
+					{sharedStatus}
+				</div>
+			{/if}
+		</div>
+		{/if}
 	</div>
 </main>

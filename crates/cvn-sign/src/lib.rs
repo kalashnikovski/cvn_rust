@@ -22,15 +22,22 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
-use cvn_core::address::{address_checksum, address_of_public_key, looks_like_address};
+use cvn_core::address::{
+    address_checksum, address_of_public_key, address_of_shared_keys, looks_like_address,
+    shared_keys_text,
+};
 use cvn_core::amount::{Amount, MAX_AMOUNT_UNITS, add_units, format_units, parse_cvn};
 use cvn_core::economics::{TX_MAX_INPUTS, TX_MAX_OUTPUTS};
 use cvn_core::hash::{hex_lower, is_lower_hex, sha256};
 use cvn_core::network::Network;
 use cvn_core::signature::{is_lower_form, public_key_of, sign, verify_signature};
 use cvn_core::transfer::{TransferError, check_transfer_standalone, transaction_id};
-use cvn_core::wallet::{SpendableCoin, read_spendable_coins, sign_transfer, wallet_input};
-use cvn_core::wire::{Output, Transaction, decode_transfer_from_peer, transaction_to_json};
+use cvn_core::wallet::{
+    SpendableCoin, build_shared_renewal, read_spendable_coins, sign_shared_transfer, sign_transfer,
+    start_shared_transfer, wallet_input,
+};
+use cvn_core::wire::{Input, Output, Transaction, decode_transfer_from_peer, transaction_to_json};
+use cvn_wallet::actions::{begun_shared_transfer, describe_shared_transfer};
 use cvn_wallet::keys::{RandomBytes, new_key_pair};
 use cvn_wallet::record::write_new_private;
 use zeroize::Zeroizing;
@@ -69,12 +76,51 @@ on a machine with no network. EXCHANGE_GUIDE.md says how to use it.
       Whether the transfer in a file is sound, as far as can be told
       without the chain. Ends with 0 if it is, 1 if not.
 
+An address three keys share, of which any two spend. No network has such
+addresses yet; where none has, the last three of these refuse.
+
+  cvn_sign public-key FILE
+      The public key of the key in a file, to give to the other holders.
+      It spends nothing.
+  cvn_sign shared-address KEY KEY KEY
+      The address three public keys share, and on the next line its keys
+      line, which every holder keeps: the coins are not spent without it.
+  cvn_sign build-shared --network NAME --keys KEYSLINE --key FILE
+                 --coins FILE [--fee CVN] --pay ADDRESS=CVN [--pay ...]
+      Builds a transfer from the shared address and signs it with one of
+      its keys. The output is not yet a transfer a node takes: it goes to
+      the holder of another of the keys.
+  cvn_sign renew-shared --network NAME --keys KEYSLINE --key FILE
+                 --coins FILE [--fee CVN]
+      Builds a transfer that pays nobody: every coin in the file (200 at
+      most) comes back to the shared address as one new coin, with a new
+      seven-year count. Combining its coins and renewing them are both
+      this. It is signed with one of the keys and goes to the holder of
+      another, as the output of build-shared does.
+  cvn_sign sign-shared --network NAME --key FILE FILE
+      Adds the second signature to the transfer in a file, which another
+      holder began. What it pays is said beside the output; read it, and
+      hand the output to a node only if it is what was agreed.
+
 Amounts are in CVN, with up to 8 decimal places. A key's file holds the
 private key as 64 characters of 0-9 and a-f on one line.
 ";
 
 /// Which options each command takes, and how many other words.
-const COMMANDS: [(&str, &[&str], usize); 6] = [
+const COMMANDS: [(&str, &[&str], usize); 11] = [
+    ("public-key", &[], 1),
+    ("shared-address", &[], 3),
+    (
+        "build-shared",
+        &["network", "keys", "key", "coins", "fee", "pay"],
+        0,
+    ),
+    (
+        "renew-shared",
+        &["network", "keys", "key", "coins", "fee"],
+        0,
+    ),
+    ("sign-shared", &["network", "key"], 1),
     ("selftest", &[], 0),
     ("new-key", &[], 1),
     ("address", &[], 1),
@@ -192,6 +238,19 @@ fn asked(
             }
         }
         "build" => build(&words, outside, out, err),
+        "public-key" => {
+            let key = read_key(&words.plain[0])?;
+            let public_key = public_key_of(&key).map_err(|why| why.to_string())?;
+            said(out, &format!("{public_key}\n"))
+        }
+        "shared-address" => {
+            let plain = &words.plain;
+            let (address, keys_line) = shared_address(&plain[0], &plain[1], &plain[2])?;
+            said(out, &format!("{address}\n{keys_line}\n"))
+        }
+        "build-shared" => build_shared(&words, outside, out, err),
+        "renew-shared" => renew_shared(&words, outside, out, err),
+        "sign-shared" => sign_shared(&words, out, err),
         _ => verify(&words, out),
     }
 }
@@ -309,6 +368,29 @@ pub fn build_transfer(
 ) -> Result<Transaction, NotDone> {
     let public_key = public_key_of(private_key_hex).map_err(|why| why.to_string())?;
     let sender = address_of_public_key(&public_key).map_err(|why| why.to_string())?;
+    let (inputs, outputs, fee_units) = choose(network, &sender, coins, payments, fee_units)?;
+    sign_transfer(
+        network,
+        private_key_hex,
+        &public_key,
+        &sender,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+    .map_err(|why| format!("the transfer just built is not valid: {why}"))
+}
+
+/// The coins a transfer spends and the coins it makes, and its fee with
+/// any change too small to be a coin added to it. See [`build_transfer`].
+fn choose(
+    network: &Network,
+    sender: &str,
+    coins: &[SpendableCoin],
+    payments: &[(String, i64)],
+    fee_units: i64,
+) -> Result<(Vec<Input>, Vec<Output>, i64), NotDone> {
     if payments.is_empty() || payments.len() > TX_MAX_OUTPUTS {
         return Err(format!("a transfer makes 1 to {TX_MAX_OUTPUTS} coins"));
     }
@@ -369,23 +451,181 @@ pub fn build_transfer(
             ));
         }
         outputs.push(Output {
-            recipient: sender.clone(),
+            recipient: sender.to_string(),
             amount: Amount::from_units(change),
         });
     } else {
         fee_units += change;
     }
-    sign_transfer(
-        network,
-        private_key_hex,
-        &public_key,
-        &sender,
-        inputs,
-        outputs,
-        fee_units,
-        timestamp,
-    )
-    .map_err(|why| format!("the transfer just built is not valid: {why}"))
+    Ok((inputs, outputs, fee_units))
+}
+
+/// The address three public keys share, and its keys line.
+pub fn shared_address(first: &str, second: &str, third: &str) -> Result<(String, String), NotDone> {
+    let keys_line = shared_keys_text([first, second, third]).map_err(|why| why.to_string())?;
+    let address =
+        address_of_shared_keys(&keys_line).ok_or("those are not three public keys".to_string())?;
+    Ok((address, keys_line))
+}
+
+/// Builds a transfer from the address three keys share, dated
+/// `timestamp`, and signs it with one of its keys. The coins are chosen
+/// and the change is made as [`build_transfer`] does it, the change going
+/// back to the shared address. What comes back has one of the two
+/// signatures it needs.
+pub fn build_shared_transfer(
+    network: &Network,
+    private_key_hex: &str,
+    keys_line: &str,
+    coins: &[SpendableCoin],
+    payments: &[(String, i64)],
+    fee_units: i64,
+    timestamp: i64,
+) -> Result<Transaction, NotDone> {
+    let sender = address_of_shared_keys(keys_line).ok_or(
+        "--keys is not the keys line of a shared address: three public keys with a bar between, as shared-address writes it",
+    )?;
+    let (inputs, outputs, fee_units) = choose(network, &sender, coins, payments, fee_units)?;
+    let begun = start_shared_transfer(network, keys_line, inputs, outputs, fee_units, timestamp)
+        .map_err(|why| why.to_string())?;
+    sign_shared_transfer(network, &begun, private_key_hex).map_err(|why| why.to_string())
+}
+
+/// Builds a transfer that pays the address three keys share its own coins
+/// back as one new coin, dated `timestamp`, and signs it with one of its
+/// keys. Every coin given is spent, 200 at most. Combining the coins of a
+/// shared address and renewing them are both this.
+pub fn build_shared_to_itself(
+    network: &Network,
+    private_key_hex: &str,
+    keys_line: &str,
+    coins: &[SpendableCoin],
+    fee_units: i64,
+    timestamp: i64,
+) -> Result<Transaction, NotDone> {
+    if address_of_shared_keys(keys_line).is_none() {
+        return Err(
+            "--keys is not the keys line of a shared address: three public keys with a bar between, as shared-address writes it"
+                .to_string(),
+        );
+    }
+    if !Amount::from_units(fee_units).is_valid_fee() {
+        return Err("a fee is a whole number of units, nought or more".to_string());
+    }
+    let begun = build_shared_renewal(network, keys_line, fee_units, coins, timestamp)
+        .map_err(|why| why.to_string())?;
+    sign_shared_transfer(network, &begun, private_key_hex).map_err(|why| why.to_string())
+}
+
+/// Adds the second signature to a transfer another holder began, given as
+/// that holder's output. Returns the finished transfer and what it pays,
+/// line by line. A transfer that is not what one holder signed is not
+/// signed.
+pub fn sign_shared_transfer_begun(
+    network: &Network,
+    private_key_hex: &str,
+    begun: &[u8],
+) -> Result<(Transaction, Vec<String>), NotDone> {
+    let begun = begun_shared_transfer(network, begun).map_err(|why| why.to_string())?;
+    let pays = describe_shared_transfer(&begun);
+    let signed =
+        sign_shared_transfer(network, &begun, private_key_hex).map_err(|why| why.to_string())?;
+    Ok((signed, pays))
+}
+
+/// `build-shared`: the half-signed transfer alone goes to the output.
+fn build_shared(
+    words: &Words,
+    outside: &Outside,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<i32, NotDone> {
+    const COMMAND: &str = "build-shared";
+    let network = Network::named(words.needed(COMMAND, "network")?).map_err(|e| e.to_string())?;
+    let keys_line = words.needed(COMMAND, "keys")?;
+    let (key, coins) = (
+        words.needed(COMMAND, "key")?,
+        words.needed(COMMAND, "coins")?,
+    );
+    let coins = read_coins(&read_file(coins)?)?;
+    if words.pays.is_empty() {
+        return Err("build-shared needs at least one --pay ADDRESS=AMOUNT".to_string());
+    }
+    let payments = (words.pays.iter())
+        .map(|pay| payment(pay))
+        .collect::<Result<Vec<_>, _>>()?;
+    let fee = parse_cvn(words.option("fee").unwrap_or("0")).map_err(|why| why.to_string())?;
+    let key = read_key(key)?;
+    let begun = build_shared_transfer(
+        &network,
+        &key,
+        keys_line,
+        &coins,
+        &payments,
+        fee,
+        (outside.now)(),
+    )?;
+    drop(key);
+    said(out, &format!("{}\n", transaction_to_json(&begun)))?;
+    for line in describe_shared_transfer(&begun) {
+        let _ = writeln!(err, "{line}");
+    }
+    let _ = writeln!(
+        err,
+        "Signed by one key of the two it needs. No node takes it yet: give it to the holder of another of the keys, for sign-shared."
+    );
+    Ok(0)
+}
+
+/// `renew-shared`: the half-signed transfer alone goes to the output.
+fn renew_shared(
+    words: &Words,
+    outside: &Outside,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<i32, NotDone> {
+    const COMMAND: &str = "renew-shared";
+    let network = Network::named(words.needed(COMMAND, "network")?).map_err(|e| e.to_string())?;
+    let keys_line = words.needed(COMMAND, "keys")?;
+    let (key, coins) = (
+        words.needed(COMMAND, "key")?,
+        words.needed(COMMAND, "coins")?,
+    );
+    let coins = read_coins(&read_file(coins)?)?;
+    let fee = parse_cvn(words.option("fee").unwrap_or("0")).map_err(|why| why.to_string())?;
+    let key = read_key(key)?;
+    let begun = build_shared_to_itself(&network, &key, keys_line, &coins, fee, (outside.now)())?;
+    drop(key);
+    said(out, &format!("{}\n", transaction_to_json(&begun)))?;
+    for line in describe_shared_transfer(&begun) {
+        let _ = writeln!(err, "{line}");
+    }
+    let _ = writeln!(
+        err,
+        "Signed by one key of the two it needs. No node takes it yet: give it to the holder of another of the keys, for sign-shared."
+    );
+    Ok(0)
+}
+
+/// `sign-shared`: the finished transfer alone goes to the output, and
+/// what it pays is said beside it.
+fn sign_shared(words: &Words, out: &mut dyn Write, err: &mut dyn Write) -> Result<i32, NotDone> {
+    const COMMAND: &str = "sign-shared";
+    let network = Network::named(words.needed(COMMAND, "network")?).map_err(|e| e.to_string())?;
+    let key = words.needed(COMMAND, "key")?;
+    let begun = read_file(&words.plain[0])?;
+    let key = read_key(key)?;
+    let (signed, pays) = sign_shared_transfer_begun(&network, &key, &begun)?;
+    drop(key);
+    said(out, &format!("{}\n", transaction_to_json(&signed)))?;
+    for line in pays {
+        let _ = writeln!(err, "{line}");
+    }
+    let _ = writeln!(
+        err,
+        "Signed by two keys. Hand it to a node's POST /transaction only if this is what was agreed."
+    );
+    Ok(0)
 }
 
 /// One `--pay ADDRESS=AMOUNT`, the amount in CVN.

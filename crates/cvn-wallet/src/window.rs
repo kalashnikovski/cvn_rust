@@ -13,14 +13,20 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use cvn_core::address::{address_form_description, address_of_public_key};
+use cvn_core::address::{
+    address_form_description, address_of_public_key, address_of_shared_keys, shared_keys_text,
+};
 use cvn_core::amount::{format_units, parse_cvn};
 use cvn_core::giving::{gift_from_what_was_typed, gift_in_words};
 use cvn_core::go_json::Value;
 use cvn_core::json::quoted;
-use cvn_core::wallet::SpendableCoin;
+use cvn_core::wallet::{SpendableCoin, WalletError};
+use cvn_core::wire::Transaction;
 
-use crate::actions::{ActionError, RenewResult, Wallet};
+use crate::actions::{
+    ActionError, RenewResult, Wallet, begun_shared_transfer, describe_shared_transfer,
+    shared_transfer_file_name,
+};
 use crate::keys::KeyFile;
 use crate::nodes::whole_number_of;
 use crate::text::machine_address_from;
@@ -171,6 +177,208 @@ impl WindowWallet<'_> {
         let sender =
             address_of_public_key(&public_key).map_err(|why| format!("REJECTED: {why}"))?;
         Ok((private_key, public_key, sender))
+    }
+
+    /// Whether this network has addresses that three keys share. The
+    /// screen shows what follows only where it has. The Go program's
+    /// window has none of it.
+    pub fn shared_here(&self) -> bool {
+        self.wallet.network.shared_addresses_from.is_some()
+    }
+
+    /// The public key of the key typed, for its holder to give to the
+    /// other two holders of a shared address. It spends nothing.
+    pub fn shared_public_key(&self, key: &str) -> String {
+        match self.key_typed(key, "whose public key you want to show") {
+            Ok((_, public_key)) => format!("SUCCESS: {public_key}"),
+            Err(refusal) => refusal,
+        }
+    }
+
+    /// The address three public keys share, and after a line end its keys
+    /// line, which every holder keeps: the coins are not spent without it.
+    pub fn shared_address(&self, first: &str, second: &str, third: &str) -> String {
+        if !self.shared_here() {
+            return format!("REJECTED: {}.", WalletError::NoSharedAddressesHere);
+        }
+        let keys_text = match shared_keys_text([first.trim(), second.trim(), third.trim()]) {
+            Ok(text) => text,
+            Err(why) => return format!("REJECTED: {why}."),
+        };
+        match address_of_shared_keys(&keys_text) {
+            Some(address) => format!("SUCCESS: {address}\n{keys_text}"),
+            None => format!("REJECTED: {}.", WalletError::NotSharedKeys),
+        }
+    }
+
+    /// Begins a transfer from a shared address and signs it with one of
+    /// its keys. Nothing is sent. The answer names the file the transfer
+    /// was written to and, after a line end, holds the transfer itself,
+    /// for another holder to sign and send.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shared_begin(
+        &self,
+        keys: &str,
+        recipient: &str,
+        amount: &str,
+        fee: &str,
+        gift_to: &str,
+        gift: &str,
+        key: &str,
+    ) -> String {
+        let Some(amount_units) = amount_typed(amount) else {
+            return AMOUNT_REFUSED.to_string();
+        };
+        let Some(fee_units) = fee_typed(fee) else {
+            return FEE_REFUSED.to_string();
+        };
+        let recipient = recipient.trim();
+        if recipient.is_empty() {
+            return "REJECTED: Enter a recipient address.".to_string();
+        }
+        if keys.trim().is_empty() {
+            return "REJECTED: Enter the keys line of the shared address.".to_string();
+        }
+        // With both gift fields empty there is no gift; with one filled
+        // nothing is guessed, as for a transfer of one's own.
+        let (gift_to, gift_units) = match gift_from_what_was_typed(
+            self.wallet.network,
+            gift_to,
+            gift,
+            recipient,
+            amount_units,
+        ) {
+            Ok(gift) => gift,
+            Err(why) => return format!("REJECTED: {why}. Nothing was signed."),
+        };
+        let (private_key, _) = match self.key_typed(key, "you are signing with") {
+            Ok(key) => key,
+            Err(refusal) => return refusal,
+        };
+        let begun = if gift_units > 0 {
+            self.wallet.start_shared_transfer_with_gift(
+                &private_key,
+                keys,
+                recipient,
+                amount_units,
+                &gift_to,
+                gift_units,
+                fee_units,
+            )
+        } else {
+            self.wallet.start_shared_transfer(
+                &private_key,
+                keys,
+                recipient,
+                amount_units,
+                fee_units,
+            )
+        };
+        let begun = match begun {
+            Ok(begun) => begun,
+            Err(why) => return format!("REJECTED: {}", refusal_in_words(&why)),
+        };
+        self.begun_answer(&begun, "")
+    }
+
+    /// Begins a transfer that pays a shared address its own coins back as
+    /// one new coin, and signs it with one of its keys. `what` is
+    /// "combine" for the smallest coins of the address, "renew" for those
+    /// within a year of their date, "all" for every coin with a date, or
+    /// "again" for a renewal this wallet sent that no miner has taken in
+    /// three days, with the fee given or, with none, the one the wallet
+    /// proposes.
+    /// Nothing is sent: the answer is as [`WindowWallet::shared_begin`]'s,
+    /// and says in its first line what the transfer spends.
+    pub fn shared_to_itself(&self, keys: &str, fee: &str, what: &str, key: &str) -> String {
+        let Some(fee_units) = fee_typed(fee) else {
+            return FEE_REFUSED.to_string();
+        };
+        if keys.trim().is_empty() {
+            return "REJECTED: Enter the keys line of the shared address.".to_string();
+        }
+        let what = what.trim();
+        if !matches!(what, "combine" | "renew" | "all" | "again") {
+            return "REJECTED: Choose to combine the coins or to renew them.".to_string();
+        }
+        let (private_key, _) = match self.key_typed(key, "you are signing with") {
+            Ok(key) => key,
+            Err(refusal) => return refusal,
+        };
+        let begun = if what == "combine" {
+            (self.wallet).start_shared_combine(&private_key, keys, fee_units)
+        } else if what == "again" {
+            (self.wallet).start_shared_renewal_again(&private_key, keys, fee_units)
+        } else {
+            (self.wallet).start_shared_renewal(&private_key, keys, fee_units, what == "all")
+        };
+        let begun = match begun {
+            Ok(begun) => begun,
+            Err(why) => return format!("REJECTED: {}", refusal_in_words(&why)),
+        };
+        let back: i64 = (begun.outputs.iter())
+            .map(|output| output.amount.units())
+            .sum();
+        let spends = format!(
+            " It spends {} coin(s) of the shared address and pays {} CVN back to it as one new coin, with a fee of {} CVN. The coins are {} only once a second holder has signed it and it is in a block.",
+            begun.inputs.len(),
+            format_units(back),
+            format_units(begun.fee.units()),
+            if what == "combine" {
+                "combined"
+            } else {
+                "renewed"
+            }
+        );
+        self.begun_answer(&begun, &spends)
+    }
+
+    /// The answer for a transfer one holder began: where it was written,
+    /// and after a line end the transfer itself.
+    fn begun_answer(&self, begun: &Transaction, spends: &str) -> String {
+        let written = begun.to_json();
+        let path = self
+            .settings_file
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .join(shared_transfer_file_name(begun));
+        let kept = match std::fs::write(&path, &written) {
+            Ok(()) => format!("It is also in the file {}.", path.display()),
+            Err(why) => format!("It could not be written to a file ({why}); copy it from here."),
+        };
+        format!(
+            "SUCCESS: Signed by one key. Nothing has been sent.{spends} Give the transfer below to another holder to sign and send. It holds no private key. {kept}\n{written}"
+        )
+    }
+
+    /// What a transfer another holder began pays, a line for each thing,
+    /// for the holder asked to sign it second.
+    pub fn shared_preview(&self, transfer: &str) -> String {
+        match begun_shared_transfer(self.wallet.network, transfer.trim().as_bytes()) {
+            Ok(begun) => format!("SUCCESS: {}", describe_shared_transfer(&begun).join("\n")),
+            Err(why) => format!("REJECTED: {why}."),
+        }
+    }
+
+    /// Adds the second signature to a transfer another holder began, and
+    /// hands it to a node.
+    pub fn shared_sign_and_send(&self, transfer: &str, key: &str) -> String {
+        let begun = match begun_shared_transfer(self.wallet.network, transfer.trim().as_bytes()) {
+            Ok(begun) => begun,
+            Err(why) => return format!("REJECTED: {why}."),
+        };
+        let (private_key, _) = match self.key_typed(key, "you are signing with") {
+            Ok(key) => key,
+            Err(refusal) => return refusal,
+        };
+        match self.wallet.complete_shared_transfer(&private_key, &begun) {
+            Err(why) => format!("REJECTED: {}", refusal_in_words(&why)),
+            Ok(transfer) => format!(
+                "SUCCESS: Transfer {}... sent from {}. It will confirm in one of the next blocks.",
+                shortened(&transfer.id),
+                transfer.witness
+            ),
+        }
     }
 
     /// Builds and signs a transfer on this machine and hands the finished

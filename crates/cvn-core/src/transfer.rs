@@ -3,10 +3,31 @@
 //! A transfer has no fields beyond the ones its sender signs, and the
 //! signature covers the network's name, so a transfer made for one CVN
 //! network is worthless on every other.
+//!
+//! # Two of three
+//!
+//! From a height a network names (`Network::shared_addresses_from`), a
+//! transfer of version 2 spends the coins of an address three keys share
+//! (`address.rs`). It differs from an ordinary transfer in two fields and
+//! in nothing else:
+//!
+//! - `public_key` holds the three keys as the address is made from them.
+//! - `signature` holds three places with a comma between, one for each
+//!   key in its order. Exactly two hold a signature of the transfer's
+//!   identifier by that place's key, written as an ordinary transfer
+//!   writes one; the third is empty.
+//!
+//! The identifier covers the version and all three keys, so what one key
+//! signs cannot be read as an ordinary transfer or as a transfer of other
+//! keys. The Go program has no such rule: to it, and to a network that
+//! names no height, version 2 is a version nobody knows.
 
 use std::collections::HashSet;
 
-use crate::address::{AddressError, address_of_public_key, looks_like_address};
+use crate::address::{
+    AddressError, SHARED_KEYS, SHARED_SIGNERS, address_of_public_key, address_of_shared_keys,
+    looks_like_address, shared_keys,
+};
 use crate::amount::{Amount, AmountError, add_units, format_units};
 use crate::block::{
     RewardFormatError, block_size_bytes, check_reward_format, transaction_size_bytes, write_field,
@@ -144,6 +165,18 @@ pub enum TransferError {
     MalformedSignature,
     #[error("signature does not match the sender's key")]
     BadSignature,
+    #[error(
+        "a transfer from a shared address must name its three public keys, each 128 lower-case hex digits, in rising order with a bar between"
+    )]
+    SharedKeysForm,
+    #[error(
+        "a transfer from a shared address must have three places for signatures with a comma between, each empty or two numbers of 64 lower-case hex digits"
+    )]
+    SharedSignatureForm,
+    #[error("a transfer from a shared address needs the signatures of {needed} of its keys, and has {0}", needed = SHARED_SIGNERS)]
+    SharedSignatureCount(usize),
+    #[error("signature number {0} does not match key number {0} of the shared address")]
+    BadSharedSignature(usize),
     #[error("transfer {0} is already on the chain")]
     AlreadyOnChain(String),
     #[error("coin {0} is already being spent")]
@@ -181,8 +214,12 @@ pub enum TransferError {
 
 /// Refuses a transfer that carries anything its sender did not sign, or that
 /// is written in a form another could be rewritten into.
+///
+/// It takes both versions a transfer can have. Whether a network knows
+/// version 2, and from which height, is asked apart
+/// ([`check_transfer_standalone`], [`version_is_refused_at`]).
 pub fn check_transfer_format(tx: &Transaction) -> Result<(), TransferError> {
-    if tx.version != 1 {
+    if tx.version != 1 && tx.version != SHARED_TRANSFER_VERSION {
         return Err(TransferError::UnknownVersion(tx.version));
     }
     if tx.data_size_kb != 0.0
@@ -193,6 +230,9 @@ pub fn check_transfer_format(tx: &Transaction) -> Result<(), TransferError> {
     }
     // One way to write a key and a signature, so that nobody can rewrite a
     // signed transfer into a different-looking one that is just as valid.
+    if tx.version == SHARED_TRANSFER_VERSION {
+        return shared_signatures(tx).map(|_| ());
+    }
     if !is_lower_hex(&tx.public_key, 128) {
         return Err(TransferError::PublicKeyForm);
     }
@@ -204,6 +244,55 @@ pub fn check_transfer_format(tx: &Transaction) -> Result<(), TransferError> {
         return Err(TransferError::SignatureNotLower);
     }
     Ok(())
+}
+
+/// The version of a transfer that two of the three keys of a shared
+/// address sign.
+pub const SHARED_TRANSFER_VERSION: u32 = 2;
+
+/// One key of a shared address, and the two numbers of its signature if it
+/// signed.
+type SharedPlace<'a> = (&'a str, Option<(&'a str, &'a str)>);
+
+/// The keys of a transfer from a shared address, and beside each the two
+/// numbers of its signature if it signed. Refuses any way of writing them
+/// but the one.
+fn shared_signatures(tx: &Transaction) -> Result<[SharedPlace<'_>; SHARED_KEYS], TransferError> {
+    let keys = shared_keys(&tx.public_key).ok_or(TransferError::SharedKeysForm)?;
+    let mut places = tx.signature.split(',');
+    let mut out = [(keys[0], None), (keys[1], None), (keys[2], None)];
+    let mut signed = 0;
+    for slot in out.iter_mut() {
+        let place = places.next().ok_or(TransferError::SharedSignatureForm)?;
+        if place.is_empty() {
+            continue;
+        }
+        let (r, s) = place
+            .split_once('|')
+            .filter(|(r, s)| is_lower_hex(r, 64) && is_lower_hex(s, 64))
+            .ok_or(TransferError::SharedSignatureForm)?;
+        if !is_lower_form(s) {
+            return Err(TransferError::SignatureNotLower);
+        }
+        slot.1 = Some((r, s));
+        signed += 1;
+    }
+    if places.next().is_some() {
+        return Err(TransferError::SharedSignatureForm);
+    }
+    if signed != SHARED_SIGNERS {
+        return Err(TransferError::SharedSignatureCount(signed));
+    }
+    Ok(out)
+}
+
+/// Whether a transfer could not be in a block at a height for its version:
+/// one from a shared address, below the height from which the network has
+/// such addresses or on a network that has none. A node asks this of a
+/// block's transfers and of a transfer that waits to be put in the next
+/// block.
+pub fn version_is_refused_at(network: &Network, height: i64, tx: &Transaction) -> bool {
+    tx.version == SHARED_TRANSFER_VERSION && !network.shared_addresses_at(height)
 }
 
 /// Whether a transfer could not be in a block at a height for the way its
@@ -237,6 +326,11 @@ pub fn check_transfer_standalone(
     if tx.extra.len() > 1024 || tx.witness.len() > TX_MAX_ADDRESS_LENGTH {
         return Err(TransferError::OversizedFields);
     }
+    // A network that names no height for shared addresses knows one
+    // version, as the Go program does.
+    if tx.version != 1 && network.shared_addresses_from.is_none() {
+        return Err(TransferError::UnknownVersion(tx.version));
+    }
     check_transfer_format(tx)?;
     let mut seen = HashSet::with_capacity(tx.inputs.len());
     for input in tx.inputs.iter() {
@@ -261,6 +355,9 @@ pub fn check_transfer_standalone(
             return Err(TransferError::OutputAmount(minimum));
         }
     }
+    if tx.version == SHARED_TRANSFER_VERSION {
+        return check_shared_signatures(network, tx);
+    }
     if tx.public_key.len() != 128 {
         return Err(TransferError::PublicKeyLength);
     }
@@ -277,6 +374,31 @@ pub fn check_transfer_standalone(
     }
     if !verify_signature(&tx.public_key, &tx.id, parts[0], parts[1]) {
         return Err(TransferError::BadSignature);
+    }
+    Ok(sender)
+}
+
+/// The last of what [`check_transfer_standalone`] checks, for a transfer
+/// from a shared address: that the sender is the address its three keys
+/// make, that the identifier is the transfer's own, and that each of the
+/// two signatures is by the key of its place.
+fn check_shared_signatures(network: &Network, tx: &Transaction) -> Result<String, TransferError> {
+    let sender = address_of_shared_keys(&tx.public_key).ok_or(TransferError::SharedKeysForm)?;
+    if tx.witness != sender {
+        return Err(TransferError::SenderField);
+    }
+    if tx.id != transaction_id(network, tx) {
+        return Err(TransferError::IdMismatch);
+    }
+    if tx.signature.len() > 300 {
+        return Err(TransferError::MalformedSignature);
+    }
+    for (number, (key, signature)) in shared_signatures(tx)?.into_iter().enumerate() {
+        if let Some((r, s)) = signature
+            && !verify_signature(key, &tx.id, r, s)
+        {
+            return Err(TransferError::BadSharedSignature(number + 1));
+        }
     }
     Ok(sender)
 }
@@ -511,6 +633,14 @@ pub fn validate_block_transactions(
             if paid_bytes_limit > 0 && paid_bytes > paid_bytes_limit {
                 return Err(BlockRuleError::PaidTransfersTooLarge(paid_bytes_limit));
             }
+        }
+        // A transfer from a shared address, sound in all else, is in no
+        // block below the height the network names for them.
+        if version_is_refused_at(network, block.height, tx) {
+            return Err(BlockRuleError::Transfer {
+                id: tx.id.clone(),
+                source: TransferError::UnknownVersion(tx.version),
+            });
         }
         spent_in_block.extend(spent.iter().map(|coin| coin.key.clone()));
         total_fee_units = add_units(total_fee_units, fee_units)?;

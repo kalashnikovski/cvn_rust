@@ -1314,3 +1314,109 @@ fn a_transfer_with_its_size_oddly_written_is_let_in_only_below_the_height_a_netw
     assert_eq!(table.select(10), vec![odd.id.clone()]);
     assert!(table.waiting.holds(&odd.id));
 }
+
+/// A rule the Go program does not have: from the height a network names
+/// (`Network::shared_addresses_from`) two of the three keys of a shared
+/// address spend its coins. A transfer that arrives is asked about the
+/// next block, as one with its size oddly written is.
+///
+/// The network here names block 4. While the next block is block 3 such a
+/// transfer is refused with words of its own, and its sender is held to
+/// nothing, for it is sound in itself. When the next block is block 4 it
+/// is let in and chosen. Were the chain taken back below the height while
+/// it waited, a miner would leave it out and drop it: no block there can
+/// hold it.
+#[test]
+fn a_transfer_from_a_shared_address_is_let_in_only_from_the_height_a_network_names() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::wallet::{build_shared_transfer, sign_shared_transfer};
+
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.shared_addresses_from = Some(4);
+    });
+    let keys = [
+        generate_key_pair(),
+        generate_key_pair(),
+        generate_key_pair(),
+    ];
+    let text = shared_keys_text([
+        &keys[0].public_key,
+        &keys[1].public_key,
+        &keys[2].public_key,
+    ])
+    .expect("three keys");
+    let address = address_of_shared_keys(&text).expect("three keys have an address");
+    let mut timestamp = chain.network().genesis_timestamp + 100;
+    chain.extend_test_chain(timestamp, &address, &[]);
+    timestamp += 45;
+    chain.extend_test_chain(timestamp, &test_address("miner"), &[]);
+    assert_eq!(chain.tip().height, 2, "set-up");
+
+    let network = chain.network().clone();
+    let coins = chain
+        .chain
+        .spendable_coins(&address, &std::collections::HashSet::new());
+    assert_eq!(coins.len(), 1, "set-up");
+    let started = build_shared_transfer(
+        &network,
+        &text,
+        &test_address("recipient"),
+        cvn("20"),
+        cvn("1"),
+        &coins,
+        1,
+    )
+    .expect("the transfer is put together");
+    let once = sign_shared_transfer(&network, &started, &keys[0].private_key).expect("one signs");
+    let tx = sign_shared_transfer(&network, &once, &keys[1].private_key).expect("another signs");
+
+    let lookup = |key: &str| chain.chain.coin(key).cloned();
+    let now = Instant::now() + Duration::from_secs(48 * 3600);
+    let chosen = |waiting: &Waiting, next_height: i64| -> Vec<String> {
+        waiting
+            .select_for_block(&network, 10, next_height, &lookup, now)
+            .0
+            .into_iter()
+            .map(|tx| tx.id)
+            .collect()
+    };
+
+    // The next block is block 3.
+    let waiting = Waiting::new();
+    let refused = waiting
+        .admit_judged(&network, tx.clone(), 3, &lookup, now)
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        Refused {
+            why: NotAdmitted::SharedAddressesNotYet { from: 4 },
+            sound_in_itself: true
+        }
+    );
+    assert_eq!(
+        refused.why.to_string(),
+        "transfers from a shared address are taken from block 4 on, and the next block is below it; send it again then"
+    );
+    assert!(!waiting.holds(&tx.id));
+    // A transfer with one signature is no transfer at any height.
+    assert_eq!(
+        waiting.admit_judged(&network, once.clone(), 4, &lookup, now),
+        Err(Refused {
+            why: NotAdmitted::Transfer(TransferError::SharedSignatureCount(1)),
+            sound_in_itself: false
+        })
+    );
+
+    // The next block is block 4.
+    assert_eq!(waiting.admit(&network, tx.clone(), 4, &lookup, now), Ok(()));
+    assert_eq!(chosen(&waiting, 4), vec![tx.id.clone()]);
+
+    // Another table took it in the same way, and then the chain went back.
+    let taken_back = Waiting::new();
+    assert_eq!(
+        taken_back.admit(&network, tx.clone(), 4, &lookup, now),
+        Ok(())
+    );
+    assert_eq!(chosen(&taken_back, 3), Vec::<String>::new());
+    assert!(!taken_back.holds(&tx.id));
+}
