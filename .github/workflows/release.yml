@@ -196,6 +196,9 @@ jobs:
         run: python3 tools/build_release.py --check
 
       - name: Package
+        # bash as named here stops on a failure anywhere in a pipe, so that
+        # a tar that fails is not packed by gzip as if it were the package.
+        shell: bash
         run: |
           name=cvn_rust_linux_${{ matrix.arch }}
           mkdir -p package/$name
