@@ -10,10 +10,8 @@
 
 use cvn_core::records::height_key;
 use cvn_store::Table;
-use cvn_store::backup::backup_name_prefix;
 use cvn_store::check::check_chain_file;
 
-use crate::backups::backup_of;
 use crate::common::cvn;
 use crate::file_check::{BLOCKS, altered_copy_of, build_chain_for_backup, put};
 
@@ -84,30 +82,13 @@ fn a_block_that_spends_nothing_leaves_no_record_of_spending_under_its_height() {
     );
 }
 
-/// "M13": a backup whose snapshot cannot be written leaves nothing behind
-/// under the name it was being written under. The snapshot is made to fail
-/// by holding that file open as a database, which no two may do at once.
-#[test]
-fn a_backup_whose_snapshot_fails_leaves_no_file_half_written() {
-    let node = build_chain_for_backup();
-    let folder = tempfile::tempdir().expect("a folder");
-    let partial = folder
-        .path()
-        .join(format!("{}.writing", backup_name_prefix(&node.path)));
-    let held = redb::Database::create(&partial).expect("the file held open");
-    let refusal = backup_of(&node, folder.path(), 7).expect_err("a backup was made");
-    assert!(
-        refusal.contains("the snapshot could not be written"),
-        "it failed another way: {refusal}"
-    );
-    drop(held);
-    assert!(!partial.exists(), "the file half written was left");
-    assert_eq!(
-        std::fs::read_dir(folder.path()).unwrap().count(),
-        0,
-        "something was left in the folder"
-    );
-}
+// "M13": a backup whose snapshot cannot be written leaves nothing behind
+// under the name it was being written under. Its test had the snapshot fail
+// by holding that file open as a database, which no two may do at once.
+// The file is made new now (the third round of outside review, part R13,
+// N-16), and the one held open is not the one written, so that no longer
+// makes the snapshot fail. The test is in `backup.rs`, where the snapshot
+// can be had to fail: `a_backup_whose_snapshot_fails_leaves_no_file_half_written`.
 
 /// "M25": a file whose block pays its miner more than the block may is
 /// refused in those words. The block is a real one, mined to pay 1 CVN too

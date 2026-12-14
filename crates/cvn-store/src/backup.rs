@@ -197,18 +197,28 @@ pub fn write_backup(
     keep: usize,
     now_utc: i64,
 ) -> Result<(PathBuf, FileReport), String> {
+    write_backup_by(chain, chain_file, directory, keep, now_utc, &|to| {
+        chain.snapshot_to(to)
+    })
+}
+
+/// The same, with `snapshot` writing the chain's snapshot to the file it is
+/// given. It is given so that a test can have it fail.
+fn write_backup_by(
+    chain: &StoredChain,
+    chain_file: &Path,
+    directory: &Path,
+    keep: usize,
+    now_utc: i64,
+    snapshot: &dyn Fn(&Path) -> Result<(), crate::FileFault>,
+) -> Result<(PathBuf, FileReport), String> {
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     // Written under another name first: a file with a backup's name is
     // always a whole, checked backup, even if the power fails half-way.
     let prefix = backup_name_prefix(chain_file);
     let partial = directory.join(format!("{prefix}.writing"));
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&partial)
-        .map_err(|error| error.to_string())?;
-    if let Err(fault) = chain.snapshot_to(&partial) {
+    made_new(&partial).map_err(|error| error.to_string())?;
+    if let Err(fault) = snapshot(&partial) {
         let _ = std::fs::remove_file(&partial);
         return Err(format!("the snapshot could not be written: {}", fault.0));
     }
@@ -279,17 +289,32 @@ pub fn file_sha256(path: &Path) -> std::io::Result<String> {
     sha256_hex_of_reader(std::fs::File::open(path)?)
 }
 
-/// Copies a file, writing the copy to the disk before it returns. A file at
-/// `to` is emptied first.
+/// Copies a file, writing the copy to the disk before it returns. The copy
+/// is a new file: what lay at `to` is taken away first (`made_new`).
 pub fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut source = std::fs::File::open(from)?;
-    let mut target = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(to)?;
+    let mut target = made_new(to)?;
     std::io::copy(&mut source, &mut target)?;
     target.sync_all()
+}
+
+/// A new, empty file at `path`, open to be written. What lay there is taken
+/// away first, the name and not what it leads to, and the file is then made
+/// as one that must not be there yet.
+///
+/// The working files of a backup and of a restore were opened to be emptied
+/// and written, and a link or a second name of another file lying under
+/// that name was written through, over the file it leads to (the third
+/// round of outside review, part R13, N-16). Made new, a file cannot be
+/// one: a link put there in the moment between is refused, as a file that
+/// is there already, and not followed, on every system this program runs
+/// on.
+fn made_new(path: &Path) -> std::io::Result<std::fs::File> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 /// `chain_file` with `suffix` after its name.
@@ -685,5 +710,124 @@ mod tests {
             .expect_err("the copy could not be moved");
         assert!(refusal.contains("the chain file is as it was"), "{refusal}");
         assert!(!partial.exists() && !elsewhere.exists());
+    }
+
+    /// What a file that must not be written through holds.
+    const SOMEBODY_ELSES: &[u8] = b"a file of somebody else's, which no backup is to touch";
+
+    /// A file of somebody else's, and `name` beside the chain file made a
+    /// second name of it: by a link where this machine lets the test make
+    /// one (Windows asks for rights a test may not have), and by a hard
+    /// link otherwise. Which it is comes back with them.
+    fn another_name_of_somebody_elses(
+        folder: &Path,
+        name: &Path,
+        by_a_link: bool,
+    ) -> Option<(PathBuf, &'static str)> {
+        let elses = folder.join(format!("somebody-elses-{by_a_link}.txt"));
+        std::fs::write(&elses, SOMEBODY_ELSES).expect("written");
+        if !by_a_link {
+            std::fs::hard_link(&elses, name).expect("a second name");
+            return Some((elses, "a hard link"));
+        }
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&elses, name);
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&elses, name);
+        #[cfg(not(any(unix, windows)))]
+        let made: std::io::Result<()> = Err(std::io::Error::other("no links"));
+        match made {
+            Ok(()) => Some((elses, "a link")),
+            Err(error) => {
+                println!("no link could be made here ({error}): tried by a hard link alone");
+                let _ = std::fs::remove_file(&elses);
+                None
+            }
+        }
+    }
+
+    // The third round of outside review, part R13, N-16. The working files
+    // of a backup and of a restore were opened to be emptied and written,
+    // and a link or a second name already lying under that name was written
+    // through, over the file it leads to. They are made new.
+    #[test]
+    fn a_copy_is_made_new_and_not_written_through_a_name_that_lies_there() {
+        for by_a_link in [false, true] {
+            let folder = tempfile::tempdir().expect("a folder for the test");
+            let from = folder.path().join("backup.db");
+            std::fs::write(&from, b"the backup").expect("written");
+            let to = beside(&folder.path().join("cvn_devnet.db"), ".restoring");
+            let Some((elses, kind)) = another_name_of_somebody_elses(folder.path(), &to, by_a_link)
+            else {
+                continue;
+            };
+            copy_file(&from, &to).expect("a copy");
+            assert_eq!(
+                std::fs::read(&to).expect("the copy"),
+                b"the backup",
+                "{kind}"
+            );
+            assert_eq!(
+                std::fs::read(&elses).expect("somebody else's"),
+                SOMEBODY_ELSES,
+                "the copy was written through {kind}"
+            );
+        }
+    }
+
+    /// "M13" of the second outside review, part 3, F-05: a backup whose
+    /// snapshot cannot be written leaves nothing behind under the name it
+    /// was being written under. The test of it in `unnoticed_changes.rs`
+    /// had the snapshot fail by holding that file open as a database, which
+    /// no two may do at once. The file is made new now, and the one held
+    /// open is not the one written (N-16), so the snapshot is had to fail
+    /// here, after it has written a part.
+    #[test]
+    fn a_backup_whose_snapshot_fails_leaves_no_file_half_written() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let chain_file = folder.path().join("cvn_devnet.db");
+        let chain = StoredChain::open(&chain_file, Network::devnet()).expect("a chain");
+        let directory = folder.path().join(BACKUP_FOLDER);
+        let half_written = |to: &Path| {
+            std::fs::write(to, b"half a snapshot").expect("written");
+            Err(crate::FileFault("the disk is full".to_string()))
+        };
+        let refusal = write_backup_by(&chain, &chain_file, &directory, 7, 0, &half_written)
+            .expect_err("a backup was made");
+        assert!(
+            refusal.contains("the snapshot could not be written"),
+            "it failed another way: {refusal}"
+        );
+        assert_eq!(
+            std::fs::read_dir(&directory).expect("the folder").count(),
+            0,
+            "something was left in the folder"
+        );
+    }
+
+    #[test]
+    fn a_backup_is_written_new_and_not_through_a_name_that_lies_there() {
+        for by_a_link in [false, true] {
+            let folder = tempfile::tempdir().expect("a folder for the test");
+            let chain_file = folder.path().join("cvn_devnet.db");
+            let chain = StoredChain::open(&chain_file, Network::devnet()).expect("a chain");
+            let directory = folder.path().join(BACKUP_FOLDER);
+            std::fs::create_dir_all(&directory).expect("a folder for the backups");
+            let partial = directory.join(format!("{}.writing", backup_name_prefix(&chain_file)));
+            let Some((elses, kind)) =
+                another_name_of_somebody_elses(folder.path(), &partial, by_a_link)
+            else {
+                continue;
+            };
+            let (made, report) =
+                write_backup(&chain, &chain_file, &directory, 7, 1_765_800_000).expect("a backup");
+            assert_eq!(report.height, 0);
+            assert_eq!(
+                std::fs::read(&elses).expect("somebody else's"),
+                SOMEBODY_ELSES,
+                "the backup was written through {kind}"
+            );
+            assert!(made.exists() && !partial.exists());
+        }
     }
 }
