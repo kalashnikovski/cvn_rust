@@ -89,6 +89,10 @@ pub const CONNECTIONS_PER_HOST: usize = 32;
 /// And all of them together this many.
 pub const MINERS_AT_MOST: usize = 2000;
 
+/// Answers without the work are counted for about this many addresses and
+/// no more.
+pub const STRIKES_KEPT_AT_MOST: usize = 4 * MINERS_AT_MOST;
+
 /// The figures the Go program keeps in variables, so that its tests need
 /// not wait. Every node uses `WorkSettings::default()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,10 +192,32 @@ impl MinerLimits {
         }
         table.insert(host.to_string(), strikes);
         // The table is kept small: what is long past is forgotten.
-        if table.len() > 4 * MINERS_AT_MOST {
+        if table.len() > STRIKES_KEPT_AT_MOST {
             table.retain(|_, counted| {
                 !(long_past(counted) && counted.till.is_none_or(|till| now > till))
             });
+            // Go: that is all that is forgotten. Somebody with a great
+            // many addresses, sending one such answer from each, then made
+            // the table grow for as long as they went on, and all of it
+            // was looked through at every answer. Where forgetting what is
+            // long past leaves it more than half full, the counts begun
+            // longest ago go too, down to half; a refusal that has not
+            // ended is never among them. So it is looked through once in
+            // some thousands of answers, and holds no more than it has
+            // room for (the third round of outside review, part R11, W-05).
+            let half = STRIKES_KEPT_AT_MOST / 2;
+            if table.len() > half {
+                let mut counting: Vec<(Option<Instant>, String)> = table
+                    .iter()
+                    .filter(|(_, counted)| !counted.till.is_some_and(|till| now < till))
+                    .map(|(host, counted)| (counted.since, host.clone()))
+                    .collect();
+                counting.sort();
+                let too_many = table.len() - half;
+                for (_, host) in counting.into_iter().take(too_many) {
+                    table.remove(&host);
+                }
+            }
         }
         strikes.till.is_some_and(|till| now < till)
     }
@@ -229,6 +255,11 @@ impl MinerLimits {
             None => return,
         }
         *all = all.saturating_sub(1);
+    }
+
+    /// How many addresses the answers without the work are counted for.
+    pub fn strikes_kept(&self) -> usize {
+        locked(&self.strikes).len()
     }
 
     /// How many connections are held in all, and by one address.

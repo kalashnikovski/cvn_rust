@@ -1179,6 +1179,38 @@ fn the_count_of_answers_without_the_work_starts_again_only_after_more_than_the_s
     );
 }
 
+// The third round of outside review, part R11, W-05 (Go: `poolNoteBadWork`
+// forgets only what is long past, when it holds more than 8,000 addresses):
+// somebody with a great many addresses, sending one answer without the
+// work from each, made the table grow for as long as they went on, and all
+// of it was looked through at every such answer. It holds no more than it
+// has room for now. The counts begun longest ago go first; a refusal that
+// has not ended is never among them.
+#[test]
+fn answers_without_the_work_are_counted_for_no_more_addresses_than_there_is_room_for() {
+    use cvn_node::work_server::STRIKES_KEPT_AT_MOST;
+    let limits = MinerLimits::default();
+    let settings = counted(2, 600, 600);
+    let base = Instant::now();
+    assert!(!limits.note_bad_work("refused", base, &settings));
+    assert!(limits.note_bad_work("refused", base, &settings));
+    let many = 2 * STRIKES_KEPT_AT_MOST + STRIKES_KEPT_AT_MOST / 2;
+    for number in 0..many {
+        let at = base + Duration::from_millis(number as u64);
+        assert!(!limits.note_bad_work(&format!("host{number}"), at, &settings));
+        assert!(
+            limits.strikes_kept() <= STRIKES_KEPT_AT_MOST + 1,
+            "{} addresses are kept",
+            limits.strikes_kept()
+        );
+    }
+    let now = base + Duration::from_millis(many as u64);
+    assert!(limits.struck_out("refused", now));
+    // The newest count is still at work: one more from that address and
+    // it is refused.
+    assert!(limits.note_bad_work(&format!("host{}", many - 1), now, &settings));
+}
+
 // Go: line 257, `strikes = poolStrikeCount{since: now}`: when a count starts
 // again its `till` is set to nought too, so an address that is refused is
 // forgiven by its next answer after the span of its count, though the
@@ -1424,19 +1456,23 @@ fn the_table_of_strikes_is_kept_small_by_forgetting_the_long_past() {
         );
     }
     // The 8,001st makes it too big, and the long past is forgotten.
-    limits.note_bad_work("fill-last", later, &counting);
+    limits.note_bad_work("fill-last", seconds(base, 661), &counting);
     assert!(!kept(&limits, "long-past-quiet"), "it was not forgotten");
     assert!(
         kept(&limits, "long-past-struck-out"),
         "it was forgotten while struck out"
     );
-    assert!(kept(&limits, "recent"));
-    assert!(kept(&limits, "fill-0"));
+    // Go: nothing else is forgotten, and the table goes on growing. Here
+    // that leaves it more than half full, so the counts begun longest ago
+    // go too, down to half (the third round of outside review, part R11,
+    // W-05): the oldest of those at work is forgotten, the newest kept.
+    assert!(!kept(&limits, "recent"));
     assert!(kept(&limits, "fill-last"));
-    // What was kept still counts: a second answer from "recent" strikes it
-    // out, as it would not if its first had been forgotten.
-    assert!(limits.note_bad_work("recent", seconds(base, 661), &counting));
-    assert!(limits.struck_out("long-past-struck-out", seconds(base, 661)));
+    assert_eq!(limits.strikes_kept(), 4_000);
+    // What was kept still counts: a second answer from the newest strikes
+    // it out, as it would not if its first had been forgotten.
+    assert!(limits.note_bad_work("fill-last", seconds(base, 662), &counting));
+    assert!(limits.struck_out("long-past-struck-out", seconds(base, 662)));
 }
 
 // ---------------------------------------------------------------------------
