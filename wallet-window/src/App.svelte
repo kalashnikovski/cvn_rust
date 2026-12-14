@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { GetLocalNodeTelemetry, FetchWalletBalanceQuery, BroadcastLocalTransactionSubmit, CombineCoinsSubmit, RenewCoinsSubmit, SendWithGiftSubmit, GiftPreview, SharedAddressesHere, SharedPublicKey, SharedAddressMake, SharedTransferBegin, SharedTransferPreview, SharedTransferSignAndSend } from './calls.js';
+	import { GetLocalNodeTelemetry, FetchWalletBalanceQuery, BroadcastLocalTransactionSubmit, CombineCoinsSubmit, RenewCoinsSubmit, SendWithGiftSubmit, GiftPreview, SharedAddressesHere, SharedPublicKey, SharedAddressMake, SharedTransferBegin, SharedTransferToItself, SharedTransferPreview, SharedTransferSignAndSend } from './calls.js';
 
 	let localHeight = $state(0);
 	let globalTip = $state(0); 
@@ -128,6 +128,37 @@
 		sharedStatus = "⏳ Signing...";
 		try {
 			const resultMessage = await SharedTransferBegin(String(sharedKeysLine).trim(), String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), String(sharedKey).trim());
+			if (resultMessage.startsWith("SUCCESS")) {
+				const at = resultMessage.indexOf("\n");
+				sharedBegun = resultMessage.slice(at + 1);
+				sharedStatus = `✅ ${afterTheWord(resultMessage.slice(0, at))}`;
+			} else {
+				sharedStatus = `🚨 ${resultMessage}`;
+			}
+		} catch (error) {
+			sharedStatus = `❌ The wallet could not sign the transfer: ${error?.message ?? error}`;
+		} finally {
+			sharedKey = "";
+		}
+	}
+
+	async function handleSharedToItself(what) {
+		if (!sharedKeysLine) {
+			sharedStatus = "❌ ERROR: Enter the keys line of the shared address.";
+			return;
+		}
+		if (!sharedKey) {
+			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			return;
+		}
+		const doing = what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
+		if (!window.confirm(`Sign, as the first of two holders, a transfer that ${doing}?\n\nIt pays nobody: the coins come back to the shared address as one new coin.\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
+			sharedStatus = "Nothing was signed.";
+			return;
+		}
+		sharedStatus = "⏳ Signing...";
+		try {
+			const resultMessage = await SharedTransferToItself(String(sharedKeysLine).trim(), String(sharedFee).trim(), what, String(sharedKey).trim());
 			if (resultMessage.startsWith("SUCCESS")) {
 				const at = resultMessage.indexOf("\n");
 				sharedBegun = resultMessage.slice(at + 1);
@@ -552,6 +583,12 @@
 					<input type="text" bind:value={sharedFee} placeholder="Voluntary fee" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #00ffff;" />
 				</div>
 				<button type="button" onclick={handleSharedBegin} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Sign as the first holder (nothing is sent yet)</button>
+				<span style="color: #8a8a9e; font-size: 0.8rem;">OR A TRANSFER THAT PAYS NOBODY: THE ADDRESS'S OWN COINS COME BACK TO IT AS ONE NEW COIN. IT USES THE KEYS LINE AND THE FEE ABOVE, AND A SECOND HOLDER SIGNS AND SENDS IT LIKE ANY OTHER.</span>
+				<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
+					<button type="button" onclick={() => handleSharedToItself("combine")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Combine its coins</button>
+					<button type="button" onclick={() => handleSharedToItself("renew")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew coins near their date</button>
+					<button type="button" onclick={() => handleSharedToItself("all")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew every coin</button>
+				</div>
 				{#if sharedBegun}
 					<span style="color: #8a8a9e; font-size: 0.8rem;">THE TRANSFER, SIGNED BY ONE KEY. GIVE ALL OF IT TO ANOTHER HOLDER. IT HOLDS NO PRIVATE KEY.</span>
 					<textarea readonly rows="5" value={sharedBegun} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.7rem; color: #00ff66;"></textarea>

@@ -50,6 +50,10 @@ export function SharedTransferBegin(keys, recipient, amount, fee, key) {
   return invoke('shared_transfer_begin', { keys, recipient, amount, fee, key });
 }
 
+export function SharedTransferToItself(keys, fee, what, key) {
+  return invoke('shared_transfer_to_itself', { keys, fee, what, key });
+}
+
 export function SharedTransferPreview(transfer) {
   return invoke('shared_transfer_preview', { transfer });
 }

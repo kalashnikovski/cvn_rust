@@ -149,7 +149,7 @@ async fn combine_coins_submit(
     answered(&machine, move |wallet| wallet.combine(&fee, &key)).await
 }
 
-// The six calls that follow are the Rust program's own: what three
+// The seven calls that follow are the Rust program's own: what three
 // holders of a shared address do (`WindowWallet`, "shared"). The Go
 // program's window has none of them.
 
@@ -195,6 +195,20 @@ async fn shared_transfer_begin(
 }
 
 #[tauri::command]
+async fn shared_transfer_to_itself(
+    machine: State<'_, Arc<Machine>>,
+    keys: String,
+    fee: String,
+    what: String,
+    key: String,
+) -> Result<String, String> {
+    answered(&machine, move |wallet| {
+        wallet.shared_to_itself(&keys, &fee, &what, &key)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn shared_transfer_preview(
     machine: State<'_, Arc<Machine>>,
     transfer: String,
@@ -214,7 +228,7 @@ async fn shared_transfer_sign_and_send(
     .await
 }
 
-/// Puts the machine and the thirteen calls into a window's program. The program
+/// Puts the machine and the fourteen calls into a window's program. The program
 /// and its tests both build it here, so that what the tests call is what the
 /// screen calls.
 fn wired<R: tauri::Runtime>(
@@ -235,6 +249,7 @@ fn wired<R: tauri::Runtime>(
             shared_public_key,
             shared_address_make,
             shared_transfer_begin,
+            shared_transfer_to_itself,
             shared_transfer_preview,
             shared_transfer_sign_and_send,
         ])

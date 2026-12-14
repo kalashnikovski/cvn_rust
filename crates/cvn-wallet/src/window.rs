@@ -21,6 +21,7 @@ use cvn_core::giving::{gift_from_what_was_typed, gift_in_words};
 use cvn_core::go_json::Value;
 use cvn_core::json::quoted;
 use cvn_core::wallet::{SpendableCoin, WalletError};
+use cvn_core::wire::Transaction;
 
 use crate::actions::{
     ActionError, RenewResult, Wallet, begun_shared_transfer, describe_shared_transfer,
@@ -249,18 +250,67 @@ impl WindowWallet<'_> {
             Ok(begun) => begun,
             Err(why) => return format!("REJECTED: {}", refusal_in_words(&why)),
         };
+        self.begun_answer(&begun, "")
+    }
+
+    /// Begins a transfer that pays a shared address its own coins back as
+    /// one new coin, and signs it with one of its keys. `what` is
+    /// "combine" for the smallest coins of the address, "renew" for those
+    /// within a year of their date, or "all" for every coin with a date.
+    /// Nothing is sent: the answer is as [`WindowWallet::shared_begin`]'s,
+    /// and says in its first line what the transfer spends.
+    pub fn shared_to_itself(&self, keys: &str, fee: &str, what: &str, key: &str) -> String {
+        let Some(fee_units) = fee_typed(fee) else {
+            return FEE_REFUSED.to_string();
+        };
+        if keys.trim().is_empty() {
+            return "REJECTED: Enter the keys line of the shared address.".to_string();
+        }
+        let what = what.trim();
+        if !matches!(what, "combine" | "renew" | "all") {
+            return "REJECTED: Choose to combine the coins or to renew them.".to_string();
+        }
+        let (private_key, _) = match self.key_typed(key, "you are signing with") {
+            Ok(key) => key,
+            Err(refusal) => return refusal,
+        };
+        let begun = if what == "combine" {
+            (self.wallet).start_shared_combine(&private_key, keys, fee_units)
+        } else {
+            (self.wallet).start_shared_renewal(&private_key, keys, fee_units, what == "all")
+        };
+        let begun = match begun {
+            Ok(begun) => begun,
+            Err(why) => return format!("REJECTED: {}", refusal_in_words(&why)),
+        };
+        let back: i64 = (begun.outputs.iter())
+            .map(|output| output.amount.units())
+            .sum();
+        let spends = format!(
+            " It spends {} coin(s) of the shared address and pays {} CVN back to it as one new coin, with a fee of {} CVN. The coins are {} only once a second holder has signed it and it is in a block.",
+            begun.inputs.len(),
+            format_units(back),
+            format_units(begun.fee.units()),
+            if what == "combine" { "combined" } else { "renewed" }
+        );
+        self.begun_answer(&begun, &spends)
+    }
+
+    /// The answer for a transfer one holder began: where it was written,
+    /// and after a line end the transfer itself.
+    fn begun_answer(&self, begun: &Transaction, spends: &str) -> String {
         let written = begun.to_json();
         let path = self
             .settings_file
             .parent()
             .unwrap_or(std::path::Path::new("."))
-            .join(shared_transfer_file_name(&begun));
+            .join(shared_transfer_file_name(begun));
         let kept = match std::fs::write(&path, &written) {
             Ok(()) => format!("It is also in the file {}.", path.display()),
             Err(why) => format!("It could not be written to a file ({why}); copy it from here."),
         };
         format!(
-            "SUCCESS: Signed by one key. Nothing has been sent. Give the transfer below to another holder to sign and send. It holds no private key. {kept}\n{written}"
+            "SUCCESS: Signed by one key. Nothing has been sent.{spends} Give the transfer below to another holder to sign and send. It holds no private key. {kept}\n{written}"
         )
     }
 
