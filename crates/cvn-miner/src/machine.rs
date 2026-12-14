@@ -894,6 +894,58 @@ impl Drop for RunnableMemory {
     }
 }
 
+/// The memory a miner is given for programs to be run in: of the kind seen
+/// at two places where the system gives that, and of the kind changed over
+/// where it does not. Code held for good, which is a key's programs
+/// ([`cvn_randomx::made_items::ItemCode`]), is held in memory of the kind changed over
+/// whatever kind this is, and the two sights are given back: the code is
+/// written once, so the asking costs nothing to speak of, and the kind seen
+/// at two places would keep a place where it can be written for as long
+/// as the code is kept (the third round of outside review, part R12, F-03).
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+enum GivenMemory {
+    TwoViews(TwoViews),
+    ChangedOver(RunnableMemory),
+}
+
+// SAFETY: each kind keeps the promise of `Runnable` itself, and every call
+// is handed to the kind this is. Where `hold_for_good` changes the kind,
+// the memory of the new kind has just said yes to the code, and `start` is
+// then that memory's.
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+unsafe impl cvn_randomx::Runnable for GivenMemory {
+    fn hold(&mut self, code: &[u8]) -> bool {
+        match self {
+            GivenMemory::TwoViews(memory) => cvn_randomx::Runnable::hold(memory, code),
+            GivenMemory::ChangedOver(memory) => cvn_randomx::Runnable::hold(memory, code),
+        }
+    }
+
+    fn hold_for_good(&mut self, code: &[u8]) -> bool {
+        let GivenMemory::TwoViews(two) = self else {
+            return self.hold(code);
+        };
+        // Where the system will not give memory of the other kind, or it
+        // will not hold the code, nothing is held, and the programs are
+        // carried out the plain way.
+        let Some(mut changed) = changed_over(two.bytes) else {
+            return false;
+        };
+        if !cvn_randomx::Runnable::hold(&mut changed, code) {
+            return false;
+        }
+        *self = GivenMemory::ChangedOver(changed);
+        true
+    }
+
+    fn start(&self) -> *const u8 {
+        match self {
+            GivenMemory::TwoViews(memory) => cvn_randomx::Runnable::start(memory),
+            GivenMemory::ChangedOver(memory) => cvn_randomx::Runnable::start(memory),
+        }
+    }
+}
+
 /// Memory of so many bytes for a mining thread's programs to be run in as
 /// the processor's own code, or nothing where the system does not give it
 /// (Go: `pageAllocator` with `PageReadWriteExecute`; there one place in
@@ -903,9 +955,9 @@ impl Drop for RunnableMemory {
 #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub fn runnable_memory(bytes: usize) -> Option<Box<dyn cvn_randomx::Runnable>> {
     if let Some(memory) = two_views(bytes) {
-        return Some(Box::new(memory));
+        return Some(Box::new(GivenMemory::TwoViews(memory)));
     }
-    Some(Box::new(changed_over(bytes)?))
+    Some(Box::new(GivenMemory::ChangedOver(changed_over(bytes)?)))
 }
 
 /// Memory of so many bytes that is changed over between being written and
@@ -1243,6 +1295,77 @@ mod tests {
                 }
             }
             assert!(!memory.hold(&[0xc3; 4097]));
+        }
+    }
+
+    // Code held for good, which is a key's programs written once as a
+    // thread fills the table, is held in memory changed over, whatever
+    // kind a miner is given: once it is held it can be run, and there is
+    // no place left where it can be written. The kind seen at two places
+    // keeps a place to write for as long as it is kept (the third round of
+    // outside review, part R12, F-03).
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    #[test]
+    fn code_held_for_good_leaves_no_place_where_it_can_be_written() {
+        use cvn_randomx::Runnable;
+        let kinds: [Box<dyn Runnable>; 3] = [
+            runnable_memory(4096).expect("memory the processor may run"),
+            Box::new(GivenMemory::TwoViews(
+                two_views(4096).expect("memory seen at two places"),
+            )),
+            Box::new(GivenMemory::ChangedOver(
+                changed_over(4096).expect("memory that is changed over"),
+            )),
+        ];
+        for mut memory in kinds {
+            // mov eax, 42; ret
+            assert!(memory.hold_for_good(&[0xb8, 42, 0, 0, 0, 0xc3]));
+            // SAFETY: as in the test above.
+            let given = unsafe {
+                let function: extern "sysv64" fn() -> u32 = std::mem::transmute(memory.start());
+                function()
+            };
+            assert_eq!(given, 42);
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::System::Memory::{
+                    MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, VirtualQuery,
+                };
+                // SAFETY: as in the test above.
+                let known = unsafe {
+                    let mut known: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+                    let size = std::mem::size_of::<MEMORY_BASIC_INFORMATION>();
+                    assert_eq!(VirtualQuery(memory.start().cast(), &mut known, size), size);
+                    known
+                };
+                assert_eq!(known.Protect, PAGE_EXECUTE_READ);
+                // Memory of the program's own, not a sight of memory that
+                // may be seen elsewhere too.
+                assert_eq!(known.Type, MEM_PRIVATE);
+            }
+            #[cfg(target_os = "linux")]
+            {
+                // The system's list of this program's memory says of the
+                // place: run and read, not written, the program's own (not
+                // shared with another sight), and belonging to no file.
+                let at = memory.start() as usize;
+                let maps = std::fs::read_to_string("/proc/self/maps").expect("the list");
+                let line = maps
+                    .lines()
+                    .find(|line| {
+                        let range = line.split_whitespace().next().unwrap_or_default();
+                        let (low, high) = range.split_once('-').unwrap_or_default();
+                        let (low, high) = (
+                            usize::from_str_radix(low, 16).unwrap_or(usize::MAX),
+                            usize::from_str_radix(high, 16).unwrap_or(0),
+                        );
+                        (low..high).contains(&at)
+                    })
+                    .expect("the place is listed");
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                assert_eq!(parts[1], "r-xp", "{line}");
+                assert_eq!(parts.len(), 5, "{line}");
+            }
         }
     }
 

@@ -55,10 +55,10 @@ const WITHIN: u32 = (SCRATCHPAD_SIZE as u32 / 8 - 1) * 8;
 ///
 /// # Safety
 ///
-/// After `hold` has said yes, and until it is called again or the memory is
-/// let go, `start` must be where memory begins that the processor may run
-/// and that holds exactly the bytes `hold` was given, changed by nobody.
-/// The engine calls into it on that promise alone.
+/// After `hold` or `hold_for_good` has said yes, and until either is called
+/// again or the memory is let go, `start` must be where memory begins that
+/// the processor may run and that holds exactly the bytes it was given,
+/// changed by nobody. The engine calls into it on that promise alone.
 // The crate refuses `unsafe`; this is no unsafe code but the word that
 // makes whoever gives such memory say they have read the promise.
 #[allow(unsafe_code)]
@@ -67,6 +67,17 @@ pub unsafe trait Runnable {
     /// processor run it. It says no if there is no room or the system
     /// refuses, and then nothing may be run.
     fn hold(&mut self, code: &[u8]) -> bool;
+
+    /// Holds `code` as `hold` does, for code that is run for as long as the
+    /// memory is kept and is never written again: a key's programs
+    /// ([`crate::made_items`]). Memory that keeps a place where it can be
+    /// written besides the place where it is run should then keep none, so
+    /// that nothing can write the code once it is held. Memory that is
+    /// changed over between the two keeps none already, and holds it as
+    /// `hold` does.
+    fn hold_for_good(&mut self, code: &[u8]) -> bool {
+        self.hold(code)
+    }
 
     /// Where the code that is held starts.
     fn start(&self) -> *const u8;

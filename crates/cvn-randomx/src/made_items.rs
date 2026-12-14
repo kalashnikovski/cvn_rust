@@ -199,8 +199,10 @@ pub struct ItemCode {
 }
 
 impl ItemCode {
-    /// Writes the programs out, has them held in memory asked of `give`,
-    /// and tries every one against the plain way. Nothing is given back,
+    /// Writes the programs out, has them held for good in memory asked of
+    /// `give` ([`Runnable::hold_for_good`]: they are never written again,
+    /// so no place is kept where they could be), and tries every one
+    /// against the plain way. Nothing is given back,
     /// and the plain way goes on being used, on a processor of another
     /// kind, where no memory is given or the code is refused, and where
     /// the code and the plain way do not leave the same registers.
@@ -210,7 +212,7 @@ impl ItemCode {
         }
         let (code, starts) = write(programs);
         let mut memory = give(code.len())?;
-        if !memory.hold(&code) {
+        if !memory.hold_for_good(&code) {
             return None;
         }
         let made = ItemCode { memory, starts };
@@ -229,9 +231,10 @@ impl ItemCode {
     #[cfg(target_arch = "x86_64")]
     fn call(&self, which: usize, r: &mut [u64; 8]) {
         let from_the_start = self.starts[which];
-        // SAFETY: an `ItemCode` is made in `of` alone, after `hold` said
-        // yes to the code `write` wrote, and the memory is this value's
-        // own and is not held again; so by the promise of `Runnable`,
+        // SAFETY: an `ItemCode` is made in `of` alone, after
+        // `hold_for_good` said yes to the code `write` wrote, and the
+        // memory is this value's own and is not held again; so by the
+        // promise of `Runnable`,
         // `start` is where memory begins that the processor may run and
         // that holds those bytes. `from_the_start` is one of the places
         // `write` said a program starts, and within them. What starts
@@ -429,6 +432,58 @@ mod tests {
         assert!(ItemCode::of(&programs, &none).is_none());
         let refusing: RunnableMemory = Arc::new(|_| Some(Box::new(Refusing) as Box<dyn Runnable>));
         assert!(ItemCode::of(&programs, &refusing).is_none());
+    }
+
+    // A key's code is written once and run for as long as it is kept, so
+    // it is held for good: memory that could be written at another place
+    // than it is run at then keeps no such place (the third round of
+    // outside review, part R12, F-03). It is held so once, and never
+    // written again.
+    #[test]
+    fn a_keys_code_is_held_for_good_and_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Counting {
+            memory: tried_in::Memory,
+            for_good: Arc<AtomicUsize>,
+            otherwise: Arc<AtomicUsize>,
+        }
+        // SAFETY: every call is handed to memory that keeps the promise
+        // itself, and `start` is that memory's.
+        #[allow(unsafe_code)]
+        unsafe impl Runnable for Counting {
+            fn hold(&mut self, code: &[u8]) -> bool {
+                self.otherwise.fetch_add(1, Ordering::SeqCst);
+                self.memory.hold(code)
+            }
+            fn hold_for_good(&mut self, code: &[u8]) -> bool {
+                self.for_good.fetch_add(1, Ordering::SeqCst);
+                self.memory.hold(code)
+            }
+            fn start(&self) -> *const u8 {
+                self.memory.start()
+            }
+        }
+        let (for_good, otherwise) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let give: RunnableMemory = {
+            let (for_good, otherwise) = (Arc::clone(&for_good), Arc::clone(&otherwise));
+            Arc::new(move |bytes| {
+                let memory = tried_in::Memory::of(bytes)?;
+                Some(Box::new(Counting {
+                    memory,
+                    for_good: Arc::clone(&for_good),
+                    otherwise: Arc::clone(&otherwise),
+                }) as Box<dyn Runnable>)
+            })
+        };
+        let programs = programs_of(Maker::AsGo, KEYS[0]).expect("programs");
+        let code = ItemCode::of(&programs, &give).expect("code for the programs");
+        let mut made = registers_to_try(3);
+        let mut plain = made;
+        code.run(5, &mut made);
+        programs[5].execute(&mut plain);
+        assert_eq!(made, plain);
+        assert_eq!(for_good.load(Ordering::SeqCst), 1, "held for good");
+        assert_eq!(otherwise.load(Ordering::SeqCst), 0, "held otherwise");
     }
 
     /// Gives memory to run, and counts how often it was asked.
