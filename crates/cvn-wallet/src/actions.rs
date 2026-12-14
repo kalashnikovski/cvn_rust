@@ -14,8 +14,9 @@ use cvn_core::choosing::{
     COMBINE_MAX_TRANSFERS, RENEW_HORIZON_BLOCKS, RENEW_URGENT_BLOCKS, describe_blocks_away,
     earliest_sweep_block, plan_combine, plan_renewal,
 };
-use cvn_core::giving::build_signed_transfer_with_gift;
+use cvn_core::giving::{build_shared_transfer_with_gift, build_signed_transfer_with_gift};
 use cvn_core::network::Network;
+use cvn_core::renewals::RenewalWaiting;
 use cvn_core::transfer::transaction_id;
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_combine, build_shared_renewal, build_shared_transfer,
@@ -396,7 +397,106 @@ impl Wallet<'_> {
         let transfer = sign_shared_transfer(self.network, begun, private_key_hex.trim())?;
         let (_, gateway) = self.nodes.spendable_coins(&transfer.witness)?;
         self.nodes.submit(&gateway, &transfer)?;
+        // One that pays the address its own coins back is a renewal (or a
+        // combining, which renews too). The wallet that sent it notes it,
+        // so that it can say so if no miner has taken it some days later
+        // ([`Wallet::start_shared_renewal_again`]). The transfer is sent
+        // whether or not the note could be written: the note is only for
+        // that reminder.
+        let sender = &transfer.witness;
+        if (transfer.outputs.iter()).all(|output| &output.recipient == sender) {
+            let _ = self.record.note_sent(
+                sender,
+                std::slice::from_ref(&transfer),
+                transfer.fee.units(),
+                (self.now)(),
+            );
+        }
         Ok(transfer)
+    }
+
+    /// Begins a transfer from an address three keys share that also gives
+    /// to another address, in addition to the amount. As
+    /// [`Wallet::start_shared_transfer`]: signed with one key, and nothing
+    /// is sent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_shared_transfer_with_gift(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        recipient: &str,
+        amount_units: i64,
+        gift_to: &str,
+        gift_units: i64,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        let recipient = recipient.trim();
+        if !looks_like_address(recipient) {
+            return Err(ActionError::NotAnAddress(recipient.to_string()));
+        }
+        let keys_text = keys_text.trim();
+        let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+        let (coins, _) = self.nodes.spendable_coins(&sender)?;
+        let transfer = build_shared_transfer_with_gift(
+            self.network,
+            keys_text,
+            recipient,
+            amount_units,
+            gift_to,
+            gift_units,
+            fee_units,
+            &coins,
+            (self.now)(),
+        )?;
+        Ok(sign_shared_transfer(
+            self.network,
+            &transfer,
+            private_key_hex.trim(),
+        )?)
+    }
+
+    /// The renewals of a shared address's coins that this wallet sent at
+    /// least three days ago and whose coins a node still lists unspent.
+    /// Only the wallet that sent a renewal has a note of it: the holder
+    /// who began it has none.
+    pub fn shared_renewal_waiting(&self, keys_text: &str) -> Result<RenewalWaiting, ActionError> {
+        let owner = address_of_shared_keys(keys_text.trim()).ok_or(WalletError::NotSharedKeys)?;
+        let (coins, _) = self.nodes.spendable_coins(&owner)?;
+        Ok(self.record.not_gone_through(&owner, &coins, (self.now)()))
+    }
+
+    /// Begins again, with a fee, a renewal of a shared address's coins
+    /// that has not gone through after three days. `fee_units` nought or
+    /// less means the fee the wallet proposes. It spends the coins of
+    /// those renewals that are still unspent, soonest date first and 200
+    /// at most, and is signed with one key: nothing is sent, and it goes
+    /// to another holder as any transfer from the address does. It fails
+    /// if no such renewal is waiting.
+    pub fn start_shared_renewal_again(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        let keys_text = keys_text.trim();
+        if self.network.shared_addresses_from.is_none() {
+            return Err(WalletError::NoSharedAddressesHere.into());
+        }
+        let waiting = self.shared_renewal_waiting(keys_text)?;
+        let group = (plan_renewal(&waiting.coins, 0, 0).into_iter().next())
+            .ok_or(ActionError::NoRenewalWaiting)?;
+        let fee_units = if fee_units <= 0 {
+            waiting.proposed_fee_units()
+        } else {
+            fee_units
+        };
+        let transfer =
+            build_shared_renewal(self.network, keys_text, fee_units, &group, (self.now)())?;
+        Ok(sign_shared_transfer(
+            self.network,
+            &transfer,
+            private_key_hex.trim(),
+        )?)
     }
 
     /// Begins combining the coins of an address three keys share: asks a
@@ -436,8 +536,8 @@ impl Wallet<'_> {
     /// transfer that pays them back to the address as one new coin, signed
     /// with one of the three keys. Nothing is sent, and the coins are
     /// renewed only once a second holder has signed it and it is in a
-    /// block. The wallet keeps no note of it, as it does of a renewal it
-    /// sent itself.
+    /// block. No note is kept here: the wallet that sends it keeps one
+    /// ([`Wallet::complete_shared_transfer`]).
     pub fn start_shared_renewal(
         &self,
         private_key_hex: &str,

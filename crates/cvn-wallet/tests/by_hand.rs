@@ -825,11 +825,11 @@ fn one_holder_begins_combining_or_renewing_a_shared_address_and_another_sends_it
         Ok(shared.clone())
     );
     assert_eq!(posts(&web), 2);
-    // No note is kept of a renewal the wallet did not send.
-    assert!(
-        std::fs::read_dir(folder.path()).unwrap().next().is_none(),
-        "the wallet wrote a file"
-    );
+    // The two this wallet sent are noted, by the shared address; the one
+    // it only began is not.
+    let notes = wallet.record.notes();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|note| note.address == shared));
 
     // One coin is nothing to combine, and a coin far from its date is
     // nothing to renew.
@@ -871,6 +871,263 @@ fn one_holder_begins_combining_or_renewing_a_shared_address_and_another_sends_it
             Err(ActionError::Wallet(WalletError::NoSharedAddressesHere))
         );
     }
+}
+
+/// A transfer from a shared address can give to a third address as an
+/// ordinary one can: the gift is in addition to the amount, and the
+/// second holder is shown it as a payment.
+#[test]
+fn a_transfer_from_a_shared_address_gives_to_another_address_too() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::giving::GiftError;
+    use cvn_core::signature::public_key_of;
+    use cvn_core::transfer::check_transfer_standalone;
+    use cvn_core::wallet::{WalletError, shared_signatures_made};
+    use cvn_wallet::actions::{ActionError, describe_shared_transfer};
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+    let recipient = "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda";
+    let gift_to = ADDRESS;
+
+    let web = FakeWeb::new(|_| {
+        Some(answer(
+            200,
+            "[{\"tx_id\":\"SHARED_COIN\",\"output_index\":0,\"amount\":5000000000,\"sweep_at\":99999}]",
+        ))
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let now = || NOW;
+    let wallet = Wallet {
+        network: &network,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    let posts = |web: &FakeWeb| {
+        web.asked()
+            .into_iter()
+            .filter(|asked| asked.method == "POST")
+            .count()
+    };
+
+    // 10 to the recipient, 1 given, a fee of 0.5: 38.5 comes back.
+    let begun = wallet
+        .start_shared_transfer_with_gift(
+            KEY,
+            &keys_text,
+            recipient,
+            1_000_000_000,
+            gift_to,
+            100_000_000,
+            50_000_000,
+        )
+        .unwrap();
+    assert_eq!(shared_signatures_made(&begun), Some(1));
+    let pays: Vec<(&str, i64)> = begun
+        .outputs
+        .iter()
+        .map(|output| (output.recipient.as_str(), output.amount.units()))
+        .collect();
+    assert_eq!(
+        pays,
+        [
+            (recipient, 1_000_000_000),
+            (gift_to, 100_000_000),
+            (shared.as_str(), 3_850_000_000)
+        ]
+    );
+    assert_eq!(begun.fee.units(), 50_000_000);
+    assert_eq!(posts(&web), 0);
+    assert_eq!(
+        describe_shared_transfer(&begun)[..7],
+        [
+            format!("From:   {shared} (shared)"),
+            format!("To:     {recipient}"),
+            "Amount: 10 CVN".to_string(),
+            format!("To:     {gift_to}"),
+            "Amount: 1 CVN".to_string(),
+            "Change: 38.5 CVN back to the shared address".to_string(),
+            "Fee:    0.5 CVN".to_string(),
+        ]
+    );
+    let sent = wallet.complete_shared_transfer(THIRD, &begun).unwrap();
+    assert_eq!(
+        check_transfer_standalone(&network, &sent),
+        Ok(shared.clone())
+    );
+    assert_eq!(posts(&web), 1);
+    // A transfer that pays somebody is no renewal: no note is kept of it.
+    assert!(wallet.record.notes().is_empty());
+
+    // A gift to the recipient, or back to the shared address, is none.
+    let gift = |to: &str, units: i64| {
+        wallet.start_shared_transfer_with_gift(
+            KEY,
+            &keys_text,
+            recipient,
+            1_000_000_000,
+            to,
+            units,
+            0,
+        )
+    };
+    assert_eq!(
+        gift(recipient, 100_000_000),
+        Err(ActionError::Wallet(WalletError::Gift(
+            GiftError::ToTheRecipient
+        )))
+    );
+    assert_eq!(
+        gift(&shared, 100_000_000),
+        Err(ActionError::Wallet(WalletError::Gift(
+            GiftError::ToTheSender
+        )))
+    );
+    assert_eq!(
+        gift("CVN_nobody", 100_000_000),
+        Err(ActionError::Wallet(WalletError::Gift(
+            GiftError::NotAnAddress
+        )))
+    );
+    assert!(gift(gift_to, 1).is_err());
+    assert_eq!(posts(&web), 1);
+}
+
+/// A renewal of a shared address's coins that a wallet sent, and that has
+/// not gone through in three days, is begun again with a fee: by the
+/// wallet that sent it, which is the one that kept the note.
+#[test]
+fn a_renewal_of_a_shared_address_that_has_not_gone_through_is_begun_again_with_a_fee() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::renewals::RENEWAL_RETRY_FEE_UNITS;
+    use cvn_core::signature::public_key_of;
+    use cvn_core::transfer::check_transfer_standalone;
+    use cvn_core::wallet::shared_signatures_made;
+    use cvn_wallet::actions::ActionError;
+    use std::cell::Cell;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+
+    // The coin stays unspent throughout: no miner takes the renewal.
+    let web = FakeWeb::new(|url| {
+        Some(if url.contains("/utxos") {
+            answer(
+                200,
+                "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":300000000,\"sweep_at\":6242}]",
+            )
+        } else if url.contains("/block") {
+            answer(200, "{\"current_height\": 4242}")
+        } else {
+            answer(404, "")
+        })
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let clock = Cell::new(NOW);
+    let now = || clock.get();
+    let wallet = Wallet {
+        network: &network,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    let posts = |web: &FakeWeb| {
+        web.asked()
+            .into_iter()
+            .filter(|asked| asked.method == "POST")
+            .count()
+    };
+
+    // Nothing was sent yet, so nothing waits.
+    assert_eq!(
+        wallet.start_shared_renewal_again(KEY, &keys_text, 0),
+        Err(ActionError::NoRenewalWaiting)
+    );
+    // A renewal with no fee: begun, which keeps no note, and sent by
+    // another holder, whose wallet notes it.
+    let begun = wallet
+        .start_shared_renewal(KEY, &keys_text, 0, false)
+        .unwrap();
+    assert!(wallet.record.notes().is_empty());
+    wallet.complete_shared_transfer(SECOND, &begun).unwrap();
+    let notes = wallet.record.notes();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        (notes[0].address.as_str(), notes[0].fee_units, notes[0].sent),
+        (shared.as_str(), 0, NOW)
+    );
+    assert_eq!(notes[0].coins, ["NEAR_0"]);
+
+    // Too soon to say it has not gone through.
+    clock.set(NOW + 3 * DAY - 1);
+    assert!(!wallet.shared_renewal_waiting(&keys_text).unwrap().any());
+    assert_eq!(
+        wallet.start_shared_renewal_again(THIRD, &keys_text, 0),
+        Err(ActionError::NoRenewalWaiting)
+    );
+
+    // After three days it is offered again, at the small fee.
+    clock.set(NOW + 3 * DAY);
+    let waiting = wallet.shared_renewal_waiting(&keys_text).unwrap();
+    assert!(waiting.any());
+    assert_eq!((waiting.coins.len(), waiting.fee_units), (1, 0));
+    let again = wallet
+        .start_shared_renewal_again(THIRD, &keys_text, 0)
+        .unwrap();
+    assert_eq!(again.fee.units(), RENEWAL_RETRY_FEE_UNITS);
+    assert_eq!(again.inputs.len(), 1);
+    assert_eq!(again.inputs[0].source_tx_id, "NEAR");
+    assert_eq!(again.outputs.len(), 1);
+    assert_eq!(again.outputs[0].recipient, shared);
+    assert_eq!(
+        again.outputs[0].amount.units(),
+        300_000_000 - RENEWAL_RETRY_FEE_UNITS
+    );
+    assert_eq!(shared_signatures_made(&again), Some(1));
+    // Only begun: one transfer has reached a node so far.
+    assert_eq!(posts(&web), 1);
+    // A fee of the holder's own choosing stands.
+    let dearer = wallet
+        .start_shared_renewal_again(THIRD, &keys_text, 700_000)
+        .unwrap();
+    assert_eq!(dearer.fee.units(), 700_000);
+
+    // Sent by another holder, it is noted with its fee, and three days on
+    // twice that fee is proposed.
+    let sent = wallet.complete_shared_transfer(KEY, &again).unwrap();
+    assert_eq!(
+        check_transfer_standalone(&network, &sent),
+        Ok(shared.clone())
+    );
+    assert_eq!(posts(&web), 2);
+    clock.set(NOW + 6 * DAY);
+    let waiting = wallet.shared_renewal_waiting(&keys_text).unwrap();
+    assert_eq!(waiting.fee_units, RENEWAL_RETRY_FEE_UNITS);
+    let third_try = wallet
+        .start_shared_renewal_again(SECOND, &keys_text, 0)
+        .unwrap();
+    assert_eq!(third_try.fee.units(), 2 * RENEWAL_RETRY_FEE_UNITS);
 }
 
 // ---------------------------------------------------------------------------
