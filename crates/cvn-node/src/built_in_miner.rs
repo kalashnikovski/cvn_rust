@@ -9,7 +9,7 @@
 //! This is `miningWorker` of the Go program's `builtin_miner.go`, step for
 //! step. What it decides before it tries a nonce is in `miner`.
 //!
-//! Five things are not as in the Go program, and none changes a block:
+//! Six things are not as in the Go program, and none changes a block:
 //!
 //! - A worker's claim is of the block after one newest block, named by its
 //!   height and the identifier of the block it stands on, and it is over
@@ -18,6 +18,10 @@
 //!   way to a lower one its workers throw every block they find away until
 //!   other nodes carry the chain past the height once claimed (the third
 //!   round of outside review, part R12, F-01).
+//! - A worker whose block was refused gives back the claim only if it is
+//!   still its own. The Go worker lowers the claim whatever it is by then,
+//!   and can so take it from a worker that has claimed the block after a
+//!   newer one, which a third worker may then claim too (R12, F-02).
 //! - A worker can be told to stop. The Go program's workers run until the
 //!   program ends.
 //! - The RandomX engine is handed in, and asked for a miner's hash
@@ -160,12 +164,17 @@ impl MinerSwitches {
     }
 
     /// Gives the claim to the block after `parent` back, when that block
-    /// was not stored (Go: `atomic.StoreUint64(&heightClaimedByMiner,
-    /// uint64(nextIndex-1))`).
+    /// was not stored, if it is still this worker's own (Go:
+    /// `atomic.StoreUint64(&heightClaimedByMiner, uint64(nextIndex-1))`,
+    /// whatever the claim is by then). Another worker may have claimed a
+    /// block on a newer block meanwhile, and that claim is left as it is.
     fn refused(&self, parent: &Block) {
         let mut claimed_on = self.claim_held();
-        self.claimed.store(parent.height as u64, Ordering::SeqCst);
-        claimed_on.clear();
+        let next_height = parent.height.wrapping_add(1) as u64;
+        if *claimed_on == parent.hash && self.claimed.load(Ordering::SeqCst) == next_height {
+            self.claimed.store(parent.height as u64, Ordering::SeqCst);
+            claimed_on.clear();
+        }
     }
 }
 
