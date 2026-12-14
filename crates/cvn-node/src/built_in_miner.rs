@@ -9,8 +9,19 @@
 //! This is `miningWorker` of the Go program's `builtin_miner.go`, step for
 //! step. What it decides before it tries a nonce is in `miner`.
 //!
-//! Four things are not as in the Go program, and none changes a block:
+//! Six things are not as in the Go program, and none changes a block:
 //!
+//! - A worker's claim is of the block after one newest block, named by its
+//!   height and the identifier of the block it stands on, and it is over
+//!   once that block is placed or refused. The Go program's claim is of a
+//!   height alone and is never lowered, so that when the newest block gives
+//!   way to a lower one its workers throw every block they find away until
+//!   other nodes carry the chain past the height once claimed (the third
+//!   round of outside review, part R12, F-01).
+//! - A worker whose block was refused gives back the claim only if it is
+//!   still its own. The Go worker lowers the claim whatever it is by then,
+//!   and can so take it from a worker that has claimed the block after a
+//!   newer one, which a third worker may then claim too (R12, F-02).
 //! - A worker can be told to stop. The Go program's workers run until the
 //!   program ends.
 //! - The RandomX engine is handed in, and asked for a miner's hash
@@ -27,6 +38,7 @@
 //!   the block it finds is then refused when it is checked.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use cvn_core::block::{
@@ -74,10 +86,16 @@ pub struct MinerSwitches {
     /// The hashes tried since they were last counted (Go:
     /// `globalHashCount`).
     pub hashes: AtomicU64,
-    /// The highest height one of the workers has claimed (Go:
-    /// `heightClaimedByMiner`). Several workers can find a block at the
-    /// same height within a moment of each other; only one may store it.
+    /// The height of the block one of the workers claimed last, or of the
+    /// stored chain where the miner began (Go: `heightClaimedByMiner`).
+    /// Several workers can find a block at the same height within a moment
+    /// of each other; only one may store it. The claim is this height with
+    /// the block it stands on, which is kept beside it.
     pub claimed: AtomicU64,
+    /// The identifier of the block the claimed one stands on, for as long
+    /// as a worker is placing it, and nothing when none is. Every change
+    /// to the claim is made with this held. Not in the Go program.
+    claimed_on: Mutex<String>,
     /// Tells every worker to end. Not in the Go program.
     pub stop: AtomicBool,
     /// How many of the miners connected to the work server are on this
@@ -100,6 +118,63 @@ impl MinerSwitches {
         !self.outside_work_refused.load(Ordering::SeqCst)
             && (self.external_miners.load(Ordering::SeqCst) > 0
                 || self.fast_miner.load(Ordering::SeqCst))
+    }
+
+    /// The block the claimed one stands on, held so that the claim can be
+    /// looked at and changed by one worker at a time.
+    fn claim_held(&self) -> MutexGuard<'_, String> {
+        self.claimed_on
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Claims the block after `parent` for one worker, and says whether it
+    /// has it. It has not if a block was stored after `parent` or in its
+    /// place, which is looked at again with the claim held, or if another
+    /// worker holds the claim to a block on `parent`. A claim to a block on
+    /// any other parent is given up to this one: that worker's block does
+    /// not stand on the newest block, and will not be stored.
+    fn claim(&self, keeper: &Keeper, parent: &Block) -> bool {
+        let next_height = parent.height.wrapping_add(1);
+        let mut claimed_on = self.claim_held();
+        let stored_tip = keeper.tip_while_still();
+        if stored_tip.height >= next_height
+            || (stored_tip.height == parent.height && stored_tip.hash != parent.hash)
+        {
+            return false;
+        }
+        if *claimed_on == parent.hash && self.claimed.load(Ordering::SeqCst) == next_height as u64 {
+            return false;
+        }
+        self.claimed.store(next_height as u64, Ordering::SeqCst);
+        claimed_on.clone_from(&parent.hash);
+        true
+    }
+
+    /// Ends the claim to the block after `parent` once it has been stored.
+    /// The claim then names the stored block's height, and no block it
+    /// stands on, so that a block on `parent` may be claimed again if
+    /// `parent` is ever the newest block again.
+    fn stored(&self, parent: &Block) {
+        let mut claimed_on = self.claim_held();
+        let next_height = parent.height.wrapping_add(1) as u64;
+        if *claimed_on == parent.hash && self.claimed.load(Ordering::SeqCst) == next_height {
+            claimed_on.clear();
+        }
+    }
+
+    /// Gives the claim to the block after `parent` back, when that block
+    /// was not stored, if it is still this worker's own (Go:
+    /// `atomic.StoreUint64(&heightClaimedByMiner, uint64(nextIndex-1))`,
+    /// whatever the claim is by then). Another worker may have claimed a
+    /// block on a newer block meanwhile, and that claim is left as it is.
+    fn refused(&self, parent: &Block) {
+        let mut claimed_on = self.claim_held();
+        let next_height = parent.height.wrapping_add(1) as u64;
+        if *claimed_on == parent.hash && self.claimed.load(Ordering::SeqCst) == next_height {
+            self.claimed.store(parent.height as u64, Ordering::SeqCst);
+            claimed_on.clear();
+        }
     }
 }
 
@@ -316,48 +391,11 @@ pub fn mining_worker(
             if !solved {
                 continue;
             }
-            let stored_tip = keeper.tip_while_still();
-            let stored_height = stored_tip.height;
-            if stored_height == parent.height && stored_tip.hash != parent.hash {
-                break;
-            }
-            // Each worker claims the height first, and one that finds it
-            // claimed drops its block. The claim is first brought up to the
-            // height of the stored chain, and never lowered, so that
-            // heights reached through blocks from other nodes count.
-            loop {
-                let current = switches.claimed.load(Ordering::SeqCst);
-                if stored_height < 0 || current >= stored_height as u64 {
-                    break;
-                }
-                if switches
-                    .claimed
-                    .compare_exchange(
-                        current,
-                        stored_height as u64,
-                        Ordering::SeqCst,
-                        Ordering::SeqCst,
-                    )
-                    .is_ok()
-                {
-                    break;
-                }
-            }
-            let claimed = switches.claimed.load(Ordering::SeqCst);
-            if claimed >= next_height as u64 || stored_height >= next_height {
-                break;
-            }
-            // Claim this height: one worker succeeds.
-            if switches
-                .claimed
-                .compare_exchange(
-                    parent.height as u64,
-                    next_height as u64,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
-                .is_err()
-            {
+            // Each worker claims the block first, and one that finds it
+            // claimed, or a block stored after or in place of the one it
+            // built on, drops its own. Blocks from other nodes count
+            // through the stored chain.
+            if !switches.claim(keeper, &parent) {
                 break;
             }
             candidate.hash = identifier;
@@ -370,15 +408,14 @@ pub fn mining_worker(
             // would be before it is stored, and placed the same way, with
             // the chain held still.
             if keeper.place_on_tip(&candidate) {
+                switches.stored(&parent);
                 say(MinerSaid::Stored {
                     height: candidate.height,
                     hash: candidate.hash.clone(),
                 });
             } else {
-                // The block was not stored: give the height back.
-                switches
-                    .claimed
-                    .store(parent.height as u64, Ordering::SeqCst);
+                // The block was not stored: give the claim back.
+                switches.refused(&parent);
             }
             break;
         }
