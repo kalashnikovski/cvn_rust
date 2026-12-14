@@ -666,8 +666,53 @@ fn a_miner_that_answers_fast_is_asked_for_more_and_sent_new_work_at_once() {
         .next_push(Duration::from_secs(3))
         .expect("work at the new difficulty is pushed");
     assert_eq!(asked_by(&pushed), 400);
-    // Work it was given before is still answered at what that work asked.
-    assert_eq!(miner.submit(102), None);
+    // Go: work it was given before is still answered at what that work
+    // asked. A miner could then wait until it was asked for the least,
+    // and hand in shares against that work as fast as it liked, each one
+    // a writing to the pool's record. Not here (the third round of outside
+    // review, part R11, W-02): once it is asked for more, an answer to
+    // work that asked for less is a share only if it meets what the miner
+    // is asked for now.
+    let held = pool.record.shares_held();
+    assert_eq!(
+        miner.submit(102).as_deref(),
+        Some("stale job: this miner is asked for more now")
+    );
+    assert_eq!(pool.record.shares_held(), held);
+    // What does not meet even what the old work asked is an answer
+    // without the work, as before.
+    assert_eq!(miner.submit(50).as_deref(), Some("low difficulty share"));
+    // What meets the new difficulty counts, and weighs that: a block found
+    // on such work is not lost.
+    assert_eq!(miner.submit(401), None);
+    let (_, work) = pool.record.account(&address_of("anna"), NETWORK_DIFFICULTY);
+    assert_eq!(work, 100 + 100 + 400);
+    // The work at the new difficulty is answered as ever.
+    miner.job = pushed;
+    assert_eq!(miner.submit(399).as_deref(), Some("low difficulty share"));
+    assert_eq!(miner.submit(400), None);
+}
+
+// A miner that is asked for less, having sent little, may still answer the
+// work that asked for more: that share weighs what its work asked.
+#[test]
+fn work_that_asked_for_more_than_the_miner_is_asked_now_is_still_answered() {
+    let shares = ShareSettings {
+        retarget_after: Duration::from_secs(120),
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let first = miner.job.clone();
+    assert_eq!(asked_by(&first), ASKED);
+    pool.node.clock.move_on(Duration::from_secs(121));
+    let pushed = miner
+        .next_push(Duration::from_secs(3))
+        .expect("work at the new difficulty is pushed");
+    assert!(asked_by(&pushed) < ASKED, "{pushed}");
+    assert_eq!(miner.submit(100), None);
+    let (_, work) = pool.record.account(&address_of("anna"), NETWORK_DIFFICULTY);
+    assert_eq!(work, ASKED);
 }
 
 // The third round of outside review, part R11, W-01 (the Go program has the

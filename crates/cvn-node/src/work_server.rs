@@ -721,6 +721,21 @@ impl WorkServer {
         if work > target_hex(asked) {
             return BAD_WORK;
         }
+        // Go: work a miner was given before it was asked for more is
+        // answered at what that work asked, for as long as the miner keeps
+        // it. A miner could send nothing until it was asked for the least,
+        // and then hand in shares against that work as fast as it found
+        // them, each a writing to the pool's record. That is mended here:
+        // an answer to such work is a share only if it meets what the
+        // miner is asked for now, and weighs that. So a block found on it
+        // is still a block; anything less is out of date (the third round
+        // of outside review, part R11, W-02).
+        let asked = locked(&client.pace)
+            .share_difficulty_for(&pool.settings, job.template.difficulty)
+            .max(asked);
+        if work > target_hex(asked) {
+            return "stale job: this miner is asked for more now";
+        }
         let now = keeper.clock.unix();
         if let Err(fault) = pool
             .record
