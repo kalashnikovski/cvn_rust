@@ -7776,15 +7776,54 @@ In the order they are meant to be done.
     looks and its words want Nikola's eye before a network has the
     rule.
 
+    *The guides, the white paper and the explorer*, asked for by
+    Nikola on 14 December 2026 ("Write shared addresses into the
+    guides (EXCHANGE_GUIDE.md and the wallet guide) and the white
+    paper, and check how the explorer shows a version-2 transfer.
+    Then build renewing and combining for a shared address").
+    `EXCHANGE_GUIDE.md`, `Installation_Guide.md` (section 8) and
+    `WHITEPAPER.md` (sections 8 and 13) each say what a shared
+    address is and, first of all, that no network has it. The white
+    paper does not say the test network is to have it: that is not
+    decided. The explorer (`cvn_explorer`) reads of a transfer its
+    identifier, its coins, what it pays, its date, its fee and
+    `witness`, and never `version`, `public_key` or `signature`. So
+    it reads and shows a transfer from a shared address as any
+    other, "Signed by" the shared address, and nothing on its pages
+    says the address is shared or which two keys signed. A test in
+    its `src/node.rs` holds that such a transfer is read. Whether
+    its page should say more is Nikola's to choose; it would need
+    the index made again.
+
+    *Combining and renewing.* Both are one transfer that pays
+    nobody: coins of the shared address come back to it as one new
+    coin, less the fee (`wallet::build_shared_combine`,
+    `build_shared_renewal`). Like any transfer from the address it
+    is begun by one holder and sent by another, and the second
+    holder is told "Pays nobody" and how much comes back
+    (`actions::describe_shared_transfer`). The wallet's actions
+    (`start_shared_combine`, `start_shared_renewal`) choose coins as
+    the wallet does for a key of one's own (`plan_combine`,
+    `plan_renewal`), with two differences. **One transfer a time**,
+    200 coins at most, where an ordinary combine or renewal sends
+    up to 25: each must be carried to a second holder. And **no
+    note is kept** of a renewal with no fee, so the wallet does not
+    say when one has not gone through: it did not send it. The text
+    menu has two lines more under "Shared address" (5 and 6, Back
+    at 7); the window three buttons under its step 3 and a seventh
+    call of its own, `shared_transfer_to_itself`; `cvn_sign` a fifth
+    command, `renew-shared`, which spends every coin in the file it
+    is given. Tests: one more in each of
+    `crates/cvn-wallet/tests/by_hand.rs` (the actions),
+    the same file (the menu) and `crates/cvn-sign/tests/by_hand.rs`,
+    and the window's test of its calls sends the seventh.
+
     **Not done, and needed before any network names a height:**
-    the explorer shows such a transfer as it shows any, and has not been
-    looked at with one; the guides and the white paper say nothing of
-    it; combining and renewing the coins of a shared address are not
-    written (its coins are swept like any others, and a renewal is
-    only a transfer back to the address, but no wallet action makes
-    one); giving with such a transfer is not written. Not tried on
-    any running network: only in tests, on chains in memory. No
-    outside review has read it.
+    giving with a transfer from a shared address is not written.
+    Renewing again with a fee, which the wallet offers for a key of
+    one's own, is not there for a shared address: the holders begin
+    another with a fee. Not tried on any running network: only in
+    tests, on chains in memory. No outside review has read it.
 
     **To be weighed by Nikola before the Testnet:** the address is 20
     bytes of a hash, as every address is. For an ordinary address

@@ -436,7 +436,7 @@ It takes the same `--network` and `--seeds` as the node, and reads `miner_config
 
 A shared address belongs to three keys. Any two of them together can spend its coins. No one of them can alone, so one stolen key takes nothing; and losing one key loses nothing, because the other two still spend. It is for coins that should not hang on one key: a church's or a family's funds held by three people, or your own savings with one key at home, one elsewhere and one with someone you trust.
 
-Where a network has such addresses, the text wallet's menu has a line for them, "Shared address (three keys, any two sign)", and the wallet in a window has a panel. Both do the same four things.
+Where a network has such addresses, the text wallet's menu has a line for them, "Shared address (three keys, any two sign)", and the wallet in a window has a panel. Both do the same things.
 
 1. **Show my public key.** Each of the three holders does this with their own wallet and gives the public key to the other two. A public key is safe to give away: it spends nothing. Nobody ever gives anyone their private key, their 24 words or their password.
 2. **Make the shared address** from the three public keys, in any order. The wallet shows the address, and under it the *keys line*: the three public keys as the address is made from them. **Every holder must keep a copy of the keys line**, on paper or in a file. The coins cannot be spent without it, and the address alone does not tell it. It is not secret. Each holder should make the address on their own machine and see that it is the same one before any coins are sent there.
@@ -445,7 +445,7 @@ Where a network has such addresses, the text wallet's menu has a line for them, 
 
 The wallet refuses a file that was changed on its way, and the holder who began a transfer cannot also be the second to sign it. Coins are sent to a shared address like to any other, and its balance is shown like any other's (choose "Show a balance" and give the address).
 
-What is not built yet: combining and renewing the coins of a shared address from the menu. Its coins have a seven-year date like all others. Sending them from the shared address to the shared address itself, in the two steps above, renews them.
+5. **Combine or renew its coins.** The coins of a shared address have a seven-year date like all others, and many small coins make a transfer large. The menu has a line for each, "Combine the coins of a shared address into one" and "Renew the coins of a shared address"; the window has three buttons under step 3. Each begins a transfer that pays nobody: the coins come back to the shared address as one new coin with a new seven-year count. Combining takes the smallest coins, 200 at most. Renewing takes those within a year of their date, or every coin if you ask. It is only begun, like any transfer from the address: another holder signs and sends it with step 4, where the wallet says "Pays nobody" and how much comes back. **The coins are renewed only once that is done and the transfer is in a block.** The wallet does not remind you of one left half-signed, as it does for a renewal of your own coins, so do not leave it to the last days.
 
 If two of the three keys are lost, the coins are lost. If the keys line is lost by all three holders but the three public keys can be shown again (step 1), the address and its keys line can be made again (step 2).
 

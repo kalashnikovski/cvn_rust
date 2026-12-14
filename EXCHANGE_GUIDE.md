@@ -146,7 +146,14 @@ cvn_sign verify --network NAME transfer.json
 
 **If your own programs read transfers** from `/block` or `/tx`, note what differs in one from a shared address. Its `version` is 2, where every other transfer's is 1. Its `public_key` holds the three keys with a bar between (386 characters, not 128). Its `signature` holds three places with a comma between, two of them filled and one empty. Its sender is in `witness`, as always. Everything else is as in any transfer, and a deposit paid from a shared address is a deposit like any other. A node that does not have the rule refuses such a transfer with `transfer version 2 is not known`. A node that has it, sent one before the height, answers `transfers from a shared address are taken from block N on, and the next block is below it; send it again then`.
 
-What is not built: combining and renewing the coins of a shared address in one command. Both are only transfers from the address back to itself, which `build-shared` makes when it is given the address itself to pay.
+**Combining and renewing its coins.** The coins of a shared address are swept at seven years like any others, and many small ones make a transfer large. Both are mended by one transfer that pays nobody: every coin you give it comes back to the shared address as one new coin, with a new seven-year count.
+
+```
+cvn_sign renew-shared --network NAME --keys "KEYSLINE" --key hot.key --coins coins.json --fee 0 > begun.json
+cvn_sign sign-shared --network NAME --key officer.key begun.json > transfer.json
+```
+
+It spends every coin in `coins.json`, 200 at most, so leave in that file only the coins you mean. `sign-shared` says `Pays nobody` and how much comes back, where it would name who is paid. The coins are renewed only once the second holder has signed and the transfer is in a block: no program reminds you of one left half-signed.
 
 **Change cannot be spent until it is in a block.** Pay several withdrawals in one transfer, and keep your paying address's coins in a number of coins, as the Go guide's section 6.5 says.
 
