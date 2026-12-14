@@ -354,7 +354,9 @@ fn the_asking_is_switched_off_by_a_setting_that_does_not_say_no() {
     ] {
         assert!(is_wanted(left_on), "{left_on:?}");
     }
-    for switched_off in ["1", "true", "yes", "on", "anything", "00", "0.0", "none", "-"] {
+    for switched_off in [
+        "1", "true", "yes", "on", "anything", "00", "0.0", "none", "-",
+    ] {
         assert!(!is_wanted(switched_off), "{switched_off:?}");
     }
 }
