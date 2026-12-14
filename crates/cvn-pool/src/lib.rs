@@ -460,6 +460,10 @@ pub struct PoolRecord {
     state: Mutex<State>,
     /// One reading of the chain runs at a time.
     reading: Mutex<()>,
+    /// In this crate's own tests only: how many of the next writings are
+    /// to fail, as a full disk would fail them.
+    #[cfg(test)]
+    pub(crate) writings_to_fail: std::sync::atomic::AtomicUsize,
 }
 
 impl PoolRecord {
@@ -519,6 +523,8 @@ impl PoolRecord {
             opened: now,
             state: Mutex::new(state),
             reading: Mutex::new(()),
+            #[cfg(test)]
+            writings_to_fail: std::sync::atomic::AtomicUsize::new(0),
         })
     }
 
@@ -536,6 +542,19 @@ impl PoolRecord {
         &self,
         work: impl FnOnce(&redb::WriteTransaction) -> Result<A, redb::Error>,
     ) -> Result<A, RecordError> {
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering;
+            let failing = &self.writings_to_fail;
+            if failing
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(fault("the test has this writing fail"));
+            }
+        }
         let writing = self.database.begin_write().map_err(fault)?;
         let done = work(&writing).map_err(fault)?;
         writing.commit().map_err(fault)?;
