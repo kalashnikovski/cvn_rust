@@ -63,6 +63,12 @@
 #
 #   CVN_INSTALL_DRY_RUN=1 bash install_pool.sh devnet TAG ADDRESS HEIGHT HOST,...
 set -euo pipefail
+# Patterns such as A-Z mean the same letters whatever language the server
+# speaks, and every answer read below is in English.
+export LC_ALL=C
+# What is unpacked and written can be read by the node's user, whatever root's
+# own umask is on this server.
+umask 022
 
 NETWORK="${1:-}"
 TAG="${2:-}"
@@ -96,10 +102,15 @@ if [ "${#ADDRESS}" -ne 52 ]; then
   echo "That is not an address as a wallet shows it: CVN_ followed by 48 characters. It has ${#ADDRESS} in all. Got: $ADDRESS"; exit 1
 fi
 # The seeds end up in a service file written by root: nothing but addresses
-# and the commas between them is let through. No port numbers: the program
-# does not read an address that has one.
+# and the commas between them is let through. No port numbers, and no IPv6
+# address written with colons: the program does not read an address that has
+# a colon in it. An address that begins with a dash would be read as an
+# option of the program, so there is none.
 case "$SEEDS" in
   *[!A-Za-z0-9.,-]*) echo "Give the machines' addresses alone, with commas between them and nothing else: HOST,HOST,..."; exit 1 ;;
+esac
+case ",$SEEDS" in
+  *,-*) echo "An address cannot begin with a dash. Give the machines' addresses alone, with commas between them: HOST,HOST,..."; exit 1 ;;
 esac
 if [ "$NETWORK" = devnet ]; then
   case "$HEIGHT" in
@@ -171,6 +182,12 @@ write_file() {
     mv -f "$1.new" "$1"
   fi
 }
+# Fetches one file. Nothing but HTTPS is spoken, to GitHub and to wherever it
+# sends on to, with TLS 1.2 or newer. A server that does not answer within
+# half a minute, or a download that is not done in fifteen, is given up.
+fetch() {
+  curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o "$1" "$2"
+}
 # The folder the download is put in. It is the one thing this script deletes.
 TMP=""
 tidy() {
@@ -185,7 +202,8 @@ if [ -n "$DRY" ]; then
   echo "   Where the real run looks at the server first, the trial says what it would look at."
 fi
 
-# One run at a time on a server.
+# One run at a time on a server. The lock is held on descriptor 9 until this
+# script ends.
 if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   exec 9>/run/cvn_rust_install.lock
   if ! flock -n 9; then
@@ -202,18 +220,22 @@ fi
 
 echo "== Installing what this script needs, if it is missing"
 NEEDED=""
-for tool in curl ufw; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    NEEDED="$NEEDED $tool"
-  fi
-done
+if [ -z "$DRY" ]; then
+  for tool in curl ufw; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      NEEDED="$NEEDED $tool"
+    fi
+  done
+fi
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
 elif [ -n "$NEEDED" ]; then
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -y
+  # What apt starts may stay running after this script has ended. It is not
+  # handed the lock (9>&-), or the next run would be told another is running.
+  apt-get update -y 9>&-
   # shellcheck disable=SC2086  # a list of names, meant to be split
-  apt-get install -y ca-certificates $NEEDED
+  apt-get install -y ca-certificates $NEEDED 9>&-
 fi
 if [ -z "$DRY" ]; then
   for tool in curl sha256sum tar systemctl ufw install; do
@@ -227,21 +249,34 @@ echo "== Getting the package of $TAG and checking it"
 # The package is fetched into a folder of its own and checked there. The old
 # pool goes on running meanwhile: if the package cannot be fetched, or its sum
 # is wrong, this stops here and nothing on the server has changed.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if /opt/cvn_rust or $RELEASE is a link to somewhere else, or is there and is not a folder"
+else
+  for path in /opt/cvn_rust "$RELEASE"; do
+    if [ -L "$path" ]; then
+      echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+    if [ -e "$path" ] && [ ! -d "$path" ]; then
+      echo "$path is there and is not a folder. Look at it before running this again. Nothing was changed."; exit 1
+    fi
+  done
+fi
 run install -d -o root -g root -m 755 /opt/cvn_rust "$RELEASE"
 if [ -n "$DRY" ]; then
   echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$PACKAGE $FROM/$PACKAGE"
-  echo "WOULD RUN: curl -fL --retry 3 -o TMP/$SUMS $FROM/$SUMS"
+  echo "WOULD RUN: curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o TMP/$PACKAGE $FROM/$PACKAGE"
+  echo "WOULD RUN: the same for TMP/$SUMS from $FROM/$SUMS"
   echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
   echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
-  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner"
+  echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner --no-same-permissions"
+  echo "WOULD STOP unless TMP/unpacked/cvn_rust_linux_$ARCH is a folder, and no link, that holds the file cvn_miner"
   echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
   echo "WOULD STOP if $PROG is there and is not the program of this package"
   echo "WOULD RUN: install -m 644 TMP/$PACKAGE TMP/$SUMS $RELEASE/"
 else
   TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
-  curl -fL --retry 3 -o "$TMP/$PACKAGE" "$FROM/$PACKAGE"
-  curl -fL --retry 3 -o "$TMP/$SUMS" "$FROM/$SUMS"
+  fetch "$TMP/$PACKAGE" "$FROM/$PACKAGE"
+  fetch "$TMP/$SUMS" "$FROM/$SUMS"
   # The answer is read in English, whatever language the server speaks.
   CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
   echo "$CHECKED"
@@ -249,7 +284,12 @@ else
     echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
   fi
   mkdir "$TMP/unpacked"
-  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner
+  # Root unpacks it: no file takes the owner the package names for it, nor
+  # permissions wider than this script's umask leaves.
+  tar -xzf "$TMP/$PACKAGE" -C "$TMP/unpacked" --no-same-owner --no-same-permissions
+  if [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH" ] || [ ! -d "$TMP/unpacked/cvn_rust_linux_$ARCH" ]; then
+    echo "The package does not hold a folder cvn_rust_linux_$ARCH (a link by that name is not one). Nothing was changed."; exit 1
+  fi
   if [ ! -f "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ] || [ -L "$TMP/unpacked/cvn_rust_linux_$ARCH/cvn_miner" ]; then
     echo "The package does not hold cvn_rust_linux_$ARCH/cvn_miner. Nothing was changed."; exit 1
   fi
@@ -304,23 +344,28 @@ elif ! id -u "$POOL_USER" >/dev/null 2>&1; then
 fi
 # A folder that turns out to be a link to somewhere else is not what this
 # script leaves, and nothing is done through it.
-for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
-  if [ -L "$path" ]; then
-    echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
-  fi
-  if [ -e "$path" ] && [ ! -d "$path" ]; then
-    echo "$path is there and is not a folder. Look at it before running this again."; exit 1
-  fi
-done
 # An existing folder is never emptied. A chain and a record already in it
 # are kept, and the pool goes on from them. The folder is not the Go pool's,
 # so a record in it is this program's own.
-if [ -f "$DATA/$DBFILE" ]; then
-  echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
-fi
-if [ -f "$DATA/pool_$NETWORK.db" ]; then
-  echo "   $DATA already holds a pool's record (pool_$NETWORK.db). It is left as it is."
-  echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP if /var/lib/cvn_pool, $DATA, /root/cvn_pool_keys or $KEYS is a link to somewhere else, or is there and is not a folder"
+  echo "WOULD SAY, if $DATA holds a chain ($DBFILE) or a pool's record (pool_$NETWORK.db) already: it is left as it is."
+else
+  for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
+    if [ -L "$path" ]; then
+      echo "$path is a link to somewhere else. This script does not make it so. Look at it before running this again."; exit 1
+    fi
+    if [ -e "$path" ] && [ ! -d "$path" ]; then
+      echo "$path is there and is not a folder. Look at it before running this again."; exit 1
+    fi
+  done
+  if [ -f "$DATA/$DBFILE" ]; then
+    echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
+  fi
+  if [ -f "$DATA/pool_$NETWORK.db" ]; then
+    echo "   $DATA already holds a pool's record (pool_$NETWORK.db). It is left as it is."
+    echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
+  fi
 fi
 run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 /var/lib/cvn_pool "$DATA"
 run install -d -o root -g root -m 700 /root/cvn_pool_keys "$KEYS"

@@ -16,7 +16,7 @@ Copy the script to the server and run it as root:
 bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
-The words are: the network, the release's tag, the Bitcoin height the development network starts from, and the machines' addresses with commas between them (no spaces, no port numbers). Every machine must be given the same height. For the CVN Testnet, which has its first block and its seeds in the program, the network and the tag are enough:
+The words are: the network, the release's tag, the Bitcoin height the development network starts from, and the machines' addresses with commas between them (no spaces, no port numbers, no IPv6 address written with colons: the program reads none of these; and none that begins with a dash). Every machine must be given the same height. For the CVN Testnet, which has its first block and its seeds in the program, the network and the tag are enough:
 
 ```sh
 bash install_seed.sh cvn_testnet TAG
@@ -25,7 +25,7 @@ bash install_seed.sh cvn_testnet TAG
 What it does, in order:
 
 1. Installs `curl` and `ufw` if they are missing.
-2. Fetches the package and its list of sums, checks the sum, and unpacks under `/opt/cvn_rust/SHORT_TAG` (`v5.0.0-rc16` gives `/opt/cvn_rust/rc16`). The program is then `/opt/cvn_rust/rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server).
+2. Fetches the package and its list of sums over HTTPS and nothing else (TLS 1.2 or newer; it gives up on a server that does not answer within half a minute and on a download not done in fifteen), checks the sum, and unpacks under `/opt/cvn_rust/SHORT_TAG` (`v5.0.0-rc16` gives `/opt/cvn_rust/rc16`). The program is then `/opt/cvn_rust/rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server).
 3. Puts `explorer.html` beside the program if the package does not hold it (release candidate 16's does not) and `/opt/cvn_node/explorer.html` is there. If neither has it, it says plainly that the seed's front page will show one line.
 4. Makes the user `cvn-seed` if there is none, and the data folder: `/var/lib/cvn_seed/devnet_HEIGHT` on the development network, `/var/lib/cvn_seed/cvn_testnet_rust` on the CVN Testnet.
 5. Opens the network's ports in `ufw` (28080 and 28081 on the development network, 18080 and 18081 on the CVN Testnet), with remote login (22) allowed first, and turns the firewall on. The Go installer does the same.
@@ -87,7 +87,7 @@ To see every command a script would run and every file it would write, without d
 CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185
 ```
 
-A trial run does not look at the server. Where the real run decides by what it finds (is there a Go seed, is the user there, is the page there), the trial says what it would look at.
+A trial run does not look at the server, but for the kind of processor, which names the package. Where the real run decides by what it finds (is there a Go seed, is the user there, is the page there, does the data folder hold a chain), the trial says what it would look at.
 
 ## Not tried
 
@@ -97,4 +97,5 @@ A trial run does not look at the server. Where the real run decides by what it f
 - Nothing has been tried on the CVN Testnet with this program. The folder names there (`cvn_testnet_rust`) are this page's choice, made to keep apart from the Go program's folders; the checklist covers the development network only.
 - The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.
 - The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
+- Unpacking as root with `--no-same-owner --no-same-permissions`, and the refusal of a package whose folder is a link: on Windows `tar` took the two options, but a link could not be made there and permissions mean nothing, so neither was shown.
 - Running a script a second time on a real server, an `arm64` server, and a server whose remote login is not on port 22. The firewall is turned on with 22 allowed, as the Go installer does it, and with the port the login came in by where `SSH_CONNECTION` names it; under `sudo` that may not be kept, so on such a server allow the port yourself first (`ufw allow PORT/tcp`).
