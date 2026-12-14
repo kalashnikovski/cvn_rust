@@ -328,7 +328,8 @@ pub fn beside(chain_file: &Path, suffix: &str) -> PathBuf {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CutOffRestore {
     /// The name of the working copy that lies beside the chain file's
-    /// place: the backup, copied and checked.
+    /// place: the backup, copied, and checked unless the restore was cut
+    /// off while the check ran.
     pub working_copy: String,
     /// The name of the chain file that was set aside, the newest if there
     /// are several, when one lies there.
@@ -336,8 +337,10 @@ pub struct CutOffRestore {
 }
 
 /// Whether a restore of `chain_file` was cut off in the instant between
-/// setting the chain file aside and moving the backup into its place: there
-/// is no chain file, and the restore's working copy lies beside its place.
+/// setting the chain file aside and moving the backup into its place, or,
+/// where there was no chain file, while the backup's copy was checked:
+/// there is no chain file, and the restore's working copy lies beside its
+/// place.
 ///
 /// A node that finds no chain file begins a new chain, and so did one
 /// started in such a folder, with the whole chain lying beside it under two
@@ -467,7 +470,10 @@ pub fn free_suffix(chain_file: &Path, suffix: &str) -> String {
 /// F-02): the copy is made and held to its fingerprint before the chain
 /// file is moved; the old file is kept under a name no file bears; and a
 /// backup that is the chain file itself, or lies where the working copy is
-/// written, is refused.
+/// written, is refused. Nor (the third round of outside review, part R13,
+/// N-09): the backup is read once, into the working copy, and that copy is
+/// what is checked and put in place; a backup that bears a name a restore
+/// clears away beside the chain file is refused.
 #[allow(clippy::too_many_arguments)]
 pub fn restore_backup(
     backup_path: &Path,
@@ -525,19 +531,46 @@ pub fn restore_backup_watched(
             "the backup is named {called}.restoring, the name a restore writes its working copy under, and restoring from it would empty it. Give the backup another name first; nothing was changed"
         ));
     }
+    if let Some(name) = cleared_by_a_restore(backup_path, chain_file) {
+        return Err(format!(
+            "the backup is named {name}, a name a restore gives its own working files beside {called} and clears away, and restoring from it would remove it. Give the backup another name first; nothing was changed"
+        ));
+    }
     // Asked before the full check, which can take a long time, and again
     // after it.
     if chain_file_is_held(chain_file) {
         return Err(held());
     }
-    // The full check can take hours, and the file is read again afterwards
-    // to copy it. Its fingerprint is taken now and the copy is held to it,
-    // so that what goes in is the very file that was checked.
-    let checked = file_sha256(backup_path).map_err(|error| {
-        format!("the backup could not be read, so nothing was changed. {error}")
-    })?;
-    let report = replay_chain_file(
-        backup_path,
+    // The backup is read once: it is copied beside the chain file, and the
+    // copy is what is checked and what is put in place. It was read three
+    // times, for its fingerprint, for the check and for the copy, and what
+    // was checked and what went in were two readings of one file (the third
+    // round of outside review, part R13, N-09). The copy is held to the
+    // fingerprint it had before the check, and the backup to the size and
+    // time of change it had before it was copied: a backup that something
+    // writes to while it is restored is not put in place.
+    let as_it_stands =
+        || std::fs::metadata(backup_path).map(|found| (found.len(), found.modified().ok()));
+    let copied = as_it_stands().and_then(|before| {
+        copy_file(backup_path, &partial)?;
+        Ok((before, file_sha256(&partial)?))
+    });
+    let (source_before, checked) = match copied {
+        Ok(copied) => copied,
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!(
+                "the backup could not be read, so nothing was changed. {error}"
+            ));
+        }
+    };
+    // What the check says of the copy, it says of the backup.
+    let (copy_shown, backup_shown) = (
+        partial.display().to_string(),
+        backup_path.display().to_string(),
+    );
+    let replayed = replay_chain_file(
+        &partial,
         chain_file,
         network,
         want_first_block,
@@ -547,27 +580,30 @@ pub fn restore_backup_watched(
         say,
     )
     .map_err(|error| {
-        format!("the backup did not pass its check, so nothing was changed. {error}")
-    })?;
+        format!(
+            "the backup did not pass its check, so nothing was changed. {}",
+            error.replace(&copy_shown, &backup_shown)
+        )
+    });
+    let report = match replayed {
+        Ok(report) => report,
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
+    };
     // The clock is asked now, as the Go program asks its own.
     let stamp = utc_stamp(now());
-    // The backup is copied beside the chain file and the copy held to the
-    // fingerprint first, while the chain file still bears its own name.
-    // The Go program moves the chain file away before it copies, and a
-    // restore ended during the copy leaves no chain file (the second
-    // outside review, part 3, F-02).
-    let copied = copy_file(backup_path, &partial)
-        .and_then(|()| file_sha256(&partial))
-        .and_then(|copied| {
-            if copied == checked {
-                Ok(())
-            } else {
-                Err(std::io::Error::other(
-                    "the backup file changed while it was being checked",
-                ))
-            }
-        });
-    if let Err(error) = copied {
+    let unchanged = file_sha256(&partial).and_then(|copied| {
+        if copied == checked && as_it_stands().ok() == Some(source_before) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(
+                "the backup file changed while it was being checked",
+            ))
+        }
+    });
+    if let Err(error) = unchanged {
         let _ = std::fs::remove_file(&partial);
         return Err(format!(
             "the backup could not be copied into place; the chain file is as it was: {error}"
@@ -597,6 +633,31 @@ pub fn restore_backup_watched(
         std::fs::rename(from, to)
     })?;
     Ok((report, kept.map(|(shown, _)| shown)))
+}
+
+/// The name of the file beside the chain file that `backup` is, where that
+/// is one a restore clears away as its own: a copy the check makes of the
+/// working copy (`<chain file>.restoring.checking-…`), or a full check's
+/// scratch file (`<chain file>.fullcheck-…`). Told by the file itself and
+/// not by how its name is written.
+fn cleared_by_a_restore(backup: &Path, chain_file: &Path) -> Option<String> {
+    let name = chain_file.file_name()?.to_string_lossy().into_owned();
+    let folder = match chain_file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let restores_own = [
+        format!("{name}.restoring{}", crate::check::MENDED_COPY),
+        format!("{name}.fullcheck-"),
+    ];
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .find(|found| {
+            restores_own.iter().any(|start| found.starts_with(start))
+                && same_file(&beside(chain_file, &found[name.len()..]), backup)
+        })
 }
 
 /// The second of a restore's two moves: the backup's copy takes the chain
