@@ -840,6 +840,25 @@ echo "   Every $PAY_HOURS hours: $HOURS_FROM."
 # its password put beside it: the two ConditionPathExists lines.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
+#
+# The paying command holds the pool's key while it runs. It still runs as
+# root, because the key is root's and lies in /root, where the Go installer
+# put it: moving a live pool's key to a user of its own is its owner's to
+# do, not this script's (deploy/README.md says what it takes). What can be
+# taken from it without touching that is taken:
+#   - It may write in the key's folder, which is where it is started, and
+#     nowhere else on the server (ProtectSystem=strict, ReadWritePaths).
+#   - /root and /home are read-only to it but for that folder. They cannot
+#     be hidden from it altogether (ProtectHome=true) while the key is there.
+#   - It has a /tmp of its own, sees no device but /dev/null and its like,
+#     cannot change the kernel's settings, load a module or read the
+#     kernel's log, and nothing it starts can gain a power it has not.
+#   - MemoryMax=1G. It reads an answer of at most 32 MiB from the pool,
+#     unlocks one key and signs; a gigabyte is far more than that, so the
+#     limit cannot stop a paying run half-way, and a fault still ends.
+# Root's own powers are not taken from it (CapabilityBoundingSet): without
+# them root reads only files that are root's own, and whose the key file is
+# on a server set up by hand cannot be seen from here.
 # Both files are copied aside first, as the pool's service file is: a paying
 # service or a timer changed by hand is not lost.
 keep_copy "$PAY_FILE"
@@ -860,6 +879,18 @@ EOF
   if [ "$NETWORK" = devnet ]; then
     echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
   fi
+  cat <<EOF
+MemoryMax=1G
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=$KEYS
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+EOF
 } | write_file "$PAY_FILE"
 copy_kept_or_dropped "$PAY_FILE"
 # The hours are counted from the last payment run, and from fifteen minutes

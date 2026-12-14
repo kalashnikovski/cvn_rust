@@ -74,7 +74,7 @@ It does what the seed's script does, with these differences:
 
 ## What the services are held to
 
-A seed and a pool listen to strangers. Each runs as a user of its own, may write in its data folder and nowhere else (`ProtectSystem=strict`, `ReadWritePaths`, `ProtectHome=true`, `PrivateTmp=true`), and can never become another user (`NoNewPrivileges=true`). Since 15 December 2026 the service files also say:
+A seed and a pool listen to strangers. Each runs as a user of its own, may write in its data folder and nowhere else (`ProtectSystem=strict`, `ReadWritePaths`, `ProtectHome=true`, `PrivateTmp=true`), and can never become another user (`NoNewPrivileges=true`). Since 15 December 2026 the service files also say (the seed's memory limit was there before):
 
 | Line | What it takes away | Why the node does not miss it |
 |---|---|---|
@@ -94,6 +94,32 @@ Left out on purpose:
 - `SystemCallFilter`, `ProtectProc`, `ProcSubset`, `RestrictNamespaces` and the rest of systemd's list. Each would have to be tried against a running node first; the node reads `/proc/meminfo`, for one.
 
 A systemd too old to know one of these lines writes a warning in its log and goes on; it does not refuse the service. If a node does not come up with the new file all the same, the script puts the earlier file back (see above).
+
+### The paying service
+
+The paying service holds the pool's key while it runs. Until 15 December 2026 its file held it to nothing at all. It now says:
+
+| Line | What it does |
+|---|---|
+| `ProtectSystem=strict`, `ReadWritePaths=/root/cvn_pool_keys/NETWORK` | it may write in the key's folder, where it is started, and nowhere else on the server |
+| `ProtectHome=read-only` | `/root` and `/home` are read-only to it, but for that folder |
+| `PrivateTmp=true`, `PrivateDevices=true` | a `/tmp` of its own; no device but `/dev/null` and its like |
+| `ProtectKernelTunables=true`, `ProtectKernelModules=true`, `ProtectKernelLogs=true` | it cannot change the kernel's settings, load a module or read the kernel's log |
+| `NoNewPrivileges=true` | nothing it starts can gain a power it has not |
+| `MemoryMax=1G` | it reads an answer of at most 32 MiB from the pool, unlocks one key and signs: a gigabyte cannot stop a paying run half-way, and a fault still ends |
+
+**It still runs as root, and the key is still in `/root/cvn_pool_keys/NETWORK`.** That is where the live pool's key is, and the script moves no key. So two things a review asked for are not done:
+
+- `ProtectHome=true` and an empty `CapabilityBoundingSet=`. The first would hide the key from the command. The second leaves root able to read only files that are root's own, and whose the key file is on a server set up by hand the script cannot know.
+- A user of its own for paying, with the key in a folder of that user's (`/etc/cvn_pool_keys/NETWORK`, 0700). That is the better arrangement: a fault in the paying command could then do nothing as root. On a live pool it is the owner's to do, in this order: wait until no paying run is under way and stop the timer; make the user; make the new folder, the user's own, 0700; **copy** (not move) `wallet_key.json` and `password` into it, the user's own, 0600; in the paying service change `User=`, `Group=`, `WorkingDirectory=`, the two `ConditionPathExists=` lines, `--password-file` and `ReadWritePaths=` to the new place, and then `ProtectHome=true` and `CapabilityBoundingSet=` can go in; `systemctl daemon-reload`; run the paying service once by hand and read its log; start the timer again; and only after a paying run that read well, decide what becomes of the copy in `/root` (the Go pool's disabled service still points there, so going back to the Go pool needs it). This script would have to be changed with it (`KEYS`, the owner of the folder it makes, and the two steps it prints for saving a key, which make root's files), or its next run would write the paying service back to `/root`.
+
+The paying service has never run with these lines, on any server. Run it once by hand after the first run of the new script and read its log before trusting the timer to it:
+
+```sh
+systemctl start cvn-pool-pay-devnet-rust; journalctl -u cvn-pool-pay-devnet-rust -n 30 --no-pager
+```
+
+A line in that log that ends `status=226/NAMESPACE` means systemd could not set the service's folders up as the file asks, and nothing was paid or signed.
 
 ## A sum from somewhere else
 
@@ -153,7 +179,7 @@ A trial run does not look at the server, but for the kind of processor, which na
 - The download, the check of the sum, the unpacking, and what happens when the sum is wrong have not run at all: a trial run only prints them. The comparison with `CVN_PACKAGE_SHA256` was tried by itself on a made-up file (the right sum, the right sum in capitals, a wrong one, one too short, one with another letter in it), not on a package.
 - Nothing has been tried on the CVN Testnet with this program. The folder names there (`cvn_testnet_rust`) are this page's choice, made to keep apart from the Go program's folders; the checklist covers the development network only.
 - The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.
-- The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
+- The paying service has never run, here or on Chicago, with or without the lines that now hold it in. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
 - Unpacking as root with `--no-same-owner --no-same-permissions`, and the refusal of a package whose folder is a link: on Windows `tar` took the two options, but a link could not be made there and permissions mean nothing, so neither was shown.
 - Running a script a second time on a real server, and an `arm64` server.
 - Stopping the paying timers and looking for a paying run. Tried by itself with a made-up `systemctl` (a timer enabled and running, one never enabled, one running without being enabled, a paying service at work, a paying run that begins as the timer is stopped), not with a real systemd. Two things rest on reading and not on trial: that a paying service, which runs once and ends, shows as `activating` while it runs (the script counts `active`, `activating`, `deactivating` and `reloading` as at work), and what a timer does when it is started again. If systemd has forgotten when the timer last ran, starting it again more than fifteen minutes after the server started sets off a paying run at once, as `systemctl enable --now` does on any day; the paying command then finds a pool that has just started and, run by the timer, says it will try again.
