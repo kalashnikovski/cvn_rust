@@ -7818,12 +7818,47 @@ In the order they are meant to be done.
     the same file (the menu) and `crates/cvn-sign/tests/by_hand.rs`,
     and the window's test of its calls sends the seventh.
 
-    **Not done, and needed before any network names a height:**
-    giving with a transfer from a shared address is not written.
-    Renewing again with a fee, which the wallet offers for a key of
-    one's own, is not there for a shared address: the holders begin
-    another with a fee. Not tried on any running network: only in
-    tests, on chains in memory. No outside review has read it.
+    *Giving, and renewing again with a fee*, asked for by Nikola on
+    14 December 2026 ("Build giving from a shared address and renew
+    again with a fee for one, tests first"). A transfer from a
+    shared address can give to another address in addition to the
+    amount, looked at as a gift from a key of one's own is, in the
+    same order (`giving::build_shared_transfer_with_gift`, which
+    shares `gift_payment` with the ordinary builder). The menu asks
+    for the gift after the key, as `send` does; the window has two
+    gift fields in its step 3, and `shared_transfer_begin` takes
+    `giftTo` and `gift`. The second holder is shown the gift as a
+    payment like the other: nothing in a transfer says which of two
+    payments was the gift. `cvn_sign build-shared` always took
+    several `--pay`, so it needed nothing.
+
+    A renewal of a shared address's coins is noted **by the wallet
+    that sends it** (`Wallet::complete_shared_transfer`: any
+    transfer it sends that pays the shared address alone, with its
+    fee, under the shared address in the same record as renewals of
+    one's own). **This differs from what was written above** on
+    14 December ("no note is kept"): that holds only for the holder
+    who began it. Three days on, if a node still lists those coins,
+    that wallet offers to begin the renewal again with a fee: the
+    small fee, or twice the last one (`start_shared_renewal_again`,
+    one transfer of 200 coins at most). It is only begun, and goes
+    to another holder as before. The menu offers it under "Renew
+    the coins of a shared address" before anything else; the window
+    has a fourth button, which sends `again` to
+    `shared_transfer_to_itself`. A combining is noted too, since no
+    transfer says whether it was a combining or a renewal, and it
+    renews as well. If the note cannot be written the transfer is
+    sent all the same and nothing is said: the note is only for the
+    reminder. With `cvn_sign` a second try is `renew-shared` with
+    `--fee`; it keeps no notes at all. Tests: two more of the
+    actions and one of the menu in
+    `crates/cvn-wallet/tests/by_hand.rs`, and the window's test of
+    its calls gives, and asks for a second try where none waits.
+
+    **Not done:** the holder who began a renewal has no reminder of
+    one left half-signed; only the wallet that sent one has a note.
+    Not tried on any running network: only in tests, on chains in
+    memory. No outside review has read it.
 
     **To be weighed by Nikola before the Testnet:** the address is 20
     bytes of a hash, as every address is. For an ordinary address

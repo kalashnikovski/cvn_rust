@@ -153,7 +153,7 @@ cvn_sign renew-shared --network NAME --keys "KEYSLINE" --key hot.key --coins coi
 cvn_sign sign-shared --network NAME --key officer.key begun.json > transfer.json
 ```
 
-It spends every coin in `coins.json`, 200 at most, so leave in that file only the coins you mean. `sign-shared` says `Pays nobody` and how much comes back, where it would name who is paid. The coins are renewed only once the second holder has signed and the transfer is in a block: no program reminds you of one left half-signed.
+It spends every coin in `coins.json`, 200 at most, so leave in that file only the coins you mean. `sign-shared` says `Pays nobody` and how much comes back, where it would name who is paid. The coins are renewed only once the second holder has signed and the transfer is in a block. `cvn_sign` keeps no notes and reminds you of nothing: if a renewal with no fee has not been mined after some days, build it again with `--fee 0.001`. To give to a second address in a transfer from the shared address, give `build-shared` a second `--pay`.
 
 **Change cannot be spent until it is in a block.** Pay several withdrawals in one transfer, and keep your paying address's coins in a number of coins, as the Go guide's section 6.5 says.
 
