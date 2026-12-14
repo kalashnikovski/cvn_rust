@@ -122,6 +122,9 @@ impl PoolRecord {
         now_utc: i64,
     ) -> Result<(PathBuf, Report), String> {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        // The shares in memory alone go into the copy too. Where they
+        // cannot be written, the copy is made without them.
+        let _ = self.write_shares();
         let prefix = backup_name_prefix(&self.path);
         // Written under another name first: a file with a copy's name is
         // always a whole, checked copy, even if the power fails half-way.
@@ -306,19 +309,86 @@ pub fn restore_backup(
         }
         kept = Some(aside);
     }
-    if let Err(error) = std::fs::rename(&partial, record_file) {
-        let _ = std::fs::remove_file(&partial);
-        if let Some(aside) = &kept
-            && let Err(back) = std::fs::rename(aside, record_file)
-        {
-            return Err(format!(
-                "the copy could not be put in place ({error}), and the record could not be put back under its own name ({back}). It is whole, and is now called {}: rename it to {called} before starting the pool",
-                aside.display()
-            ));
-        }
+    put_in_place(&partial, record_file, kept.as_deref(), &|from, to| {
+        std::fs::rename(from, to)
+    })?;
+    Ok((report, kept))
+}
+
+/// The second of a restore's two moves: the working copy takes the record's
+/// name. If it cannot, the record that was set aside is moved back.
+/// `rename` moves a file; it is given so that a test can have it fail.
+fn put_in_place(
+    partial: &Path,
+    record_file: &Path,
+    kept: Option<&Path>,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let called = record_file.display();
+    let Err(error) = rename(partial, record_file) else {
+        return Ok(());
+    };
+    // The working copy is removed only once the record is back under its
+    // own name. While it lies there with no record beside it, a pool will
+    // not begin a new one (`restore_cut_off`); removed first, it left
+    // nothing to stop that where the record could not be moved back
+    // either (the third round of outside review, part R11, R-03).
+    if let Some(aside) = kept
+        && let Err(back) = rename(aside, record_file)
+    {
         return Err(format!(
-            "the copy could not be put in place; the record is as it was: {error}"
+            "the copy could not be put in place ({error}), and the record could not be put back under its own name ({back}). It is whole, and is now called {}: rename it to {called} before starting the pool. The copy that was being put back lies beside it as {}",
+            aside.display(),
+            partial.display()
         ));
     }
-    Ok((report, kept))
+    let _ = std::fs::remove_file(partial);
+    Err(format!(
+        "the copy could not be put in place; the record is as it was: {error}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The third round of outside review, part R11, R-03: where neither of
+    // the two moves could be made, the working copy was removed first. The
+    // folder then held the record under the name it was set aside by and
+    // nothing else, which is what a finished restore leaves too, and a pool
+    // started there began an empty record that owed nobody anything.
+    #[test]
+    fn a_restore_that_can_make_neither_move_leaves_what_stops_a_pool_from_beginning_anew() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let record_file = folder.path().join("pool_devnet.db");
+        let partial = beside(&record_file, ".restoring");
+        let aside = beside(&record_file, ".replaced-20261124-101600");
+        std::fs::write(&partial, b"the copy").expect("written");
+        std::fs::write(&aside, b"the record").expect("written");
+        let no_move = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::Error::other("the disk will not"))
+        };
+
+        let refusal = put_in_place(&partial, &record_file, Some(&aside), &no_move)
+            .expect_err("nothing could be moved");
+        assert!(refusal.contains("rename it to"), "{refusal}");
+        assert!(
+            cvn_store::backup::restore_cut_off(&record_file).is_some(),
+            "a pool started here would begin an empty record"
+        );
+        assert!(aside.exists());
+
+        // Where the record could be moved back, the working copy goes: the
+        // record is as it was.
+        let back_only = |from: &Path, to: &Path| -> std::io::Result<()> {
+            if from == partial {
+                return Err(std::io::Error::other("the disk will not"));
+            }
+            std::fs::rename(from, to)
+        };
+        let refusal = put_in_place(&partial, &record_file, Some(&aside), &back_only)
+            .expect_err("the copy could not be moved");
+        assert!(refusal.ends_with("the disk will not"), "{refusal}");
+        assert!(record_file.exists() && !partial.exists() && !aside.exists());
+    }
 }

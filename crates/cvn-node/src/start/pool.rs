@@ -23,7 +23,6 @@ use std::time::Duration;
 use cvn_core::amount::format_units;
 use cvn_core::calendar::day_month_year;
 use cvn_core::network::Network;
-use cvn_pool::PoolRecord;
 use cvn_pool::backup::{
     BACKUP_EVERY_SECONDS, BACKUPS_KEPT, backup_is_due, backup_made, restore_backup,
 };
@@ -31,6 +30,7 @@ use cvn_pool::chain::{read_chain, settle};
 use cvn_pool::check::check_record_file;
 use cvn_pool::pay::{Paying, Settings, Told};
 use cvn_pool::work::ShareSettings;
+use cvn_pool::{PoolRecord, SHARES_WRITTEN_WITHIN};
 use cvn_store::backup::backup_directory;
 
 use super::backups::chain_file_of;
@@ -138,6 +138,16 @@ pub fn run_pool_backup_command(
         voice.print("   pool's address has made since this copy, and takes them into the record, so that nobody is");
         voice.print("   paid twice. Work done after the copy was made, and the division of any block found after it,");
         voice.print("   are not in the copy and cannot be got back: POOL_GUIDE.md says what to do about those.");
+        // A payment sent after the copy was made and still waiting for a
+        // block is in neither the copy nor the chain, so reading the chain
+        // does not find it. Nothing here holds the paying command back;
+        // the owner is told to (the third round of outside review, part
+        // R11, R-04; the Go program says nothing).
+        voice.print("⚠️ Wait two hours before the next --pool-pay. If a timer runs it, stop the timer for that long.");
+        voice.print("   A payment sent after this copy was made and not yet in a block is one the copy does not know");
+        voice.print("   and the chain does not show, and paying again now could pay the same addresses twice. Nodes");
+        voice.print("   drop a transfer that has waited two hours, so by then it is in a block, where the pool finds");
+        voice.print("   it, or it is gone.");
         return Some(0);
     }
     None
@@ -312,6 +322,7 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
         record: Arc::clone(&record),
         keeper: Arc::clone(keeper),
         switches: Arc::clone(&running.switches),
+        working: server.miners_working(),
         pools_address: pools_address.clone(),
         work_port: places.stratum_port,
         depth,
@@ -346,6 +357,33 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
             pool.voice.print(&format!("🚨 {why}"));
             return Err(1);
         }
+    }
+    // The shares that came in the last second, written together (the
+    // third round of outside review, part R11, W-02). The operator is told
+    // when they cannot be written, and when they can again.
+    {
+        let pool = Arc::clone(&pool);
+        in_background("pool shares", move || {
+            let mut failing = false;
+            loop {
+                std::thread::sleep(SHARES_WRITTEN_WITHIN);
+                match pool.record.write_shares() {
+                    Err(error) if !failing => {
+                        failing = true;
+                        pool.voice.announce(&format!(
+                            "{WARNING}{AS_PICTURE} [POOL] The shares of the last second could not be written into the pool's record, and are tried again every second: {error}"
+                        ));
+                    }
+                    Ok(_) if failing => {
+                        failing = false;
+                        pool.voice.announce(
+                            "💾 [POOL] The shares are written into the pool's record again.",
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        });
     }
     {
         let (pool, clock) = (Arc::clone(&pool), Arc::clone(&program.clock));

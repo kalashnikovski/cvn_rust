@@ -12,6 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cvn_core::amount::format_units;
+use cvn_core::network::Network;
+use cvn_core::transfer::transaction_id;
+use cvn_core::wire::decode_transfer_from_peer;
 use cvn_store::backup::{BACKUP_FOLDER, chain_file_is_held};
 use cvn_store::check::{Called, open_file_to_read};
 use redb::ReadableTable;
@@ -220,6 +223,14 @@ fn check_tables(reading: &redb::ReadTransaction) -> Result<Report, String> {
                 "payment {serial} was sent, and the record no longer holds its transfer"
             ));
         }
+        // A transfer kept with a payment is one that can be read, is the
+        // one its identifier names, and is the payment's own. One that is
+        // not could never be handed to the network again, and its coins
+        // would stay set aside (the third round of outside review, part
+        // R11, R-01; the Go program asks the same but for the coins).
+        if let Some(problem) = transfer_problem(&payment) {
+            return Err(format!("payment {serial} {problem}"));
+        }
         if payment.state.under_way()
             && !payment.from_chain
             && let Some(problem) = outputs_problem(&payment)
@@ -425,6 +436,60 @@ fn outputs_problem(payment: &Payment) -> Option<&'static str> {
             .is_some_and(|output| output.units != payment.change_units)
     {
         return Some("has change that is not what it says");
+    }
+    None
+}
+
+/// What is wrong with the transfer a payment holds. Nothing when it holds
+/// none, or holds its own.
+///
+/// A record does not say which network it is of, and a copy may be checked
+/// on a machine that has no chain. So the transfer's identifier is worked
+/// out for each network this program knows, and must be right for one.
+fn transfer_problem(payment: &Payment) -> Option<&'static str> {
+    let text = payment.transfer.as_deref()?;
+    let Ok(transfer) = decode_transfer_from_peer(text.as_bytes()) else {
+        return Some("holds a transfer that cannot be read");
+    };
+    if payment.state == PaymentState::Sent && transfer.id != payment.txid {
+        return Some("was sent, and the record no longer holds its transfer");
+    }
+    let named_by_its_contents = Network::known_names().iter().any(|name| {
+        Network::named(name).is_ok_and(|network| transaction_id(&network, &transfer) == transfer.id)
+    });
+    if !named_by_its_contents {
+        return Some("holds a transfer that has been altered");
+    }
+    if !payment.state.under_way() || payment.from_chain {
+        return None;
+    }
+    if transfer.outputs.len() != payment.outputs.len()
+        || transfer.inputs.len() != payment.inputs.len()
+        || transfer.fee.units() != payment.fee_units
+    {
+        return Some("holds a transfer that is not the payment");
+    }
+    if payment
+        .outputs
+        .iter()
+        .zip(transfer.outputs.iter())
+        .any(|(output, pays)| {
+            pays.recipient.trim() != output.recipient || pays.amount.units() != output.units
+        })
+    {
+        return Some("holds a transfer that pays something else");
+    }
+    if payment
+        .inputs
+        .iter()
+        .zip(transfer.inputs.iter())
+        .any(|(input, spends)| {
+            spends.source_tx_id != input.txid
+                || spends.index != input.index
+                || spends.amount_units != input.units
+        })
+    {
+        return Some("holds a transfer that spends other coins");
     }
     None
 }

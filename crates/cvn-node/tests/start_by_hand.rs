@@ -4301,6 +4301,13 @@ fn a_copy_of_a_pools_record_is_checked_and_put_back_by_command() {
         "{screen}"
     );
     assert!(screen.contains("   Start the pool as usual."), "{screen}");
+    // The third round of outside review, part R11, R-04: a payment sent
+    // after the copy was made and not yet in a block is one the copy does
+    // not know and the chain does not show.
+    assert!(
+        screen.contains("\u{26a0}\u{fe0f} Wait two hours before the next --pool-pay."),
+        "{screen}"
+    );
     let record = cvn_pool::PoolRecord::open(&record_file, NOW).expect("the record put back");
     assert_eq!(record.shares_held(), 1);
 }

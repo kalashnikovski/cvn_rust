@@ -31,7 +31,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -46,7 +46,7 @@ use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_leniently};
 use cvn_core::network::PowAlgorithm;
 use cvn_core::pow::{checked_work_value_at, job_target_hex, pow_blob};
-use cvn_core::wire::{Block, Output};
+use cvn_core::wire::{Block, Output, Transaction};
 use cvn_net::listen::{listen_fault, listen_on};
 use cvn_net::room::address_key;
 use cvn_net::wire::ReadUntil;
@@ -75,6 +75,9 @@ pub const LINE_LIMIT: usize = 16 * 1024;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How long one answer to a miner may take to go out.
 pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
+/// How long the work server waits before it takes the next connection,
+/// after one that could not be taken.
+pub const TAKE_AGAIN_AFTER: Duration = Duration::from_millis(100);
 /// The answer to a nonce whose proof does not meet the target.
 pub const BAD_WORK: &str = "low difficulty share";
 /// How many such answers one connection may be given.
@@ -85,6 +88,10 @@ pub const DUPLICATE_SHARE: &str = "duplicate share";
 pub const CONNECTIONS_PER_HOST: usize = 32;
 /// And all of them together this many.
 pub const MINERS_AT_MOST: usize = 2000;
+
+/// Answers without the work are counted for about this many addresses and
+/// no more.
+pub const STRIKES_KEPT_AT_MOST: usize = 4 * MINERS_AT_MOST;
 
 /// The figures the Go program keeps in variables, so that its tests need
 /// not wait. Every node uses `WorkSettings::default()`.
@@ -185,10 +192,32 @@ impl MinerLimits {
         }
         table.insert(host.to_string(), strikes);
         // The table is kept small: what is long past is forgotten.
-        if table.len() > 4 * MINERS_AT_MOST {
+        if table.len() > STRIKES_KEPT_AT_MOST {
             table.retain(|_, counted| {
                 !(long_past(counted) && counted.till.is_none_or(|till| now > till))
             });
+            // Go: that is all that is forgotten. Somebody with a great
+            // many addresses, sending one such answer from each, then made
+            // the table grow for as long as they went on, and all of it
+            // was looked through at every answer. Where forgetting what is
+            // long past leaves it more than half full, the counts begun
+            // longest ago go too, down to half; a refusal that has not
+            // ended is never among them. So it is looked through once in
+            // some thousands of answers, and holds no more than it has
+            // room for (the third round of outside review, part R11, W-05).
+            let half = STRIKES_KEPT_AT_MOST / 2;
+            if table.len() > half {
+                let mut counting: Vec<(Option<Instant>, String)> = table
+                    .iter()
+                    .filter(|(_, counted)| !counted.till.is_some_and(|till| now < till))
+                    .map(|(host, counted)| (counted.since, host.clone()))
+                    .collect();
+                counting.sort();
+                let too_many = table.len() - half;
+                for (_, host) in counting.into_iter().take(too_many) {
+                    table.remove(&host);
+                }
+            }
         }
         strikes.till.is_some_and(|till| now < till)
     }
@@ -226,6 +255,11 @@ impl MinerLimits {
             None => return,
         }
         *all = all.saturating_sub(1);
+    }
+
+    /// How many addresses the answers without the work are counted for.
+    pub fn strikes_kept(&self) -> usize {
+        locked(&self.strikes).len()
     }
 
     /// How many connections are held in all, and by one address.
@@ -297,8 +331,16 @@ pub use cvn_core::address::address_form_description;
 #[derive(Debug, Clone)]
 pub struct Job {
     pub id: String,
-    /// The block, complete but for its nonce and its identifier.
+    /// The block, complete but for its nonce, its identifier and the
+    /// waiting transfers: of its transactions it holds the reward alone.
     pub template: Block,
+    /// The waiting transfers the block carries after its reward. Every
+    /// job that carries the same transfers holds this one list of them,
+    /// whichever miner it was made for: only the reward differs. A miner
+    /// is kept eight jobs, and with a copy in each, the connections of one
+    /// address held some hundreds of megabytes when a megabyte or two was
+    /// waiting (the third round of outside review, part R11, W-03).
+    pub transfers: Arc<[Transaction]>,
     pub tx_digest: String,
     pub commitment: String,
     pub key: Vec<u8>,
@@ -327,6 +369,16 @@ pub struct PoolJob {
 }
 
 impl Job {
+    /// The whole block this job is work for, but for its nonce and its
+    /// identifier: the reward, then the waiting transfers.
+    pub fn block(&self) -> Block {
+        let mut block = self.template.clone();
+        let mut contents = block.transactions.to_vec();
+        contents.extend(self.transfers.iter().cloned());
+        block.transactions = GoList::from(contents);
+        block
+    }
+
     /// What an answer to this job must meet: the network's difficulty, or
     /// on a pool the miner's own if that is lower (Go: `askedDifficulty`).
     pub fn asked_difficulty(&self) -> i64 {
@@ -368,10 +420,18 @@ pub struct WorkServer {
     /// `CustomMinerAddress`).
     pub own_address: String,
     serial: AtomicI64,
+    /// How many callers have been given a thread of their own.
+    threads_begun: AtomicUsize,
+    /// On a pool: how many connections are open that have handed in a
+    /// share the pool took (see [`WorkServer::miners_working`]).
+    working: Arc<AtomicUsize>,
     say: Box<dyn Fn(WorkSaid) + Send + Sync>,
     /// The key last asked about, and whether its programs are the same
     /// made the Go way and the published way.
     key_asked_about: Mutex<Option<(Vec<u8>, bool)>>,
+    /// The waiting transfers of the job built last, which the next job
+    /// holds too if it carries the same ones (see [`Job::transfers`]).
+    transfers_last: Mutex<Option<Arc<[Transaction]>>>,
     /// What makes this node a pool, if it is one.
     pool: Option<PoolSide>,
 }
@@ -422,8 +482,11 @@ impl WorkServer {
             settings,
             own_address: own_address.trim().to_string(),
             serial: AtomicI64::new(0),
+            threads_begun: AtomicUsize::new(0),
+            working: Arc::new(AtomicUsize::new(0)),
             say,
             key_asked_about: Mutex::new(None),
+            transfers_last: Mutex::new(None),
             pool: None,
         })
     }
@@ -445,8 +508,11 @@ impl WorkServer {
             settings,
             own_address: pool.address.trim().to_string(),
             serial: AtomicI64::new(0),
+            threads_begun: AtomicUsize::new(0),
+            working: Arc::new(AtomicUsize::new(0)),
             say,
             key_asked_about: Mutex::new(None),
+            transfers_last: Mutex::new(None),
             pool: Some(pool),
         })
     }
@@ -454,6 +520,21 @@ impl WorkServer {
     /// The pool this server serves, if the node is one.
     pub fn pool(&self) -> Option<&PoolSide> {
         self.pool.as_ref()
+    }
+
+    /// On a pool: how many miners are at work, as the pool's pages count
+    /// them. A miner is a connection that is open and has handed in a share
+    /// the pool took; one that only logged in, or holds a socket open, is
+    /// not (the third round of outside review, part R11, G-02; the Go
+    /// program counts every connection that logged in).
+    pub fn miners_working(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.working)
+    }
+
+    /// How many callers have been given a thread of their own since the
+    /// server began.
+    pub fn threads_begun(&self) -> usize {
+        self.threads_begun.load(Ordering::SeqCst)
     }
 
     fn next_serial(&self) -> i64 {
@@ -540,7 +621,7 @@ impl WorkServer {
             Some(divide) => divide(total_units, difficulty),
             None => GoList::null(),
         };
-        let contents = GoList::from(build_block_contents(
+        let mut contents = build_block_contents(
             network,
             next_height,
             address,
@@ -552,13 +633,16 @@ impl WorkServer {
             divide
                 .is_some()
                 .then_some(&chosen as &dyn Fn(i64) -> GoList<Output>),
-        ));
+        );
         let tx_digest = transactions_digest(network, next_height, &contents);
+        // The reward stays with the job; the transfers after it are kept
+        // once for all the jobs that carry them.
+        let transfers = self.one_list_of(contents.split_off(1));
         let template = Block {
             version: 1,
             height: next_height,
             timestamp,
-            transactions: contents,
+            transactions: GoList::from(contents),
             prev_hash: tip.hash.clone(),
             hash: String::new(),
             difficulty,
@@ -571,12 +655,27 @@ impl WorkServer {
         Some(Job {
             id: format!("{serial:x}"),
             template,
+            transfers,
             tx_digest,
             commitment,
             key,
             tip_hash: tip.hash,
             pool: None,
         })
+    }
+
+    /// These transfers as a list jobs share: the list of the job built
+    /// last if that held the very same transfers, and a new one otherwise.
+    fn one_list_of(&self, transfers: Vec<Transaction>) -> Arc<[Transaction]> {
+        let mut last = locked(&self.transfers_last);
+        if let Some(list) = last.as_ref()
+            && list[..] == transfers[..]
+        {
+            return Arc::clone(list);
+        }
+        let list: Arc<[Transaction]> = Arc::from(transfers);
+        *last = Some(Arc::clone(&list));
+        list
     }
 
     /// Whether a key's programs are the same made the Go way and the
@@ -620,7 +719,7 @@ impl WorkServer {
         // The four bytes are given in the order they sit in the blob:
         // lowest first.
         let nonce = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let mut block = job.template.clone();
+        let mut block = job.block();
         block.nonce = i64::from(nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
         let proven = self
@@ -718,6 +817,21 @@ impl WorkServer {
         if work > target_hex(asked) {
             return BAD_WORK;
         }
+        // Go: work a miner was given before it was asked for more is
+        // answered at what that work asked, for as long as the miner keeps
+        // it. A miner could send nothing until it was asked for the least,
+        // and then hand in shares against that work as fast as it found
+        // them, each a writing to the pool's record. That is mended here:
+        // an answer to such work is a share only if it meets what the
+        // miner is asked for now, and weighs that. So a block found on it
+        // is still a block; anything less is out of date (the third round
+        // of outside review, part R11, W-02).
+        let asked = locked(&client.pace)
+            .share_difficulty_for(&pool.settings, job.template.difficulty)
+            .max(asked);
+        if work > target_hex(asked) {
+            return "stale job: this miner is asked for more now";
+        }
         let now = keeper.clock.unix();
         if let Err(fault) = pool
             .record
@@ -754,7 +868,7 @@ impl WorkServer {
         now: i64,
     ) {
         let keeper = &self.keeper;
-        let mut block = job.template.clone();
+        let mut block = job.block();
         block.nonce = i64::from(nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
         if !keeper.with_chain(|chain| chain.candidate_block_proof_valid(&block, &keeper.proofs)) {
@@ -810,25 +924,61 @@ impl WorkServer {
         });
     }
 
-    /// Serves every miner that connects, each on a thread of its own, until
-    /// the listener is closed (Go: `serveMiningWork`).
+    /// Serves every miner that connects, each on a thread of its own, for
+    /// as long as the program runs (Go: `serveMiningWork`).
     pub fn serve(self: &Arc<Self>, listener: TcpListener) {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let server = Arc::clone(self);
-            let started = std::thread::Builder::new().spawn(move || server.handle(stream));
-            // A machine that will not start one more thread turns the
-            // miner away.
-            drop(started);
+        self.serve_callers(listener.incoming());
+    }
+
+    /// The same for what a listener gives, one after another: a
+    /// connection, or why none could be taken.
+    pub fn serve_callers(
+        self: &Arc<Self>,
+        callers: impl Iterator<Item = std::io::Result<TcpStream>>,
+    ) {
+        for stream in callers {
+            // Go: any refusal to hand over a connection ends the serving
+            // for good. The system refuses for a moment when the program
+            // has as many files open as it may, or when a caller hung up
+            // before it was taken; the work server then waits a little and
+            // goes on (the third round of outside review, part R11, W-01).
+            let Ok(stream) = stream else {
+                std::thread::sleep(TAKE_AGAIN_AFTER);
+                continue;
+            };
+            // Go: every caller is given a thread of its own, and is asked
+            // there whether there is a place for it. A place is asked for
+            // here first, so that a caller without one costs no thread
+            // (the third round of outside review, part R11, W-04).
+            let Some((client, limited)) = self.let_in(stream) else {
+                continue;
+            };
+            let (server, served) = (Arc::clone(self), Arc::clone(&client));
+            let started =
+                std::thread::Builder::new().spawn(move || server.attend(&served, limited));
+            match started {
+                Ok(_) => {
+                    self.threads_begun.fetch_add(1, Ordering::SeqCst);
+                }
+                // A machine that will not start one more thread turns the
+                // miner away, and its place is free again.
+                Err(_) => self.let_go(&client, limited),
+            }
         }
     }
 
     /// Serves one miner until it leaves or is turned away (Go:
     /// `handleStratumClient`).
     pub fn handle(self: &Arc<Self>, stream: TcpStream) {
-        let Ok(remote) = stream.peer_addr() else {
-            return;
-        };
+        if let Some((client, limited)) = self.let_in(stream) {
+            self.attend(&client, limited);
+        }
+    }
+
+    /// Takes a place for a caller, or hangs up on it where there is none.
+    /// It gives the miner, and whether it is held to the limits.
+    fn let_in(&self, stream: TcpStream) -> Option<(Arc<Client>, bool)> {
+        let remote = stream.peer_addr().ok()?;
         let from = remote.ip().to_canonical();
         // A caller that came over IPv4 to a listener that takes both is
         // named by its IPv4 address, as the Go program names it.
@@ -850,6 +1000,7 @@ impl WorkServer {
             jobs: Mutex::new((Vec::new(), None)),
             done: AtomicBool::new(false),
             pace: Mutex::new(MinerPace::default()),
+            worked: AtomicBool::new(false),
         });
         // A node that mines for itself holds every miner that is not on
         // this machine to limits: its owner may have opened the work port
@@ -859,10 +1010,28 @@ impl WorkServer {
         let limited = self.pool.is_some() || !is_this_machine(from);
         if limited && !self.limits.admit(&client.host, self.keeper.clock.instant()) {
             let _ = client.stream.shutdown(Shutdown::Both);
-            return;
+            return None;
         }
-        let logged_in = self.converse(&client, limited);
+        Some((client, limited))
+    }
+
+    /// Gives a miner's place back and hangs up.
+    fn let_go(&self, client: &Client, limited: bool) {
+        if limited {
+            self.limits.release(&client.host);
+        }
+        let _ = client.stream.shutdown(Shutdown::Both);
+    }
+
+    /// The conversation with a miner that has a place, and what is said
+    /// and counted when it is over.
+    fn attend(self: &Arc<Self>, client: &Arc<Client>, limited: bool) {
+        let remote = client.remote;
+        let logged_in = self.converse(client, limited);
         client.done.store(true, Ordering::SeqCst);
+        if client.worked.load(Ordering::SeqCst) {
+            self.working.fetch_sub(1, Ordering::SeqCst);
+        }
         if logged_in {
             if !limited {
                 self.switches
@@ -887,10 +1056,7 @@ impl WorkServer {
                 )));
             }
         }
-        if limited {
-            self.limits.release(&client.host);
-        }
-        let _ = client.stream.shutdown(Shutdown::Both);
+        self.let_go(client, limited);
     }
 
     /// The conversation with one miner. It says whether the miner logged
@@ -1039,6 +1205,12 @@ impl WorkServer {
                     let params = request.params.as_deref().unwrap_or(b"");
                     let given = read_texts_leniently(params, &["job_id", "nonce"]);
                     let refused = self.submit(client, &given[0], &given[1]);
+                    if refused.is_empty()
+                        && self.pool.is_some()
+                        && !client.worked.swap(true, Ordering::SeqCst)
+                    {
+                        self.working.fetch_add(1, Ordering::SeqCst);
+                    }
                     if refused.is_empty() {
                         if !client.reply(id, r#"{"status":"OK"}"#) {
                             return logged_in;
@@ -1339,6 +1511,9 @@ struct Client {
     done: AtomicBool,
     /// On a pool: this miner's own difficulty.
     pace: Mutex<MinerPace>,
+    /// On a pool: it has handed in a share the pool took, and is counted
+    /// among the miners at work.
+    worked: AtomicBool,
 }
 
 impl Client {
