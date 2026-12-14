@@ -91,7 +91,15 @@ const CALLS: [(&str, &str, &[&str]); 14] = [
     (
         "SharedTransferBegin",
         "shared_transfer_begin",
-        &["keys", "recipient", "amount", "fee", "key"],
+        &[
+            "keys",
+            "recipient",
+            "amount",
+            "fee",
+            "giftTo",
+            "gift",
+            "key",
+        ],
     ),
     (
         "SharedTransferToItself",
@@ -1160,7 +1168,7 @@ fn the_seven_calls_for_a_shared_address_go_through_the_real_commands() {
 
     let begun = text(call(
         "SharedTransferBegin",
-        &[keys_line, recipient, "10", "1", KEYS[0]],
+        &[keys_line, recipient, "10", "1", "", "", KEYS[0]],
     ));
     let (said, transfer) = begun.split_once('\n').unwrap_or_else(|| panic!("{begun}"));
     assert!(said.starts_with("SUCCESS: Signed by one key."), "{said}");
@@ -1221,6 +1229,37 @@ fn the_seven_calls_for_a_shared_address_go_through_the_real_commands() {
             &[keys_line, "all", "1", KEYS[1]]
         )),
         "REJECTED: The fee must be zero or a positive number, with at most 8 decimal places."
+    );
+    // A transfer that gives a tenth of the amount to another address
+    // too: the second holder is shown it as a payment.
+    let gift_to = "CVN_f2a9798145702ab434964ed33c42b5568679a7378702e642";
+    let given = text(call(
+        "SharedTransferBegin",
+        &[keys_line, recipient, "10", "1", gift_to, "10%", KEYS[0]],
+    ));
+    let (said, transfer) = given.split_once('\n').unwrap_or_else(|| panic!("{given}"));
+    assert!(said.starts_with("SUCCESS: Signed by one key."), "{said}");
+    let shown = text(call("SharedTransferPreview", &[transfer]));
+    let want = format!(
+        "SUCCESS: From:   {address} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nTo:     {gift_to}\nAmount: 1 CVN\nChange: 38 CVN back to the shared address\nFee:    1 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: "
+    );
+    assert!(shown.starts_with(&want), "{shown}");
+    // A gift with no address to give to is refused, and nothing is signed.
+    let half = text(call(
+        "SharedTransferBegin",
+        &[keys_line, recipient, "10", "1", "", "10%", KEYS[0]],
+    ));
+    assert!(half.starts_with("REJECTED: "), "{half}");
+    assert!(half.ends_with("Nothing was signed."), "{half}");
+    // No renewal of this address was sent from here, so none is begun
+    // again.
+    let again = text(call(
+        "SharedTransferToItself",
+        &[keys_line, "", "again", KEYS[1]],
+    ));
+    assert_eq!(
+        again,
+        "REJECTED: no renewal of this wallet is waiting to be sent again"
     );
     // One coin is nothing to combine.
     let combine = text(call(

@@ -186,10 +186,12 @@ async fn shared_transfer_begin(
     recipient: String,
     amount: String,
     fee: String,
+    gift_to: String,
+    gift: String,
     key: String,
 ) -> Result<String, String> {
     answered(&machine, move |wallet| {
-        wallet.shared_begin(&keys, &recipient, &amount, &fee, &key)
+        wallet.shared_begin(&keys, &recipient, &amount, &fee, &gift_to, &gift, &key)
     })
     .await
 }

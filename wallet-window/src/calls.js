@@ -46,8 +46,8 @@ export function SharedAddressMake(first, second, third) {
   return invoke('shared_address_make', { first, second, third });
 }
 
-export function SharedTransferBegin(keys, recipient, amount, fee, key) {
-  return invoke('shared_transfer_begin', { keys, recipient, amount, fee, key });
+export function SharedTransferBegin(keys, recipient, amount, fee, giftTo, gift, key) {
+  return invoke('shared_transfer_begin', { keys, recipient, amount, fee, giftTo, gift, key });
 }
 
 export function SharedTransferToItself(keys, fee, what, key) {

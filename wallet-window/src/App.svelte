@@ -65,6 +65,8 @@
 	let sharedRecipient = $state("");
 	let sharedAmount = $state("");
 	let sharedFee = $state("0");
+	let sharedGiftTo = $state("");
+	let sharedGift = $state("");
 	let sharedBegun = $state("");
 	let sharedReceived = $state("");
 	let sharedPreviewed = $state("");
@@ -121,13 +123,13 @@
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
+		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${String(sharedGiftTo).trim() || String(sharedGift).trim() ? `\nGift: ${String(sharedGift).trim()} to ${String(sharedGiftTo).trim()}, in addition to the amount` : ""}\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;
 		}
 		sharedStatus = "⏳ Signing...";
 		try {
-			const resultMessage = await SharedTransferBegin(String(sharedKeysLine).trim(), String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), String(sharedKey).trim());
+			const resultMessage = await SharedTransferBegin(String(sharedKeysLine).trim(), String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), String(sharedGiftTo).trim(), String(sharedGift).trim(), String(sharedKey).trim());
 			if (resultMessage.startsWith("SUCCESS")) {
 				const at = resultMessage.indexOf("\n");
 				sharedBegun = resultMessage.slice(at + 1);
@@ -151,7 +153,7 @@
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		const doing = what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
+		const doing = what === "again" ? "renews again, with the fee below or the one the wallet proposes if it is 0, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
 		if (!window.confirm(`Sign, as the first of two holders, a transfer that ${doing}?\n\nIt pays nobody: the coins come back to the shared address as one new coin.\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;
@@ -582,6 +584,10 @@
 					<input type="number" step="any" bind:value={sharedAmount} placeholder="Amount" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #00ff66; font-weight: bold;" />
 					<input type="text" bind:value={sharedFee} placeholder="Voluntary fee" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #00ffff;" />
 				</div>
+				<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem;">
+					<input type="text" autocomplete="off" bind:value={sharedGiftTo} placeholder="Optional: an address to give to as well" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+					<input type="text" autocomplete="off" bind:value={sharedGift} placeholder="Gift: CVN or 10%" style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
+				</div>
 				<button type="button" onclick={handleSharedBegin} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Sign as the first holder (nothing is sent yet)</button>
 				<span style="color: #8a8a9e; font-size: 0.8rem;">OR A TRANSFER THAT PAYS NOBODY: THE ADDRESS'S OWN COINS COME BACK TO IT AS ONE NEW COIN. IT USES THE KEYS LINE AND THE FEE ABOVE, AND A SECOND HOLDER SIGNS AND SENDS IT LIKE ANY OTHER.</span>
 				<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem;">
@@ -589,6 +595,7 @@
 					<button type="button" onclick={() => handleSharedToItself("renew")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew coins near their date</button>
 					<button type="button" onclick={() => handleSharedToItself("all")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Renew every coin</button>
 				</div>
+				<button type="button" onclick={() => handleSharedToItself("again")} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Begin again, with a fee, a renewal no miner took</button>
 				{#if sharedBegun}
 					<span style="color: #8a8a9e; font-size: 0.8rem;">THE TRANSFER, SIGNED BY ONE KEY. GIVE ALL OF IT TO ANOTHER HOLDER. IT HOLDS NO PRIVATE KEY.</span>
 					<textarea readonly rows="5" value={sharedBegun} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.7rem; color: #00ff66;"></textarea>
