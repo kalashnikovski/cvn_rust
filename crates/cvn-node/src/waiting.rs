@@ -98,6 +98,13 @@ pub enum NotAdmitted {
     /// (`Network::plain_sizes_from`). The Go program has no such rule, and
     /// no network names a height yet.
     SizeOddlyWritten,
+    /// It is from an address three keys share, and the next block is below
+    /// the height from which the network has such addresses
+    /// (`Network::shared_addresses_from`). The Go program has no such
+    /// rule, and no network names a height yet.
+    SharedAddressesNotYet {
+        from: i64,
+    },
 }
 
 /// A transfer that was not taken in: why, and whether it passed the checks
@@ -130,6 +137,11 @@ impl std::fmt::Display for NotAdmitted {
             // This sentence is the Rust program's own.
             NotAdmitted::SizeOddlyWritten => f.write_str(
                 "transfer gives its size in a form no node writes, and the next block may not carry such a transfer",
+            ),
+            // And this one.
+            NotAdmitted::SharedAddressesNotYet { from } => write!(
+                f,
+                "transfers from a shared address are taken from block {from} on, and the next block is below it; send it again then"
             ),
         }
     }
