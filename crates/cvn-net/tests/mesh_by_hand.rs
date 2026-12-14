@@ -24,6 +24,7 @@ use cvn_net::mesh::{
     HEARD_FROM_LASTS, MAX_PEER_MAP_CAPACITY, Mesh, PEER_LIST_DIALS_AT_MOST,
     wire_block_passes_the_first_look,
 };
+use cvn_net::moment::Moment;
 use cvn_net::params::NetParams;
 use cvn_net::places::PLACES;
 use cvn_net::relay::{
@@ -1333,4 +1334,120 @@ fn a_caller_turned_away_when_every_place_is_taken_is_told_so_before_it_is_hung_u
         answers_a_hello(&mut next, &mesh.key),
         "a place came free and the next caller was not served"
     );
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-02 (see `relay_at_the_limits.rs`). Over real connections: with
+// all 256 places taken, a node with a good record that asks to be pushed
+// blocks is given the place of one without, and that one is told
+// `RELAY_PLACE:none`, so that it looks for newer blocks itself. A seed
+// does not make way, good record or none, and a caller without a good
+// record is given nobody's place.
+#[test]
+fn a_node_with_a_good_record_takes_the_subscriber_place_of_one_without_which_is_told_so() {
+    let mesh = mesh_of(TestNode::default(), &["198.51.100.7"]);
+    let address = listening(&mesh);
+    let key = mesh.key.clone();
+    for host in ["203.0.113.9", "127.9.9.9"] {
+        mesh.standing
+            .lock()
+            .expect("the table of addresses")
+            .note_good_block_from(host, Moment::now());
+    }
+    let asks = |conn: &mut TcpStream, name: &str| {
+        send_frame(conn, &key, format!("RELAY_SUBSCRIBE:{name}").as_bytes());
+        send_frame(conn, &key, b"RELAY_FEATURES:announce,ask,place");
+        heard_within(conn, 600).0
+    };
+    let pushed_to = || mesh.relay.over_open_connections("a block", "", |_| false).0;
+
+    // The first place: a caller without a good record.
+    let mut without = call_from("127.9.0.1", &address);
+    let heard = asks(&mut without, "one-without-a-record");
+    assert!(
+        heard
+            .iter()
+            .any(|message| message.starts_with("RELAY_ACK:"))
+            && !heard
+                .iter()
+                .any(|message| message.starts_with("RELAY_PLACE:")),
+        "set-up: {heard:?}"
+    );
+    // The second: a seed, which has no good record either. The other 254:
+    // an address that has one.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let at = listener.local_addr().expect("its address");
+    let mut holding = Vec::new();
+    for place in 1..MAX_SUBSCRIBERS {
+        let far = TcpStream::connect(at).expect("a connection to this machine");
+        let (near, _) = listener.accept().expect("the other end");
+        let line = Line::open(near, &key);
+        let host = if place == 1 {
+            "198.51.100.7"
+        } else {
+            "203.0.113.9"
+        };
+        assert!(mesh.relay.register_subscriber(&line, host));
+        holding.push((line, far));
+    }
+
+    // A caller without a good record is given nobody's place, as before.
+    let mut stranger = call_from("127.9.0.2", &address);
+    let heard = asks(&mut stranger, "a-stranger");
+    assert!(
+        heard.iter().any(|message| message == "RELAY_PLACE:none"),
+        "{heard:?}"
+    );
+    assert!(pushed_to().contains("127.9.0.1"));
+
+    // One with a good record is given the place of the only one that has
+    // none and is no seed.
+    let mut pool = call_from("127.9.9.9", &address);
+    let heard = asks(&mut pool, "a-pool");
+    assert!(
+        heard
+            .iter()
+            .any(|message| message.starts_with("RELAY_ACK:")),
+        "{heard:?}"
+    );
+    assert!(
+        !heard.iter().any(|message| message == "RELAY_PLACE:none"),
+        "a node with a good record was told there is no place for it: {heard:?}"
+    );
+    let now = pushed_to();
+    assert!(now.contains("127.9.9.9"), "it is pushed no blocks");
+    assert!(
+        !now.contains("127.9.0.1"),
+        "the one that made way is still pushed blocks"
+    );
+    assert!(now.contains("198.51.100.7"), "a seed made way");
+    let (heard, hung_up) = heard_within(&mut without, 600);
+    assert_eq!(
+        heard,
+        ["RELAY_PLACE:none"],
+        "the one that made way was not told so"
+    );
+    assert!(!hung_up, "its connection was closed");
+
+    // It asks again with its next hello: answered, no place, and not told
+    // a second time.
+    send_frame(&without, &key, b"RELAY_SUBSCRIBE:one-without-a-record");
+    let (heard, _) = heard_within(&mut without, 600);
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert!(heard[0].starts_with("RELAY_ACK:"), "{heard:?}");
+    assert!(pushed_to().contains("127.9.9.9"));
+
+    // A second node with a good record: only the seed has none now, and
+    // it does not make way.
+    mesh.standing
+        .lock()
+        .expect("the table of addresses")
+        .note_good_block_from("127.9.9.8", Moment::now());
+    let mut another = call_from("127.9.9.8", &address);
+    let heard = asks(&mut another, "another-pool");
+    assert!(
+        heard.iter().any(|message| message == "RELAY_PLACE:none"),
+        "{heard:?}"
+    );
+    assert!(pushed_to().contains("198.51.100.7"), "a seed made way");
 }

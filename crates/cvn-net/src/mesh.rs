@@ -40,7 +40,8 @@ use crate::params::NetParams;
 use crate::places::{Places, Taken};
 use crate::relay::{
     ANNOUNCE_BLOCKS_OVER_BYTES, BLOCK_FETCH_PATIENCE, FRESH_CALL_FEATURE_WAIT,
-    FRESH_CALLS_PER_MESSAGE, Follow, MISSING_PARENT_WALK, Relay, ask_for_block, parent_to_ask_for,
+    FRESH_CALLS_PER_MESSAGE, Follow, MISSING_PARENT_WALK, Relay, Subscription, ask_for_block,
+    parent_to_ask_for,
 };
 use crate::room::{FrameRoom, RateLimiters, RoomShare, RoomTaker, address_key};
 use crate::standing::Standing;
@@ -74,7 +75,8 @@ pub const INCOMING_TRANSFER_CHECKERS: usize = 2;
 /// How long a call to give a node a block or a transfer may take to open.
 pub const CALL_TO_SEND_WITHIN: Duration = Duration::from_secs(3);
 /// How long telling a caller that every place is taken may take, before
-/// it is hung up on untold.
+/// it is hung up on untold; and telling a connection that it has made way
+/// among those blocks are pushed to, before the word is given up.
 pub const WORD_TO_ONE_TURNED_AWAY_WITHIN: Duration = Duration::from_millis(100);
 /// How long a call to say hello may take to open.
 pub const CALL_TO_GREET_WITHIN: Duration = Duration::from_secs(2);
@@ -850,10 +852,35 @@ impl<N: Node> Mesh<N> {
             // node's own name means it called itself.
             let subscriber = trimmed(body);
             if subscriber != self.instance_id.as_bytes() {
-                if self.relay.register_subscriber(line, remote_ip) {
+                // When every place is taken, one with a good record is
+                // given the place of one without, as with the places for
+                // connections ([`Mesh::let_in`]). A seed takes none of
+                // those places and so never makes way there; it does not
+                // make way here either.
+                let (became, made_way) = self.relay.subscribe_or_take_a_place(
+                    line,
+                    remote_ip,
+                    Instant::now(),
+                    self.has_good_record(remote_ip),
+                    |host| self.is_seed_host(host) || self.has_good_record(host),
+                    random_below,
+                );
+                if became == Subscription::Taken {
                     self.say(Said::Subscribed {
                         ip: remote_ip.to_string(),
                     });
+                }
+                // The one that made way is told that it is pushed no more
+                // blocks, so that it looks for them itself. Its
+                // connection is another's to serve, so the word is given
+                // up after a moment if it does not go.
+                if let Some(made_way) = made_way
+                    && let Some(news) = self.relay.place_news(made_way.id())
+                {
+                    made_way.send_within(
+                        &format!("{RELAY_PLACE}{news}"),
+                        WORD_TO_ONE_TURNED_AWAY_WITHIN,
+                    );
                 }
                 self.relay.note_identity(line.id(), subscriber);
             }

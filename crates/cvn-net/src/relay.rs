@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use crate::chain::Chain;
 use crate::line::{Line, LineId};
+use crate::room::address_key;
 use crate::talk::{
     Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, PLACE_HELD, PLACE_NONE,
 };
@@ -64,6 +65,8 @@ pub const CHILDREN_KEPT_PER_PARENT: usize = 2;
 pub const CHILDREN_KEPT_IN_ALL: usize = 64;
 /// How many connections may ask to have blocks pushed down them.
 pub const MAX_SUBSCRIBERS: usize = 256;
+/// How often one address may be given another's place among them.
+pub const SUBSCRIBER_PLACE_TAKING_EVERY: Duration = Duration::from_secs(120);
 /// The longest name a node may give itself.
 pub const LONGEST_IDENTITY: usize = 64;
 
@@ -119,6 +122,9 @@ struct Tables {
     /// given no place, and those of them that have been told so.
     without_place: HashSet<LineId>,
     told_no_place: HashSet<LineId>,
+    /// When each address was last given another's place among the
+    /// subscribers, by the name its limits are kept by.
+    took_place_at: HashMap<String, Instant>,
     /// The name the node at the other end gave itself.
     identities: HashMap<LineId, Vec<u8>>,
     fetching: HashMap<String, Fetch>,
@@ -258,13 +264,73 @@ impl Relay {
     /// place taken was answered like one that got a place, and was sent
     /// nothing (number 173 in `PARITY.md`).
     pub fn subscribe(&self, line: &Arc<Line>, remote_ip: &str) -> Subscription {
+        self.subscribe_or_take_a_place(line, remote_ip, Instant::now(), false, |_| true, |_| 0)
+            .0
+    }
+
+    /// The same, for a node that knows who has a good record. When every
+    /// place is taken, an address with a good record is given the place
+    /// of one that `keeps_its_place` does not speak for, chosen by lot
+    /// among them, as a connection is given a place among the 600
+    /// ([`crate::places::Places::take`]); and the connection that made
+    /// way comes back with the answer, for the caller to tell. `draw`
+    /// draws the lot: which of so many makes way, counted from nought in
+    /// the order their connections were opened. A lot outside that is
+    /// taken as nought. One address is given another's place at most once
+    /// in [`SUBSCRIBER_PLACE_TAKING_EVERY`].
+    pub fn subscribe_or_take_a_place(
+        &self,
+        line: &Arc<Line>,
+        remote_ip: &str,
+        now: Instant,
+        has_good_record: bool,
+        keeps_its_place: impl Fn(&str) -> bool,
+        draw: impl FnOnce(usize) -> usize,
+    ) -> (Subscription, Option<Arc<Line>>) {
         let mut tables = self.tables();
         if tables.subscribers.contains_key(&line.id()) {
-            return Subscription::Held;
+            return (Subscription::Held, None);
         }
+        let mut made_way = None;
         if tables.subscribers.len() >= MAX_SUBSCRIBERS {
-            tables.without_place.insert(line.id());
-            return Subscription::NoPlace;
+            // Until 15 December 2026 whoever held the 256 places kept
+            // them, and a node with a good record that came after was
+            // given none (the third round of outside review, part R11,
+            // C-02).
+            let who = address_key(remote_ip);
+            let took_lately = tables.took_place_at.get(&who).is_some_and(|at| {
+                now.saturating_duration_since(*at) < SUBSCRIBER_PLACE_TAKING_EVERY
+            });
+            // In the order their connections were opened, so that a test
+            // can say which one the lot falls on.
+            let may_make_way: Vec<LineId> = if has_good_record && !took_lately {
+                tables
+                    .subscribers
+                    .iter()
+                    .filter(|(_, open)| !keeps_its_place(&open.host))
+                    .map(|(id, _)| *id)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if may_make_way.is_empty() {
+                tables.without_place.insert(line.id());
+                return (Subscription::NoPlace, None);
+            }
+            let lot = Some(draw(may_make_way.len()))
+                .filter(|lot| *lot < may_make_way.len())
+                .unwrap_or(0);
+            // The place passes straight to the newcomer. The one that
+            // made way is kept as one that asked and has no place: it is
+            // told so, if it understands, and it may ask again.
+            let makes_way = may_make_way[lot];
+            made_way = tables.subscribers.remove(&makes_way).map(|open| open.line);
+            tables.without_place.insert(makes_way);
+            tables.told_no_place.remove(&makes_way);
+            tables
+                .took_place_at
+                .retain(|_, at| now.saturating_duration_since(*at) < SUBSCRIBER_PLACE_TAKING_EVERY);
+            tables.took_place_at.insert(who, now);
         }
         tables.without_place.remove(&line.id());
         tables.subscribers.insert(
@@ -274,7 +340,7 @@ impl Relay {
                 host: remote_ip.to_string(),
             },
         );
-        Subscription::Taken
+        (Subscription::Taken, made_way)
     }
 
     /// Notes that the other end of a connection understands being told

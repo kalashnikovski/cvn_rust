@@ -22,7 +22,8 @@ use cvn_net::asks::{
 use cvn_net::chain::Chain;
 use cvn_net::line::{Line, LineId};
 use cvn_net::relay::{
-    Follow, MAX_SUBSCRIBERS, Next, Relay, Subscription, parent_to_ask_for, tip_announcement,
+    Follow, MAX_SUBSCRIBERS, Next, Relay, SUBSCRIBER_PLACE_TAKING_EVERY, Subscription,
+    parent_to_ask_for, tip_announcement,
 };
 use cvn_net::room::address_key;
 use cvn_net::talk::{Announcement, PLACE_HELD, PLACE_NONE};
@@ -1898,4 +1899,142 @@ fn a_subscriber_past_the_last_place_is_told_so_once_and_told_when_a_place_is_its
     relay.unregister_subscriber(other.id());
     relay.forget_connection(other.id());
     assert_eq!(relay.place_news(other.id()), None);
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-02: whoever took the 256 places first kept them for as long as
+// their connections lasted, and a node with a good record that came after
+// was told there was no place, like anybody. Now it is given the place of
+// one without a good record, chosen by lot, as a connection is given a
+// place among the 600 (`places.rs`): once in two minutes for one address,
+// and never the place of one that has a good record itself or is a seed.
+// The one that makes way is told so, if it understands.
+#[test]
+fn a_subscriber_with_a_good_record_is_given_the_place_of_one_without() {
+    let relay = Relay::new();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let at = listener.local_addr().expect("its address");
+    let one_line = || {
+        let near = TcpStream::connect(at).expect("a connection to this machine");
+        let (far, _) = listener.accept().expect("the other end");
+        (Line::open(near, &key()), far)
+    };
+    let host_of = |at: usize| format!("10.1.{}.{}", at / 256, at % 256);
+    let mut holding = Vec::new();
+    for at in 0..MAX_SUBSCRIBERS {
+        let (line, far) = one_line();
+        assert_eq!(relay.subscribe(&line, &host_of(at)), Subscription::Taken);
+        holding.push((line, far));
+    }
+    let reached = |relay: &Relay| relay.over_open_connections("a block", "", |_| false).0;
+    let noon = Instant::now();
+    let nobody_keeps = |_: &str| false;
+
+    // One without a good record is given nobody's place, as before.
+    let (stranger, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&stranger, "203.0.113.1", noon, false, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(made_way.is_none());
+
+    // One with a good record, where every holder has one too or is a
+    // seed: nobody makes way.
+    let (pool, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&pool, "203.0.113.2", noon, true, |_| true, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(made_way.is_none());
+    relay.note_understands_place(pool.id());
+    assert_eq!(relay.place_news(pool.id()), Some(PLACE_NONE));
+
+    // Holders 0 to 9 keep their places. The lot is drawn among the other
+    // 246, in the order their connections were opened, and falls on the
+    // fourth of them: holder 13.
+    let first_ten_keep = |host: &str| (0..10).any(|at| host == host_of(at));
+    let among = std::cell::Cell::new(0);
+    let (became, made_way) = relay.subscribe_or_take_a_place(
+        &pool,
+        "203.0.113.2",
+        noon,
+        true,
+        first_ten_keep,
+        |so_many| {
+            among.set(so_many);
+            3
+        },
+    );
+    assert_eq!(
+        became,
+        Subscription::Taken,
+        "a node with a good record was given no place"
+    );
+    assert_eq!(among.get(), MAX_SUBSCRIBERS - 10);
+    let made_way = made_way.expect("the connection that made way");
+    assert_eq!(made_way.id(), holding[13].0.id());
+    assert!(reached(&relay).contains("203.0.113.2"));
+    assert!(
+        !reached(&relay).contains(&host_of(13)),
+        "the one that made way is still pushed blocks"
+    );
+    assert_eq!(reached(&relay).len(), MAX_SUBSCRIBERS, "still 256");
+    // The newcomer had been told it has no place, and is told otherwise.
+    assert_eq!(relay.place_news(pool.id()), Some(PLACE_HELD));
+    // The one that made way is told once, if it understands.
+    assert_eq!(relay.place_news(made_way.id()), None);
+    relay.note_understands_place(made_way.id());
+    assert_eq!(relay.place_news(made_way.id()), Some(PLACE_NONE));
+    assert_eq!(relay.place_news(made_way.id()), None);
+    // It asks again, having no good record: no place, and nobody's.
+    let (became, again) =
+        relay.subscribe_or_take_a_place(&made_way, &host_of(13), noon, false, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace);
+    assert!(again.is_none());
+
+    // The same address is given another's place once in two minutes, and
+    // a nanosecond short of that it is not.
+    let (second, _far) = one_line();
+    let short = noon + SUBSCRIBER_PLACE_TAKING_EVERY - Duration::from_nanos(1);
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&second, "203.0.113.2", short, true, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::NoPlace, "twice within two minutes");
+    assert!(made_way.is_none());
+    // A lot outside those who may make way is taken as nought: the one
+    // whose connection was opened first, which is holder 0 now that
+    // nobody keeps a place but the newcomer's own address.
+    let keeps = |host: &str| host == "203.0.113.2";
+    let (became, made_way) = relay.subscribe_or_take_a_place(
+        &second,
+        "203.0.113.2",
+        noon + SUBSCRIBER_PLACE_TAKING_EVERY,
+        true,
+        keeps,
+        |so_many| so_many,
+    );
+    assert_eq!(became, Subscription::Taken, "at two minutes");
+    assert_eq!(
+        made_way.expect("the one that made way").id(),
+        holding[0].0.id()
+    );
+    // Another address with a good record need not wait for the first.
+    let (third, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&third, "203.0.113.3", noon, true, keeps, |_| 0);
+    assert_eq!(became, Subscription::Taken);
+    assert_eq!(
+        made_way.expect("the one that made way").id(),
+        holding[1].0.id()
+    );
+    assert_eq!(
+        reached(&relay).len(),
+        MAX_SUBSCRIBERS - 1,
+        "256 places, two of one address"
+    );
+
+    // While a place is free nobody makes way, good record or none.
+    relay.unregister_subscriber(holding[20].0.id());
+    let (fourth, _far) = one_line();
+    let (became, made_way) =
+        relay.subscribe_or_take_a_place(&fourth, "203.0.113.4", noon, true, nobody_keeps, |_| 0);
+    assert_eq!(became, Subscription::Taken);
+    assert!(made_way.is_none());
 }
