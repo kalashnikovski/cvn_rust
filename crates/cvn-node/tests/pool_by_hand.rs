@@ -1174,6 +1174,36 @@ fn what_a_pool_owes_is_signed_by_the_command_mined_and_settled() {
         world.told.lock().unwrap()
     );
 
+    // The third round of outside review, part R11, W-03: work made for two
+    // miners carries the waiting transfer in one list that both hold, and
+    // the block of each is still its own reward and then that transfer.
+    let jobs = [
+        pool.server.build_job(&anna).expect("work to hand out"),
+        pool.server
+            .build_job(&address_of("ben"))
+            .expect("work to hand out"),
+    ];
+    assert_eq!(jobs[0].transfers.len(), 1);
+    assert!(Arc::ptr_eq(&jobs[0].transfers, &jobs[1].transfers));
+    for (job, paid) in jobs.iter().zip([&anna, &address_of("ben")]) {
+        let block = job.block();
+        assert_eq!(block.transactions.len(), 2);
+        assert_eq!(&block.transactions[0].outputs[0].recipient, paid);
+        assert_eq!(block.transactions[1].id, payment.txid);
+        assert_eq!(
+            job.tx_digest,
+            cvn_core::block::transactions_digest(
+                pool.node.keeper.network(),
+                block.height,
+                &block.transactions
+            )
+        );
+        assert_eq!(
+            job.commitment,
+            cvn_core::block::block_hash_with_digest(&block, &job.tx_digest)
+        );
+    }
+
     // The next block carries it.
     let mined_at = pool.height() + 1;
     world.mine_to(&mut miner, mined_at);

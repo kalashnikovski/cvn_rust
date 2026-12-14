@@ -468,11 +468,11 @@ fn the_work_server_digests_the_transactions_as_the_height_asks() {
         assert_eq!(job.template.height, height);
         assert_eq!(
             job.tx_digest,
-            digest_wanted(&network, &job.template),
+            digest_wanted(&network, &job.block()),
             "the job for block {height}"
         );
         assert_eq!(
-            job.tx_digest == digest_as_go(&network, &job.template),
+            job.tx_digest == digest_as_go(&network, &job.block()),
             height < ROOT_FROM,
             "the job for block {height}"
         );

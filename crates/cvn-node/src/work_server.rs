@@ -46,7 +46,7 @@ use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_leniently};
 use cvn_core::network::PowAlgorithm;
 use cvn_core::pow::{checked_work_value_at, job_target_hex, pow_blob};
-use cvn_core::wire::{Block, Output};
+use cvn_core::wire::{Block, Output, Transaction};
 use cvn_net::listen::{listen_fault, listen_on};
 use cvn_net::room::address_key;
 use cvn_net::wire::ReadUntil;
@@ -300,8 +300,16 @@ pub use cvn_core::address::address_form_description;
 #[derive(Debug, Clone)]
 pub struct Job {
     pub id: String,
-    /// The block, complete but for its nonce and its identifier.
+    /// The block, complete but for its nonce, its identifier and the
+    /// waiting transfers: of its transactions it holds the reward alone.
     pub template: Block,
+    /// The waiting transfers the block carries after its reward. Every
+    /// job that carries the same transfers holds this one list of them,
+    /// whichever miner it was made for: only the reward differs. A miner
+    /// is kept eight jobs, and with a copy in each, the connections of one
+    /// address held some hundreds of megabytes when a megabyte or two was
+    /// waiting (the third round of outside review, part R11, W-03).
+    pub transfers: Arc<[Transaction]>,
     pub tx_digest: String,
     pub commitment: String,
     pub key: Vec<u8>,
@@ -330,6 +338,16 @@ pub struct PoolJob {
 }
 
 impl Job {
+    /// The whole block this job is work for, but for its nonce and its
+    /// identifier: the reward, then the waiting transfers.
+    pub fn block(&self) -> Block {
+        let mut block = self.template.clone();
+        let mut contents = block.transactions.to_vec();
+        contents.extend(self.transfers.iter().cloned());
+        block.transactions = GoList::from(contents);
+        block
+    }
+
     /// What an answer to this job must meet: the network's difficulty, or
     /// on a pool the miner's own if that is lower (Go: `askedDifficulty`).
     pub fn asked_difficulty(&self) -> i64 {
@@ -375,6 +393,9 @@ pub struct WorkServer {
     /// The key last asked about, and whether its programs are the same
     /// made the Go way and the published way.
     key_asked_about: Mutex<Option<(Vec<u8>, bool)>>,
+    /// The waiting transfers of the job built last, which the next job
+    /// holds too if it carries the same ones (see [`Job::transfers`]).
+    transfers_last: Mutex<Option<Arc<[Transaction]>>>,
     /// What makes this node a pool, if it is one.
     pool: Option<PoolSide>,
 }
@@ -427,6 +448,7 @@ impl WorkServer {
             serial: AtomicI64::new(0),
             say,
             key_asked_about: Mutex::new(None),
+            transfers_last: Mutex::new(None),
             pool: None,
         })
     }
@@ -450,6 +472,7 @@ impl WorkServer {
             serial: AtomicI64::new(0),
             say,
             key_asked_about: Mutex::new(None),
+            transfers_last: Mutex::new(None),
             pool: Some(pool),
         })
     }
@@ -543,7 +566,7 @@ impl WorkServer {
             Some(divide) => divide(total_units, difficulty),
             None => GoList::null(),
         };
-        let contents = GoList::from(build_block_contents(
+        let mut contents = build_block_contents(
             network,
             next_height,
             address,
@@ -555,13 +578,16 @@ impl WorkServer {
             divide
                 .is_some()
                 .then_some(&chosen as &dyn Fn(i64) -> GoList<Output>),
-        ));
+        );
         let tx_digest = transactions_digest(network, next_height, &contents);
+        // The reward stays with the job; the transfers after it are kept
+        // once for all the jobs that carry them.
+        let transfers = self.one_list_of(contents.split_off(1));
         let template = Block {
             version: 1,
             height: next_height,
             timestamp,
-            transactions: contents,
+            transactions: GoList::from(contents),
             prev_hash: tip.hash.clone(),
             hash: String::new(),
             difficulty,
@@ -574,12 +600,27 @@ impl WorkServer {
         Some(Job {
             id: format!("{serial:x}"),
             template,
+            transfers,
             tx_digest,
             commitment,
             key,
             tip_hash: tip.hash,
             pool: None,
         })
+    }
+
+    /// These transfers as a list jobs share: the list of the job built
+    /// last if that held the very same transfers, and a new one otherwise.
+    fn one_list_of(&self, transfers: Vec<Transaction>) -> Arc<[Transaction]> {
+        let mut last = locked(&self.transfers_last);
+        if let Some(list) = last.as_ref()
+            && list[..] == transfers[..]
+        {
+            return Arc::clone(list);
+        }
+        let list: Arc<[Transaction]> = Arc::from(transfers);
+        *last = Some(Arc::clone(&list));
+        list
     }
 
     /// Whether a key's programs are the same made the Go way and the
@@ -623,7 +664,7 @@ impl WorkServer {
         // The four bytes are given in the order they sit in the blob:
         // lowest first.
         let nonce = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
-        let mut block = job.template.clone();
+        let mut block = job.block();
         block.nonce = i64::from(nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
         let proven = self
@@ -772,7 +813,7 @@ impl WorkServer {
         now: i64,
     ) {
         let keeper = &self.keeper;
-        let mut block = job.template.clone();
+        let mut block = job.block();
         block.nonce = i64::from(nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
         if !keeper.with_chain(|chain| chain.candidate_block_proof_valid(&block, &keeper.proofs)) {
