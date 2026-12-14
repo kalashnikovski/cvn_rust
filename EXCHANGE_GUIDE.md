@@ -27,7 +27,7 @@ A private node takes its chain from the network's seeds and from any node you na
 
 **Keep the HTTP ports to yourself.** They need no password, because everything they give out is public and a node signs nothing. But some answers are costly to make. The Rust node opens these ports on **every address of the machine**, and has no option to open them on one address only, so close them in the machine's firewall to everything but your own machines.
 
-Not in the Rust program: `deploy/install_seed.sh` and `deploy/update_seed.sh`, which set a node up as a service on a server in the Go repository. Nothing here sets up a service for you. `--show-genesis` is there: `./cvn_miner --network NAME --show-genesis` prints the Bitcoin block the network started from and the identifier of its first block, to compare with `GET /blockhash?height=0`.
+To set a node up as a service on a Linux server, `deploy/install_seed.sh` (a seed) and `deploy/install_pool.sh` (a pool) do it from a release's package; `deploy/README.md` says how, and what has not been tried. There is no `update_seed.sh`: running `install_seed.sh` again with a newer tag is the update. `--show-genesis` is there: `./cvn_miner --network NAME --show-genesis` prints the Bitcoin block the network started from and the identifier of its first block, to compare with `GET /blockhash?height=0`.
 
 **Is your node in step?** As in the Go guide's section 2: ask `GET /tip` on your node and on two nodes you do not run, compare the heights, then ask each `GET /blockhash?height=H` for a height a few blocks below the lowest, and stop crediting deposits if the identifiers differ. A node that has been left on a dead branch says so in a line that starts `[REORG LIMIT]` and keeps its chain: stop it, delete its chain file and start it again.
 
@@ -166,7 +166,7 @@ It spends every coin in `coins.json`, 200 at most, so leave in that file only th
 | In the Go guide | In the Rust node |
 |---|---|
 | `exchange_example.py` | Not copied. `cvn_sign` (section 4) takes its commands and builds the same transfers |
-| `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | Not in this repository |
+| `deploy/install_seed.sh`, `update_seed.sh`, `CVN_VERSION` | `deploy/install_seed.sh` and `deploy/install_pool.sh`, written afresh for this program (`deploy/README.md`). No `update_seed.sh` (run `install_seed.sh` again with the new tag) and no `CVN_VERSION` file (the tag is given on the command line) |
 | The explorer's JSON (`/api/address/...`, `/api/tx/...`, `/api/supply`) | The explorer is a separate program, https://github.com/kalashnikovski/cvn_explorer. Whether it works with the Rust node has not been tried. It is not the page `explorer.html` that a node serves at `/`, which is in this repository and asks nothing but its own node |
 | Checking a download against published sums, and rebuilding it to the same bytes | A release's packages come with SHA-256 sums and a signed statement of where they were built. `tools/build_release.py` builds the programs again to compare; [Installation_Guide.md](Installation_Guide.md), section 3, says what that comparison shows and what it does not |
 | The pool's page and its payments | Ported: a node started with `--pool` answers `/pool`, `/pool.json` and `/pool.json?address=`, with the Go program's names in the same order, and pays out with `--pool-pay`. A pool that is still catching up answers "not a pool" in release candidate 16; from the next release it says it is starting |
