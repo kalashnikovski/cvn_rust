@@ -6,7 +6,8 @@
 //! what is valid.
 
 use cvn_core::address::{
-    AddressError, address_form_description, address_of_public_key, looks_like_address,
+    AddressError, address_form_description, address_of_public_key, address_of_shared_keys,
+    looks_like_address,
 };
 use cvn_core::amount::{format_units, quoted};
 use cvn_core::choosing::{
@@ -16,7 +17,8 @@ use cvn_core::choosing::{
 use cvn_core::giving::build_signed_transfer_with_gift;
 use cvn_core::network::Network;
 use cvn_core::wallet::{
-    SpendableCoin, WalletError, build_signed_combine, build_signed_renewal, build_signed_transfer,
+    SpendableCoin, WalletError, build_shared_transfer, build_signed_combine, build_signed_renewal,
+    build_signed_transfer, sign_shared_transfer,
 };
 use cvn_core::wire::Transaction;
 
@@ -247,6 +249,58 @@ impl Wallet<'_> {
                 now,
             )?,
         };
+        self.nodes.submit(&gateway, &transfer)?;
+        Ok(transfer)
+    }
+
+    /// Begins a transfer from an address three keys share: asks a node for
+    /// the address's coins, puts the transfer together and signs it with
+    /// one of the three keys. Nothing is sent. What comes back has one of
+    /// the two signatures it needs, and goes to the holder of another of
+    /// the keys ([`Wallet::complete_shared_transfer`]). `keys_text` is the
+    /// three public keys as the address is made from them.
+    pub fn start_shared_transfer(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        recipient: &str,
+        amount_units: i64,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        let recipient = recipient.trim();
+        if !looks_like_address(recipient) {
+            return Err(ActionError::NotAnAddress(recipient.to_string()));
+        }
+        let keys_text = keys_text.trim();
+        let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+        let (coins, _) = self.nodes.spendable_coins(&sender)?;
+        let transfer = build_shared_transfer(
+            self.network,
+            keys_text,
+            recipient,
+            amount_units,
+            fee_units,
+            &coins,
+            (self.now)(),
+        )?;
+        Ok(sign_shared_transfer(
+            self.network,
+            &transfer,
+            private_key_hex.trim(),
+        )?)
+    }
+
+    /// Adds the second signature to a transfer another holder began, and
+    /// hands it to a node. The holder of this key must have been shown
+    /// what the transfer pays and to whom before this is called: the
+    /// signature is their agreement to it.
+    pub fn complete_shared_transfer(
+        &self,
+        private_key_hex: &str,
+        begun: &Transaction,
+    ) -> Result<Transaction, ActionError> {
+        let transfer = sign_shared_transfer(self.network, begun, private_key_hex.trim())?;
+        let (_, gateway) = self.nodes.spendable_coins(&transfer.witness)?;
         self.nodes.submit(&gateway, &transfer)?;
         Ok(transfer)
     }

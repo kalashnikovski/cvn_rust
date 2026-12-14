@@ -605,6 +605,102 @@ fn a_node_that_refuses_the_transfer_is_not_followed_by_another() {
 }
 
 // ---------------------------------------------------------------------------
+// A transfer from an address three keys share
+// ---------------------------------------------------------------------------
+
+/// One holder begins the transfer and nothing is sent; a second completes
+/// it and it goes to a node. The Go program has no such transfer, and no
+/// network has the rule yet: the network here is given it.
+#[test]
+fn one_holder_begins_a_transfer_from_a_shared_address_and_another_sends_it() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::signature::public_key_of;
+    use cvn_core::transfer::check_transfer_standalone;
+    use cvn_core::wallet::{WalletError, shared_signatures_made};
+    use cvn_wallet::actions::ActionError;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+    let recipient = "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda";
+
+    let web = FakeWeb::new(|_| {
+        Some(answer(
+            200,
+            "[{\"tx_id\":\"SHARED_COIN\",\"output_index\":0,\"amount\":5000000000,\"sweep_at\":99999}]",
+        ))
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let now = || NOW;
+    let wallet = Wallet {
+        network: &network,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+
+    let begun = wallet
+        .start_shared_transfer(KEY, &keys_text, recipient, 1_000_000_000, 0)
+        .unwrap();
+    assert_eq!(begun.witness, shared);
+    assert_eq!(begun.inputs[0].source_tx_id, "SHARED_COIN");
+    assert_eq!(shared_signatures_made(&begun), Some(1));
+    // Change comes back to the shared address.
+    assert_eq!(begun.outputs[1].recipient, shared);
+    // The coins were asked for, by the shared address, and nothing sent.
+    let asked: Vec<(&str, String)> = web
+        .asked()
+        .iter()
+        .map(|asked| (asked.method, asked.url.clone()))
+        .collect();
+    assert_eq!(
+        asked,
+        [("GET", format!("http://local/utxos?address={shared}"))]
+    );
+
+    // It travels as a transfer is written, and is read back the same.
+    let read = cvn_core::wire::decode_transfer_from_peer(begun.to_json().as_bytes()).unwrap();
+    assert_eq!(read, begun);
+
+    // The key that began it cannot also complete it.
+    assert_eq!(
+        wallet.complete_shared_transfer(KEY, &read),
+        Err(ActionError::Wallet(WalletError::AlreadySigned))
+    );
+    let sent = wallet.complete_shared_transfer(THIRD, &read).unwrap();
+    assert_eq!(check_transfer_standalone(&network, &sent), Ok(shared));
+    let posts: Vec<String> = web
+        .asked()
+        .into_iter()
+        .filter(|asked| asked.method == "POST")
+        .map(|asked| asked.url)
+        .collect();
+    assert_eq!(posts, ["http://local/transaction"]);
+
+    // On a network without the rule a wallet begins no such transfer.
+    let plain = Network::named_as_go("devnet").unwrap();
+    let wallet = Wallet {
+        network: &plain,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    assert_eq!(
+        wallet.start_shared_transfer(KEY, &keys_text, recipient, 1_000_000_000, 0),
+        Err(ActionError::Wallet(WalletError::NoSharedAddressesHere))
+    );
+}
+
+// ---------------------------------------------------------------------------
 // The times of the notes of renewals (renew_record.go)
 // ---------------------------------------------------------------------------
 
