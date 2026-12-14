@@ -9,6 +9,16 @@
 # and its SHA-256 sum is checked against the release's own list. If the sum
 # does not say OK for the package, nothing is unpacked and nothing is changed.
 #
+# That list comes from the same place as the package. It shows that the
+# download was not damaged, and no more: whoever could put another package
+# there could put another list beside it. No release is signed with a key of
+# the project's. To hold the package to a sum you have from somewhere else,
+# give it (deploy/README.md says where to get one):
+#
+#   CVN_PACKAGE_SHA256=64_HEX_DIGITS bash install_seed.sh ...
+#
+# The package must then have exactly that sum, or nothing is unpacked.
+#
 # Run as root, once for each network the server should serve:
 #
 #   bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...
@@ -55,6 +65,7 @@ TAG="${2:-}"
 HEIGHT="${3:-}"
 SEEDS="${4:-}"
 DRY="${CVN_INSTALL_DRY_RUN:-}"
+PINNED="${CVN_PACKAGE_SHA256:-}"    # the package's sum, had from somewhere else
 REPO=https://github.com/kalashnikovski/cvn_rust
 SEED_USER=cvn-seed                 # the user the seed's node runs as
 GO_DIR=/opt/cvn_node               # the Go program's folder: read, never changed
@@ -70,6 +81,14 @@ esac
 case "$TAG" in
   ''|*[!A-Za-z0-9._-]*|[!v]*|*..*) echo "Give the release's tag second, as GitHub shows it, for example v5.0.0-rc16: letters, digits, dots, dashes and underscores, beginning with v. Got: '$TAG'"; exit 1 ;;
 esac
+# The package's sum, where one is given: 64 digits and letters from a to f.
+case "$PINNED" in
+  *[!0-9A-Fa-f]*) echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters, digits and the letters a to f, and nothing else. Got: '$PINNED'"; exit 1 ;;
+esac
+if [ -n "$PINNED" ] && [ "${#PINNED}" -ne 64 ]; then
+  echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters. This has ${#PINNED}. Got: '$PINNED'"; exit 1
+fi
+PINNED=$(printf '%s' "$PINNED" | tr 'A-F' 'a-f')
 # The seeds end up in a service file written by root: nothing but addresses
 # and the commas between them is let through. No port numbers, and no IPv6
 # address written with colons: the program does not read an address that has
@@ -235,8 +254,15 @@ if [ -n "$DRY" ]; then
   echo "WOULD RUN: mktemp -d $RELEASE/.getting.XXXXXX     (called TMP below, deleted at the end)"
   echo "WOULD RUN: curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o TMP/$PACKAGE $FROM/$PACKAGE"
   echo "WOULD RUN: the same for TMP/$SUMS from $FROM/$SUMS"
+  if [ -n "$PINNED" ]; then
+    echo "WOULD RUN: sha256sum < TMP/$PACKAGE"
+    echo "WOULD STOP, with nothing unpacked, unless that is the sum given in CVN_PACKAGE_SHA256: $PINNED"
+  fi
   echo "WOULD RUN: (cd TMP && sha256sum -c --ignore-missing $SUMS)"
   echo "WOULD STOP unless that prints exactly: $PACKAGE: OK"
+  if [ -z "$PINNED" ]; then
+    echo "WOULD SAY: CVN_PACKAGE_SHA256 was not given; the list of sums came from the same place as the package and shows only that the download was not damaged."
+  fi
   echo "WOULD RUN: tar -xzf TMP/$PACKAGE -C TMP/unpacked --no-same-owner --no-same-permissions"
   echo "WOULD STOP unless TMP/unpacked/cvn_rust_linux_$ARCH is a folder, and no link, that holds the file cvn_miner"
   echo "WOULD RUN, if $PROG_DIR is not there yet: mv -T TMP/unpacked/cvn_rust_linux_$ARCH $PROG_DIR"
@@ -250,11 +276,30 @@ else
   TMP=$(mktemp -d "$RELEASE/.getting.XXXXXX")
   fetch "$TMP/$PACKAGE" "$FROM/$PACKAGE"
   fetch "$TMP/$SUMS" "$FROM/$SUMS"
+  HAS=$(sha256sum < "$TMP/$PACKAGE")
+  HAS="${HAS%% *}"
+  echo "   The SHA-256 of $PACKAGE as it was fetched: $HAS"
+  # A sum its owner has from somewhere else comes first: a package that is
+  # not the one named is never unpacked, whatever the list beside it says.
+  if [ -n "$PINNED" ]; then
+    if [ "$HAS" != "$PINNED" ]; then
+      echo "THE PACKAGE IS NOT THE ONE NAMED. CVN_PACKAGE_SHA256 gives $PINNED"
+      echo "and the package fetched from $FROM has the sum above."
+      echo "Nothing was unpacked and nothing was changed."; exit 1
+    fi
+    echo "   That is the sum given in CVN_PACKAGE_SHA256."
+  fi
   # The answer is read in English, whatever language the server speaks.
   CHECKED=$(cd "$TMP" && LC_ALL=C sha256sum -c --ignore-missing "$SUMS" 2>&1) || true
   echo "$CHECKED"
   if ! printf '%s\n' "$CHECKED" | grep -qxF "$PACKAGE: OK"; then
     echo "The sum of $PACKAGE is not the one $SUMS gives for it. Nothing was unpacked and nothing was changed."; exit 1
+  fi
+  if [ -z "$PINNED" ]; then
+    echo "   CVN_PACKAGE_SHA256 WAS NOT GIVEN. The list of sums came from the same place as the package:"
+    echo "   the OK above shows that the download was not damaged on the way, and nothing more. Whoever"
+    echo "   could put another package there could put another list beside it. To hold the package to a"
+    echo "   sum from somewhere else, see deploy/README.md, \"A sum from somewhere else\"."
   fi
   mkdir "$TMP/unpacked"
   # Root unpacks it: no file takes the owner the package names for it, nor

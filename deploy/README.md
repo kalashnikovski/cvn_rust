@@ -4,7 +4,7 @@ Two scripts set up a Linux server to run this program as a service: one for a se
 
 Read "Not tried" at the end before you use them.
 
-Neither script builds anything. Each fetches a release's package from GitHub, checks its SHA-256 sum against the release's own list, and stops, with nothing changed, unless the check says `OK` for the package.
+Neither script builds anything. Each fetches a release's package from GitHub, checks its SHA-256 sum against the release's own list, and stops, with nothing changed, unless the check says `OK` for the package. That list comes from the same place as the package, so the check shows only that the download was not damaged: see "A sum from somewhere else" below, which is how to hold the package to more than that.
 
 ## A seed: `install_seed.sh`
 
@@ -67,6 +67,32 @@ It does what the seed's script does, with these differences:
 
 **Before moving a Go pool:** this program does not read a Go pool's record. What the Go pool still owes its miners is not carried over, and the script does not ask. See to that first. The Go pool's record stays in its own folder.
 
+## A sum from somewhere else
+
+The package and its list of sums are fetched from the same release on GitHub. Whoever could put another package there could put another list beside it, and the script would unpack the result and run it. So the list shows that the download was not damaged on the way, and nothing more. No release is signed with a key of the project's own, and the scripts hold no key.
+
+Both scripts take the package's SHA-256 from you instead, in `CVN_PACKAGE_SHA256`: 64 digits and letters from `a` to `f`.
+
+```sh
+CVN_PACKAGE_SHA256=0123...cdef bash install_seed.sh devnet TAG 979721 HOST,HOST,...
+```
+
+With it, the package must have exactly that sum, or the script stops before anything is unpacked and with nothing changed. (The release's list is checked as well.) Without it the script goes on as before and says, in capitals, that no sum was given and what the list does and does not show. Every run prints the sum of the package it fetched.
+
+The sum is only worth as much as the place you had it from. It must not be read from the list the script fetches. Places that are not that list:
+
+- **The release's notes**, where they give the package's sum, read on a machine of your own. They are on GitHub too, so this guards against a file swapped under a release and not against someone who holds the project's account. The `RELEASE_NOTES.md` inside a package cannot give the sum of the package it is in.
+- **A build of your own.** `python tools/build_release.py`, run on the sources at the tag, prints the sum of each program as a release's list gives it. That is the sum of the program `cvn_miner`, not of the package: the package also holds the fast miner and the guides, and the times they were packed. So, on a machine of your own, fetch the package, unpack it, and compare the program in it with your build; if they agree, the package's own sum is the figure to give:
+
+  ```sh
+  tar -xzf cvn_rust_linux_amd64.tar.gz
+  sha256sum cvn_rust_linux_amd64/cvn_miner      # the line your build printed for cvn_miner
+  sha256sum cvn_rust_linux_amd64.tar.gz         # give this one in CVN_PACKAGE_SHA256
+  ```
+
+  The program's sum says nothing of the other files in the package. Of those a seed or a pool uses only `explorer.html`, the page it shows.
+- **GitHub's signed statement** that the file was built by this repository's workflow at the tag, checked on a machine of your own (`RELEASE_NOTES.md` names the command, `gh attestation verify FILE --repo kalashnikovski/cvn_rust`), and then `sha256sum` of that same file.
+
 ## What they leave alone
 
 - The Go program's folder (`/opt/cvn_node`), its data folders, its pool's record and its service files. Its services are stopped and disabled, never removed. To go back: `systemctl disable --now cvn-seed-NETWORK-rust; systemctl enable --now cvn-seed-NETWORK` (for a pool, `cvn-pool-NETWORK` and `cvn-pool-pay-NETWORK.timer`).
@@ -94,7 +120,7 @@ A trial run does not look at the server, but for the kind of processor, which na
 
 - **Neither script has been run on a server.** They were written on 12 December 2026 from `RESTART_CHECKLIST.md` and the Go program's installers, and run only as trial runs (`CVN_INSTALL_DRY_RUN=1`) on a Windows machine, under Git Bash. No command in them that changes a server has ever run.
 - What the trial run showed: both scripts pass `bash -n`; the seed's service file for the development network at height 979721 with the six seeds is the checklist's, line for line. `shellcheck` was not on the machine and was not run.
-- The download, the check of the sum, the unpacking, and what happens when the sum is wrong have not run at all: a trial run only prints them.
+- The download, the check of the sum, the unpacking, and what happens when the sum is wrong have not run at all: a trial run only prints them. The comparison with `CVN_PACKAGE_SHA256` was tried by itself on a made-up file (the right sum, the right sum in capitals, a wrong one, one too short, one with another letter in it), not on a package.
 - Nothing has been tried on the CVN Testnet with this program. The folder names there (`cvn_testnet_rust`) are this page's choice, made to keep apart from the Go program's folders; the checklist covers the development network only.
 - The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.
 - The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
