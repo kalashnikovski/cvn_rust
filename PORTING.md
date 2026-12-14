@@ -7873,6 +7873,26 @@ In the order they are meant to be done.
     addresses, which is the opposite of what was approved. Left as
     approved.
 
+    **Decided and tried, 14 December 2026.** Nikola: the CVN Testnet
+    has the rule "from the beginning". `Network::cvn_testnet()` names
+    block 1 (`shared_addresses_from: Some(1)`); the development
+    network still names none. Test first:
+    `the_test_network_takes_shared_addresses_from_its_first_block_and_the_development_network_names_no_height`
+    in `crates/cvn-core/tests/shared_addresses.rs`. The same day the
+    branch was merged into `main`, and a private development network
+    (a copy of the code naming block 6, on ports of its own, no
+    seeds) ran it for real: the address made from three keys, paid,
+    a transfer begun and signed second with `cvn_sign` and mined in
+    block 7; the same through the text wallet with a gift; a
+    combining with `renew-shared`. Refused as they should be: a
+    transfer before block 6, one with one signature, the same key
+    signing twice. The explorer showed each as an ordinary transfer
+    signed by the shared address. **Not tried:** the wallet in a
+    window against a node; any public network. **Not decided:** the
+    Testnet still names no height for the three older rules of the
+    Rust program (plain sizes, the published RandomX, the
+    transactions' root), which the development network names at 1.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

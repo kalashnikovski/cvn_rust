@@ -124,7 +124,7 @@ The body may be at most 256 KB. The reasons in a 400 are the Go node's words. Th
 
 ### An address three keys share
 
-**Not on any network yet.** The rule is built and tested in this repository, on a branch, and is in no release. A network has it only from a block height it names, and no network names one: not the development network, and nothing is decided for the CVN Testnet. Until one does, the wallets do not show it and `cvn_sign` refuses to build such a transfer. It has not been tried on a running network.
+**On the CVN Testnet from its first block, and not on the development network.** A network has the rule only from a block height it names. The CVN Testnet names its first block (decided 14 December 2026), so it will have shared addresses for as long as it runs; it has not started. The development network names no height: there the wallets do not show shared addresses and `cvn_sign` refuses to build such a transfer. The rule is in no release yet. It was tried on 14 December 2026 on a private development network that named a height: an address was made and paid, and transfers from it were begun, signed by a second key, sent and mined, with `cvn_sign` and with the text wallet. The wallet in a window was not part of that trial, and no public network has run it.
 
 Three keys can share one address, and any two of them together spend its coins. No one of them can alone, and if one key is lost or stolen the coins are neither lost nor taken. It suits a store of coins that no single machine or person should be able to move: for instance one key on the machine that pays out, one held by an officer, and one kept offline as a spare.
 
