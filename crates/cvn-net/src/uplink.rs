@@ -87,6 +87,19 @@ struct Tables {
     /// Addresses a connection is open to whose far end said that it has
     /// no place left to push blocks to this node.
     without_place: std::collections::HashSet<String>,
+    /// A call failed or was hung up on, and no far end has said since
+    /// that it will push blocks.
+    lost_a_call: bool,
+}
+
+impl Tables {
+    /// A call to an address has failed or ended. One that turned out to
+    /// be to this node itself is no loss.
+    fn note_call_lost(&mut self, address: &str) {
+        if !self.selves.contains_key(address) {
+            self.lost_a_call = true;
+        }
+    }
 }
 
 /// Which nodes this node keeps a connection open to, and which it leaves
@@ -125,6 +138,21 @@ impl Uplinks {
     /// place left to push blocks to it.
     pub fn without_place_count(&self) -> usize {
         self.tables().without_place.len()
+    }
+
+    /// Whether a call this node made failed, or was hung up on, and no
+    /// node has said since that it will push blocks to this one. A call
+    /// that turned out to be to this node itself is not counted.
+    ///
+    /// Found by the third round of outside review, part R11, C-01: a node
+    /// that every seed hung up on, all their places being taken, was told
+    /// nothing and so looked for newer blocks once a minute, with a block
+    /// every 45 seconds. A node that is told is hung up on a moment later,
+    /// and what it was told is forgotten with the connection; and a seed
+    /// of an older release tells nothing. So the node goes by what it can
+    /// see for itself (`lag_watch_is_due` in the node's `run.rs`).
+    pub fn has_lost_a_call(&self) -> bool {
+        self.tables().lost_a_call
     }
 
     /// Whether the far end of the connection to an address said so.
@@ -262,6 +290,7 @@ impl Uplinks {
         let mut tables = self.tables();
         tables.open.remove(address);
         tables.without_place.remove(address);
+        tables.note_call_lost(address);
         if ever_connected {
             // A connection that lasted: what went before is forgotten.
             tables.early_ends.remove(address);
@@ -282,6 +311,7 @@ impl Uplinks {
         let mut tables = self.tables();
         tables.open.remove(address);
         tables.without_place.remove(address);
+        tables.note_call_lost(address);
         let ends = tables
             .early_ends
             .entry(address.to_string())
@@ -336,8 +366,10 @@ impl Uplinks {
 
     /// The far end of an open connection has said it will push blocks.
     pub fn note_live(&self, address: &str) {
-        if let Some(live) = self.tables().open.get_mut(address) {
+        let mut tables = self.tables();
+        if let Some(live) = tables.open.get_mut(address) {
             *live = true;
+            tables.lost_a_call = false;
         }
     }
 
@@ -683,7 +715,15 @@ impl<N: Node> Mesh<N> {
                     // for a live feed.
                     let word = trimmed(body);
                     if word == PLACE_NONE.as_bytes() {
-                        if self.uplinks.note_without_place(address) {
+                        // The owner is told of a far end that answered
+                        // and keeps the connection. One that says this
+                        // before any answer has every place for a
+                        // connection taken and hangs up now
+                        // (`Mesh::let_in`); it is called again like any
+                        // that hung up, and a line each time would be a
+                        // line every 20 seconds for each seed. That the
+                        // call was lost is noted when it ends.
+                        if self.uplinks.note_without_place(address) && was_live {
                             self.say(Said::NoPlace {
                                 address: address.to_string(),
                             });

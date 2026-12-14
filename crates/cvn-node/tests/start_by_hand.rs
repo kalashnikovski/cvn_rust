@@ -31,6 +31,7 @@ use cvn_net::bitcoin_peers::{BitcoinSetting, BitcoinSources};
 use cvn_net::known::KnownNodes;
 use cvn_net::moment::Moment;
 use cvn_net::standing::Standing;
+use cvn_net::uplink::Uplinks;
 use cvn_node::Clock;
 use cvn_node::start::backups::{BackupSchedule, run_backup_command};
 use cvn_node::start::chosen::{Miner, backup_settings, fast_miner_file_name, fast_miner_unpacked};
@@ -40,8 +41,8 @@ use cvn_node::start::join_check::{
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
     Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
-    Plan, Program, Running, SettingsWatch, decide, lag_watch_is_due, look_at_readiness, start,
-    warm_next_key, window_round,
+    Plan, Program, Running, SettingsWatch, decide, lag_watch_is_due, lag_watch_is_due_for,
+    look_at_readiness, start, warm_next_key, window_round,
 };
 use cvn_node::start::voice::{Kept, Voice, file_stamp_at, log_stamp_at, time_of_day_at};
 use cvn_node::start::window::Readings;
@@ -4788,15 +4789,73 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
 fn a_node_nobody_has_a_place_for_looks_at_the_others_chains_every_five_seconds() {
     let secs = Duration::from_secs;
     // As before, where blocks are pushed to it or nobody refused it.
-    assert!(!lag_watch_is_due(secs(59), 1, 0));
-    assert!(lag_watch_is_due(secs(60), 1, 0));
-    assert!(!lag_watch_is_due(secs(59), 0, 0));
+    assert!(!lag_watch_is_due(secs(59), 1, 0, false));
+    assert!(lag_watch_is_due(secs(60), 1, 0, false));
+    assert!(!lag_watch_is_due(secs(59), 0, 0, false));
     assert!(
-        !lag_watch_is_due(secs(59), 1, 3),
+        !lag_watch_is_due(secs(59), 1, 3, false),
         "one node pushes blocks to it"
     );
     // No place anywhere.
-    assert!(!lag_watch_is_due(Duration::from_millis(4999), 0, 1));
-    assert!(lag_watch_is_due(secs(5), 0, 1));
-    assert!(lag_watch_is_due(secs(5), 0, 6));
+    assert!(!lag_watch_is_due(Duration::from_millis(4999), 0, 1, false));
+    assert!(lag_watch_is_due(secs(5), 0, 1, false));
+    assert!(lag_watch_is_due(secs(5), 0, 6, false));
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-01: a node that every seed hung up on, all 600 of their places
+// being taken, was told nothing, so nothing turned the look every five
+// seconds on, and it looked once a minute with a block every 45 seconds.
+// A node now goes by what it sees for itself: while no node pushes blocks
+// to it and a call it made has failed or been hung up on, it looks every
+// five seconds, whether or not anybody told it anything.
+#[test]
+fn a_node_whose_calls_failed_or_were_hung_up_on_looks_every_five_seconds_untold() {
+    let secs = Duration::from_secs;
+    assert!(!lag_watch_is_due(Duration::from_millis(4999), 0, 0, true));
+    assert!(lag_watch_is_due(secs(5), 0, 0, true));
+    assert!(
+        !lag_watch_is_due(secs(59), 1, 0, true),
+        "one node pushes blocks to it"
+    );
+    assert!(lag_watch_is_due(secs(60), 1, 0, true));
+    assert!(
+        !lag_watch_is_due(secs(59), 0, 0, false),
+        "a node that has called nobody looks once a minute"
+    );
+
+    // And read off the connections a node keeps. A seed is called and
+    // cannot be reached, or hangs up before it has said anything.
+    let seed = "198.51.100.7:28080".to_string();
+    let call = |uplinks: &Uplinks| {
+        let opened = uplinks.to_open(
+            std::slice::from_ref(&seed),
+            |_| true,
+            |_| false,
+            Instant::now(),
+        );
+        assert_eq!(opened, std::slice::from_ref(&seed));
+    };
+    let uplinks = Uplinks::new();
+    assert!(!lag_watch_is_due_for(secs(59), &uplinks));
+    call(&uplinks);
+    assert!(
+        !lag_watch_is_due_for(secs(59), &uplinks),
+        "a call that is still being made is not one that failed"
+    );
+    uplinks.ended(&seed, false, secs(0), Instant::now());
+    assert!(!lag_watch_is_due_for(Duration::from_millis(4999), &uplinks));
+    assert!(
+        lag_watch_is_due_for(secs(5), &uplinks),
+        "the seed could not be reached, and the node waits a minute to look"
+    );
+    // It is called again and says it will push blocks: once a minute.
+    call(&uplinks);
+    assert!(lag_watch_is_due_for(secs(5), &uplinks), "still no feed");
+    uplinks.note_live(&seed);
+    assert!(!lag_watch_is_due_for(secs(59), &uplinks));
+    assert!(lag_watch_is_due_for(secs(60), &uplinks));
+    // That connection is over within two minutes: every five seconds.
+    uplinks.ended_early(&seed, secs(0), false, Instant::now());
+    assert!(lag_watch_is_due_for(secs(5), &uplinks));
 }
