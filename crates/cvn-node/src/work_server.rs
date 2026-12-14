@@ -75,6 +75,9 @@ pub const LINE_LIMIT: usize = 16 * 1024;
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How long one answer to a miner may take to go out.
 pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
+/// How long the work server waits before it takes the next connection,
+/// after one that could not be taken.
+pub const TAKE_AGAIN_AFTER: Duration = Duration::from_millis(100);
 /// The answer to a nonce whose proof does not meet the target.
 pub const BAD_WORK: &str = "low difficulty share";
 /// How many such answers one connection may be given.
@@ -810,11 +813,28 @@ impl WorkServer {
         });
     }
 
-    /// Serves every miner that connects, each on a thread of its own, until
-    /// the listener is closed (Go: `serveMiningWork`).
+    /// Serves every miner that connects, each on a thread of its own, for
+    /// as long as the program runs (Go: `serveMiningWork`).
     pub fn serve(self: &Arc<Self>, listener: TcpListener) {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
+        self.serve_callers(listener.incoming());
+    }
+
+    /// The same for what a listener gives, one after another: a
+    /// connection, or why none could be taken.
+    pub fn serve_callers(
+        self: &Arc<Self>,
+        callers: impl Iterator<Item = std::io::Result<TcpStream>>,
+    ) {
+        for stream in callers {
+            // Go: any refusal to hand over a connection ends the serving
+            // for good. The system refuses for a moment when the program
+            // has as many files open as it may, or when a caller hung up
+            // before it was taken; the work server then waits a little and
+            // goes on (the third round of outside review, part R11, W-01).
+            let Ok(stream) = stream else {
+                std::thread::sleep(TAKE_AGAIN_AFTER);
+                continue;
+            };
             let server = Arc::clone(self);
             let started = std::thread::Builder::new().spawn(move || server.handle(stream));
             // A machine that will not start one more thread turns the

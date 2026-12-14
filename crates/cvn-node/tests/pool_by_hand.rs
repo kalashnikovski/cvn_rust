@@ -131,6 +131,7 @@ type Said = Arc<Mutex<Vec<WorkSaid>>>;
 /// A pool, serving its miners on a listener of its own.
 struct Pool {
     node: TestNode,
+    server: Arc<WorkServer>,
     record: Arc<PoolRecord>,
     switches: Arc<MinerSwitches>,
     said: Said,
@@ -189,9 +190,11 @@ impl Pool {
         );
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
         let address = listener.local_addr().expect("its address");
-        std::thread::spawn(move || server.serve(listener));
+        let serving = Arc::clone(&server);
+        std::thread::spawn(move || serving.serve(listener));
         Pool {
             node,
+            server,
             record,
             switches,
             said,
@@ -256,6 +259,11 @@ impl Miner {
     fn logged_in(pool: &Pool, address: &str) -> Miner {
         let stream = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
             .expect("the pool accepts");
+        Miner::logged_in_over(stream, address)
+    }
+
+    /// Logs in as an address over a connection that is open already.
+    fn logged_in_over(stream: TcpStream, address: &str) -> Miner {
         let _ = stream.set_nodelay(true);
         let mut miner = Miner {
             stream,
@@ -660,6 +668,31 @@ fn a_miner_that_answers_fast_is_asked_for_more_and_sent_new_work_at_once() {
     assert_eq!(asked_by(&pushed), 400);
     // Work it was given before is still answered at what that work asked.
     assert_eq!(miner.submit(102), None);
+}
+
+// The third round of outside review, part R11, W-01 (the Go program has the
+// same shape): the system may refuse to hand over a connection for a
+// moment, as when the program has as many files open as it may. The work
+// server ended for good at the first such refusal, and no miner could
+// connect until the pool was started again.
+#[test]
+fn the_work_server_goes_on_after_a_connection_could_not_be_taken() {
+    let pool = Pool::serving();
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let calling = TcpStream::connect_timeout(
+        &listener.local_addr().expect("its address"),
+        Duration::from_secs(3),
+    )
+    .expect("the port is open");
+    let (taken, _) = listener.accept().expect("the connection");
+    let server = Arc::clone(&pool.server);
+    std::thread::spawn(move || {
+        server.serve_callers(
+            vec![Err(std::io::Error::other("too many open files")), Ok(taken)].into_iter(),
+        )
+    });
+    let mut miner = Miner::logged_in_over(calling, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
 }
 
 // Go: `shareDifficultyFor`, "or the network's if that is lower".
