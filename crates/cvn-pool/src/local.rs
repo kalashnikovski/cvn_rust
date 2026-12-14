@@ -119,7 +119,7 @@ pub fn pay_port_names(host: &str, port: u16) -> Vec<String> {
 /// review, part R11, P-02; the Go program does not ask).
 pub fn called_by_its_address(host: &str, names: &[String]) -> bool {
     let host = host.trim().to_ascii_lowercase();
-    names.iter().any(|name| *name == host)
+    names.contains(&host)
 }
 
 /// Whether a file's permissions let anyone but its owner read it or write
