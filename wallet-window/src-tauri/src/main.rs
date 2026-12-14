@@ -179,6 +179,8 @@ async fn shared_address_make(
     .await
 }
 
+// One argument for each field of the page's step, and the machine.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn shared_transfer_begin(
     machine: State<'_, Arc<Machine>>,

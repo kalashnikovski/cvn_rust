@@ -215,6 +215,7 @@ impl WindowWallet<'_> {
     /// its keys. Nothing is sent. The answer names the file the transfer
     /// was written to and, after a line end, holds the transfer itself,
     /// for another holder to sign and send.
+    #[allow(clippy::too_many_arguments)]
     pub fn shared_begin(
         &self,
         keys: &str,
