@@ -1882,6 +1882,97 @@ fn a_fast_miner_is_found_where_the_go_program_looks_for_it() {
     assert!(fast_miner_unpacked(Some(beside.path())));
 }
 
+// `"xmrig_path"` in the settings file is run, to be asked which edition
+// it is, before anything else is known of it. It must be the whole path of
+// a file on this machine: a path from the folder the program was started
+// in, a share of another machine (`\\host\share\...`, `//host/...`) and a
+// device's name (`\\?\...`, `\\.\...`) are refused, with a plain message,
+// and nothing is run. Any of them used to be run (the third round of
+// outside review, part R13, N-03). The command line's `--xmrig-path` is
+// typed by the owner and is read as it was.
+#[test]
+fn the_settings_file_may_name_the_fast_miner_by_its_whole_path_on_this_machine_only() {
+    use cvn_node::start::chosen::SettingsFile;
+    use cvn_node::start::fast_miner::{VersionOf, locate_fast_miner};
+
+    let folder = tempfile::tempdir().unwrap();
+    let miner = folder.path().join("xmrig-cvn").join(fast_miner_file_name());
+    std::fs::create_dir_all(miner.parent().unwrap()).unwrap();
+    std::fs::write(&miner, b"a miner").unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&asked);
+    let cvn: VersionOf = Arc::new(move |path: &Path| {
+        noted.lock().unwrap().push(path.to_path_buf());
+        Ok("XMRig-CVN 6.26.0\n".to_string())
+    });
+    let located = |given: &str| {
+        let mut settings = SettingsFile::default();
+        settings
+            .texts
+            .insert("xmrig_path".to_string(), given.to_string());
+        locate_fast_miner(
+            &["cvn_miner".to_string()],
+            &settings,
+            None,
+            folder.path(),
+            &cvn,
+        )
+    };
+    // Its whole path, and its folder's.
+    let whole = miner.to_string_lossy().into_owned();
+    assert_eq!(located(&whole), Ok(miner.clone()));
+    let its_folder = miner.parent().unwrap().to_string_lossy().into_owned();
+    assert_eq!(located(&its_folder), Ok(miner.clone()));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    asked.lock().unwrap().clear();
+    let relative = format!("xmrig-cvn/{}", fast_miner_file_name());
+    for refused in [
+        relative.as_str(),
+        "xmrig-cvn",
+        r"\\host\share\xmrig.exe",
+        "//host/share/xmrig",
+        r"\/host\share\xmrig.exe",
+        r"\\?\UNC\host\share\xmrig.exe",
+        r"\\?\C:\xmrig-cvn\xmrig.exe",
+        r"\\.\C:\xmrig-cvn\xmrig.exe",
+        r"\\.\pipe\xmrig",
+        r"C:xmrig.exe",
+        r"\xmrig-cvn\xmrig.exe",
+    ] {
+        let why = located(refused).expect_err(refused);
+        assert_eq!(
+            why,
+            format!(
+                "\"xmrig_path\" in miner_config.json must be the whole path of the miner on this machine, such as {}, and {refused} is not; a path from the folder the program was started in, a shared folder of another machine and a device are not taken from that file",
+                if cfg!(windows) {
+                    r"C:\cvn\xmrig-cvn\xmrig.exe"
+                } else {
+                    "/opt/cvn/xmrig-cvn/xmrig"
+                }
+            ),
+            "{refused}"
+        );
+    }
+    assert!(asked.lock().unwrap().is_empty(), "{:?}", asked.lock());
+
+    // The command line is the owner's own, and is read as before.
+    assert_eq!(
+        locate_fast_miner(
+            &[
+                "cvn_miner".to_string(),
+                "--xmrig-path".to_string(),
+                "xmrig-cvn".to_string()
+            ],
+            &SettingsFile::default(),
+            None,
+            folder.path(),
+            &cvn,
+        ),
+        Ok(miner.clone())
+    );
+}
+
 // The speed test (`--randomx-bench`, `randomx_bench.go`): it measures the
 // engine, starts no node and ends with nought.
 /// An engine that takes a thousandth of a second for a hash, and notes the
