@@ -604,6 +604,22 @@ fn a_public_key_is_shown_and_a_shared_address_made_and_no_network_has_them_yet()
             begun.said, "Not done: this network has no shared addresses\n",
             "{network}"
         );
+        let renewal = ask(&[
+            "renew-shared",
+            "--network",
+            network,
+            "--keys",
+            keys_line,
+            "--key",
+            &key,
+            "--coins",
+            &coins,
+        ]);
+        assert_eq!(
+            (renewal.ended, renewal.out.as_str(), renewal.said.as_str()),
+            (2, "", "Not done: this network has no shared addresses\n"),
+            "{network}"
+        );
         let file = write(folder.path(), "begun.json", "{}");
         let signed = ask(&["sign-shared", "--network", network, "--key", &second, &file]);
         assert_eq!((signed.ended, signed.out.as_str()), (2, ""), "{network}");
@@ -725,5 +741,96 @@ fn one_holder_builds_a_shared_transfer_and_a_second_makes_it_sound() {
     assert_eq!(
         what_is_wrong_with(&Network::named("devnet").unwrap(), finished.as_bytes()).as_deref(),
         Some("transfer version 2 is not known")
+    );
+}
+
+/// Combining and renewing the coins of a shared address are one transfer:
+/// every coin given comes back to the address as one new coin, less the
+/// fee. One holder builds and signs it, a second is told it pays nobody
+/// and signs, and it is sound.
+#[test]
+fn one_holder_builds_a_transfer_that_pays_a_shared_address_its_own_coins() {
+    use cvn_core::amount::Amount;
+    use cvn_core::network::Network;
+    use cvn_core::signature::public_key_of;
+    use cvn_core::wallet::{SpendableCoin, shared_signatures_made};
+    use cvn_core::wire::transaction_to_json;
+    use cvn_sign::{
+        build_shared_to_itself, shared_address, sign_shared_transfer_begun, what_is_wrong_with,
+    };
+
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named("devnet").unwrap()
+    };
+    let keys = [test_key(), SECOND_KEY.to_string(), THIRD_KEY.to_string()];
+    let public: Vec<String> = keys.iter().map(|key| public_key_of(key).unwrap()).collect();
+    let (address, keys_line) = shared_address(&public[0], &public[1], &public[2]).unwrap();
+    let coin = |name: &str, units: i64| SpendableCoin {
+        tx_id: name.to_string(),
+        index: 0,
+        amount: Amount::from_units(units),
+        ..SpendableCoin::default()
+    };
+    let coins = [
+        coin("SMALL", 1_000_000_000),
+        coin("LARGE", 5_000_000_000),
+        coin("MIDDLE", 3_000_000_000),
+    ];
+    let begun =
+        build_shared_to_itself(&network, &keys[1], &keys_line, &coins, 100_000_000, DATE).unwrap();
+    assert_eq!(shared_signatures_made(&begun), Some(1));
+    assert_eq!(begun.inputs.len(), 3);
+    assert_eq!(begun.outputs.len(), 1);
+    assert_eq!(begun.outputs[0].recipient, address);
+    assert_eq!(begun.outputs[0].amount.units(), 8_900_000_000);
+    let written = transaction_to_json(&begun);
+    for key in &keys {
+        assert!(!written.contains(key.as_str()));
+    }
+    let (signed, pays) =
+        sign_shared_transfer_begun(&network, &keys[0], written.as_bytes()).unwrap();
+    assert_eq!(
+        pays,
+        [
+            format!("From:   {address} (shared)"),
+            "Pays nobody: 89 CVN comes back to the shared address as one new coin".to_string(),
+            "Fee:    1 CVN".to_string(),
+            "In all: 90 CVN, from 3 coin(s) of the shared address".to_string(),
+            format!("Transfer ID: {}", begun.id),
+        ]
+    );
+    assert_eq!(
+        what_is_wrong_with(&network, transaction_to_json(&signed).as_bytes()),
+        None
+    );
+
+    // One coin is enough: that is a renewal. No coin, or a fee that
+    // leaves no coin, is nothing.
+    let one = build_shared_to_itself(&network, &keys[2], &keys_line, &coins[..1], 0, DATE).unwrap();
+    assert_eq!(one.outputs[0].amount.units(), 1_000_000_000);
+    assert!(build_shared_to_itself(&network, &keys[2], &keys_line, &[], 0, DATE).is_err());
+    assert!(
+        build_shared_to_itself(
+            &network,
+            &keys[2],
+            &keys_line,
+            &coins[..1],
+            1_000_000_000,
+            DATE
+        )
+        .is_err()
+    );
+    assert!(build_shared_to_itself(&network, &keys[2], &keys_line, &coins, -1, DATE).is_err());
+    // A key that is none of the three, and a keys line that is none.
+    let stranger = hex_lower(&sha256(b"a stranger"));
+    assert_eq!(
+        build_shared_to_itself(&network, &stranger, &keys_line, &coins, 0, DATE).unwrap_err(),
+        "this key is not one of the three keys of the shared address"
+    );
+    assert!(
+        build_shared_to_itself(&network, &keys[0], &public[0], &coins, 0, DATE)
+            .unwrap_err()
+            .starts_with("--keys is not the keys line of a shared address")
     );
 }
