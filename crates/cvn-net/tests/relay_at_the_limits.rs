@@ -563,6 +563,111 @@ fn a_block_that_has_come_gives_way_first_the_one_that_came_longest_ago() {
     );
 }
 
+/// The name the limits of one of 256 networks of one /56 are kept by.
+fn one_of_a_56(at: u64) -> String {
+    address_key(&format!("2001:db8:0:ab{at:02x}::1"))
+}
+
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-01: the 256 /64 networks of one /56 each announced one block that does
+// not exist and filled the table. Nobody gave way to an address holding none,
+// as nobody held two, and a seed was refused like any other: a large block
+// was asked of nobody. Now a seed, or an address with a good record, is always
+// given the place of a block begun by one that is neither. And a block that
+// everyone who announced it has been asked for, and had their time, gives
+// way to whoever comes, so that the false announcers hold their places four
+// seconds; an address whose block gave way so is not given another place in
+// a full table for thirty seconds, so that they cannot take them back.
+#[test]
+fn a_table_filled_by_the_networks_of_one_56_makes_room_for_a_seed_and_soon_for_anyone() {
+    let (line, _far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    for at in 0..256 {
+        begin(&relay, &line, &one_of_a_56(at), at, base + nanos(at));
+    }
+    assert_eq!(relay.fetches(), 256);
+    assert_eq!(
+        one_of_a_56(0),
+        "2001:db8:0:ab00::/64",
+        "each is a network of its own"
+    );
+
+    // A second on, an address with no good record is refused, as the Go
+    // program refuses it: every block is being asked for.
+    let second = base + secs(1);
+    assert_eq!(
+        follow(&relay, &line, "198.51.100.1", 1000, second),
+        Follow::Nothing
+    );
+    // A seed is not.
+    assert_eq!(
+        relay.follow_announced_block(&line, "203.0.113.9", &announced(1001), true, second),
+        Follow::AskNow,
+        "a seed's block found no room in a table filled by the networks of one /56"
+    );
+    assert_eq!(relay.fetches(), 256, "the table does not grow");
+    assert!(
+        relay.followed(&hash(0)).is_none(),
+        "the oldest of the false announcers' blocks gave way"
+    );
+    // Nor is one seed after another, as long as any block in the table was
+    // begun by an address that is neither a seed nor has a good record.
+    for at in 0..8 {
+        let seed = format!("203.0.113.{}", 10 + at);
+        assert_eq!(
+            relay.follow_announced_block(&line, &seed, &announced(1002 + at), true, second),
+            Follow::AskNow,
+            "seed {seed}"
+        );
+    }
+    assert_eq!(relay.fetches(), 256);
+
+    // Four seconds after they were last asked, the false announcers have
+    // had their time, and nobody else said they hold those blocks. The
+    // first that comes is given the place of the one asked for longest ago.
+    let later = base + secs(5);
+    assert_eq!(
+        follow(&relay, &line, "198.51.100.1", 1000, later),
+        Follow::AskNow,
+        "an honest announcer found no room four seconds on"
+    );
+    assert!(relay.followed(&hash(9)).is_none(), "block 9 gave way");
+    assert_eq!(relay.fetches(), 256);
+    // The false announcers announce afresh. The address whose block gave
+    // way is given no place in the full table. One whose block is still
+    // held takes the place of a block that came to nothing (its own, the
+    // one asked for longest ago now), and is then held back in its turn.
+    assert_eq!(
+        follow(&relay, &line, &one_of_a_56(9), 2009, later),
+        Follow::Nothing,
+        "an address whose block came to nothing took another place at once"
+    );
+    for at in 10..20 {
+        begin(&relay, &line, &one_of_a_56(at), 2000 + at, later);
+        assert!(
+            relay.followed(&hash(at)).is_none(),
+            "{at}'s own block gave way"
+        );
+        assert_eq!(
+            follow(&relay, &line, &one_of_a_56(at), 3000 + at, later),
+            Follow::Nothing,
+            "{at} took a place back a second time"
+        );
+    }
+    assert_eq!(relay.fetches(), 256);
+    // A seed still finds room, at the cost of a false announcer's block
+    // that came to nothing, and not of another seed's.
+    assert_eq!(
+        relay.follow_announced_block(&line, "203.0.113.30", &announced(5000), true, later),
+        Follow::AskNow
+    );
+    for at in 0..9 {
+        let seed = 1001 + at;
+        assert!(relay.followed(&hash(seed)).is_some(), "seed block {seed}");
+    }
+}
+
 // Go: `placeAfterItsParentFrom` reads `until := asked.Add(2 * blockFetchPatience)`
 // and refuses when `time.Now().After(until)`: at exactly 8 seconds it is not
 // after. It refuses too when the parent is held, and when it is not followed.

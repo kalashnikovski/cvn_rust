@@ -53,6 +53,9 @@ pub const BLOCK_FETCHES_PER_ADDRESS: usize = 8;
 pub const BLOCK_ANNOUNCERS_KEPT: usize = 16;
 /// How long an announced block is followed.
 pub const BLOCK_FETCH_KEPT: Duration = Duration::from_secs(30);
+/// How long an address whose block came to nothing is given no place in
+/// a full table of announced blocks (see [`Relay::follow_announced_block`]).
+pub const HELD_BACK_AFTER_A_BLOCK_CAME_TO_NOTHING: Duration = Duration::from_secs(30);
 /// How far back in its own chain a node hands a block over when asked for
 /// it by its identifier.
 pub const MISSING_PARENT_REACH: i64 = 100;
@@ -91,8 +94,10 @@ struct Fetch {
     last_asked: Instant,
     /// When a copy of the block came in.
     arrived: Option<Instant>,
-    /// The address whose announcement began it.
+    /// The address whose announcement began it, and whether that address
+    /// was a seed or had a good record then.
     first: String,
+    first_preferred: bool,
     /// The addresses that have announced it, each with the connection it
     /// last announced it down.
     heard: HashMap<String, LineId>,
@@ -102,6 +107,16 @@ struct Fetch {
     waiting: Vec<Announcer>,
     /// Somebody is waiting to ask the next one.
     following: bool,
+}
+
+impl Fetch {
+    /// Whether it has not come, nobody is left waiting to be asked for it,
+    /// and whoever was asked last has had their time.
+    fn has_come_to_nothing(&self, now: Instant) -> bool {
+        self.arrived.is_none()
+            && self.waiting.is_empty()
+            && now.saturating_duration_since(self.last_asked) >= BLOCK_FETCH_PATIENCE
+    }
 }
 
 #[derive(Default)]
@@ -128,6 +143,9 @@ struct Tables {
     /// The name the node at the other end gave itself.
     identities: HashMap<LineId, Vec<u8>>,
     fetching: HashMap<String, Fetch>,
+    /// Addresses whose announced block came to nothing and gave way in a
+    /// full table, and when.
+    came_to_nothing: HashMap<String, Instant>,
     /// How many blocks are waiting for each parent to come, and how many
     /// in all.
     kept: HashMap<String, usize>,
@@ -627,24 +645,77 @@ impl Relay {
             }
         }
         if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
+            // Still full. A block that everyone who announced it has been
+            // asked for, each in their time, has come to nothing: it gives
+            // way next, the one asked for longest ago. The address that
+            // began it is given no place in a full table for a while, so
+            // that it cannot take one back at once; a seed and an address
+            // with a good record are given one all the same.
+            //
+            // Go: there is no such step, and a block that came to nothing
+            // holds its place until thirty seconds after it was asked for.
+            // The networks of one /56 could each hold one, and nobody was
+            // given room (the third round of outside review, part R13,
+            // N-01).
+            tables.came_to_nothing.retain(|_, at| {
+                now.saturating_duration_since(*at) < HELD_BACK_AFTER_A_BLOCK_CAME_TO_NOTHING
+            });
+            if !preferred && tables.came_to_nothing.contains_key(from) {
+                return Follow::Nothing;
+            }
+            let spent = tables
+                .fetching
+                .iter()
+                .filter(|(_, other)| other.has_come_to_nothing(now))
+                .map(|(hash, other)| (other.last_asked, hash.clone()))
+                .min();
+            if let Some((_, hash)) = spent
+                && let Some(gave_way) = tables.fetching.remove(&hash)
+            {
+                tables.came_to_nothing.insert(gave_way.first, now);
+            }
+        }
+        if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
             // Still full. Room is made at the cost of whoever holds the
             // most places: the oldest block begun by the address with the
             // most gives way, and between two with as many, the address
-            // that comes first.
-            let most = begun
+            // that comes first. For a seed, or an address with a good
+            // record, it is among the blocks begun by addresses that are
+            // neither, whatever they hold; while there are any, it is
+            // always given room.
+            //
+            // Go: `preferred` is not looked at here, and a seed was given
+            // no room in a table where every address held one block (the
+            // third round of outside review, part R13, N-01).
+            let mut not_preferred: HashMap<String, usize> = HashMap::new();
+            for other in tables
+                .fetching
+                .values()
+                .filter(|o| o.arrived.is_none() && !o.first_preferred)
+            {
+                *not_preferred.entry(other.first.clone()).or_default() += 1;
+            }
+            let over_the_others = preferred && !not_preferred.is_empty();
+            let among = if over_the_others {
+                &not_preferred
+            } else {
+                &begun
+            };
+            let most = among
                 .iter()
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
                 .map(|(address, _)| address.clone())
                 .unwrap_or_default();
-            // The address that gives way must still hold at least as many
-            // places afterwards as the one announcing now.
-            if begun_by(&most) < begun_by(from) + 2 {
+            // Otherwise the address that gives way must still hold at
+            // least as many places afterwards as the one announcing now.
+            if !over_the_others && begun_by(&most) < begun_by(from) + 2 {
                 return Follow::Nothing;
             }
             let oldest = tables
                 .fetching
                 .iter()
-                .filter(|(_, other)| other.first == most)
+                .filter(|(_, other)| other.first == most && other.arrived.is_none())
+                .filter(|(_, other)| !(over_the_others && other.first_preferred))
                 .map(|(hash, other)| (other.began, hash.clone()))
                 .min();
             if let Some((_, hash)) = oldest {
@@ -658,6 +729,7 @@ impl Relay {
                 last_asked: now,
                 arrived: None,
                 first: from.to_string(),
+                first_preferred: preferred,
                 heard: HashMap::from([(from.to_string(), line.id())]),
                 again: HashSet::new(),
                 waiting: Vec::new(),
