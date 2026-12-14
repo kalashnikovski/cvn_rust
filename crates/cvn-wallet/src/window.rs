@@ -291,7 +291,11 @@ impl WindowWallet<'_> {
             begun.inputs.len(),
             format_units(back),
             format_units(begun.fee.units()),
-            if what == "combine" { "combined" } else { "renewed" }
+            if what == "combine" {
+                "combined"
+            } else {
+                "renewed"
+            }
         );
         self.begun_answer(&begun, &spends)
     }

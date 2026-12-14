@@ -106,7 +106,10 @@ pub fn describe_shared_transfer(begun: &Transaction) -> Vec<String> {
     let mut paid = 0i64;
     // Combining and renewing pay nobody: every coin spent comes back to
     // the shared address as one.
-    let to_itself = begun.outputs.iter().all(|output| &output.recipient == sender);
+    let to_itself = begun
+        .outputs
+        .iter()
+        .all(|output| &output.recipient == sender);
     for output in begun.outputs.iter() {
         let units = output.amount.units();
         paid = paid.wrapping_add(units);

@@ -799,7 +799,10 @@ fn one_holder_begins_combining_or_renewing_a_shared_address_and_another_sends_it
         Err(ActionError::Wallet(WalletError::AlreadySigned))
     );
     let sent = wallet.complete_shared_transfer(SECOND, &combine).unwrap();
-    assert_eq!(check_transfer_standalone(&network, &sent), Ok(shared.clone()));
+    assert_eq!(
+        check_transfer_standalone(&network, &sent),
+        Ok(shared.clone())
+    );
     assert_eq!(posts(&web), 1);
 
     // Renewing: the coin near its date alone, unless everything is asked.
@@ -817,7 +820,10 @@ fn one_holder_begins_combining_or_renewing_a_shared_address_and_another_sends_it
     assert_eq!(everything.inputs.len(), 3);
     assert_eq!(posts(&web), 1);
     let sent = wallet.complete_shared_transfer(KEY, &renewal).unwrap();
-    assert_eq!(check_transfer_standalone(&network, &sent), Ok(shared.clone()));
+    assert_eq!(
+        check_transfer_standalone(&network, &sent),
+        Ok(shared.clone())
+    );
     assert_eq!(posts(&web), 2);
     // No note is kept of a renewal the wallet did not send.
     assert!(
@@ -1264,12 +1270,18 @@ fn the_menu_combines_and_renews_the_coins_of_a_shared_address() {
         folder.path(),
         &format!("7\n5\n{keys_text}\n0.001\n{KEY}\ny\n7\n8\n"),
     );
-    assert!(begun.contains(&format!(" From:   {shared} (shared)")), "{begun}");
+    assert!(
+        begun.contains(&format!(" From:   {shared} (shared)")),
+        "{begun}"
+    );
     assert!(
         begun.contains(" Pays nobody: 5.999 CVN comes back to the shared address as one new coin"),
         "{begun}"
     );
-    assert!(begun.contains("from 2 coin(s) of the shared address"), "{begun}");
+    assert!(
+        begun.contains("from 2 coin(s) of the shared address"),
+        "{begun}"
+    );
     assert!(
         begun.contains("✅ Signed by one key. Nothing has been sent."),
         "{begun}"
@@ -1302,14 +1314,20 @@ fn the_menu_combines_and_renews_the_coins_of_a_shared_address() {
         near.contains(" Pays nobody: 3 CVN comes back to the shared address as one new coin"),
         "{near}"
     );
-    assert!(near.contains("from 1 coin(s) of the shared address"), "{near}");
+    assert!(
+        near.contains("from 1 coin(s) of the shared address"),
+        "{near}"
+    );
     assert!(near.contains("This wallet keeps no note of it"), "{near}");
     let every = run_shared_menu(
         &web,
         folder.path(),
         &format!("7\n6\n{keys_text}\na\n\n{THIRD}\ny\n7\n8\n"),
     );
-    assert!(every.contains("from 2 coin(s) of the shared address"), "{every}");
+    assert!(
+        every.contains("from 2 coin(s) of the shared address"),
+        "{every}"
+    );
     assert_eq!(files(folder.path()).len(), 2);
     // Neither was sent, and saying no signs nothing.
     assert_eq!(posted(&web).len(), 1);
