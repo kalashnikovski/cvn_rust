@@ -102,17 +102,29 @@ fn with_the_rule_from(height: i64) -> Network {
 }
 
 #[test]
-fn no_network_names_a_height_for_shared_addresses() {
-    for network in [
-        Network::devnet(),
-        Network::devnet_as_go(),
-        Network::cvn_testnet(),
-    ] {
+fn the_test_network_takes_shared_addresses_from_its_first_block_and_the_development_network_names_no_height()
+ {
+    for network in [Network::devnet(), Network::devnet_as_go()] {
         assert_eq!(network.shared_addresses_from, None, "{}", network.name);
         for height in [0, 1, 2, 1_000_000, i64::MAX] {
             assert!(!network.shared_addresses_at(height));
         }
     }
+    // Nikola's decision of 14 December 2026: on the CVN Testnet the rule
+    // is in force "from the beginning", so no block it ever has is
+    // without it. Block 0 holds no transfer.
+    let testnet = Network::cvn_testnet();
+    assert_eq!(testnet.shared_addresses_from, Some(1));
+    assert!(!testnet.shared_addresses_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(testnet.shared_addresses_at(height));
+    }
+    assert_eq!(
+        Network::named("")
+            .expect("the test network")
+            .shared_addresses_from,
+        Some(1)
+    );
     let named = with_the_rule_from(10);
     assert!(!named.shared_addresses_at(9));
     assert!(named.shared_addresses_at(10));

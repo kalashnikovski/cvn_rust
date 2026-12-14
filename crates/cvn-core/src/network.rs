@@ -221,6 +221,9 @@ impl Network {
             plain_sizes_from: None,
             published_randomx_from: None,
             transactions_root_from: None,
+            // Decided 14 December 2026: transfers from an address three
+            // keys share are taken from this network's first block on.
+            shared_addresses_from: Some(1),
             ..Network::devnet()
         }
     }
