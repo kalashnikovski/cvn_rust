@@ -37,6 +37,7 @@ use cvn_node::start::chosen::{Miner, backup_settings, fast_miner_file_name, fast
 use cvn_node::start::join_check::{
     Asking, Outcome, join_before_mining, nodes_to_ask_before_joining, other_chain_message,
 };
+use cvn_node::start::newer_release;
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
     Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
@@ -392,6 +393,34 @@ fn a_seed_opens_its_ports_and_says_what_the_go_program_says() {
     assert_eq!(running.node.keeper.height(), 0);
     // The keeper goes by the clock the program was handed.
     assert_eq!(running.node.keeper.clock.unix(), NOW);
+}
+
+// A private node does not ask GitHub whether a newer release is out,
+// since GitHub would see its address, and says so once at its start. It
+// used to ask all the same (the third round of outside review, part R13,
+// N-05). A public node says nothing of it, and asks.
+#[test]
+fn a_private_node_does_not_ask_for_newer_releases_and_says_so_once() {
+    let not_asked = "🔒 [PRIVATE] This node is private, so it does not ask GitHub whether a newer release of this program is out: GitHub would see its address. The releases are listed at https://github.com/kalashnikovski/cvn_rust/releases";
+    assert_eq!(newer_release::NOT_ASKED_WHEN_PRIVATE, not_asked);
+    assert!(!newer_release::is_asked(true, ""));
+    assert!(newer_release::is_asked(false, ""));
+    assert!(!newer_release::is_asked(false, "1"));
+
+    let stage = stage(&["--network", "devnet", "--no-mining", "--private"], false);
+    let _running = started(&stage, "127.77.9.80", &["127.77.9.81"]);
+    let said = listed(&stage)
+        .iter()
+        .filter(|line| line.ends_with(not_asked))
+        .count();
+    assert_eq!(said, 1, "the list: {:?}", listed(&stage));
+
+    let (stage, _running) = a_seed("127.77.9.82", &[]);
+    assert!(
+        !list_holds(&stage, "newer release"),
+        "the list: {:?}",
+        listed(&stage)
+    );
 }
 
 #[test]

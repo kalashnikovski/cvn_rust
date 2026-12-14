@@ -138,7 +138,9 @@ A node, and a machine mining at a pool, asks GitHub once a day which
 releases of this program are out, and says one line when one is newer than
 itself. It downloads nothing. Setting `CVN_NO_RELEASE_CHECK` to anything
 but `0`, `false`, `no` or `off` switches the asking off; one of those four,
-or nothing, leaves it on. The Go program never asks.
+or nothing, leaves it on. A node started `--private` never asks, since
+GitHub would see its address, and says so when it starts. The Go program
+never asks.
 
 Three rules are written that the Go program does not have, each behind a
 block height a network names: two mend odd things the Go program does, and

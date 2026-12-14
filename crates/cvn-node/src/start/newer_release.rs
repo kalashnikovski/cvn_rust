@@ -10,8 +10,9 @@
 //! number 8 and waits, since it changes what nodes say to each other.
 //!
 //! Asking is switched off by setting `CVN_NO_RELEASE_CHECK` to anything
-//! but a word for no (`0`, `false`, `no`, `off`). The question goes the
-//! way the wallet's questions go, through a proxy where one is set.
+//! but a word for no (`0`, `false`, `no`, `off`), and a node started
+//! `--private` never asks. The question goes the way the wallet's
+//! questions go, through a proxy where one is set.
 
 use std::fmt;
 use std::sync::Arc;
@@ -203,6 +204,18 @@ pub fn is_wanted(setting: &str) -> bool {
             .any(|no| setting.eq_ignore_ascii_case(no))
 }
 
+/// What a node started `--private` says once at its start, in place of
+/// asking.
+pub const NOT_ASKED_WHEN_PRIVATE: &str = "🔒 [PRIVATE] This node is private, so it does not ask GitHub whether a newer release of this program is out: GitHub would see its address. The releases are listed at https://github.com/kalashnikovski/cvn_rust/releases";
+
+/// Whether a node asks, by whether it was started `--private` and by what
+/// the setting holds. A private node keeps its address to the seeds, and
+/// GitHub would see it: such a node never asks (the third round of outside
+/// review, part R13, N-05).
+pub fn is_asked(private: bool, setting: &str) -> bool {
+    !private && is_wanted(setting)
+}
+
 /// Asks a while after the start and then once a day, and hands each line
 /// for the owner to `say`. `wait` waits as long as it is told, and ends
 /// the asking by answering no.
@@ -228,6 +241,16 @@ pub fn keep_asking(
 pub enum Told {
     InTheWindow,
     InTheLog,
+}
+
+/// For a node: has it ask as [`watch_for_newer_releases`] does, unless it
+/// was started `--private`, which asks nothing and says so once.
+pub fn watch_for_newer_releases_of_a_node(program: &Program, private: bool) {
+    if private {
+        program.voice.announce(NOT_ASKED_WHEN_PRIVATE);
+        return;
+    }
+    watch_for_newer_releases(program, Told::InTheWindow);
 }
 
 /// Has the program ask now and then for as long as it runs, and tell its
