@@ -430,7 +430,21 @@ else
     echo "   If it is a Go pool's, put there by hand, this program will refuse it and say so in its log."
   fi
 fi
-run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 /var/lib/cvn_pool "$DATA"
+# The folder that holds every network's folder is root's where this script
+# makes it, as the seed's is, so that the pool of one network can never make
+# or replace the folder of another. One that is there already is left as it
+# is, owner and permissions: a Go pool's folder may lie in it, and earlier
+# runs of this script gave it to the pool's user. Only the network's own
+# folder is the pool's user's.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if /var/lib/cvn_pool is not there: install -d -o root -g root -m 755 /var/lib/cvn_pool"
+  echo "WOULD SAY, if it is there: whose it is and its permissions, and that it is left as it is"
+elif [ ! -d /var/lib/cvn_pool ]; then
+  install -d -o root -g root -m 755 /var/lib/cvn_pool
+else
+  echo "   /var/lib/cvn_pool is there and is left as it is (owner, group and permissions: $(stat -c '%U:%G %a' /var/lib/cvn_pool))."
+fi
+run install -d -o "$POOL_USER" -g "$POOL_USER" -m 750 "$DATA"
 run install -d -o root -g root -m 700 /root/cvn_pool_keys "$KEYS"
 
 echo "== The firewall: ports $NODE_PORTS for the network, $WORK_PORT for miners"

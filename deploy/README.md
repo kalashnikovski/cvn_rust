@@ -49,7 +49,7 @@ bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
 
 It does what the seed's script does, with these differences:
 
-- The user is `cvnpool`, the data folder `/var/lib/cvn_pool/devnet_HEIGHT` (or `/var/lib/cvn_pool/cvn_testnet_rust`), the service `cvn-pool-NETWORK-rust`. The port for miners is allowed too, where `ufw` is on: 28083 on the development network, 18083 on the CVN Testnet.
+- The user is `cvnpool`, the data folder `/var/lib/cvn_pool/devnet_HEIGHT` (or `/var/lib/cvn_pool/cvn_testnet_rust`), the service `cvn-pool-NETWORK-rust`. The data folder is the pool's user's, with nothing for anyone else (`cvnpool:cvnpool`, 750). The folder above it, `/var/lib/cvn_pool`, is made root's (`root:root`, 755) where there is none, as the seed's is. Where it is there already it is left exactly as it is and the script says whose it is: until 15 December 2026 this script gave it to `cvnpool` with 750 at every run, a Go pool's folder included, so a server set up before then keeps `cvnpool:cvnpool` 750. To make such a server like a new one, when you choose to: `chown root:root /var/lib/cvn_pool; chmod 755 /var/lib/cvn_pool`. The port for miners is allowed too, where `ufw` is on: 28083 on the development network, 18083 on the CVN Testnet.
 - It stops and disables the Go pool's paying timer (`cvn-pool-pay-NETWORK.timer`) and the Go pool (`cvn-pool-NETWORK`) if they are enabled or running, and says so. If a paying run of the Go pool is under way at that moment, it changes nothing and asks you to wait.
 - It writes the paying service, `cvn-pool-pay-NETWORK-rust.service`, and its timer, `cvn-pool-pay-NETWORK-rust.timer`. **The timer is written and not enabled.** Wait until a block of the pool's own is a hundred deep. Then run the paying service once by hand and read its log:
 
@@ -96,6 +96,7 @@ The sum is only worth as much as the place you had it from. It must not be read 
 ## What they leave alone
 
 - The Go program's folder (`/opt/cvn_node`), its data folders, its pool's record and its service files. Its services are stopped and disabled, never removed. To go back: `systemctl disable --now cvn-seed-NETWORK-rust; systemctl enable --now cvn-seed-NETWORK` (for a pool, `cvn-pool-NETWORK` and `cvn-pool-pay-NETWORK.timer`).
+- `/var/lib/cvn_pool` where it exists: its owner and permissions are not changed.
 - Any data folder that exists. A chain file already in the new folder is kept, the scripts say so, and the node goes on from it. Another height's folder is never touched.
 - A program already unpacked under `/opt/cvn_rust`. If it is the program of the package it is kept. If it is not, the script stops and changes nothing.
 - A folder named the older way. Until 15 December 2026 the scripts named a release's folder after the end of its tag alone, `/opt/cvn_rust/rc16`, which `v5.0.0-rc16` and `v5.0.1-rc16` would have shared. Such a folder is not written to again and not removed, the script says that it is there, and the release before is found in it all the same: it is read from the service file, whatever its folder is called. Running the script again with a tag that is already in a folder of the older name unpacks that release a second time, under its whole name, and points the service there.
