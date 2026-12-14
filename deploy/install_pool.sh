@@ -79,6 +79,12 @@
 # has been enabled since stays enabled. Nothing is ever deleted but the
 # folder this script makes for the download.
 #
+# The pool is never restarted under a paying run. Both paying timers, this
+# program's and the Go pool's, are stopped first, and the run stops, with
+# the pool left running as it was, while either paying service is at work.
+# When the pool is up again the timer is started again, if it was enabled
+# before.
+#
 # To see what it would do without doing any of it, on any machine and without
 # being root:
 #
@@ -239,6 +245,80 @@ if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
   RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
 fi
 
+# Whether a unit is at work. A service that runs once and ends, as a paying
+# service does, is "activating" all the while it runs and never "active";
+# both count, and so does one on its way down.
+busy() {
+  case "$(systemctl is-active "$1" 2>/dev/null || true)" in
+    active|activating|deactivating|reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# Whether a paying service is at work, the Go pool's or this program's.
+# PAYING names it.
+PAYING=""
+paying_now() {
+  local unit
+  for unit in "$GO_PAY_UNIT" "$PAY_UNIT"; do
+    if busy "$unit.service"; then
+      PAYING="$unit"
+      return 0
+    fi
+  done
+  return 1
+}
+# Stops a paying timer that is running, for the length of this run, and
+# notes whether its owner had enabled it. Stopping a timer does not stop a
+# paying run it has already begun.
+TIMER_HELD=""
+TIMER_ENABLED=""
+GO_TIMER_HELD=""
+GO_TIMER_ENABLED=""
+hold_timers() {
+  if busy "$PAY_UNIT.timer"; then
+    if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+      TIMER_ENABLED=yes
+    fi
+    systemctl stop "$PAY_UNIT.timer"
+    TIMER_HELD=yes
+    echo "   Stopped the paying timer $PAY_UNIT.timer until the pool has been restarted."
+  fi
+  if busy "$GO_PAY_UNIT.timer"; then
+    if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+      GO_TIMER_ENABLED=yes
+    fi
+    systemctl stop "$GO_PAY_UNIT.timer"
+    GO_TIMER_HELD=yes
+    echo "   Stopped the Go pool's paying timer $GO_PAY_UNIT.timer."
+  fi
+}
+# Starts a timer this run stopped, if its owner had enabled it: this script
+# never turns on a timer its owner has not. $1 is the timer, $2 whether this
+# run stopped it, $3 whether it was enabled.
+release_timer() {
+  if [ -z "$2" ]; then
+    return 0
+  fi
+  if [ -z "$3" ]; then
+    echo "== THE PAYING TIMER $1 WAS RUNNING BUT NOT ENABLED. THIS RUN STOPPED IT AND IT IS LEFT STOPPED:"
+    echo "   this script starts no timer that its owner has not enabled. Nothing is paid by itself until it"
+    echo "   is started. If that is what you want:  systemctl enable --now $1"
+  elif systemctl start "$1"; then
+    echo "   The paying timer $1 is running again, as it was before this run."
+  else
+    echo "== THE PAYING TIMER $1 COULD NOT BE STARTED AGAIN. Nothing is paid by itself until it is:"
+    echo "   systemctl start $1"
+  fi
+}
+# Every timer this run still holds. It is called when the pool is up again,
+# and again as the script ends, however it ends: a run that stops half-way
+# does not leave a pool without its timer.
+release_timers() {
+  release_timer "$PAY_UNIT.timer" "$TIMER_HELD" "$TIMER_ENABLED"
+  TIMER_HELD=""
+  release_timer "$GO_PAY_UNIT.timer" "$GO_TIMER_HELD" "$GO_TIMER_ENABLED"
+  GO_TIMER_HELD=""
+}
 # Whether a unit is enabled or running.
 unit_on() {
   systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null
@@ -360,6 +440,7 @@ tidy() {
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
     rm -rf "$TMP"
   fi
+  release_timers
 }
 trap tidy EXIT
 
@@ -377,11 +458,14 @@ if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   fi
 fi
 
-# A paying run of the Go pool that is under way is never cut off: it may be
-# half-way through sending coins.
-if [ -z "$DRY" ] && systemctl is-active --quiet "$GO_PAY_UNIT.service" 2>/dev/null; then
-  echo "The Go pool's paying service, $GO_PAY_UNIT, is running at this moment. Not changing anything."
-  echo "Wait until it has ended (journalctl -u $GO_PAY_UNIT -n 30 --no-pager) and run this again."; exit 1
+# A paying run that is under way is never cut off, the Go pool's or this
+# program's: it may be half-way through sending coins. This first look saves
+# the download; the ones that count come just before the pool is restarted.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP, with nothing changed, if a paying service ($GO_PAY_UNIT or $PAY_UNIT) is at work at this moment"
+elif paying_now; then
+  echo "The paying service $PAYING is at work at this moment. Not changing anything."
+  echo "Wait until it has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
 fi
 
 # Moving off a Go pool leaves behind what it owes its miners. That is said
@@ -649,6 +733,29 @@ else
   esac
 fi
 
+echo "== Holding the paying timers until the pool has been restarted"
+# Restarting the pool under a paying run would cut the run off between a
+# payment prepared and a payment sent. So from here on no paying run may
+# begin by itself: both timers are stopped. The run does not go on while a
+# paying service is at work, and looks again once the timers are stopped,
+# for a run that began in the moment between.
+if [ -n "$DRY" ]; then
+  echo "WOULD STOP, with no service changed, if a paying service ($GO_PAY_UNIT or $PAY_UNIT) is at work"
+  echo "WOULD RUN, for each of $PAY_UNIT.timer and $GO_PAY_UNIT.timer that is running: systemctl stop IT"
+  echo "WOULD LOOK AGAIN, and stop the same way if a paying run began in between (starting again each timer that was enabled)"
+else
+  for look in first second; do
+    if paying_now; then
+      echo "The paying service $PAYING is at work at this moment. The pool is not restarted under it."
+      echo "No service was changed: the pool runs as it did, and release $TAG is unpacked and ready."
+      echo "Wait until the paying has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
+    fi
+    if [ "$look" = first ]; then
+      hold_timers
+    fi
+  done
+fi
+
 echo "== Installing the pool's service"
 ARGS="--network $NETWORK --pool $ADDRESS"
 if [ -n "$SEEDS" ]; then
@@ -746,6 +853,18 @@ if [ -z "$DRY" ] && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
 fi
 run systemctl daemon-reload
 run systemctl enable "$UNIT"
+# The last look, with the timers stopped and nothing between it and the
+# restart but the stopping of a Go pool, where there is one. Only a paying
+# run started by hand can be found here.
+if [ -n "$DRY" ]; then
+  echo "WOULD LOOK ONCE MORE for a paying service at work, and if there is one: put the service files back, restart nothing, and stop"
+elif paying_now; then
+  echo "The paying service $PAYING began work while this run was under way. The pool is not restarted under it."
+  echo "Backing out:"
+  back_out
+  echo "The pool was not restarted and runs as it did before this run."
+  echo "Wait until the paying has ended (journalctl -u $PAYING -n 30 --no-pager) and run this again."; exit 1
+fi
 
 # The Go program's pool uses the same ports, so it goes first: its timer,
 # then the pool. Both are stopped and disabled, and nothing of them is
@@ -766,7 +885,12 @@ else
   if unit_on "$GO_PAY_UNIT.timer"; then
     systemctl disable --now "$GO_PAY_UNIT.timer"
     echo "== STOPPED AND DISABLED THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer."
+  elif [ -n "$GO_TIMER_HELD" ]; then
+    echo "== THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer, WAS RUNNING WITHOUT BEING ENABLED. It was stopped and is left stopped."
   fi
+  # From here on the Go pool's timer is off on purpose, and is not started
+  # again as this run ends.
+  GO_TIMER_HELD=""
   if unit_on "$GO_UNIT"; then
     systemctl disable --now "$GO_UNIT"
     GO_POOL_STOPPED=yes
@@ -777,8 +901,6 @@ else
   fi
 fi
 run systemctl restart "$UNIT"
-# The timer is left as it is: off after a first run, and still on if its
-# owner has enabled it since.
 
 if [ -n "$DRY" ]; then
   echo "WOULD RUN: sleep $WAIT; systemctl --no-pager --lines=8 status $UNIT"
@@ -800,6 +922,14 @@ else
     fi
     exit 1
   fi
+fi
+# The timer is as its owner left it: off after a first run, and on again
+# now if it was enabled and this run stopped it.
+if [ -n "$DRY" ]; then
+  echo "WOULD RUN, if $PAY_UNIT.timer was enabled and this run stopped it: systemctl start $PAY_UNIT.timer"
+  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled."
+else
+  release_timers
 fi
 echo
 if [ -n "$DRY" ]; then
