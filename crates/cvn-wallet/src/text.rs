@@ -339,7 +339,8 @@ impl TextWallet<'_> {
     }
 
     /// What three holders of one address do: show a public key, make the
-    /// address, begin a transfer, and sign one another began and send it.
+    /// address, begin a transfer (to someone, or one that combines or renews
+    /// the address's own coins), and sign one another began and send it.
     /// The Go program has none of this.
     fn shared_menu(&self, t: &mut Terminal) {
         loop {
@@ -354,13 +355,17 @@ impl TextWallet<'_> {
             t.say(" 2. Make a shared address from three public keys");
             t.say(" 3. Begin a transfer from a shared address (first signature)");
             t.say(" 4. Sign a transfer another holder began, and send it");
-            t.say(" 5. Back");
-            match t.ask("Choose 1-5: ").as_str() {
+            t.say(" 5. Combine the coins of a shared address into one (first signature)");
+            t.say(" 6. Renew the coins of a shared address (first signature)");
+            t.say(" 7. Back");
+            match t.ask("Choose 1-7: ").as_str() {
                 "1" => self.shared_show_public_key(t),
                 "2" => self.shared_make_address(t),
                 "3" => self.shared_begin(t),
                 "4" => self.shared_sign_and_send(t),
-                "5" | "q" | "exit" => return,
+                "5" => self.shared_to_itself(t, false),
+                "6" => self.shared_to_itself(t, true),
+                "7" | "q" | "exit" => return,
                 _ => {}
             }
             if t.ended {
@@ -467,7 +472,78 @@ impl TextWallet<'_> {
                 return;
             }
         };
-        let name = shared_transfer_file_name(&begun);
+        self.shared_write_begun(t, &begun);
+    }
+
+    /// Begins a transfer that pays a shared address its own coins back as
+    /// one: combining them, or renewing those near their date. Like any
+    /// transfer from the address it is only begun here, and a second
+    /// holder signs and sends it.
+    fn shared_to_itself(&self, t: &mut Terminal, renewing: bool) {
+        let Some(keys_text) = self.shared_keys_typed(t) else {
+            return;
+        };
+        let Some(sender) = address_of_shared_keys(&keys_text) else {
+            return;
+        };
+        t.say(&format!(" Shared address: {sender}"));
+        let mut everything = false;
+        if renewing {
+            t.say(" A coin not moved for seven years is swept. Renewing sends the coins");
+            t.say(" back to the shared address as one new coin with a new seven-year count.");
+            everything = matches!(
+                t.ask("Renew every coin, or only those within a year of their date? (a = every coin, Enter = those near their date): ")
+                    .to_lowercase()
+                    .as_str(),
+                "a" | "all"
+            );
+        } else {
+            t.say(" Combining sends the smallest coins of the address, 200 at most, back to");
+            t.say(" it as one coin. Where more are left, do it again once this is in a block.");
+        }
+        let Some(fee_units) = self.fee_typed(t, "Voluntary fee (press Enter for 0): ") else {
+            return;
+        };
+        let Some((private_key, _, _)) = self.key_typed(t, KEY_PROMPT) else {
+            return;
+        };
+        let question = if renewing {
+            "Sign a transfer that renews these coins, as the first of two? Nothing is sent yet. (y/n): "
+        } else {
+            "Sign a transfer that combines these coins, as the first of two? Nothing is sent yet. (y/n): "
+        };
+        if !t.yes(question) {
+            t.say("Nothing was signed.");
+            return;
+        }
+        let begun = if renewing {
+            (self.wallet).start_shared_renewal(&private_key, &keys_text, fee_units, everything)
+        } else {
+            (self.wallet).start_shared_combine(&private_key, &keys_text, fee_units)
+        };
+        let begun = match begun {
+            Ok(begun) => begun,
+            Err(why) => {
+                t.say(&format!("❌ Not signed: {why}"));
+                return;
+            }
+        };
+        t.say(&format!("\n{LINE}"));
+        for line in describe_shared_transfer(&begun) {
+            t.say(&format!(" {line}"));
+        }
+        t.say(LINE);
+        self.shared_write_begun(t, &begun);
+        if renewing {
+            t.say("   The coins are renewed only once another holder has signed this and it is");
+            t.say("   in a block. This wallet keeps no note of it: see that it is done in time.");
+        }
+    }
+
+    /// Writes a transfer one holder began to a file beside the settings
+    /// file, and says where it is and what to do with it.
+    fn shared_write_begun(&self, t: &mut Terminal, begun: &Transaction) {
+        let name = shared_transfer_file_name(begun);
         let path = self
             .settings_file
             .parent()

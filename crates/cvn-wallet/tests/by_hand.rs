@@ -1088,7 +1088,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
         &web,
         folder.path(),
         &format!(
-            "7\n1\n{SECOND}\n2\n{}\n{}\n{}\n5\n8\n",
+            "7\n1\n{SECOND}\n2\n{}\n{}\n{}\n7\n8\n",
             public[2], public[0], public[1]
         ),
     );
@@ -1110,7 +1110,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     let begun = run_shared_menu(
         &web,
         folder.path(),
-        &format!("7\n3\n{keys_text}\n{recipient}\n10\n\n{KEY}\ny\n5\n8\n"),
+        &format!("7\n3\n{keys_text}\n{recipient}\n10\n\n{KEY}\ny\n7\n8\n"),
     );
     assert!(
         begun.contains(&format!(" From:   {shared} (shared)")),
@@ -1140,7 +1140,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     let same = run_shared_menu(
         &web,
         folder.path(),
-        &format!("7\n4\n{}\n{KEY}\ny\n5\n8\n", file.display()),
+        &format!("7\n4\n{}\n{KEY}\ny\n7\n8\n", file.display()),
     );
     assert!(
         same.contains("❌ Not sent: this key has already signed the transfer"),
@@ -1159,7 +1159,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
         ),
     )
     .unwrap();
-    let refused = run_shared_menu(&web, folder.path(), "7\n4\nchanged.json\n5\n8\n");
+    let refused = run_shared_menu(&web, folder.path(), "7\n4\nchanged.json\n7\n8\n");
     assert!(
         refused.contains("it was changed after it was signed. Do not sign it."),
         "{refused}"
@@ -1172,7 +1172,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     let sent = run_shared_menu(
         &web,
         folder.path(),
-        &format!("7\n4\n{name}\n{THIRD}\ny\n5\n8\n"),
+        &format!("7\n4\n{name}\n{THIRD}\ny\n7\n8\n"),
     );
     assert!(
         sent.contains(&format!(" To:     {recipient}\n Amount: 10 CVN\n")),
@@ -1194,10 +1194,132 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     let declined = run_shared_menu(
         &web,
         folder.path(),
-        &format!("7\n4\n{name}\n{SECOND}\nn\n5\n8\n"),
+        &format!("7\n4\n{name}\n{SECOND}\nn\n7\n8\n"),
     );
     assert!(declined.contains("Nothing was sent."), "{declined}");
     assert_eq!(posts(&web), 1);
+}
+
+/// Through the menu: one holder begins combining the coins of a shared
+/// address and another sends it; one begins renewing and nothing is sent.
+#[test]
+fn the_menu_combines_and_renews_the_coins_of_a_shared_address() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::signature::public_key_of;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let web = FakeWeb::new(|url| {
+        Some(if url.contains("/utxos") {
+            answer(
+                200,
+                "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":300000000,\"sweep_at\":6242},\
+                  {\"tx_id\":\"FAR\",\"output_index\":1,\"amount\":300000000,\"sweep_at\":994242}]",
+            )
+        } else if url.contains("/block") {
+            answer(200, "{\"current_height\": 4242}")
+        } else {
+            answer(404, "")
+        })
+    });
+    let posted = |web: &FakeWeb| -> Vec<String> {
+        web.asked()
+            .into_iter()
+            .filter(|asked| asked.method == "POST")
+            .map(|asked| asked.url)
+            .collect()
+    };
+    let files = |folder: &std::path::Path| -> Vec<std::path::PathBuf> {
+        let mut found: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                (path.file_name().unwrap().to_string_lossy()).starts_with("shared_transfer_")
+            })
+            .collect();
+        found.sort();
+        found
+    };
+
+    let menu = run_shared_menu(&web, folder.path(), "7\n7\n8\n");
+    assert!(
+        menu.contains(" 5. Combine the coins of a shared address into one (first signature)"),
+        "{menu}"
+    );
+    assert!(
+        menu.contains(" 6. Renew the coins of a shared address (first signature)"),
+        "{menu}"
+    );
+
+    // Combining, with a fee of 0.001: both coins come back as one.
+    let begun = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n5\n{keys_text}\n0.001\n{KEY}\ny\n7\n8\n"),
+    );
+    assert!(begun.contains(&format!(" From:   {shared} (shared)")), "{begun}");
+    assert!(
+        begun.contains(" Pays nobody: 5.999 CVN comes back to the shared address as one new coin"),
+        "{begun}"
+    );
+    assert!(begun.contains("from 2 coin(s) of the shared address"), "{begun}");
+    assert!(
+        begun.contains("✅ Signed by one key. Nothing has been sent."),
+        "{begun}"
+    );
+    assert!(posted(&web).is_empty());
+    let combine = files(folder.path());
+    assert_eq!(combine.len(), 1);
+    assert!(!begun.contains(KEY));
+
+    // Another holder is shown the same and sends it.
+    let sent = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n4\n{}\n{SECOND}\ny\n7\n8\n", combine[0].display()),
+    );
+    assert!(
+        sent.contains("Pays nobody: 5.999 CVN comes back to the shared address as one new coin"),
+        "{sent}"
+    );
+    assert_eq!(posted(&web).len(), 1);
+    std::fs::remove_file(&combine[0]).unwrap();
+
+    // Renewing: only the coin near its date, unless every coin is asked.
+    let near = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n6\n{keys_text}\n\n\n{THIRD}\ny\n7\n8\n"),
+    );
+    assert!(
+        near.contains(" Pays nobody: 3 CVN comes back to the shared address as one new coin"),
+        "{near}"
+    );
+    assert!(near.contains("from 1 coin(s) of the shared address"), "{near}");
+    assert!(near.contains("This wallet keeps no note of it"), "{near}");
+    let every = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n6\n{keys_text}\na\n\n{THIRD}\ny\n7\n8\n"),
+    );
+    assert!(every.contains("from 2 coin(s) of the shared address"), "{every}");
+    assert_eq!(files(folder.path()).len(), 2);
+    // Neither was sent, and saying no signs nothing.
+    assert_eq!(posted(&web).len(), 1);
+    let no = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n5\n{keys_text}\n\n{THIRD}\nn\n7\n8\n"),
+    );
+    assert!(no.contains("Nothing was signed."), "{no}");
+    assert_eq!(files(folder.path()).len(), 2);
 }
 
 /// A screen that what hides the typing can look at too.
