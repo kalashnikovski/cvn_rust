@@ -3695,3 +3695,40 @@ fn the_window_begins_a_renewal_again_only_with_a_fee_that_was_typed() {
         "{said}"
     );
 }
+
+/// The third round of outside review, part R10, F-06: a node's list that
+/// names one coin twice, or a coin no transfer could name, was believed,
+/// so a balance could be shown twice over and a transfer built that no
+/// node takes.
+#[test]
+fn a_list_that_names_a_coin_twice_or_a_coin_none_could_spend_is_not_believed() {
+    let coin = |name: &str, index: i64| {
+        format!("{{\"tx_id\":\"{name}\",\"output_index\":{index},\"amount\":100}}")
+    };
+    let long = "L".repeat(201);
+    let impossible = [
+        list_of(&[coin("A", 0), coin("B", 0), coin("A", 0)]),
+        list_of(&[coin("A", -1)]),
+        list_of(&[coin(&long, 0)]),
+    ];
+    for body in impossible {
+        let shown = String::from_utf8_lossy(&body[..body.len().min(120)]).into_owned();
+        let web = FakeWeb::new(move |_| Some(answer(200, body.clone())));
+        assert_eq!(
+            nodes(&web, &["local"]).spendable_coins(ADDRESS),
+            Err(NodesError::CoinListImpossible),
+            "{shown}"
+        );
+    }
+    // The same transfer's two coins, and a name of the greatest length,
+    // are believed. So is a coin with no name, as the Go wallet believes
+    // it and its recorded answers show it (a `null` in the list is one).
+    let longest = "L".repeat(200);
+    let possible = list_of(&[coin("A", 0), coin("A", 1), coin(&longest, 0)]);
+    let web = FakeWeb::new(|_| Some(answer(200, b"[null,null]".to_vec())));
+    let (coins, _) = nodes(&web, &["local"]).spendable_coins(ADDRESS).unwrap();
+    assert_eq!(coins.len(), 2);
+    let web = FakeWeb::new(move |_| Some(answer(200, possible.clone())));
+    let (coins, _) = nodes(&web, &["local"]).spendable_coins(ADDRESS).unwrap();
+    assert_eq!(coins.len(), 3);
+}
