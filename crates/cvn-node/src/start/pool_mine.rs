@@ -73,6 +73,10 @@ pub const REPEAT_AFTER: Duration = Duration::from_secs(120);
 /// `poolMinerSpeedFreshness`).
 pub const SPEED_FRESHNESS: Duration = Duration::from_secs(45);
 
+/// How many of the things said are remembered, so as not to be said again
+/// soon: those said longest ago are let go of first.
+pub const SAID_KEPT_AT_MOST: usize = 1_000;
+
 /// How often a running fast miner is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
@@ -254,7 +258,12 @@ impl PoolMinerState {
             // An answer to work the chain has already moved past is not a
             // fault. It happens to every miner each time a block is found
             // somewhere, and it is counted without a word.
-            if lowercase_as_go(reason).contains("stale") {
+            // Work the pool no longer keeps is answered "unknown or
+            // expired job": the chain moved past it as much (the third
+            // round of outside review, part R11, M-02; the Go program
+            // counts it as refused).
+            let reason_lower = lowercase_as_go(reason);
+            if reason_lower.contains("stale") || reason_lower.contains("unknown or expired job") {
                 known.late += 1;
                 return None;
             }
@@ -325,6 +334,22 @@ impl Known {
             return None;
         }
         self.said.retain(|_, at| recent(at));
+        // Go: all that was said in two minutes is remembered, however
+        // much. A pool that has the miner say something new in every line
+        // is remembered no further than this; what was said longest ago
+        // is let go of first (the third round of outside review, part R11,
+        // M-02).
+        while self.said.len() >= SAID_KEPT_AT_MOST {
+            let Some(oldest) = self
+                .said
+                .iter()
+                .min_by_key(|(_, at)| **at)
+                .map(|(said, _)| said.clone())
+            else {
+                break;
+            };
+            self.said.remove(&oldest);
+        }
         self.said.insert(message.clone(), now);
         Some(message)
     }
@@ -389,14 +414,23 @@ pub fn pool_page_address_of(target: &str, sync_port: u16) -> String {
 
 /// Asks a pool's page for one answer (Go: `poolPageRead`). The page is
 /// asked for where the pool is and nowhere it points to.
+///
+/// Go: an answer cut off on its way is taken for one longer than a pool's,
+/// and one longer than that, read to the limit, for a whole page. Here one
+/// byte more than the limit is asked for, so that a longer answer shows,
+/// and one not read to its end is said to be so (the third round of
+/// outside review, part R11, M-02).
 fn pool_page_read(web: &dyn Web, url: &str) -> Result<Vec<u8>, String> {
     let answer = web
-        .get_where_asked(url, PAGE_WITHIN, PAGE_AT_MOST)
+        .get_where_asked(url, PAGE_WITHIN, PAGE_AT_MOST + 1)
         .ok_or("it did not answer")?;
     if answer.status != 200 {
         return Err(format!("it answered {}", answer.status));
     }
     if !answer.whole {
+        return Err("its answer was cut off on its way".to_string());
+    }
+    if answer.body.len() as u64 > PAGE_AT_MOST {
         return Err("its answer was longer than any pool's".to_string());
     }
     Ok(answer.body)

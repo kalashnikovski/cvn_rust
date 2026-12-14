@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use cvn_node::start::fast_miner::{OfTheMachine, Times};
 use cvn_node::start::pool_mine::{
     AtThePool, FAILURES_BORNE, Figures, PAGE_AT_MOST, PAGE_WITHIN, PoolAccount, PoolFacts,
-    PoolMinerState, REPEAT_AFTER, SPEED_FRESHNESS, hashes_text, pool_account_at,
+    PoolMinerState, REPEAT_AFTER, SAID_KEPT_AT_MOST, SPEED_FRESHNESS, hashes_text, pool_account_at,
     pool_facts_problem, pool_miner_report, pool_page_address_of, pool_says, read_pool_facts,
     run_pool_miner_once, supervise_pool_miner,
 };
@@ -197,6 +197,36 @@ fn what_a_pool_says_in_a_line_of_the_fast_miner_is_not_taken_for_the_line() {
     assert!(figures(&state, now).connected);
 }
 
+// The third round of outside review, part R11, M-02 (the Go program has it
+// too): work kept no longer is answered "unknown or expired job", which
+// is work the chain moved past as much as a stale one; and what was said
+// was remembered for two minutes however much of it there was.
+#[test]
+fn work_the_pool_no_longer_keeps_is_counted_as_late_and_what_was_said_is_held_to_a_limit() {
+    let state = PoolMinerState::default();
+    let now = Instant::now();
+    assert_eq!(
+        state.read(
+            "[2026-12-12 10:00:01.000]  cpu      rejected (0/1) diff 2500 \"unknown or expired job\" (20 ms)",
+            now
+        ),
+        None
+    );
+    let read = figures(&state, now);
+    assert_eq!((read.late, read.refused), (1, 0));
+
+    let first = "[2026-12-12 10:00:02.000]  net      pool.example.org:28083 error: \"the first\"";
+    assert!(state.read(first, now).is_some());
+    for number in 0..SAID_KEPT_AT_MOST {
+        let line = format!(
+            "[2026-12-12 10:00:03.000]  net      pool.example.org:28083 error: \"number {number}\""
+        );
+        assert!(state.read(&line, now + Duration::from_secs(1)).is_some());
+    }
+    // The oldest was let go of to make room, and is said again.
+    assert!(state.read(first, now + Duration::from_secs(2)).is_some());
+}
+
 // Go: `poolMinerState.read`, the last part, and `figures`.
 #[test]
 fn a_miner_that_lost_its_pool_is_not_connected_and_its_speed_is_shown_while_fresh() {
@@ -296,11 +326,17 @@ impl OnePage {
 
 impl Web for OnePage {
     fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
-        assert_eq!((within, at_most), (PAGE_WITHIN, PAGE_AT_MOST));
+        assert_eq!((within, at_most), (PAGE_WITHIN, PAGE_AT_MOST + 1));
         self.asked.lock().unwrap().push(url.to_string());
+        // No more than was asked for, as the way to a node gives.
+        let body: Vec<u8> = self
+            .body
+            .bytes()
+            .take(usize::try_from(at_most).expect("a length"))
+            .collect();
         Some(Answer {
             status: self.status,
-            body: self.body.clone().into_bytes(),
+            body,
             whole: self.whole,
         })
     }
@@ -437,9 +473,27 @@ fn a_page_that_is_no_pools_gives_nothing() {
         read_pool_facts(&not_there, AT),
         Err("it answered 404".to_string())
     );
+    // The third round of outside review, part R11, M-02 (the Go program
+    // has it too): an answer cut off on its way was taken for one longer
+    // than a pool's, and one longer than that, read to the limit, for a
+    // whole page.
     let mut cut_short = OnePage::saying(GO_PAGE);
     cut_short.whole = false;
-    assert!(read_pool_facts(&cut_short, AT).is_err());
+    assert_eq!(
+        read_pool_facts(&cut_short, AT),
+        Err("its answer was cut off on its way".to_string())
+    );
+    let page_of = |length: usize| {
+        let mut long = GO_PAGE.to_string();
+        long.push_str(&" ".repeat(length - long.len()));
+        long
+    };
+    let longest = usize::try_from(PAGE_AT_MOST).expect("a length");
+    read_pool_facts(&OnePage::saying(&page_of(longest)), AT).expect("a page as long as may be");
+    assert_eq!(
+        read_pool_facts(&OnePage::saying(&page_of(longest + 1)), AT),
+        Err("its answer was longer than any pool's".to_string())
+    );
     for no_record in [
         "",
         "<html>",

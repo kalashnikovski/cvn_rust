@@ -310,15 +310,22 @@ pub struct PayCommand<'a> {
 impl PayCommand<'_> {
     /// Hands a message in and gives the status and the answer.
     fn call(&self, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+        // One byte more than the limit is asked for, so that a longer
+        // answer shows (the third round of outside review, part R11, M-02;
+        // Go: an answer cut off on its way is said to be too long, and one
+        // too long is read to the limit and taken for the whole).
         let answer = self.web.post_json(
             &format!("http://{}{path}", self.at),
             message.as_bytes(),
             ANSWER_WITHIN,
-            COIN_LIST_LIMIT_BYTES,
+            COIN_LIST_LIMIT_BYTES + 1,
         )?;
         // The pool answers on this machine only. Its answer is read to a
         // limit all the same, as every answer from a node is.
         if !answer.whole {
+            return Err("the pool's answer was cut off on its way".to_string());
+        }
+        if answer.body.len() as u64 > COIN_LIST_LIMIT_BYTES {
             return Err("the pool's answer was longer than any it gives".to_string());
         }
         Ok((answer.status, answer.body))

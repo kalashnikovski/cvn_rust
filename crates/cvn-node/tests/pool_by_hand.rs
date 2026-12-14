@@ -1644,6 +1644,62 @@ fn a_run_that_spends_a_coin_in_two_payments_is_not_signed() {
     );
 }
 
+/// A way to the pool on which its answer to what is prepared is cut off on
+/// its way, or is longer than any the pool gives.
+struct CutOff {
+    longer: bool,
+}
+
+impl Web for CutOff {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        if url.ends_with("/prepare") {
+            if self.longer {
+                answer.body = vec![b' '; usize::try_from(at_most).expect("a length")];
+            } else {
+                answer.whole = false;
+            }
+        }
+        Ok(answer)
+    }
+}
+
+// The third round of outside review, part R11, M-02: an answer cut off on
+// its way was said to be longer than any the pool gives.
+#[test]
+fn an_answer_cut_off_on_its_way_is_said_to_be_so() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    for (longer, said) in [
+        (false, "the pool's answer was cut off on its way"),
+        (true, "the pool's answer was longer than any it gives"),
+    ] {
+        let (answer, screen) = world.command_through(&[], &typed, &CutOff { longer }, &network);
+        assert_eq!(answer, 1, "{screen}");
+        assert!(
+            screen.contains(&format!(
+                "❌ The pool's node on this machine did not answer ({said}).\n"
+            )),
+            "{screen}"
+        );
+    }
+}
+
 // Go: `fromThisMachine` and the `local` wrapper of `poolPayAPI`.
 #[test]
 fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {
