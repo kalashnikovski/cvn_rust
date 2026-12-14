@@ -329,7 +329,7 @@ A node is one of two things, chosen each time it starts.
 
 A node started with `--no-mining` serves the network and so is **public** unless you add `--private`. Giving both `--public` and `--private` is refused. A public node asks your router to open the two node ports by UPnP, and, where the router does not answer that, by PCP and NAT-PMP. The Go program stops at UPnP: the other two are added here ([README.md](README.md), "What is here and not in the Go program"). To stop the asking, set the environment variable `CVN_DISABLE_UPNP` to anything. When you stop such a node (Ctrl-C, closing its window, or stopping its service) it asks the router to close the two ports again, and says so in one line if the router agreed; for that the program may take a few seconds to end. The Go program leaves the ports to the router, which closes them within the hour or, on some routers, later. A node that is ended by force asks nothing.
 
-A node, and a machine mining at a pool, asks GitHub three minutes after it starts and once a day after that which releases of this program are out, and tells you in one line when one is newer than the one you run. It downloads and installs nothing: getting the newer release is still yours to do. GitHub sees that your machine asked, and nothing about your node. To stop the asking, set the environment variable `CVN_NO_RELEASE_CHECK` to anything.
+A node, and a machine mining at a pool, asks GitHub three minutes after it starts and once a day after that which releases of this program are out, and tells you in one line when one is newer than the one you run. It downloads and installs nothing: getting the newer release is still yours to do. GitHub sees that your machine asked, and nothing about your node. To stop the asking, set the environment variable `CVN_NO_RELEASE_CHECK` to anything but `0`, `false`, `no` or `off` (in capitals or not): those four, like an empty value, leave the asking on. A private node never asks, since GitHub would see its address, and says so in one line when it starts.
 
 ### The other options
 
@@ -337,7 +337,7 @@ A node, and a machine mining at a pool, asks GitHub three minutes after it start
 |---|---|
 | `--miner-address CVN_...` | Mine to this address. The environment variable `CVN_MINER_ADDRESS` does the same and wins over the option |
 | `--threads N` | Use at most N processor threads for mining and for checking proofs of work (default: all of them) |
-| `--no-mining` | Do not mine. The environment variable `CVN_NO_MINING`, or `"mining": "off"` in `miner_config.json`, does the same |
+| `--no-mining` | Do not mine. The environment variable `CVN_NO_MINING`, or `"mining": "off"` (or `false`) in `miner_config.json`, does the same |
 | `--connect HOST` or `--connect HOST,HOST,...` | Also ask these nodes, beside the seeds |
 | `--start-alone` | Start without first checking that the other machines are on this chain |
 | `--show-genesis` | Print the network's first block and the Bitcoin block it started from, then stop |
@@ -372,7 +372,7 @@ All of these are in the folder you started the program in, except the program it
 
 | File | What it is |
 |---|---|
-| `miner_config.json` | Your settings: the mining address, and optionally `miner`, `mining` and a list of nodes under `static_mesh_seeds`. If you edit it by hand and leave out a comma, the program refuses to start and says which line to look at |
+| `miner_config.json` | Your settings: the mining address, and optionally `miner`, `mining` and a list of nodes under `static_mesh_seeds`, each written `HOST:PORT` (an IPv6 number in brackets, `[2001:db8::5]:28080`), 64 at most. If you edit it by hand and leave out a comma, or list a node without its port, the program refuses to start and says what to look at; if it is changed so while the node runs, the node keeps the nodes it had and says so |
 | `cvn_testnet.db`, `cvn_devnet.db` | The chain, one file for each network |
 | `peers_testnet.json`, `peers_devnet.json` | The nodes this node remembers. Beside each are two more files with `_refused` and `_good` before `.json`: the addresses it shuts out and the ones it trusts |
 | `backups` | A folder of checked copies of the chain (section 9) |
@@ -501,6 +501,7 @@ export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
 | "DATABASE DAMAGED" | The node read its chain file and found something it cannot trust, and will not start on it. Move the chain file out of your folder, then put back a backup (`--restore-backup`) or start again and let the node download the chain. Your wallet is not in that file |
 | "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
 | "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
+| "miner_config.json could not be read" | The file is there and the program may not read it (for instance it belongs to another user, or another program holds it), so it does not start. The message says what the system answered. Let your user read the file, or move it away |
 | Windows Defender removes a file from `xmrig-cvn`, or the window says the fast miner could not apply its `msr` tuning | See "Windows Defender and the fast miner" near the top: exclude the folder, or allow the file, then close the window and start the launcher again |
 | "Mining with the built-in miner." after a line about the fast miner | The fast miner was not found, was removed by an antivirus program, or is not the CVN edition. Unpack the package again into an excluded folder |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |

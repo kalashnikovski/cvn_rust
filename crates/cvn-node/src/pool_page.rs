@@ -63,19 +63,24 @@ const NAME_WITH_PORT_HERE: &str = "\u{0}name and port\u{0}";
 
 /// The network's speed in hashes a second, from the difficulty and the
 /// date of each of its newest blocks, newest first: their difficulties
-/// added up, over the seconds between the first and the last of them. A
-/// difficulty is the number of hashes a block takes on average. It is
-/// worked out as the explorer works it out, so that the two never give two
-/// figures. Nought where there is nothing to tell it by.
+/// added up, but the oldest's, over the seconds between the first and the
+/// last of them. A difficulty is the number of hashes a block takes on
+/// average. The oldest block's hashes were made before its date, where the
+/// time counted begins, so they are left out: the work of every block but
+/// one, over the gaps between them all. Counting the oldest too gave half
+/// as much again for three blocks (the third round of outside review, part
+/// R13, N-06). Nought where there is nothing to tell it by.
 pub fn network_speed(newest_first: &[(i64, i64)]) -> i64 {
-    let (Some(newest), Some(oldest)) = (newest_first.first(), newest_first.last()) else {
+    let (Some(newest), Some((oldest, after_the_oldest))) =
+        (newest_first.first(), newest_first.split_last())
+    else {
         return 0;
     };
     let seconds = newest.1.saturating_sub(oldest.1);
-    if newest_first.len() < 2 || seconds <= 0 {
+    if after_the_oldest.is_empty() || seconds <= 0 {
         return 0;
     }
-    let work: i128 = newest_first
+    let work: i128 = after_the_oldest
         .iter()
         .map(|(difficulty, _)| i128::from(*difficulty))
         .sum();

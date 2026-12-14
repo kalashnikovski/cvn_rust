@@ -191,13 +191,7 @@ pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
     // left empty names no nodes, so the seeds stand (number 99 in
     // `PARITY.md`).
     if let Some(Value::List(listed)) = anything.get("static_mesh_seeds") {
-        settings.listed_nodes = listed
-            .iter()
-            .filter_map(|entry| match entry {
-                Value::Text(node) if !node.trim().is_empty() => Some(node.trim().to_string()),
-                _ => None,
-            })
-            .collect();
+        settings.listed_nodes = nodes_listed(listed).map(str::to_string).collect();
     }
     let mut as_written = go_json::members_as_written(raw);
     for (name, value) in anything {
@@ -210,14 +204,114 @@ pub fn read_settings(raw: Option<&[u8]>) -> SettingsFile {
     settings
 }
 
+/// The nodes a list under `static_mesh_seeds` names: each text in it,
+/// trimmed, but those of blank space. What is no text is passed over.
+fn nodes_listed(listed: &[Value]) -> impl Iterator<Item = &str> {
+    listed.iter().filter_map(|entry| match entry {
+        Value::Text(node) if !node.trim().is_empty() => Some(node.trim()),
+        _ => None,
+    })
+}
+
+/// Whether a text is a port as a person writes one: a number from 1 to
+/// 65535, written the plain way.
+fn is_plain_port(port: &str) -> bool {
+    !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|digit| digit.is_ascii_digit())
+        && !port.starts_with('0')
+        && port.parse::<u32>().is_ok_and(|number| number <= 65535)
+}
+
+/// Whether a node listed in the settings file is written as one that can
+/// be called: `HOST:PORT`, the host a machine's name or number, and an
+/// IPv6 number in brackets.
+fn is_node_address(node: &str) -> bool {
+    let Some((host, port)) = split_host_port(node) else {
+        return false;
+    };
+    let host_is_sound = if node.starts_with('[') {
+        parse_ip(host).is_some_and(|ip| ip.is_ipv6())
+    } else {
+        parse_ip(host).is_some() || looks_like_host_name(host)
+    };
+    host_is_sound && is_plain_port(port)
+}
+
+/// What is wrong with the nodes the settings file lists, if anything.
+///
+/// Each must be written `HOST:PORT`, and at most [`LISTED_NODES_AT_MOST`]
+/// may be listed. A bare name used to stand in place of the network's
+/// seeds and fail every call, and a list had no limit, with a thread
+/// started for each entry every fifteen seconds (the third round of
+/// outside review, part R13, N-10). Such a list is now a mistake in the
+/// file, like a missing comma: the start stops on it, and while the node
+/// runs the nodes listed stay as they were. The Go program takes any text.
+fn listed_nodes_problem(anything: &BTreeMap<String, Value>) -> Option<String> {
+    let Some(Value::List(listed)) = anything.get("static_mesh_seeds") else {
+        return None;
+    };
+    let count = nodes_listed(listed).count();
+    if count > LISTED_NODES_AT_MOST {
+        return Some(format!(
+            "{SETTINGS_FILE} lists {count} nodes under static_mesh_seeds, and at most {LISTED_NODES_AT_MOST} are read, so none of it can be used."
+        ));
+    }
+    let wrong = nodes_listed(listed).find(|node| !is_node_address(node))?;
+    let shown = if wrong.chars().count() > 64 {
+        format!("{}...", wrong.chars().take(64).collect::<String>())
+    } else {
+        wrong.to_string()
+    };
+    Some(format!(
+        "{SETTINGS_FILE} lists {} under static_mesh_seeds, which is not a node's address and port, so none of it can be used.\n   Write each node as HOST:PORT, such as \"203.0.113.5:28080\", \"seed.example.org:28080\" or \"[2001:db8::5]:28080\".",
+        quoted(&shown)
+    ))
+}
+
 /// One sentence for each name in the settings file that is one of the
-/// program's own names written with other capitals.
+/// program's own names written with other capitals, and then one for each
+/// of the program's own settings that takes a text and holds something
+/// else.
 ///
 /// Go: a name is matched as it is written, so `"Miner"` is not `"miner"`
 /// and is passed over without a word. It is still not used; its owner is
 /// now told so, and how it must be written (number 100 in `PARITY.md`). A
 /// name the program does not know at all gets no sentence.
+///
+/// Go: a setting that takes a text and holds a number, a list or the like
+/// is passed over without a word too. It is still not read, and its owner
+/// is now told so (the third round of outside review, part R13, N-17).
+/// `"mining"` holding `true` or `false` is read for what it says
+/// ([`mining_switched_off`]), and gets no sentence.
 pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
+    let mut sentences = other_capitals(settings);
+    sentences.extend(
+        settings
+            .kept_as_written
+            .iter()
+            .filter(|(name, _)| SETTINGS_NAMES.contains(&name.as_str()))
+            .filter(|(name, _)| *name != "static_mesh_seeds")
+            .filter(|(name, written)| {
+                !(*name == "mining" && matches!(written.as_str(), "true" | "false"))
+            })
+            .map(|(name, written)| {
+                let shown = if written.chars().count() > 64 {
+                    format!("{}...", written.chars().take(64).collect::<String>())
+                } else {
+                    written.clone()
+                };
+                format!(
+                    "{} in {SETTINGS_FILE} is not read: it is {shown}, and it must be a text, in quotes",
+                    quoted(name)
+                )
+            }),
+    );
+    sentences
+}
+
+/// The first half of [`names_with_other_capitals`].
+fn other_capitals(settings: &SettingsFile) -> Vec<String> {
     let mut written: Vec<&String> = settings
         .texts
         .keys()
@@ -239,6 +333,11 @@ pub fn names_with_other_capitals(settings: &SettingsFile) -> Vec<String> {
         .collect()
 }
 
+/// The most nodes the settings file may list under `static_mesh_seeds`.
+/// A node keeps a connection to each, and asks each every fifteen seconds
+/// which nodes it knows of.
+pub const LISTED_NODES_AT_MOST: usize = 64;
+
 pub use cvn_core::go_json::SETTINGS_FILE_MAX_SIZE;
 
 /// What the settings file holds, or nothing if there is no such file. No
@@ -256,6 +355,17 @@ pub fn read_settings_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     file.take(SETTINGS_FILE_MAX_SIZE as u64 + 1)
         .read_to_end(&mut raw)?;
     Ok(Some(raw))
+}
+
+/// What the owner is told of a settings file that is there and could not
+/// be read. The start stops on it, as on one with a mistake in it: its
+/// owner wrote it to be used. It used to be taken for no file at all (the
+/// third round of outside review, part R13, N-10).
+pub fn settings_unreadable(why: &std::io::Error) -> String {
+    format!(
+        "{SETTINGS_FILE} could not be read ({}: {why}), so none of it can be used. Let the program read it, or move it away.",
+        why.kind()
+    )
 }
 
 /// Reads the settings file from a folder.
@@ -279,7 +389,10 @@ pub fn settings_problem(raw: Option<&[u8]>) -> Option<String> {
     if String::from_utf8_lossy(raw).trim().is_empty() {
         return None;
     }
-    let fault = go_json::read_map(raw).err()?;
+    let fault = match go_json::read_map(raw) {
+        Ok(anything) => return listed_nodes_problem(&anything),
+        Err(fault) => fault,
+    };
     let place = fault.offset.map_or(String::new(), |offset| {
         let read = &raw[..offset.min(raw.len())];
         format!(
@@ -328,10 +441,39 @@ pub fn settings_with_address(raw: Option<&[u8]>, address: &str) -> String {
 }
 
 /// Writes a new mining address to the settings file in a folder.
+///
+/// The old file is read as far as [`read_settings_file`] reads one, and
+/// one that is there and cannot be read is not written over. The new file
+/// is written whole beside it, under a name of its own made afresh, and
+/// then moved into its place: the settings file is never seen half
+/// written, and a file it was a second name of is left as it was. It was
+/// read whole, however long, and written over where it stood (the third
+/// round of outside review, part R13, N-18). The Go program writes it over
+/// where it stands.
 pub fn save_miner_address(folder: &Path, address: &str) -> std::io::Result<()> {
+    use std::io::Write;
     let path = folder.join(SETTINGS_FILE);
-    let raw = std::fs::read(&path).ok();
-    std::fs::write(path, settings_with_address(raw.as_deref(), address))
+    let raw = read_settings_file(&path)?;
+    let written = settings_with_address(raw.as_deref(), address);
+    let new = folder.join(format!("{SETTINGS_FILE}.writing"));
+    // What a write cut off before left there is not written through.
+    match std::fs::remove_file(&new) {
+        Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(why),
+        _ => {}
+    }
+    let saved = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&new)
+        .and_then(|mut file| {
+            file.write_all(written.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&new, &path));
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    saved
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +546,11 @@ pub fn resolve_miner_address(
 /// Whether this node was asked not to mine: with `--no-mining` on the
 /// command line, `CVN_NO_MINING` in the environment, or `"mining": "off"`
 /// in the settings file (Go: `miningSwitchedOff`).
+///
+/// Go: `"mining": false`, written without quotes, is no text and is passed
+/// over, so that the node mines. Here it switches mining off, as
+/// `"mining": "false"` does (the third round of outside review, part R13,
+/// N-17).
 pub fn mining_switched_off(args: &[String], getenv: Getenv, settings: &SettingsFile) -> bool {
     if has_argument(args, "--no-mining") || !getenv("CVN_NO_MINING").is_empty() {
         return true;
@@ -411,7 +558,10 @@ pub fn mining_switched_off(args: &[String], getenv: Getenv, settings: &SettingsF
     matches!(
         lowercase_as_go(settings.text("mining")).as_str(),
         "off" | "no" | "false" | "none"
-    )
+    ) || settings
+        .kept_as_written
+        .get("mining")
+        .is_some_and(|written| written == "false")
 }
 
 // ---------------------------------------------------------------------------
@@ -565,13 +715,7 @@ pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
     } else if text.matches(':').count() == 1 {
         (host, port) = split_host_port(text).ok_or_else(not_one)?;
     }
-    // A port is a number from 1 to 65535, written the plain way.
-    let plain = !port.is_empty()
-        && port.len() <= 5
-        && port.bytes().all(|digit| digit.is_ascii_digit())
-        && !port.starts_with('0')
-        && port.parse::<u32>().is_ok_and(|number| number <= 65535);
-    if !plain {
+    if !is_plain_port(port) {
         return Err(not_one());
     }
     if parse_ip(host).is_none() && !looks_like_host_name(host) {

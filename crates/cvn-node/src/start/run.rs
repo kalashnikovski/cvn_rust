@@ -40,7 +40,7 @@ use super::chosen::{
 use super::ending;
 use super::fast_miner::{self, ReportedSpeed, fast_miner_arguments, locate_fast_miner};
 use super::join_check::{Asking, Outcome, join_before_mining};
-use super::newer_release::{self, Told};
+use super::newer_release;
 use super::places::{self, genesis_shown, listen_address, select_network};
 use super::pool::{PoolRunning, run_pool_backup_command, start_pool};
 use super::pool_mine::{PoolMine, run_pool_miner};
@@ -205,10 +205,11 @@ impl Program {
         (self.getenv)(name)
     }
 
-    fn settings_raw(&self) -> Option<Vec<u8>> {
+    /// What the settings file holds, nothing if there is none, or what to
+    /// tell the owner of one that could not be read.
+    fn settings_raw(&self) -> Result<Option<Vec<u8>>, String> {
         chosen::read_settings_file(&self.folder.join(chosen::SETTINGS_FILE))
-            .ok()
-            .flatten()
+            .map_err(|why| chosen::settings_unreadable(&why))
     }
 }
 
@@ -281,7 +282,10 @@ pub fn decide(program: &Program) -> Decided {
         .is_some_and(|trouble| !matches!(trouble, AnchorTrouble::NotYetKnown { .. }));
     // A settings file that cannot be read is refused, not passed over: its
     // owner wrote it to be used.
-    let raw = program.settings_raw();
+    let raw = match program.settings_raw() {
+        Ok(raw) => raw,
+        Err(unreadable) => return refuse(unreadable),
+    };
     if let Some(problem) = settings_problem(raw.as_deref()) {
         return refuse(problem);
     }
@@ -493,7 +497,13 @@ fn generate_wallet(program: &Program) -> i32 {
     // first kept beside the new one, under a name with the date and time in
     // it (UTC, by the program's clock), and its owner is told where. If it
     // cannot be kept, no wallet is made (number 98 in `PARITY.md`).
-    let raw = program.settings_raw();
+    let raw = match program.settings_raw() {
+        Ok(raw) => raw,
+        Err(unreadable) => {
+            voice.print(&format!("🚨 No wallet was created. {unreadable}"));
+            return 1;
+        }
+    };
     if let Some(raw) = &raw
         && settings_problem(Some(raw.as_slice())).is_some()
     {
@@ -1102,7 +1112,7 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         });
     }
     ask_the_router(program, &running);
-    newer_release::watch_for_newer_releases(program, Told::InTheWindow);
+    newer_release::watch_for_newer_releases_of_a_node(program, running.plan.private);
     watch_the_settings_file(program, &running);
     // Whether a private node has begun to call other nodes because the
     // seeds are quiet (Go: `runPrivacyWatch`).

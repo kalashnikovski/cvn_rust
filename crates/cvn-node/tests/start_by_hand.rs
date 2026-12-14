@@ -37,6 +37,7 @@ use cvn_node::start::chosen::{Miner, backup_settings, fast_miner_file_name, fast
 use cvn_node::start::join_check::{
     Asking, Outcome, join_before_mining, nodes_to_ask_before_joining, other_chain_message,
 };
+use cvn_node::start::newer_release;
 use cvn_node::start::places::listen_address;
 use cvn_node::start::run::{
     Decided, FILE_IN_USE_TOLD_AFTER, FILE_IN_USE_TOLD_EVERY, MakeReady, NAMES_LOOKED_UP_EVERY,
@@ -392,6 +393,34 @@ fn a_seed_opens_its_ports_and_says_what_the_go_program_says() {
     assert_eq!(running.node.keeper.height(), 0);
     // The keeper goes by the clock the program was handed.
     assert_eq!(running.node.keeper.clock.unix(), NOW);
+}
+
+// A private node does not ask GitHub whether a newer release is out,
+// since GitHub would see its address, and says so once at its start. It
+// used to ask all the same (the third round of outside review, part R13,
+// N-05). A public node says nothing of it, and asks.
+#[test]
+fn a_private_node_does_not_ask_for_newer_releases_and_says_so_once() {
+    let not_asked = "🔒 [PRIVATE] This node is private, so it does not ask GitHub whether a newer release of this program is out: GitHub would see its address. The releases are listed at https://github.com/kalashnikovski/cvn_rust/releases";
+    assert_eq!(newer_release::NOT_ASKED_WHEN_PRIVATE, not_asked);
+    assert!(!newer_release::is_asked(true, ""));
+    assert!(newer_release::is_asked(false, ""));
+    assert!(!newer_release::is_asked(false, "1"));
+
+    let stage = stage(&["--network", "devnet", "--no-mining", "--private"], false);
+    let _running = started(&stage, "127.77.9.80", &["127.77.9.81"]);
+    let said = listed(&stage)
+        .iter()
+        .filter(|line| line.ends_with(not_asked))
+        .count();
+    assert_eq!(said, 1, "the list: {:?}", listed(&stage));
+
+    let (stage, _running) = a_seed("127.77.9.82", &[]);
+    assert!(
+        !list_holds(&stage, "newer release"),
+        "the list: {:?}",
+        listed(&stage)
+    );
 }
 
 #[test]
@@ -1131,6 +1160,175 @@ fn a_settings_file_damaged_while_the_node_runs_keeps_the_nodes_listed() {
     assert!(near.privacy.owner_named().is_empty());
 }
 
+// Each node listed under `static_mesh_seeds` is a machine's name or number
+// and a port from 1 to 65535 (`HOST:PORT`, an IPv6 number in brackets),
+// and at most 64 are listed. A list that holds anything else is a mistake
+// in the file: the start stops on it, and while the node runs the nodes
+// listed stay as they were and the owner is told. A bare name used to
+// stand in place of the seeds and fail every call, and a list had no
+// limit, with a thread started for each entry every fifteen seconds (the
+// third round of outside review, part R13, N-10). Entries that are no
+// text, and blank ones, are still dropped, as the Go program drops them.
+#[test]
+fn the_nodes_listed_in_the_settings_file_are_held_to_host_and_port() {
+    use cvn_node::start::chosen::{LISTED_NODES_AT_MOST, settings_problem};
+
+    assert_eq!(LISTED_NODES_AT_MOST, 64);
+    let problem = |list: &str| {
+        settings_problem(Some(
+            format!(r#"{{"static_mesh_seeds": {list}}}"#).as_bytes(),
+        ))
+    };
+    for sound in [
+        r#"["203.0.113.5:28080"]"#,
+        r#"[" seed.example.org:28080 ", "a:1", "a-b.c9:65535"]"#,
+        r#"["[2001:db8::5]:28080", "[::1]:1"]"#,
+        r#"["127.0.0.1:28080", "localhost:28080"]"#,
+        r#"["", 5, null, " ", "a:1"]"#,
+        r#"[]"#,
+        r#""not a list""#,
+    ] {
+        assert_eq!(problem(sound), None, "{sound}");
+    }
+    let sixty_four: Vec<String> = (1..=64)
+        .map(|n| format!("\"203.0.113.{n}:28080\""))
+        .collect();
+    assert_eq!(problem(&format!("[{}]", sixty_four.join(","))), None);
+    let sixty_five = format!("[{},\"203.0.113.65:28080\"]", sixty_four.join(","));
+    assert_eq!(
+        problem(&sixty_five).as_deref(),
+        Some(
+            "miner_config.json lists 65 nodes under static_mesh_seeds, and at most 64 are read, so none of it can be used."
+        )
+    );
+    for (entry, shown) in [
+        ("seed.example.org", "\"seed.example.org\""),
+        ("203.0.113.5", "\"203.0.113.5\""),
+        ("2001:db8::5", "\"2001:db8::5\""),
+        ("2001:db8::5:28080", "\"2001:db8::5:28080\""),
+        ("203.0.113.5:0", "\"203.0.113.5:0\""),
+        ("203.0.113.5:65536", "\"203.0.113.5:65536\""),
+        ("203.0.113.5:080", "\"203.0.113.5:080\""),
+        ("203.0.113.5:+80", "\"203.0.113.5:+80\""),
+        ("203.0.113.5:", "\"203.0.113.5:\""),
+        (":28080", "\":28080\""),
+        (
+            "http://seed.example.org:28080",
+            "\"http://seed.example.org:28080\"",
+        ),
+        ("seed example.org:28080", "\"seed example.org:28080\""),
+        ("seed_1.example.org:28080", "\"seed_1.example.org:28080\""),
+        ("-seed.example.org:28080", "\"-seed.example.org:28080\""),
+        ("256.1.1.1:28080", "\"256.1.1.1:28080\""),
+        ("[seed.example.org]:28080", "\"[seed.example.org]:28080\""),
+        ("[203.0.113.5]:28080", "\"[203.0.113.5]:28080\""),
+    ] {
+        assert_eq!(
+            problem(&format!(r#"["203.0.113.9:28080", "{entry}"]"#)),
+            Some(format!(
+                "miner_config.json lists {shown} under static_mesh_seeds, which is not a node's address and port, so none of it can be used.\n   Write each node as HOST:PORT, such as \"203.0.113.5:28080\", \"seed.example.org:28080\" or \"[2001:db8::5]:28080\"."
+            )),
+            "{entry}"
+        );
+    }
+    // A long entry is shown in part.
+    let long = format!("{}.org", "a".repeat(300));
+    let shown = problem(&format!(r#"["{long}:28080"]"#)).unwrap();
+    assert!(
+        shown.starts_with(&format!(
+            "miner_config.json lists \"{}...\" under",
+            "a".repeat(64)
+        )),
+        "{shown}"
+    );
+
+    // At the start.
+    let stage = stage(&["--network", "devnet", "--no-mining"], false);
+    std::fs::write(
+        stage.folder.path().join("miner_config.json"),
+        r#"{"static_mesh_seeds": ["seed.example.org"]}"#,
+    )
+    .unwrap();
+    assert_eq!(ends(&stage), 1);
+    assert!(
+        stage
+            .screen
+            .text()
+            .contains("🚨 miner_config.json lists \"seed.example.org\" under static_mesh_seeds"),
+        "{}",
+        stage.screen.text()
+    );
+
+    // While the node runs.
+    const LISTED: &str = "127.77.9.83:39490";
+    let stage = self::stage(&["--network", "devnet", "--no-mining"], false);
+    let settings = stage.folder.path().join("miner_config.json");
+    std::fs::write(
+        &settings,
+        format!(r#"{{"mining": "off", "static_mesh_seeds": ["{LISTED}"]}}"#),
+    )
+    .unwrap();
+    let running = started(&stage, "127.77.9.84", &[]);
+    let near = &running.node.joined.near;
+    let mut watch = SettingsWatch::begin(&stage.program, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    std::fs::write(
+        &settings,
+        r#"{"mining": "off", "static_mesh_seeds": ["127.77.9.85"]}"#,
+    )
+    .unwrap();
+    watch.round(&running, Instant::now());
+    assert_eq!(near.privacy.owner_named(), vec![LISTED]);
+    assert!(
+        stage.log.text().contains(
+            "miner_config.json was changed and cannot be read; the settings stay as they were until it can. miner_config.json lists \"127.77.9.85\" under static_mesh_seeds"
+        ),
+        "{}",
+        stage.log.text()
+    );
+}
+
+// A new mining address is saved by writing the whole file anew beside the
+// old one and moving it into its place, so that the file is never seen
+// half-written, and a file the settings file was a second name of (a hard
+// link) is left as it was. It used to be written over where it stood. What
+// is read of the old file is held to the settings file's largest size, and
+// a file that cannot be read is not written over (the third round of
+// outside review, part R13, N-18).
+#[test]
+fn a_new_mining_address_is_saved_by_a_new_file_moved_into_place() {
+    use cvn_node::start::chosen::{read_settings_in, save_miner_address};
+
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("miner_config.json");
+    let elsewhere = folder.path().join("another name.json");
+    const BEFORE: &str = r#"{"miner": "builtin"}"#;
+    std::fs::write(&elsewhere, BEFORE).unwrap();
+    std::fs::hard_link(&elsewhere, &settings).unwrap();
+    // What a write cut off before left behind.
+    std::fs::write(folder.path().join("miner_config.json.writing"), "{").unwrap();
+
+    let address = test_address("saved");
+    save_miner_address(folder.path(), &address).unwrap();
+    let saved = read_settings_in(folder.path());
+    assert_eq!(saved.text("miner_address"), address);
+    assert_eq!(saved.text("miner"), "builtin");
+    assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), BEFORE);
+    let mut names: Vec<String> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["another name.json", "miner_config.json"]);
+
+    // A settings file that cannot be read (here a folder) is not written
+    // over, and the owner is told why.
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("miner_config.json")).unwrap();
+    assert!(save_miner_address(folder.path(), &address).is_err());
+    assert!(folder.path().join("miner_config.json").is_dir());
+}
+
 #[test]
 fn a_settings_file_is_read_for_no_more_than_its_largest_size() {
     use cvn_node::start::chosen::{
@@ -1853,6 +2051,97 @@ fn a_fast_miner_is_found_where_the_go_program_looks_for_it() {
     assert!(fast_miner_unpacked(Some(beside.path())));
 }
 
+// `"xmrig_path"` in the settings file is run, to be asked which edition
+// it is, before anything else is known of it. It must be the whole path of
+// a file on this machine: a path from the folder the program was started
+// in, a share of another machine (`\\host\share\...`, `//host/...`) and a
+// device's name (`\\?\...`, `\\.\...`) are refused, with a plain message,
+// and nothing is run. Any of them used to be run (the third round of
+// outside review, part R13, N-03). The command line's `--xmrig-path` is
+// typed by the owner and is read as it was.
+#[test]
+fn the_settings_file_may_name_the_fast_miner_by_its_whole_path_on_this_machine_only() {
+    use cvn_node::start::chosen::SettingsFile;
+    use cvn_node::start::fast_miner::{VersionOf, locate_fast_miner};
+
+    let folder = tempfile::tempdir().unwrap();
+    let miner = folder.path().join("xmrig-cvn").join(fast_miner_file_name());
+    std::fs::create_dir_all(miner.parent().unwrap()).unwrap();
+    std::fs::write(&miner, b"a miner").unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&asked);
+    let cvn: VersionOf = Arc::new(move |path: &Path| {
+        noted.lock().unwrap().push(path.to_path_buf());
+        Ok("XMRig-CVN 6.26.0\n".to_string())
+    });
+    let located = |given: &str| {
+        let mut settings = SettingsFile::default();
+        settings
+            .texts
+            .insert("xmrig_path".to_string(), given.to_string());
+        locate_fast_miner(
+            &["cvn_miner".to_string()],
+            &settings,
+            None,
+            folder.path(),
+            &cvn,
+        )
+    };
+    // Its whole path, and its folder's.
+    let whole = miner.to_string_lossy().into_owned();
+    assert_eq!(located(&whole), Ok(miner.clone()));
+    let its_folder = miner.parent().unwrap().to_string_lossy().into_owned();
+    assert_eq!(located(&its_folder), Ok(miner.clone()));
+    assert_eq!(asked.lock().unwrap().len(), 2);
+
+    asked.lock().unwrap().clear();
+    let relative = format!("xmrig-cvn/{}", fast_miner_file_name());
+    for refused in [
+        relative.as_str(),
+        "xmrig-cvn",
+        r"\\host\share\xmrig.exe",
+        "//host/share/xmrig",
+        r"\/host\share\xmrig.exe",
+        r"\\?\UNC\host\share\xmrig.exe",
+        r"\\?\C:\xmrig-cvn\xmrig.exe",
+        r"\\.\C:\xmrig-cvn\xmrig.exe",
+        r"\\.\pipe\xmrig",
+        r"C:xmrig.exe",
+        r"\xmrig-cvn\xmrig.exe",
+    ] {
+        let why = located(refused).expect_err(refused);
+        assert_eq!(
+            why,
+            format!(
+                "\"xmrig_path\" in miner_config.json must be the whole path of the miner on this machine, such as {}, and {refused} is not; a path from the folder the program was started in, a shared folder of another machine and a device are not taken from that file",
+                if cfg!(windows) {
+                    r"C:\cvn\xmrig-cvn\xmrig.exe"
+                } else {
+                    "/opt/cvn/xmrig-cvn/xmrig"
+                }
+            ),
+            "{refused}"
+        );
+    }
+    assert!(asked.lock().unwrap().is_empty(), "{:?}", asked.lock());
+
+    // The command line is the owner's own, and is read as before.
+    assert_eq!(
+        locate_fast_miner(
+            &[
+                "cvn_miner".to_string(),
+                "--xmrig-path".to_string(),
+                "xmrig-cvn".to_string()
+            ],
+            &SettingsFile::default(),
+            None,
+            folder.path(),
+            &cvn,
+        ),
+        Ok(miner.clone())
+    );
+}
+
 // The speed test (`--randomx-bench`, `randomx_bench.go`): it measures the
 // engine, starts no node and ends with nought.
 /// An engine that takes a thousandth of a second for a hash, and notes the
@@ -2498,6 +2787,43 @@ fn ends(stage: &Stage) -> i32 {
     }
 }
 
+// A settings file that is there and cannot be read (here a folder of that
+// name, which no system reads as a file) stops the start, as one with a
+// mistake in it does, with a message that names the file and what kept it
+// from being read; no new wallet is written over it either. It used to be
+// taken for no file at all, and the node started without the settings its
+// owner wrote (the third round of outside review, part R13, N-10).
+#[test]
+fn a_settings_file_that_cannot_be_read_stops_the_start() {
+    for args in [
+        &["--network", "devnet", "--no-mining"][..],
+        &["--network", "devnet", "--generate-wallet"][..],
+    ] {
+        let stage = stage(args, false);
+        let settings = stage.folder.path().join("miner_config.json");
+        std::fs::create_dir(&settings).unwrap();
+        let why = std::fs::File::open(&settings)
+            .and_then(|mut file| std::io::Read::read_to_end(&mut file, &mut Vec::new()))
+            .expect_err("set-up: a folder cannot be read as a file");
+        assert_eq!(ends(&stage), 1, "{args:?}");
+        let screen = stage.screen.text();
+        let said = format!(
+            "miner_config.json could not be read ({}: {why}), so none of it can be used. Let the program read it, or move it away.",
+            why.kind()
+        );
+        let refused = if args.contains(&"--generate-wallet") {
+            format!("🚨 No wallet was created. {said}")
+        } else {
+            format!("🚨 {said}")
+        };
+        assert!(screen.contains(&refused), "{args:?}: {screen}");
+        assert!(
+            settings.is_dir() && !screen.contains("PRIVATE KEY"),
+            "{screen}"
+        );
+    }
+}
+
 /// An environment in which one name is set.
 fn with_one_set(name: &'static str, to: &'static str) -> impl FnOnce(&mut Program) {
     move |program| {
@@ -2892,6 +3218,75 @@ fn a_name_written_with_other_capitals_is_said_not_to_be_read() {
     .unwrap();
     assert_eq!(ends(&stage), 0);
     assert!(!stage.screen.text().contains("is not read"));
+}
+
+// `"mining": false`, a JSON false and not a text, switches mining off, and
+// `true` leaves it on. A value of another kind for a setting that takes a
+// text is not read, and its owner is told so once, at the start. Both used
+// to be passed over without a word, so that `"mining": false` mined (the
+// third round of outside review, part R13, N-17). The Go program passes
+// them over still.
+#[test]
+fn mining_false_switches_mining_off_and_a_setting_of_another_kind_is_said_not_to_be_read() {
+    use cvn_node::start::chosen::{mining_switched_off, read_settings};
+
+    let off = |file: &str| {
+        mining_switched_off(
+            &["cvn_miner".to_string()],
+            &|_| String::new(),
+            &read_settings(Some(file.as_bytes())),
+        )
+    };
+    assert!(off(r#"{"mining": false}"#));
+    assert!(off(r#"{"mining" : false }"#));
+    assert!(!off(r#"{"mining": true}"#));
+    assert!(off(r#"{"mining": "off"}"#));
+    assert!(!off(r#"{"Mining": false}"#));
+
+    const FILE: &str = r#"{"miner": 5, "mining": false, "xmrig_path": ["C:\\x"],
+        "miner_address": null, "mine_at_pool": {"host": "a"}, "note": 7,
+        "static_mesh_seeds": "a:1", "address_saved_by": true}"#;
+    let stage = stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), FILE).unwrap();
+    assert_eq!(ends(&stage), 0);
+    let screen = stage.screen.text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let sign: String = [0x26a0, 0xfe0f]
+        .into_iter()
+        .filter_map(char::from_u32)
+        .collect();
+    let told = |name: &str, written: &str| {
+        format!(
+            "{sign} \"{name}\" in miner_config.json is not read: it is {written}, and it must be a text, in quotes"
+        )
+    };
+    assert_eq!(
+        lines[2..7],
+        [
+            told("address_saved_by", "true"),
+            told("mine_at_pool", "{\"host\": \"a\"}"),
+            told("miner", "5"),
+            told("miner_address", "null"),
+            told("xmrig_path", "[\"C:\\\\x\"]"),
+        ],
+        "{screen}"
+    );
+    assert!(lines[7].starts_with("===="), "{screen}");
+    assert_eq!(screen.matches("is not read").count(), 5, "{screen}");
+
+    // What is shown of a long value is its beginning.
+    let long = format!(r#"{{"miner": [{}1]}}"#, "1,".repeat(100));
+    let stage = self::stage(&["--network", "devnet", "--show-genesis"], false);
+    std::fs::write(stage.folder.path().join("miner_config.json"), &long).unwrap();
+    assert_eq!(ends(&stage), 0);
+    assert!(
+        stage.screen.text().contains(&format!(
+            "\"miner\" in miner_config.json is not read: it is {}..., and it must be a text",
+            &format!("[{}", "1,".repeat(100))[..64]
+        )),
+        "{}",
+        stage.screen.text()
+    );
 }
 
 // Go: `looksLikeHostName` takes anything of digits and dots for a machine's

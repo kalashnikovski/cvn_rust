@@ -33,7 +33,7 @@ use cvn_core::records::issued_through;
 use cvn_core::transfer::content_digest;
 use cvn_core::wallet::{sort_spendable, spendable_coins_to_json};
 use cvn_core::wire::{
-    blocks_to_json, decode_transfer_from_peer, transaction_to_json, transactions_to_json,
+    Block, blocks_to_json, decode_transfer_from_peer, transaction_to_json, transactions_to_json,
 };
 use cvn_net::chain::Chain;
 use cvn_net::hosts::{is_loopback, parse_ip, split_host_port};
@@ -69,6 +69,12 @@ pub const COIN_LISTS_AT_ONCE: usize = 4;
 /// allowance.
 pub const TRANSFERS_IN_AT_ONCE: f64 = 20.0;
 pub const TRANSFERS_IN_A_SECOND: f64 = 1.0;
+
+/// How many of the network's figures (`/supply`, two of its plain forms,
+/// and `/network`) an address from outside may ask for at once, and how
+/// many more each second after that.
+pub const FIGURE_PAGES_AT_ONCE: f64 = 20.0;
+pub const FIGURE_PAGES_A_SECOND: f64 = 1.0;
 
 const UNITS_PER_CVN: f64 = 100_000_000.0;
 
@@ -311,8 +317,13 @@ pub struct Pages {
     pool_to_come: AtomicBool,
     /// The supply and the network's figures as of one block, by that
     /// block's identifier: worked out once for a block and handed out
-    /// from here until the next.
+    /// from here until the next. It is held only to be looked at or set.
     figures: Mutex<Option<(String, Arc<Figures>)>>,
+    /// Held by the one request that works the figures out.
+    figures_worked_out: Mutex<()>,
+    /// Each caller's allowance of the figures' pages: twenty at once, then
+    /// one a second. The Go program has no such pages.
+    figure_pages: Mutex<RateLimiters>,
 }
 
 /// The answers of `/supply`, its three plain forms, and `/network`.
@@ -320,8 +331,46 @@ struct Figures {
     supply: Vec<u8>,
     circulating: Vec<u8>,
     issued: Vec<u8>,
-    at_most: Vec<u8>,
     network: Vec<u8>,
+}
+
+/// An amount by itself on a line, as the plain forms of `/supply` give it.
+fn plain_amount(units: i64) -> Vec<u8> {
+    format!("{}\n", format_units(units)).into_bytes()
+}
+
+/// The height of the first block after the newest, at `newest`, whose
+/// reward is halved: nought where no halving is left.
+///
+/// Epochs are counted as the reward counts them
+/// ([`cvn_core::network::Economics::reward_units_at`]): from block 1, the
+/// epoch of a height being `(height - 1) / epoch_blocks`, so that an epoch
+/// begins at a height one more than a whole number of epochs. The next
+/// block is itself the halving where it begins an epoch after the first.
+/// The figure was worked out from `newest / epoch_blocks`, which passed
+/// over the halving one block away when the newest block was the last of
+/// an epoch, and so gave none for the last halving from the block before
+/// it (the third round of outside review, part R13, N-15).
+pub fn next_halving_height(network: &Network, newest: i64) -> i64 {
+    let economics = &network.economics;
+    let per_epoch = economics.epoch_blocks;
+    if per_epoch <= 0 {
+        return 0;
+    }
+    let next = newest.max(0).saturating_add(1);
+    let epoch_of_next = (next - 1) / per_epoch;
+    let begins_an_epoch = (next - 1) % per_epoch == 0 && epoch_of_next > 0;
+    let halving = if begins_an_epoch {
+        Some(next)
+    } else {
+        epoch_of_next
+            .checked_add(1)
+            .and_then(|epoch| epoch.checked_mul(per_epoch))
+            .and_then(|before_it| before_it.checked_add(1))
+    };
+    halving
+        .filter(|halving| *halving <= economics.emission_end_height())
+        .unwrap_or(0)
 }
 
 /// Everything the schedule has issued through the block at `height`,
@@ -386,6 +435,12 @@ impl Pages {
             pool: OnceLock::new(),
             pool_to_come: AtomicBool::new(false),
             figures: Mutex::new(None),
+            figures_worked_out: Mutex::new(()),
+            figure_pages: Mutex::new(RateLimiters::new(
+                FIGURE_PAGES_AT_ONCE,
+                FIGURE_PAGES_A_SECOND,
+                now,
+            )),
         }
     }
 
@@ -423,10 +478,14 @@ impl Pages {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .forget_idle(now);
+        self.figure_pages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .forget_idle(now);
     }
 
-    /// How many allowances are kept for callers: of coin lists, and of
-    /// transfers handed in.
+    /// How many allowances are kept for callers: of coin lists, of
+    /// transfers handed in, and of the network's figures.
     pub fn allowances_kept(&self) -> usize {
         let kept = |allowances: &Mutex<RateLimiters>| {
             allowances
@@ -434,11 +493,10 @@ impl Pages {
                 .unwrap_or_else(PoisonError::into_inner)
                 .kept()
         };
-        kept(&self.coin_lists) + kept(&self.transfers_in)
+        kept(&self.coin_lists) + kept(&self.transfers_in) + kept(&self.figure_pages)
     }
 
-    /// Gives every caller its whole allowance of coin lists back. For
-    /// tests.
+    /// Gives every caller its whole allowances back. For tests.
     pub fn forget_allowances(&self) {
         let now = self.keeper.clock.instant();
         *self
@@ -450,6 +508,11 @@ impl Pages {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) =
             RateLimiters::new(TRANSFERS_IN_AT_ONCE, TRANSFERS_IN_A_SECOND, now);
+        *self
+            .figure_pages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) =
+            RateLimiters::new(FIGURE_PAGES_AT_ONCE, FIGURE_PAGES_A_SECOND, now);
     }
 
     /// Writes on an answer which block was the newest when it was read,
@@ -504,7 +567,7 @@ impl Pages {
             4 => self.transfer_handed_in(request, body),
             5 => self.coins_of_an_address(request),
             6 => self.balance_of_an_address(request),
-            SUPPLY..=NETWORK => self.figures_page(page),
+            SUPPLY..=NETWORK => self.figures_page(page, request),
             PROOF => self.proof_of_a_transaction(request),
             _ => self.pool_page(page, request),
         }
@@ -631,14 +694,41 @@ impl Pages {
     /// `/supply`, its three plain forms, and `/network`
     /// (`endpoint_spec.md` of 2 December 2026, part A; number 7 of "After
     /// the change-over" in `PORTING.md`). The Go program has none of them.
-    fn figures_page(&self, page: usize) -> Response {
-        let figures = self.figures_now();
+    ///
+    /// `/supply/max` is the same at every block, and asks nothing of the
+    /// chain or of the figures kept. For the others an address from
+    /// outside has an allowance, as it has of coin lists; a program on
+    /// this machine has none (the third round of outside review, part
+    /// R13, N-02).
+    fn figures_page(&self, page: usize, request: &Request) -> Response {
         let mut response = self.json(200, "*");
+        if page == SUPPLY_AT_MOST {
+            let at_most = self.keeper.network().economics.total_supply_units();
+            response.body = plain_amount(at_most);
+            return response;
+        }
+        let host = split_host_port(&request.remote).map_or("", |(host, _)| host);
+        if !parse_ip(host).is_some_and(is_loopback)
+            && !self
+                .figure_pages
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .allow(&address_key(host), self.keeper.clock.instant())
+        {
+            response.status = 429;
+            response.body = object(&[(
+                "error",
+                quoted(
+                    "too many requests for the network's figures from this address; try again in a few seconds",
+                ),
+            )]);
+            return response;
+        }
+        let figures = self.figures_now();
         response.body = match page {
             SUPPLY => &figures.supply,
             SUPPLY_CIRCULATING => &figures.circulating,
             SUPPLY_ISSUED => &figures.issued,
-            SUPPLY_AT_MOST => &figures.at_most,
             _ => &figures.network,
         }
         .clone();
@@ -647,19 +737,125 @@ impl Pages {
 
     /// The figures as of the newest block, worked out if that block is
     /// another than the last time.
+    ///
+    /// What was kept is looked at first, by the newest block's identifier
+    /// as the small record of work names it, so that a request answered
+    /// from it reads no block and waits for no write. Every request used
+    /// to read and decode the whole newest block, under the figures' lock
+    /// and the chain's hold together, before it looked (the third round of
+    /// outside review, part R13, N-02). One request works the figures out
+    /// at a time; the others wait for it without holding the chain, and
+    /// then find them kept.
     fn figures_now(&self) -> Arc<Figures> {
-        let mut kept = self.figures.lock().unwrap_or_else(PoisonError::into_inner);
-        // Every reading below is of one chain.
-        let _still = self.keeper.read_still();
-        let newest = self.keeper.tip();
-        if let Some((of, figures)) = kept.as_ref()
-            && *of == newest.hash
-        {
-            return Arc::clone(figures);
+        if let Some(kept) = self.figures_kept() {
+            return kept;
         }
+        let _one_at_a_time = self
+            .figures_worked_out
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(kept) = self.figures_kept() {
+            return kept;
+        }
+        let (of, figures) = self.work_figures_out();
+        *self.figures.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((of, Arc::clone(&figures)));
+        figures
+    }
+
+    /// The figures kept, if they are of the newest block.
+    fn figures_kept(&self) -> Option<Arc<Figures>> {
+        let (_, newest) = self.keeper.tip_id();
+        let kept = self.figures.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.as_ref()
+            .filter(|(of, _)| !of.is_empty() && *of == newest)
+            .map(|(_, figures)| Arc::clone(figures))
+    }
+
+    /// Works the figures out, and gives them with the identifier of the
+    /// block they are of.
+    ///
+    /// The newest block, the vault and what sweeps set aside are read
+    /// under the chain's hold, so that they are of one chain. The blocks
+    /// below the newest, for the network's speed, are read after it is let
+    /// go, so that blocks may be written meanwhile, and are taken only if
+    /// each is the parent of the one above it, up to the newest block read:
+    /// they are then that block's own. Where one is not (the chain was
+    /// replaced meanwhile, or a block could not be read), all of it is read
+    /// again under one hold, as it used to be.
+    fn work_figures_out(&self) -> (String, Arc<Figures>) {
+        let held = || {
+            (
+                self.keeper.tip(),
+                self.keeper.with_chain(|chain| chain.vault_units()),
+                self.keeper.balances.set_aside_if_known(),
+            )
+        };
+        let (newest, vault, set_aside) = {
+            let _still = self.keeper.read_still();
+            held()
+        };
+        if let Some(newest_first) = self.speed_blocks_linked(&newest) {
+            return self.figures_of(newest, vault, set_aside, &newest_first);
+        }
+        let _still = self.keeper.read_still();
+        let (newest, vault, set_aside) = held();
+        let newest_first = self.speed_blocks_by_height(&newest);
+        self.figures_of(newest, vault, set_aside, &newest_first)
+    }
+
+    /// The heights of the newest blocks counted for the network's speed:
+    /// at most [`SPEED_BLOCKS`] of them, and never the first block of all,
+    /// which was not mined against a difficulty and is dated before mining
+    /// began. Newest first, below the newest block.
+    fn speed_heights_below(newest: &Block) -> impl Iterator<Item = i64> {
+        let lowest = newest.height.saturating_sub(SPEED_BLOCKS - 1).max(1);
+        (lowest..newest.height).rev()
+    }
+
+    /// The difficulty and the date of the newest blocks, newest first, the
+    /// newest given among them: nothing if one below it is not the parent
+    /// of the one above it.
+    fn speed_blocks_linked(&self, newest: &Block) -> Option<Vec<(i64, i64)>> {
+        if newest.height < 1 {
+            return Some(Vec::new());
+        }
+        let mut newest_first = vec![(newest.difficulty, newest.timestamp)];
+        let mut parent = newest.prev_hash.clone();
+        for height in Self::speed_heights_below(newest) {
+            let block = self
+                .keeper
+                .block_at(height)
+                .filter(|block| block.hash == parent)?;
+            newest_first.push((block.difficulty, block.timestamp));
+            parent = block.prev_hash;
+        }
+        Some(newest_first)
+    }
+
+    /// The same, read by height alone, passing over any block that cannot
+    /// be read. Whoever calls it holds the chain still.
+    fn speed_blocks_by_height(&self, newest: &Block) -> Vec<(i64, i64)> {
+        if newest.height < 1 {
+            return Vec::new();
+        }
+        let below = Self::speed_heights_below(newest)
+            .filter_map(|height| self.keeper.block_at(height))
+            .map(|block| (block.difficulty, block.timestamp));
+        std::iter::once((newest.difficulty, newest.timestamp))
+            .chain(below)
+            .collect()
+    }
+
+    /// The figures, from what was read of one chain.
+    fn figures_of(
+        &self,
+        newest: Block,
+        vault: i64,
+        set_aside: Option<i64>,
+        newest_first: &[(i64, i64)],
+    ) -> (String, Arc<Figures>) {
         let network = self.keeper.network();
-        let vault = self.keeper.with_chain(|chain| chain.vault_units());
-        let set_aside = self.keeper.balances.set_aside();
         let issued = issued_by_schedule(network, newest.height);
         // Nikola's decision of 2 December 2026: circulating is what was
         // issued less the vault, which has no owner and no key. What
@@ -667,7 +863,6 @@ impl Pages {
         let circulating = issued.wrapping_sub(vault);
         let at_most = network.economics.total_supply_units();
         let amount = |units: i64| quoted(&format_units(units));
-        let alone = |units: i64| format!("{}\n", format_units(units)).into_bytes();
         let supply = object(&[
             ("height", newest.height.to_string()),
             ("time", newest.timestamp.to_string()),
@@ -675,23 +870,22 @@ impl Pages {
             ("issued", amount(issued)),
             ("vault_units", vault.to_string()),
             ("vault", amount(vault)),
-            ("set_aside_units", set_aside.to_string()),
-            ("set_aside", amount(set_aside)),
+            // Nothing known where the balances could not be counted
+            // (the third round of outside review, part R13, N-24).
+            (
+                "set_aside_units",
+                set_aside.map_or_else(|| "null".to_string(), |units| units.to_string()),
+            ),
+            (
+                "set_aside",
+                set_aside.map_or_else(|| "null".to_string(), amount),
+            ),
             ("circulating_units", circulating.to_string()),
             ("circulating", amount(circulating)),
             ("max_units", at_most.to_string()),
             ("max", amount(at_most)),
         ]);
 
-        // The newest blocks, newest first, without the first block of
-        // all: it was not mined against a difficulty and is dated before
-        // mining began.
-        let lowest = newest.height.saturating_sub(SPEED_BLOCKS - 1).max(1);
-        let newest_first: Vec<(i64, i64)> = (lowest..=newest.height)
-            .rev()
-            .filter_map(|height| self.keeper.block_at(height))
-            .map(|block| (block.difficulty, block.timestamp))
-            .collect();
         let between = newest_first.len().saturating_sub(1);
         let seconds = match (newest_first.first(), newest_first.last()) {
             (Some(first), Some(last)) => first.1.saturating_sub(last.1).max(0),
@@ -706,17 +900,7 @@ impl Pages {
         // each by itself.
         let next = newest.height.saturating_add(1);
         let paid = network.account_for_block(next, 0, vault);
-        let per_epoch = network.economics.epoch_blocks;
-        let halving = if per_epoch > 0 {
-            (newest.height / per_epoch)
-                .checked_add(1)
-                .and_then(|epoch| epoch.checked_mul(per_epoch))
-                .and_then(|last_of_this| last_of_this.checked_add(1))
-                .filter(|first_of_next| *first_of_next <= network.economics.emission_end_height())
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let halving = next_halving_height(network, newest.height);
         let block_seconds = network.economics.block_seconds;
         let a_day = if block_seconds > 0 {
             86_400 / block_seconds
@@ -730,7 +914,7 @@ impl Pages {
             ("block_hash", quoted(&newest.hash)),
             ("time", newest.timestamp.to_string()),
             ("difficulty", newest.difficulty.to_string()),
-            ("hashrate", network_speed(&newest_first).to_string()),
+            ("hashrate", network_speed(newest_first).to_string()),
             ("hashrate_blocks", newest_first.len().to_string()),
             ("target_block_seconds", block_seconds.to_string()),
             ("average_block_seconds", format!("{average:.1}")),
@@ -742,13 +926,11 @@ impl Pages {
         ]);
         let figures = Arc::new(Figures {
             supply,
-            circulating: alone(circulating),
-            issued: alone(issued),
-            at_most: alone(at_most),
+            circulating: plain_amount(circulating),
+            issued: plain_amount(issued),
             network: network_figures,
         });
-        *kept = Some((newest.hash.clone(), Arc::clone(&figures)));
-        figures
+        (newest.hash, figures)
     }
 
     /// The pool's pages: its figures for a program, its page for a
