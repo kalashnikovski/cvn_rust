@@ -122,6 +122,9 @@ impl PoolRecord {
         now_utc: i64,
     ) -> Result<(PathBuf, Report), String> {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        // The shares in memory alone go into the copy too. Where they
+        // cannot be written, the copy is made without them.
+        let _ = self.write_shares();
         let prefix = backup_name_prefix(&self.path);
         // Written under another name first: a file with a copy's name is
         // always a whole, checked copy, even if the power fails half-way.

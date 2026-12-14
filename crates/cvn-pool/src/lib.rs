@@ -41,6 +41,7 @@ pub mod work;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
@@ -91,6 +92,19 @@ pub const BLOCKS_KEPT: usize = 200;
 
 /// The record is looked over for shares to forget once in this many.
 const FORGET_EVERY: u64 = 500;
+
+/// A share is written into the file with the others that came in the same
+/// second or so: no share waits longer than this to be written, once
+/// another share comes or the pool's own clock asks
+/// ([`PoolRecord::write_shares`]).
+pub const SHARES_WRITTEN_WITHIN: Duration = Duration::from_secs(1);
+
+/// Nor do more than this many wait.
+pub const SHARES_WRITTEN_TOGETHER: u64 = 1_000;
+
+/// Where the file cannot be written, no more shares than this are taken
+/// and held in memory alone.
+pub const SHARES_UNWRITTEN_AT_MOST: u64 = 20_000;
 
 /// One accepted answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,6 +391,15 @@ struct State {
     accounts: BTreeMap<String, Account>,
     coins: BTreeMap<String, Coin>,
     added: u64,
+    /// Every share below this place is in the file, or forgotten; those
+    /// from it on are in memory alone, and are written together.
+    written_to: u64,
+    /// When the oldest of those came, if there is one, or when they were
+    /// last tried and could not be written.
+    unwritten_since: Option<Instant>,
+    /// The last try to write them failed: they are tried again once a
+    /// second, and not at every share.
+    shares_unwritable: bool,
     worked: Option<Worked>,
     /// The division of a block found now, kept until the next share (see
     /// [`work`]).
@@ -460,6 +483,9 @@ pub struct PoolRecord {
     state: Mutex<State>,
     /// One reading of the chain runs at a time.
     reading: Mutex<()>,
+    /// One writing of the shares runs at a time. It is taken before
+    /// `state`, and never while `state` is held.
+    share_writing: Mutex<()>,
     /// In this crate's own tests only: how many of the next writings are
     /// to fail, as a full disk would fail them.
     #[cfg(test)]
@@ -523,6 +549,7 @@ impl PoolRecord {
             opened: now,
             state: Mutex::new(state),
             reading: Mutex::new(()),
+            share_writing: Mutex::new(()),
             #[cfg(test)]
             writings_to_fail: std::sync::atomic::AtomicUsize::new(0),
         })
@@ -547,7 +574,7 @@ impl PoolRecord {
             use std::sync::atomic::Ordering;
             let failing = &self.writings_to_fail;
             if failing
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                     left.checked_sub(1)
                 })
                 .is_ok()
@@ -569,6 +596,16 @@ impl PoolRecord {
     /// A share without an address is refused. The Go program records it,
     /// and its record then fails its own check until the share is
     /// forgotten.
+    ///
+    /// Go: every share is a writing to the file of its own, made while the
+    /// record is held, so that while the disk is slow no other share is
+    /// taken and nothing else can read the record: not the division of a
+    /// block, nor the pool's pages. Here a share is taken into memory, and
+    /// the shares that came in the same second or so are written together,
+    /// with the record let go meanwhile ([`PoolRecord::write_shares`]). A
+    /// crash loses the shares of that second at most; a block, an account
+    /// and a payment are written at once, as before (the third round of
+    /// outside review, part R11, W-02).
     pub fn add_share(
         &self,
         address: &str,
@@ -583,27 +620,94 @@ impl PoolRecord {
             return Err(RecordError("a share must name an address".to_string()));
         }
         let mut state = self.state();
+        let waiting = state.next_seq.saturating_sub(state.written_to);
+        if waiting >= SHARES_UNWRITTEN_AT_MOST {
+            return Err(fault(format!(
+                "{waiting} shares are waiting to be written into it"
+            )));
+        }
         let share = Share {
             seq: state.next_seq,
             at,
             address: state.same_name(address),
             weight,
         };
-        let bytes = share_bytes(&share);
-        self.write(|writing| {
-            writing
-                .open_table(SHARES)?
-                .insert(share_key(share.seq).as_slice(), bytes.as_slice())?;
-            Ok(())
-        })?;
         let seq = share.seq;
         state.next_seq += 1;
         state.shares.push_back(share);
+        state.unwritten_since.get_or_insert_with(Instant::now);
         state.added += 1;
-        if state.added.is_multiple_of(FORGET_EVERY) {
+        let forget = state.added.is_multiple_of(FORGET_EVERY);
+        let due = forget
+            || (waiting + 1 >= SHARES_WRITTEN_TOGETHER && !state.shares_unwritable)
+            || state
+                .unwritten_since
+                .is_some_and(|since| since.elapsed() >= SHARES_WRITTEN_WITHIN);
+        drop(state);
+        if due {
+            // Written by the answer that finds them due, unless another is
+            // writing them already. What could not be written is tried
+            // again with the next.
+            if let Ok(one_at_a_time) = self.share_writing.try_lock() {
+                let _ = self.write_shares_now();
+                drop(one_at_a_time);
+            }
+        }
+        if forget {
+            let mut state = self.state();
             self.forget_old_shares(&mut state, network_difficulty, at);
         }
         Ok(seq)
+    }
+
+    /// Writes into the file every share that is in memory alone, in one
+    /// writing: all of them are kept, or none. The record is not held
+    /// while the file is written. It gives how many were written.
+    ///
+    /// A pool calls this every second, and a record calls it when it is
+    /// closed and before a copy of it is made.
+    pub fn write_shares(&self) -> Result<usize, RecordError> {
+        let _one_at_a_time = self
+            .share_writing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.write_shares_now()
+    }
+
+    /// [`PoolRecord::write_shares`], with `share_writing` held.
+    fn write_shares_now(&self) -> Result<usize, RecordError> {
+        let (up_to, entries) = {
+            let state = self.state();
+            let from = state
+                .shares
+                .partition_point(|share| share.seq < state.written_to);
+            let entries: Vec<([u8; 8], Vec<u8>)> = state
+                .shares
+                .range(from..)
+                .map(|share| (share_key(share.seq), share_bytes(share)))
+                .collect();
+            (state.next_seq, entries)
+        };
+        if !entries.is_empty() {
+            let written = self.write(|writing| {
+                let mut shares = writing.open_table(SHARES)?;
+                for (key, bytes) in &entries {
+                    shares.insert(key.as_slice(), bytes.as_slice())?;
+                }
+                Ok(())
+            });
+            if let Err(error) = written {
+                let mut state = self.state();
+                (state.unwritten_since, state.shares_unwritable) = (Some(Instant::now()), true);
+                return Err(error);
+            }
+        }
+        let mut state = self.state();
+        state.shares_unwritable = false;
+        state.written_to = state.written_to.max(up_to);
+        // Those that came while these were written wait from now.
+        state.unwritten_since = (state.next_seq > state.written_to).then(Instant::now);
+        Ok(entries.len())
     }
 
     /// Drops the shares that no block found from now on could reach: those
@@ -624,6 +728,12 @@ impl PoolRecord {
             newer = newer.saturating_add(share.weight);
         }
         cut = cut.max(state.shares.len().saturating_sub(SHARES_KEPT_AT_MOST));
+        // A share not yet in the file is not forgotten until it is: the
+        // writing of it may be under way.
+        let written = state
+            .shares
+            .partition_point(|share| share.seq < state.written_to);
+        cut = cut.min(written);
         if cut == 0 {
             return;
         }
@@ -1004,6 +1114,13 @@ impl PoolRecord {
     }
 }
 
+impl Drop for PoolRecord {
+    /// The shares in memory alone are written before the file is closed.
+    fn drop(&mut self) {
+        let _ = self.write_shares();
+    }
+}
+
 /// Gives a file the record's tables, where it lacks any, and has it say
 /// what it is.
 fn begin(database: &Database) -> Result<(), redb::Error> {
@@ -1073,6 +1190,9 @@ fn read(database: &Database) -> Result<State, Refusal> {
         accounts: BTreeMap::new(),
         coins: BTreeMap::new(),
         added: 0,
+        written_to: 0,
+        unwritten_since: None,
+        shares_unwritable: false,
         worked: None,
         divided: None,
         payments: Vec::new(),
@@ -1150,7 +1270,138 @@ fn read(database: &Database) -> Result<State, Refusal> {
         state.payments.push(payment);
         Ok(())
     })?;
+    state.written_to = state.next_seq;
     state.forget_old_payments();
     state.forget_old_blocks();
     Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    // The third round of outside review, part R11, W-02: every share was a
+    // writing to the file, made while the record was held. While the disk
+    // was slow, no other share could be taken, and nothing else could read
+    // the record: not the division of a block, not the pool's pages.
+    #[test]
+    fn shares_are_taken_and_the_record_read_while_the_file_is_slow_to_write() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let record = Arc::new(
+            PoolRecord::open(folder.path().join("pool_devnet.db"), 100).expect("a record"),
+        );
+        // A writing that does not end holds the file, as a slow disk would.
+        let slow = record.database.begin_write().expect("a writing");
+        let (taken, came) = mpsc::channel();
+        let miner = {
+            let record = Arc::clone(&record);
+            std::thread::spawn(move || {
+                for at in 0..50 {
+                    record.add_share("ANN", 10, 101 + at, 50).expect("a share");
+                }
+                let _ = taken.send(record.shares_held());
+            })
+        };
+        assert_eq!(
+            came.recv_timeout(Duration::from_secs(5)),
+            Ok(50),
+            "the shares waited for the disk"
+        );
+        let (seen, looked) = mpsc::channel();
+        let page = {
+            let record = Arc::clone(&record);
+            std::thread::spawn(move || {
+                let _ = seen.send(record.view(50, 200, 10).shares);
+            })
+        };
+        assert_eq!(
+            looked.recv_timeout(Duration::from_secs(5)),
+            Ok(50),
+            "the record could not be read while the disk was slow"
+        );
+        drop(slow);
+        miner.join().expect("the miner's thread");
+        page.join().expect("the page's thread");
+    }
+
+    /// How many shares the file holds.
+    fn in_the_file(record: &PoolRecord) -> u64 {
+        use redb::ReadableTableMetadata;
+        let reading = record.database.begin_read().expect("a reading");
+        reading
+            .open_table(SHARES)
+            .expect("the shares")
+            .len()
+            .expect("counted")
+    }
+
+    // The same: what is written together is written within a second or so,
+    // when a copy is made and when the record is closed, and never half.
+    #[test]
+    fn shares_are_in_the_file_within_a_second_and_when_the_record_is_closed() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let path = folder.path().join("pool_devnet.db");
+        let record = PoolRecord::open(&path, 100).expect("a record");
+        record.add_share("ANN", 10, 101, 50).expect("a share");
+        record.add_share("BEN", 20, 102, 50).expect("a share");
+        assert_eq!(in_the_file(&record), 0, "each share was a writing");
+        std::thread::sleep(SHARES_WRITTEN_WITHIN + Duration::from_millis(100));
+        // The next share finds the first two have waited long enough.
+        record.add_share("ANN", 30, 103, 50).expect("a share");
+        assert_eq!(in_the_file(&record), 3);
+
+        // A writing that fails writes none of them, and they are written
+        // with the next.
+        record.add_share("CAT", 40, 104, 50).expect("a share");
+        record
+            .writings_to_fail
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(record.write_shares().is_err());
+        assert_eq!(in_the_file(&record), 3);
+        assert_eq!(record.write_shares(), Ok(1));
+        assert_eq!(record.write_shares(), Ok(0));
+
+        // Closed with a share in memory alone, it is written first.
+        record.add_share("DAN", 50, 105, 50).expect("a share");
+        drop(record);
+        let again = PoolRecord::open(&path, 200).expect("opened again");
+        assert_eq!(again.shares_held(), 5);
+        assert_eq!(again.add_share("ANN", 5, 201, 50), Ok(5));
+        let (parts, work) = again.division(100, 1_000);
+        assert_eq!(work, 100);
+        assert_eq!(parts.len(), 3);
+    }
+
+    // And where the file cannot be written at all, shares are not taken
+    // into memory without end: past a point they are refused, as the Go
+    // program refuses every share it cannot write.
+    #[test]
+    fn shares_that_cannot_be_written_are_refused_past_a_point() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let record = PoolRecord::open(folder.path().join("pool_devnet.db"), 100).expect("a record");
+        record
+            .writings_to_fail
+            .store(usize::MAX, std::sync::atomic::Ordering::SeqCst);
+        for at in 0..SHARES_UNWRITTEN_AT_MOST {
+            let at = i64::try_from(at).expect("a time");
+            record
+                .add_share("ANN", 1, 101 + at, 1_000_000)
+                .expect("a share");
+        }
+        let refused = record
+            .add_share("ANN", 1, 1, 1_000_000)
+            .expect_err("no room");
+        assert!(refused.0.contains("waiting to be written"), "{refused}");
+        record
+            .writings_to_fail
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            record.write_shares(),
+            Ok(usize::try_from(SHARES_UNWRITTEN_AT_MOST).expect("a count"))
+        );
+        assert!(record.add_share("ANN", 1, 1, 1_000_000).is_ok());
+    }
 }

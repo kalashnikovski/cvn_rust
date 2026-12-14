@@ -23,7 +23,6 @@ use std::time::Duration;
 use cvn_core::amount::format_units;
 use cvn_core::calendar::day_month_year;
 use cvn_core::network::Network;
-use cvn_pool::PoolRecord;
 use cvn_pool::backup::{
     BACKUP_EVERY_SECONDS, BACKUPS_KEPT, backup_is_due, backup_made, restore_backup,
 };
@@ -31,6 +30,7 @@ use cvn_pool::chain::{read_chain, settle};
 use cvn_pool::check::check_record_file;
 use cvn_pool::pay::{Paying, Settings, Told};
 use cvn_pool::work::ShareSettings;
+use cvn_pool::{PoolRecord, SHARES_WRITTEN_WITHIN};
 use cvn_store::backup::backup_directory;
 
 use super::backups::chain_file_of;
@@ -356,6 +356,33 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
             pool.voice.print(&format!("🚨 {why}"));
             return Err(1);
         }
+    }
+    // The shares that came in the last second, written together (the
+    // third round of outside review, part R11, W-02). The operator is told
+    // when they cannot be written, and when they can again.
+    {
+        let pool = Arc::clone(&pool);
+        in_background("pool shares", move || {
+            let mut failing = false;
+            loop {
+                std::thread::sleep(SHARES_WRITTEN_WITHIN);
+                match pool.record.write_shares() {
+                    Err(error) if !failing => {
+                        failing = true;
+                        pool.voice.announce(&format!(
+                            "{WARNING}{AS_PICTURE} [POOL] The shares of the last second could not be written into the pool's record, and are tried again every second: {error}"
+                        ));
+                    }
+                    Ok(_) if failing => {
+                        failing = false;
+                        pool.voice.announce(
+                            "💾 [POOL] The shares are written into the pool's record again.",
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        });
     }
     {
         let (pool, clock) = (Arc::clone(&pool), Arc::clone(&program.clock));
