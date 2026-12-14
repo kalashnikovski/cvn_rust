@@ -228,19 +228,66 @@ pub fn password_file_requested(args: &[String]) -> String {
     file
 }
 
-/// The permissions of a file, where the machine writes them as Linux
-/// does.
+/// The most a password file may hold. A private key is 64 characters,
+/// twenty-four recovery words come to some two hundred, and no password a
+/// person keeps is near this.
+pub const PASSWORD_FILE_AT_MOST: u64 = 4096;
+
+/// The permissions of a file that is open, where the machine writes them
+/// as Linux does.
 #[cfg(unix)]
-fn permissions_of(path: &Path) -> Option<u32> {
+fn permissions_of(facts: &std::fs::Metadata) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .ok()
-        .map(|facts| facts.permissions().mode() & 0o777)
+    Some(facts.permissions().mode() & 0o777)
 }
 
 #[cfg(not(unix))]
-fn permissions_of(_: &Path) -> Option<u32> {
+fn permissions_of(_: &std::fs::Metadata) -> Option<u32> {
     None
+}
+
+/// Why a password file was not used.
+enum PasswordFileRefused {
+    /// Others on this machine may read it: its permissions.
+    TooOpen(u32),
+    NotAFile,
+    TooLong,
+    Fault(std::io::Error),
+}
+
+/// Reads a password file: what it holds, and whether who may read it
+/// could be looked at on this machine.
+///
+/// Go: the permissions are asked of the name and the file is then read by
+/// its name, whole, whatever its size; between the two the name may have
+/// come to stand for another file. Here the file is opened once, what is
+/// asked is asked of the open file, and no more is read from it than a
+/// key or a password can come to, into memory that is wiped (the third
+/// round of outside review, part R11, P-04).
+fn read_password_file(path: &Path) -> Result<(Zeroizing<Vec<u8>>, bool), PasswordFileRefused> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(PasswordFileRefused::Fault)?;
+    let facts = file.metadata().map_err(PasswordFileRefused::Fault)?;
+    if !facts.is_file() {
+        return Err(PasswordFileRefused::NotAFile);
+    }
+    let permissions = permissions_of(&facts);
+    if let Some(mode) = permissions
+        && password_file_too_open(mode)
+    {
+        return Err(PasswordFileRefused::TooOpen(mode));
+    }
+    // Room for all of it from the first, so that nothing read is left
+    // behind in memory when the room grows.
+    let most = usize::try_from(PASSWORD_FILE_AT_MOST).unwrap_or(usize::MAX);
+    let mut raw = Zeroizing::new(Vec::with_capacity(most.saturating_add(1)));
+    file.take(PASSWORD_FILE_AT_MOST.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(PasswordFileRefused::Fault)?;
+    if raw.len() > most {
+        return Err(PasswordFileRefused::TooLong);
+    }
+    Ok((raw, permissions.is_some()))
 }
 
 /// What the paying command needs of the program and the machine.
@@ -400,23 +447,42 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         }
         typed
     } else {
-        if let Some(mode) = permissions_of(Path::new(&password_file))
-            && password_file_too_open(mode)
-        {
-            voice.print(&format!(
-                "❌ {password_file} can be read by other users of this machine (its permissions are {mode:04o})."
-            ));
-            voice.print(&format!(
-                "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
-            ));
-            return 1;
-        }
-        match std::fs::read(&password_file) {
-            Ok(raw) => {
-                let raw = Zeroizing::new(raw);
+        match read_password_file(Path::new(&password_file)) {
+            Ok((raw, readers_looked_at)) => {
+                // Go: on Windows nothing is asked and nothing is said.
+                // Windows does not write who may read a file as Linux
+                // does, and this program cannot simply ask it; it says so
+                // and does not pretend it looked.
+                if !readers_looked_at {
+                    voice.print(&format!(
+                        "⚠️ This program could not check who else on this machine may read {password_file}: it can only on Linux and macOS."
+                    ));
+                    voice.print("   It opens the pool's key. Keep it where no other user of this machine can read it.");
+                }
                 Zeroizing::new(trimmed_as_go(&raw).to_vec())
             }
-            Err(error) => {
+            Err(PasswordFileRefused::TooOpen(mode)) => {
+                voice.print(&format!(
+                    "❌ {password_file} can be read by other users of this machine (its permissions are {mode:04o})."
+                ));
+                voice.print(&format!(
+                    "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::NotAFile) => {
+                voice.print(&format!(
+                    "❌ {password_file} is not a file. Nothing was read from it."
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::TooLong) => {
+                voice.print(&format!(
+                    "❌ {password_file} holds more than {PASSWORD_FILE_AT_MOST} bytes, which is more than a key, recovery words or a password come to. Nothing was read from it."
+                ));
+                return 1;
+            }
+            Err(PasswordFileRefused::Fault(error)) => {
                 voice.print(&format!("❌ {password_file} could not be read: {error}"));
                 return 1;
             }

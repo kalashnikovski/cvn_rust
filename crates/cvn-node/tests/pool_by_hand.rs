@@ -1066,8 +1066,13 @@ impl PayingPool {
     /// Runs `--pool-pay --password-file` with a file that holds `key`, and
     /// gives the program's answer and what it printed.
     fn pay_with(&self, key: &str) -> (i32, String) {
+        self.pay_with_file_holding(&format!("{key}\n"))
+    }
+
+    /// The same with a file that holds this, to the byte.
+    fn pay_with_file_holding(&self, held: &str) -> (i32, String) {
         let file = self.folder.path().join("the pool's key");
-        std::fs::write(&file, format!("{key}\n")).expect("a password file");
+        std::fs::write(&file, held).expect("a password file");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1237,6 +1242,9 @@ fn what_a_pool_owes_is_signed_by_the_command_mined_and_settled() {
     // The third round of outside review, part R11, W-03: work made for two
     // miners carries the waiting transfer in one list that both hold, and
     // the block of each is still its own reward and then that transfer.
+    // (The transfers chosen for a block are chosen afresh every five
+    // seconds, and work may have been made just before this one came.)
+    pool.node.clock.move_on(Duration::from_secs(6));
     let jobs = [
         pool.server.build_job(&anna).expect("work to hand out"),
         pool.server
@@ -1386,6 +1394,41 @@ fn by_hand_nothing_is_signed_without_a_yes() {
     assert_eq!(
         record.payment(2).expect("the payment").state,
         PaymentState::Sent
+    );
+}
+
+// The third round of outside review, part R11, P-04: the password file was
+// read whole into memory whatever its size. No key, no recovery words and
+// no password a person keeps is longer than 4,096 bytes; a file that is, is
+// not the file that was meant, and is not read.
+#[test]
+fn a_password_file_longer_than_any_key_or_password_is_not_used() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let long = format!("{}\n{}", world.private_key, " ".repeat(5_000));
+    let (answer, screen) = world.pay_with_file_holding(&long);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" holds more than 4096 bytes, which is more than a key, recovery words or a password come to. Nothing was read from it.\n"),
+        "{screen}"
+    );
+    assert_eq!(world.pool.record.payment(1), None);
+
+    // As much as it may hold, to the byte, is read.
+    let full = format!("{}\n", world.private_key);
+    let full = format!("{full}{}", " ".repeat(4_096 - full.len()));
+    let (answer, screen) = world.pay_with_file_holding(&full);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    // Where a file's readers are not written as Linux writes them, the
+    // command says that it could not look, and does not pretend it did.
+    assert_eq!(
+        screen.contains("could not check who else on this machine may read "),
+        cfg!(not(unix)),
+        "{screen}"
     );
 }
 
