@@ -18,7 +18,7 @@ use cvn_core::choosing::{
 use cvn_core::giving::{build_shared_transfer_with_gift, build_signed_transfer_with_gift};
 use cvn_core::network::Network;
 use cvn_core::renewals::RenewalWaiting;
-use cvn_core::transfer::{TransferError, check_begun_shared_transfer, transaction_id};
+use cvn_core::transfer::{TransferError, check_begun_shared_transfer};
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_combine, build_shared_renewal, build_shared_transfer,
     build_signed_combine, build_signed_renewal, build_signed_transfer, shared_signatures_made,

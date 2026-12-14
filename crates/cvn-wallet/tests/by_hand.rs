@@ -3400,13 +3400,14 @@ fn the_window_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     }
 
     // The second holder is shown what it pays before any key is typed.
-    assert_eq!(
-        window.shared_preview(&format!("  {transfer}\n")),
-        format!(
-            "SUCCESS: From:   {shared} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nChange: 40 CVN back to the shared address\nFee:    0 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: {}",
-            &transfer[transfer.find("TX_").unwrap()..][..67]
-        )
+    let shown = window.shared_preview(&format!("  {transfer}\n"));
+    let first = format!(
+        "SUCCESS: From:   {shared} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nChange: 40 CVN back to the shared address\nFee:    0 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: {}\nSigned so far: key ",
+        &transfer[transfer.find("TX_").unwrap()..][..67]
     );
+    assert!(shown.starts_with(&first), "{shown}");
+    // And which keys the address is made from.
+    assert_eq!(shown.matches("\nKey ").count(), 3, "{shown}");
     let changed = transfer.replace(recipient, ADDRESS);
     let not_as_signed = "REJECTED: that is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for it again.";
     assert_eq!(window.shared_preview(&changed), not_as_signed);
@@ -3608,4 +3609,88 @@ fn a_begun_transfer_no_node_would_take_is_not_shown_for_signing() {
     for key in &public {
         assert!(told.contains(key.as_str()), "{told}");
     }
+}
+
+/// The third round of outside review, part R10, F-02: the window began a
+/// renewal again with a fee the holder had not typed and was not shown,
+/// under a question that said "Fee: 0 CVN". A fee nobody typed signs
+/// nothing now: the holder is told the fee the wallet proposes, and types
+/// the one they agree to.
+#[test]
+fn the_window_begins_a_renewal_again_only_with_a_fee_that_was_typed() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::renewals::RENEWAL_RETRY_FEE_UNITS;
+    use cvn_core::signature::public_key_of;
+    use std::cell::Cell;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let web = FakeWeb::new(|url| {
+        Some(if url.contains("/utxos") {
+            answer(
+                200,
+                "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":300000000,\"sweep_at\":6242}]",
+            )
+        } else if url.contains("/block") {
+            answer(200, "{\"current_height\": 4242}")
+        } else {
+            answer(404, "")
+        })
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let clock = Cell::new(NOW);
+    let now = || clock.get();
+    let wallet = || Wallet {
+        network: &network,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    let args: Vec<String> = Vec::new();
+    let asked_again = cvn_wallet::window::AskedAgainKept::default();
+    let window = cvn_wallet::window::WindowWallet {
+        wallet: wallet(),
+        keys: KeyFile::in_folder(folder.path(), &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.path().join("miner_config.json"),
+        east_of_utc: 0,
+        asked_again: &asked_again,
+    };
+
+    // A renewal with no fee is sent, and three days pass.
+    let begun = wallet()
+        .start_shared_renewal(KEY, &keys_text, 0, false)
+        .unwrap();
+    wallet().complete_shared_transfer(SECOND, &begun).unwrap();
+    clock.set(NOW + 3 * DAY);
+
+    // No fee typed: nothing is signed, with a key or without one, and the
+    // holder is told what the wallet proposes.
+    let proposed = cvn_core::amount::format_units(RENEWAL_RETRY_FEE_UNITS);
+    for (fee, key) in [("", THIRD), ("0", THIRD), ("", "")] {
+        let said = window.shared_to_itself(&keys_text, fee, "again", key);
+        assert!(said.starts_with("REJECTED: Nothing was signed."), "{said}");
+        assert!(
+            said.contains(&format!("proposes a fee of {proposed} CVN")),
+            "{said}"
+        );
+        assert!(!said.contains('\n'), "{said}");
+    }
+    // The fee typed is the fee signed, and the answer says it.
+    let said = window.shared_to_itself(&keys_text, &proposed, "again", THIRD);
+    assert!(said.starts_with("SUCCESS: "), "{said}");
+    assert!(
+        said.contains(&format!("with a fee of {proposed} CVN")),
+        "{said}"
+    );
 }

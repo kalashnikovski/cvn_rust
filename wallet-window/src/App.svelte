@@ -149,11 +149,23 @@
 			sharedStatus = "❌ ERROR: Enter the keys line of the shared address.";
 			return;
 		}
+		// A renewal begun again is signed only with a fee that was typed.
+		// With none typed the wallet is asked, with no key, what it
+		// proposes, and says so: nothing is signed.
+		if (what === "again" && !(Number(String(sharedFee).trim()) > 0)) {
+			try {
+				const told = await SharedTransferToItself(String(sharedKeysLine).trim(), "", "again", "");
+				sharedStatus = `🚨 ${told}`;
+			} catch (error) {
+				sharedStatus = `❌ The wallet could not ask for the fee: ${error?.message ?? error}`;
+			}
+			return;
+		}
 		if (!sharedKey) {
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		const doing = what === "again" ? "renews again, with the fee below or the one the wallet proposes if it is 0, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
+		const doing = what === "again" ? "renews again, with the fee below, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
 		if (!window.confirm(`Sign, as the first of two holders, a transfer that ${doing}?\n\nIt pays nobody: the coins come back to the shared address as one new coin.\nFee: ${String(sharedFee).trim() || "0"} CVN\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;
