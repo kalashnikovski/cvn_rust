@@ -72,6 +72,29 @@ It does what the seed's script does, with these differences:
 
 **Before moving a Go pool:** this program does not read a Go pool's record. What the Go pool still owes its miners is not carried over. The script says so and asks for `YES` before it stops a Go pool, but it cannot see what is owed: see to that first. The Go pool's record stays in its own folder.
 
+## What the services are held to
+
+A seed and a pool listen to strangers. Each runs as a user of its own, may write in its data folder and nowhere else (`ProtectSystem=strict`, `ReadWritePaths`, `ProtectHome=true`, `PrivateTmp=true`), and can never become another user (`NoNewPrivileges=true`). Since 15 December 2026 the service files also say:
+
+| Line | What it takes away | Why the node does not miss it |
+|---|---|---|
+| `MemoryMax=800M` (seed), `MemoryMax=2G` (pool) | memory beyond the limit: systemd stops the node and starts it again | see below |
+| `CapabilityBoundingSet=` (empty) | every power of root | it runs as its own user on ports above 1024 |
+| `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK` | raw packets and every other kind of socket | it speaks IPv4 and IPv6; it finds the machine's address and its router through `AF_NETLINK` when it asks the router to open a port; the system's lookup of names may use `AF_UNIX` |
+| `PrivateDevices=true` | every device but `/dev/null`, `/dev/urandom` and their like | it opens no other |
+| `ProtectKernelTunables=true`, `ProtectKernelModules=true`, `ProtectKernelLogs=true` | changing the kernel's settings, loading modules, reading the kernel's log | it reads `/proc` and `/sys` and changes nothing there |
+| `LockPersonality=true` | changing the kind of system it runs as | it never does |
+
+The pool had no memory limit before. **2G is not a measurement.** What a pool uses has not been measured anywhere. A seed is held to 800M and stood at about 276 MB on Atlanta (`RESTART_CHECKLIST.md`); a pool is that node with miners' work to check and a record to keep, and it does not mine. 2G is two and a half times the seed's limit, chosen so that a pool at work is not stopped by it while a fault still ends somewhere. Read `systemctl show cvn-pool-NETWORK-rust -p MemoryCurrent` after some hours with miners on it, and set the figure nearer in the script if you run it on a small server.
+
+Left out on purpose:
+
+- `RestrictAddressFamilies=AF_INET AF_INET6` alone, as a review asked for. The program finds its own address and its router's with netlink (`cvn-net`, through the `netdev` crate), so without `AF_NETLINK` asking a router to open a port (UPnP, NAT-PMP, PCP) would stop working unless it is switched off with `CVN_DISABLE_UPNP`.
+- `MemoryDenyWriteExecute=true`. The node checks proofs of work with code it writes as it runs; this line forbids exactly that.
+- `SystemCallFilter`, `ProtectProc`, `ProcSubset`, `RestrictNamespaces` and the rest of systemd's list. Each would have to be tried against a running node first; the node reads `/proc/meminfo`, for one.
+
+A systemd too old to know one of these lines writes a warning in its log and goes on; it does not refuse the service. If a node does not come up with the new file all the same, the script puts the earlier file back (see above).
+
 ## A sum from somewhere else
 
 The package and its list of sums are fetched from the same release on GitHub. Whoever could put another package there could put another list beside it, and the script would unpack the result and run it. So the list shows that the download was not damaged on the way, and nothing more. No release is signed with a key of the project's own, and the scripts hold no key.
@@ -125,7 +148,8 @@ A trial run does not look at the server, but for the kind of processor, which na
 ## Not tried
 
 - **Neither script has been run on a server.** They were written on 12 December 2026 from `RESTART_CHECKLIST.md` and the Go program's installers, and run only as trial runs (`CVN_INSTALL_DRY_RUN=1`) on a Windows machine, under Git Bash. No command in them that changes a server has ever run.
-- What the trial run showed: both scripts pass `bash -n`; the seed's service file for the development network at height 979721 with the six seeds is the checklist's, line for line. `shellcheck` was not on the machine and was not run.
+- What the trial run showed: both scripts pass `bash -n`. The seed's service file for the development network at height 979721 with the six seeds was the checklist's, line for line, until 15 December 2026; it now has the folder of the whole tag in `ExecStart` and seven lines more, those of "What the services are held to". `shellcheck` was not on the machine and was not run.
+- **No service has been started with the new lines.** That each of them leaves the node what it needs is reasoned from the program's source (what sockets it opens, what it reads, how it writes its code), not seen on a server. `MemoryMax=2G` for a pool is not a measurement.
 - The download, the check of the sum, the unpacking, and what happens when the sum is wrong have not run at all: a trial run only prints them. The comparison with `CVN_PACKAGE_SHA256` was tried by itself on a made-up file (the right sum, the right sum in capitals, a wrong one, one too short, one with another letter in it), not on a package.
 - Nothing has been tried on the CVN Testnet with this program. The folder names there (`cvn_testnet_rust`) are this page's choice, made to keep apart from the Go program's folders; the checklist covers the development network only.
 - The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.

@@ -769,6 +769,31 @@ fi
 keep_copy "$UNIT_FILE"
 # The node listens to strangers. It may write in its own folder and nowhere
 # else, and can never become another user.
+#
+# MemoryMax stops a fault from taking the whole server down. What a pool
+# uses has not been measured. A seed is held to 800M and stood at about
+# 276 MB; a pool is that node with miners' work to check and a record to
+# keep, and it does not mine. 2G is two and a half times the seed's limit:
+# room enough that a pool at work is not stopped by it, and still an end to
+# a fault. Read MemoryCurrent after some hours and set it nearer.
+#
+# The lines from CapabilityBoundingSet on take from the node what it never
+# uses, so that a fault in it reaches less:
+#   - CapabilityBoundingSet= (empty): it runs as a user of its own on ports
+#     above 1024 and needs none of root's powers.
+#   - RestrictAddressFamilies: it speaks IPv4 and IPv6. AF_NETLINK is how it
+#     finds the machine's own address and its router when it asks the router
+#     to open a port, and AF_UNIX is what the system's own lookup of names
+#     may use; with those two left out it could do neither. Raw packets and
+#     every other kind of socket are shut.
+#   - PrivateDevices: it opens no device but the ones this still gives
+#     (/dev/null, /dev/urandom and their like).
+#   - ProtectKernelTunables, ProtectKernelModules, ProtectKernelLogs: it
+#     reads /proc and /sys and changes nothing there.
+#   - LockPersonality: it never changes the kind of system it runs as.
+# MemoryDenyWriteExecute is left out on purpose: the node checks proofs of
+# work with code it writes as it runs, and that line would forbid it. A
+# systemd too old to know one of these lines says so in its log and goes on.
 {
   cat <<EOF
 [Unit]
@@ -788,12 +813,20 @@ EOF
   cat <<EOF
 Restart=always
 RestartSec=10
+MemoryMax=2G
 LimitNOFILE=65536
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=$DATA
 ProtectHome=true
 PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
@@ -952,7 +985,7 @@ if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
 fi
 echo "Look at it now:"
 echo "  journalctl -u $UNIT -n 30 --no-pager"
-echo "  systemctl show $UNIT -p MemoryCurrent"
+echo "  systemctl show $UNIT -p MemoryCurrent      (read it again after some hours; the limit is 2G)"
 echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/tip"
 echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/pool"
 echo "  (For the first seconds, while the pool is catching up, its page may say this node is not a pool.)"

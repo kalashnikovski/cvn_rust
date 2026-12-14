@@ -503,6 +503,24 @@ keep_copy "$UNIT_FILE"
 # The seed needs little; MemoryMax stops a fault from taking the whole server
 # down. The node may write in its own folder and nowhere else, and can never
 # become another user.
+#
+# The lines from CapabilityBoundingSet on take from the node what it never
+# uses, so that a fault in it, which listens to strangers, reaches less:
+#   - CapabilityBoundingSet= (empty): it runs as a user of its own on ports
+#     above 1024 and needs none of root's powers.
+#   - RestrictAddressFamilies: it speaks IPv4 and IPv6. AF_NETLINK is how it
+#     finds the machine's own address and its router when it asks the router
+#     to open a port, and AF_UNIX is what the system's own lookup of names
+#     may use; with those two left out it could do neither. Raw packets and
+#     every other kind of socket are shut.
+#   - PrivateDevices: it opens no device but the ones this still gives
+#     (/dev/null, /dev/urandom and their like).
+#   - ProtectKernelTunables, ProtectKernelModules, ProtectKernelLogs: it
+#     reads /proc and /sys and changes nothing there.
+#   - LockPersonality: it never changes the kind of system it runs as.
+# MemoryDenyWriteExecute is left out on purpose: the node checks proofs of
+# work with code it writes as it runs, and that line would forbid it. A
+# systemd too old to know one of these lines says so in its log and goes on.
 {
   cat <<EOF
 [Unit]
@@ -529,6 +547,13 @@ ProtectSystem=strict
 ReadWritePaths=$DATA
 ProtectHome=true
 PrivateTmp=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+LockPersonality=true
 
 [Install]
 WantedBy=multi-user.target
