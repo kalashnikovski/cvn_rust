@@ -93,7 +93,33 @@ jobs:
           if ($sum -ne $env:XMRIG_WINDOWS_SHA256) { throw "the fast miner's file is not the one expected: $sum" }
           Expand-Archive -Path xmrig-cvn-windows-x64.zip -DestinationPath package/cvn_rust
           if (-not (Test-Path package/cvn_rust/xmrig-cvn/xmrig.exe)) { throw "the fast miner is not where the program looks for it" }
-          Compress-Archive -Path package/cvn_rust -DestinationPath cvn_rust_windows.zip
+
+      # Packed the same way each time, so that the package is the same file
+      # whenever it is packed from the same files: in the order of their
+      # names, each dated with the date of the commit and not with when it
+      # was copied. Compress-Archive wrote the time of the copy (the third
+      # round of outside review, part R13, N-20).
+      - name: Pack the package
+        shell: python
+        run: |
+          import os, subprocess, time, zipfile
+          stamp = int(subprocess.run(["git", "log", "-1", "--format=%ct"], check=True, capture_output=True, text=True).stdout)
+          # A zip file holds no date before 1980.
+          dated = time.gmtime(max(stamp, 315532800))[:6]
+          inside = {}
+          for folder, _, names in os.walk("package/cvn_rust"):
+              for name in names:
+                  path = os.path.join(folder, name)
+                  inside[os.path.relpath(path, "package").replace(os.sep, "/")] = path
+          with zipfile.ZipFile("cvn_rust_windows.zip", "w") as package:
+              for name in sorted(inside):
+                  entry = zipfile.ZipInfo(name, dated)
+                  entry.compress_type = zipfile.ZIP_DEFLATED
+                  with open(inside[name], "rb") as file:
+                      package.writestr(entry, file.read(), compresslevel=9)
+
+      - name: The sums
+        run: |
           # The SHA-256 of the package and of each program in it, so that
           # anyone can check a download against it.
           Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_miner.exe, cvn_sign.exe, cvn_wallet.exe |
@@ -182,7 +208,12 @@ jobs:
             tar -C package/$name -xzf xmrig-cvn-linux-static-x64.tar.gz
             test -x package/$name/xmrig-cvn/xmrig
           fi
-          tar -C package -czf $name.tar.gz $name
+          # Packed the same way each time: in the order of the names, each
+          # file dated with the date of the commit, owned by nobody in
+          # particular, and the packing itself not dated. tar -czf wrote
+          # the times of the copy, the builder's user and the time of
+          # packing (the third round of outside review, part R13, N-20).
+          tar -C package --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner -cf - $name | gzip -n -9 > $name.tar.gz
           sha256sum $name.tar.gz > SHA256SUMS_linux_${{ matrix.arch }}.txt
           (cd package && sha256sum $name/cvn_miner $name/cvn_sign) >> SHA256SUMS_linux_${{ matrix.arch }}.txt
 
