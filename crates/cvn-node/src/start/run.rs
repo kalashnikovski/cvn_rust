@@ -26,6 +26,7 @@ use cvn_net::moment::Moment;
 use cvn_net::private::{PRIVACY_WATCH_EVERY, PrivacyWatch, privacy_requested};
 use cvn_net::router;
 use cvn_net::standing::{good_records_file, refusals_file, write_whole};
+use cvn_net::uplink::Uplinks;
 use cvn_store::{OpenError, StoredChain};
 use cvn_wallet::keys::new_key_pair;
 
@@ -72,16 +73,39 @@ const LONG_DASH: char = char::from_u32(0x2014).unwrap();
 
 /// How often the watchdog looks whether this node has fallen behind.
 pub const LAG_WATCH_EVERY: Duration = Duration::from_secs(60);
-/// How often it does while no node pushes blocks to this one and one has
-/// said that it has no place left to.
+/// How often it does while no node pushes blocks to this one, and one has
+/// said that it has no place left to or a call to one has failed or been
+/// hung up on.
 pub const LAG_WATCH_WITHOUT_A_FEED: Duration = Duration::from_secs(5);
 
 /// Whether it is time to compare this node's chain with the others'.
-/// `live` is how many nodes push blocks to this one, and `without_place`
-/// how many said they have no place left to.
-pub fn lag_watch_is_due(since_last: Duration, live: usize, without_place: usize) -> bool {
+/// `live` is how many nodes push blocks to this one, `without_place` how
+/// many said they have no place left to, and `lost_a_call` whether a call
+/// this node made failed or was hung up on with no feed opened since.
+pub fn lag_watch_is_due(
+    since_last: Duration,
+    live: usize,
+    without_place: usize,
+    lost_a_call: bool,
+) -> bool {
+    // Until 15 December 2026 only a node that had been told it has no
+    // place looked every five seconds. A node every seed hung up on, all
+    // 600 of their places being taken, was told nothing and looked once a
+    // minute (the third round of outside review, part R11, C-01).
     since_last >= LAG_WATCH_EVERY
-        || (live == 0 && without_place > 0 && since_last >= LAG_WATCH_WITHOUT_A_FEED)
+        || (live == 0
+            && (without_place > 0 || lost_a_call)
+            && since_last >= LAG_WATCH_WITHOUT_A_FEED)
+}
+
+/// The same, read off the connections a node keeps.
+pub fn lag_watch_is_due_for(since_last: Duration, uplinks: &Uplinks) -> bool {
+    lag_watch_is_due(
+        since_last,
+        uplinks.live_count(),
+        uplinks.without_place_count(),
+        uplinks.has_lost_a_call(),
+    )
 }
 /// How often the next day's checking engine is looked to.
 pub const KEY_WARMER_EVERY: Duration = Duration::from_secs(30);
@@ -893,6 +917,12 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         },
         known,
     );
+    // A node listed on this machine's own link, or at no address, is not
+    // called, and the owner is told (the third round of outside review,
+    // part R13, N-10 (c)).
+    if let Some(line) = node.joined.near.passed_over_line() {
+        voice.announce(&format!("{WARNING}{AS_PICTURE} {line}"));
+    }
     // The names among the nodes the owner named are looked up, now, each
     // time the settings file changes and every ten minutes besides (see
     // `SettingsWatch`), so that the numbers they stand for are never
@@ -1166,15 +1196,12 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
             loop {
                 // Woken every five seconds, and the look is taken once a
                 // minute, or every five seconds while no node pushes
-                // blocks to this one and one has said it has no place to.
+                // blocks to this one and one has said it has no place to,
+                // or a call to one has failed or been hung up on.
                 std::thread::sleep(LAG_WATCH_WITHOUT_A_FEED);
                 let node = &running.node;
                 let uplinks = &node.mesh.uplinks;
-                if !lag_watch_is_due(
-                    looked.elapsed(),
-                    uplinks.live_count(),
-                    uplinks.without_place_count(),
-                ) {
+                if !lag_watch_is_due_for(looked.elapsed(), uplinks) {
                     continue;
                 }
                 looked = Instant::now();
@@ -1477,6 +1504,10 @@ impl SettingsWatch {
                     &Others::operator_sources(&**joined),
                     &running.plan.chosen.places.extra_sync_urls,
                 );
+                if let Some(line) = joined.near.passed_over_line() {
+                    self.voice
+                        .announce(&format!("{WARNING}{AS_PICTURE} {line}"));
+                }
                 self.names_looked_up = now;
                 return true;
             };

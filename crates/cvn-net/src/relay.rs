@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use crate::chain::Chain;
 use crate::line::{Line, LineId};
+use crate::room::address_key;
 use crate::talk::{
     Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, PLACE_HELD, PLACE_NONE,
 };
@@ -52,6 +53,14 @@ pub const BLOCK_FETCHES_PER_ADDRESS: usize = 8;
 pub const BLOCK_ANNOUNCERS_KEPT: usize = 16;
 /// How long an announced block is followed.
 pub const BLOCK_FETCH_KEPT: Duration = Duration::from_secs(30);
+/// How long an announced block that has not come is followed at most,
+/// counted from when it was first asked for. An honest block never comes
+/// near it: sixteen nodes wait to be asked at most, each is given
+/// [`BLOCK_FETCH_PATIENCE`], and each address is asked once more at most.
+pub const BLOCK_FETCH_LIFE: Duration = Duration::from_secs(180);
+/// How long an address whose block came to nothing is given no place in
+/// a full table of announced blocks (see [`Relay::follow_announced_block`]).
+pub const HELD_BACK_AFTER_A_BLOCK_CAME_TO_NOTHING: Duration = Duration::from_secs(30);
 /// How far back in its own chain a node hands a block over when asked for
 /// it by its identifier.
 pub const MISSING_PARENT_REACH: i64 = 100;
@@ -64,6 +73,8 @@ pub const CHILDREN_KEPT_PER_PARENT: usize = 2;
 pub const CHILDREN_KEPT_IN_ALL: usize = 64;
 /// How many connections may ask to have blocks pushed down them.
 pub const MAX_SUBSCRIBERS: usize = 256;
+/// How often one address may be given another's place among them.
+pub const SUBSCRIBER_PLACE_TAKING_EVERY: Duration = Duration::from_secs(120);
 /// The longest name a node may give itself.
 pub const LONGEST_IDENTITY: usize = 64;
 
@@ -88,8 +99,10 @@ struct Fetch {
     last_asked: Instant,
     /// When a copy of the block came in.
     arrived: Option<Instant>,
-    /// The address whose announcement began it.
+    /// The address whose announcement began it, and whether that address
+    /// was a seed or had a good record then.
     first: String,
+    first_preferred: bool,
     /// The addresses that have announced it, each with the connection it
     /// last announced it down.
     heard: HashMap<String, LineId>,
@@ -99,6 +112,32 @@ struct Fetch {
     waiting: Vec<Announcer>,
     /// Somebody is waiting to ask the next one.
     following: bool,
+}
+
+impl Fetch {
+    /// Whether it is followed no longer: it was asked for longer ago than
+    /// [`BLOCK_FETCH_KEPT`], or it has not come and was first asked for
+    /// [`BLOCK_FETCH_LIFE`] ago. Since one node is asked at most every
+    /// [`BLOCK_FETCH_PATIENCE`], and only those asked or waiting are noted
+    /// as having announced it, its lists hold no more than one for each of
+    /// those turns and the sixteen waiting.
+    ///
+    /// Go: only the first; callers that came one after another could keep
+    /// a block followed for ever, and the lists grew by one every four
+    /// seconds (the third round of outside review, part R13, N-11).
+    fn has_run_out(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.last_asked) > BLOCK_FETCH_KEPT
+            || (self.arrived.is_none()
+                && now.saturating_duration_since(self.began) >= BLOCK_FETCH_LIFE)
+    }
+
+    /// Whether it has not come, nobody is left waiting to be asked for it,
+    /// and whoever was asked last has had their time.
+    fn has_come_to_nothing(&self, now: Instant) -> bool {
+        self.arrived.is_none()
+            && self.waiting.is_empty()
+            && now.saturating_duration_since(self.last_asked) >= BLOCK_FETCH_PATIENCE
+    }
 }
 
 #[derive(Default)]
@@ -119,9 +158,15 @@ struct Tables {
     /// given no place, and those of them that have been told so.
     without_place: HashSet<LineId>,
     told_no_place: HashSet<LineId>,
+    /// When each address was last given another's place among the
+    /// subscribers, by the name its limits are kept by.
+    took_place_at: HashMap<String, Instant>,
     /// The name the node at the other end gave itself.
     identities: HashMap<LineId, Vec<u8>>,
     fetching: HashMap<String, Fetch>,
+    /// Addresses whose announced block came to nothing and gave way in a
+    /// full table, and when.
+    came_to_nothing: HashMap<String, Instant>,
     /// How many blocks are waiting for each parent to come, and how many
     /// in all.
     kept: HashMap<String, usize>,
@@ -258,13 +303,73 @@ impl Relay {
     /// place taken was answered like one that got a place, and was sent
     /// nothing (number 173 in `PARITY.md`).
     pub fn subscribe(&self, line: &Arc<Line>, remote_ip: &str) -> Subscription {
+        self.subscribe_or_take_a_place(line, remote_ip, Instant::now(), false, |_| true, |_| 0)
+            .0
+    }
+
+    /// The same, for a node that knows who has a good record. When every
+    /// place is taken, an address with a good record is given the place
+    /// of one that `keeps_its_place` does not speak for, chosen by lot
+    /// among them, as a connection is given a place among the 600
+    /// ([`crate::places::Places::take`]); and the connection that made
+    /// way comes back with the answer, for the caller to tell. `draw`
+    /// draws the lot: which of so many makes way, counted from nought in
+    /// the order their connections were opened. A lot outside that is
+    /// taken as nought. One address is given another's place at most once
+    /// in [`SUBSCRIBER_PLACE_TAKING_EVERY`].
+    pub fn subscribe_or_take_a_place(
+        &self,
+        line: &Arc<Line>,
+        remote_ip: &str,
+        now: Instant,
+        has_good_record: bool,
+        keeps_its_place: impl Fn(&str) -> bool,
+        draw: impl FnOnce(usize) -> usize,
+    ) -> (Subscription, Option<Arc<Line>>) {
         let mut tables = self.tables();
         if tables.subscribers.contains_key(&line.id()) {
-            return Subscription::Held;
+            return (Subscription::Held, None);
         }
+        let mut made_way = None;
         if tables.subscribers.len() >= MAX_SUBSCRIBERS {
-            tables.without_place.insert(line.id());
-            return Subscription::NoPlace;
+            // Until 15 December 2026 whoever held the 256 places kept
+            // them, and a node with a good record that came after was
+            // given none (the third round of outside review, part R11,
+            // C-02).
+            let who = address_key(remote_ip);
+            let took_lately = tables.took_place_at.get(&who).is_some_and(|at| {
+                now.saturating_duration_since(*at) < SUBSCRIBER_PLACE_TAKING_EVERY
+            });
+            // In the order their connections were opened, so that a test
+            // can say which one the lot falls on.
+            let may_make_way: Vec<LineId> = if has_good_record && !took_lately {
+                tables
+                    .subscribers
+                    .iter()
+                    .filter(|(_, open)| !keeps_its_place(&open.host))
+                    .map(|(id, _)| *id)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if may_make_way.is_empty() {
+                tables.without_place.insert(line.id());
+                return (Subscription::NoPlace, None);
+            }
+            let lot = Some(draw(may_make_way.len()))
+                .filter(|lot| *lot < may_make_way.len())
+                .unwrap_or(0);
+            // The place passes straight to the newcomer. The one that
+            // made way is kept as one that asked and has no place: it is
+            // told so, if it understands, and it may ask again.
+            let makes_way = may_make_way[lot];
+            made_way = tables.subscribers.remove(&makes_way).map(|open| open.line);
+            tables.without_place.insert(makes_way);
+            tables.told_no_place.remove(&makes_way);
+            tables
+                .took_place_at
+                .retain(|_, at| now.saturating_duration_since(*at) < SUBSCRIBER_PLACE_TAKING_EVERY);
+            tables.took_place_at.insert(who, now);
         }
         tables.without_place.remove(&line.id());
         tables.subscribers.insert(
@@ -274,7 +379,7 @@ impl Relay {
                 host: remote_ip.to_string(),
             },
         );
-        Subscription::Taken
+        (Subscription::Taken, made_way)
     }
 
     /// Notes that the other end of a connection understands being told
@@ -468,10 +573,11 @@ impl Relay {
         let mut tables = self.tables();
         // Asked for long ago, and it never came: it is followed no longer,
         // so this is a block nobody has announced.
-        if tables.fetching.get(&announced.hash).is_some_and(|fetch| {
-            fetch.arrived.is_none()
-                && now.saturating_duration_since(fetch.last_asked) > BLOCK_FETCH_KEPT
-        }) {
+        if tables
+            .fetching
+            .get(&announced.hash)
+            .is_some_and(|fetch| fetch.arrived.is_none() && fetch.has_run_out(now))
+        {
             tables.fetching.remove(&announced.hash);
         }
         if let Some(fetch) = tables.fetching.get_mut(&announced.hash) {
@@ -534,9 +640,7 @@ impl Relay {
         // A block nobody has announced before. Old entries are cleared, and
         // the announcement is let pass if this address has begun its share
         // already. Only blocks that have not come count against an address.
-        tables
-            .fetching
-            .retain(|_, other| now.saturating_duration_since(other.last_asked) <= BLOCK_FETCH_KEPT);
+        tables.fetching.retain(|_, other| !other.has_run_out(now));
         let mut begun: HashMap<String, usize> = HashMap::new();
         for other in tables.fetching.values().filter(|o| o.arrived.is_none()) {
             *begun.entry(other.first.clone()).or_default() += 1;
@@ -561,24 +665,77 @@ impl Relay {
             }
         }
         if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
+            // Still full. A block that everyone who announced it has been
+            // asked for, each in their time, has come to nothing: it gives
+            // way next, the one asked for longest ago. The address that
+            // began it is given no place in a full table for a while, so
+            // that it cannot take one back at once; a seed and an address
+            // with a good record are given one all the same.
+            //
+            // Go: there is no such step, and a block that came to nothing
+            // holds its place until thirty seconds after it was asked for.
+            // The networks of one /56 could each hold one, and nobody was
+            // given room (the third round of outside review, part R13,
+            // N-01).
+            tables.came_to_nothing.retain(|_, at| {
+                now.saturating_duration_since(*at) < HELD_BACK_AFTER_A_BLOCK_CAME_TO_NOTHING
+            });
+            if !preferred && tables.came_to_nothing.contains_key(from) {
+                return Follow::Nothing;
+            }
+            let spent = tables
+                .fetching
+                .iter()
+                .filter(|(_, other)| other.has_come_to_nothing(now))
+                .map(|(hash, other)| (other.last_asked, hash.clone()))
+                .min();
+            if let Some((_, hash)) = spent
+                && let Some(gave_way) = tables.fetching.remove(&hash)
+            {
+                tables.came_to_nothing.insert(gave_way.first, now);
+            }
+        }
+        if tables.fetching.len() >= BLOCK_FETCHES_KEPT {
             // Still full. Room is made at the cost of whoever holds the
             // most places: the oldest block begun by the address with the
             // most gives way, and between two with as many, the address
-            // that comes first.
-            let most = begun
+            // that comes first. For a seed, or an address with a good
+            // record, it is among the blocks begun by addresses that are
+            // neither, whatever they hold; while there are any, it is
+            // always given room.
+            //
+            // Go: `preferred` is not looked at here, and a seed was given
+            // no room in a table where every address held one block (the
+            // third round of outside review, part R13, N-01).
+            let mut not_preferred: HashMap<String, usize> = HashMap::new();
+            for other in tables
+                .fetching
+                .values()
+                .filter(|o| o.arrived.is_none() && !o.first_preferred)
+            {
+                *not_preferred.entry(other.first.clone()).or_default() += 1;
+            }
+            let over_the_others = preferred && !not_preferred.is_empty();
+            let among = if over_the_others {
+                &not_preferred
+            } else {
+                &begun
+            };
+            let most = among
                 .iter()
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
                 .map(|(address, _)| address.clone())
                 .unwrap_or_default();
-            // The address that gives way must still hold at least as many
-            // places afterwards as the one announcing now.
-            if begun_by(&most) < begun_by(from) + 2 {
+            // Otherwise the address that gives way must still hold at
+            // least as many places afterwards as the one announcing now.
+            if !over_the_others && begun_by(&most) < begun_by(from) + 2 {
                 return Follow::Nothing;
             }
             let oldest = tables
                 .fetching
                 .iter()
-                .filter(|(_, other)| other.first == most)
+                .filter(|(_, other)| other.first == most && other.arrived.is_none())
+                .filter(|(_, other)| !(over_the_others && other.first_preferred))
                 .map(|(hash, other)| (other.began, hash.clone()))
                 .min();
             if let Some((_, hash)) = oldest {
@@ -592,6 +749,7 @@ impl Relay {
                 last_asked: now,
                 arrived: None,
                 first: from.to_string(),
+                first_preferred: preferred,
                 heard: HashMap::from([(from.to_string(), line.id())]),
                 again: HashSet::new(),
                 waiting: Vec::new(),
@@ -651,10 +809,19 @@ impl Relay {
 
     /// How much of its time whoever was asked last for a block still has.
     /// Nothing if the block is followed no longer.
+    ///
+    /// No more than is left before the block runs out, so that whoever
+    /// waits to ask the next node ends with it.
     pub fn patience_left(&self, hash: &str, now: Instant) -> Option<Duration> {
         let tables = self.tables();
         let fetch = tables.fetching.get(hash)?;
-        Some(BLOCK_FETCH_PATIENCE.saturating_sub(now.saturating_duration_since(fetch.last_asked)))
+        let patience =
+            BLOCK_FETCH_PATIENCE.saturating_sub(now.saturating_duration_since(fetch.last_asked));
+        if fetch.arrived.is_some() {
+            return Some(patience);
+        }
+        let life = BLOCK_FETCH_LIFE.saturating_sub(now.saturating_duration_since(fetch.began));
+        Some(patience.min(life))
     }
 
     /// What the one who waits finds when the time of whoever was asked last
@@ -664,6 +831,10 @@ impl Relay {
         let Some(fetch) = tables.fetching.get_mut(hash) else {
             return Next::Gone;
         };
+        if fetch.arrived.is_none() && fetch.has_run_out(now) {
+            tables.fetching.remove(hash);
+            return Next::Gone;
+        }
         if held || fetch.waiting.is_empty() {
             fetch.following = false;
             fetch.waiting.clear();

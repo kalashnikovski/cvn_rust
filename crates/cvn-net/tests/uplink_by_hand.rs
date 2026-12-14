@@ -1238,6 +1238,79 @@ fn a_node_remembers_and_forgets_the_nodes_around_it() {
     assert!(!neighbours.privacy.peer_has_answered(node, now));
 }
 
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-10 (c): a node the owner listed in the settings file was called whatever
+// its address, also one on the machine's own link (169.254.169.254:80 is where
+// many clouds answer questions about the machine) and the address that means
+// no address. Such a one is not called now, and the owner is told in one line.
+// This machine's own addresses and private networks are called as before: a
+// private network and the tests use them. And every one listed is still among
+// those the owner named, and so never shut out.
+#[test]
+fn a_listed_node_on_the_machine_s_own_link_or_at_no_address_is_not_called_and_the_owner_is_told() {
+    let net = net_with(&["198.51.100.7"]);
+    let neighbours = Neighbours::new(Privacy::new(net, "", Vec::new()), KnownNodes::new());
+    let listed: Vec<String> = [
+        "169.254.169.254:80",
+        "127.0.0.1:28080",
+        "[fe80::1]:28080",
+        "192.168.1.20:28080",
+        "0.0.0.0:28080",
+        "10.0.0.5:28080",
+        "[::]:28080",
+        "seed.example:28080",
+        "[::ffff:169.254.1.1]:28080",
+        "203.0.113.50:28080",
+        "[febf::2]:28080",
+        "[fec0::3]:28080",
+    ]
+    .iter()
+    .map(|listed| listed.to_string())
+    .collect();
+    neighbours.set_owner_lists(listed.clone(), &[], &[]);
+    assert_eq!(
+        neighbours.seeds_and_known(),
+        [
+            "127.0.0.1:28080",
+            "192.168.1.20:28080",
+            "10.0.0.5:28080",
+            "seed.example:28080",
+            "203.0.113.50:28080",
+            "[fec0::3]:28080",
+        ],
+        "a node on the machine's own link or at no address is called"
+    );
+    let passed_over = [
+        "169.254.169.254:80",
+        "[fe80::1]:28080",
+        "0.0.0.0:28080",
+        "[::]:28080",
+        "[::ffff:169.254.1.1]:28080",
+        "[febf::2]:28080",
+    ];
+    assert_eq!(neighbours.passed_over(), passed_over);
+    let line = neighbours.passed_over_line().expect("the owner is told");
+    assert!(!line.contains('\n'), "{line}");
+    for address in passed_over {
+        assert!(line.contains(address), "{line}");
+    }
+    assert_eq!(
+        neighbours.privacy.owner_named(),
+        listed,
+        "a node the owner listed is no longer among those never shut out"
+    );
+
+    // With only such nodes listed nobody of them is called, and the seeds
+    // do not take their place: the owner listed nodes.
+    neighbours.set_owner_lists(vec!["169.254.169.254:80".to_string()], &[], &[]);
+    assert_eq!(neighbours.seeds_and_known(), Vec::<String>::new());
+    // With none listed, the seeds, and nothing to tell.
+    neighbours.set_owner_lists(Vec::new(), &[], &[]);
+    assert_eq!(neighbours.seeds_and_known(), ["198.51.100.7:28080"]);
+    assert!(neighbours.passed_over().is_empty());
+    assert_eq!(neighbours.passed_over_line(), None);
+}
+
 // Go: `considerCallingBack` ends in
 // `inBackground(func() { defer func() { <-peerCallBackPlaces }(); callPeerBack(address) })`:
 // the call is made away from the connection, and its place is given back
@@ -2270,4 +2343,107 @@ fn a_node_told_at_once_that_it_has_no_place_never_says_a_feed_is_open() {
         )]
     );
     drop(far);
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-01. A node notes that a call it made failed or was hung up on,
+// until a far end says it will push blocks to it; the node's look for
+// newer blocks goes by that (`lag_watch_is_due` in the node's `run.rs`).
+// A call that turned out to be to the node itself is not such a call: a
+// node alone on a network of its own has lost nothing.
+#[test]
+fn a_call_that_failed_or_was_hung_up_on_is_noted_until_a_feed_is_open() {
+    let now = Instant::now();
+    let seed = "198.51.100.7:28080".to_string();
+    let call = |uplinks: &Uplinks| {
+        uplinks.to_open(std::slice::from_ref(&seed), |_| true, |_| false, now);
+    };
+    let uplinks = Uplinks::new();
+    assert!(!uplinks.has_lost_a_call(), "nobody has been called");
+    call(&uplinks);
+    assert!(!uplinks.has_lost_a_call(), "the call is still being made");
+    uplinks.ended(&seed, false, Duration::ZERO, now);
+    assert!(uplinks.has_lost_a_call(), "a call that could not be made");
+    call(&uplinks);
+    assert!(uplinks.has_lost_a_call(), "called again, and no answer yet");
+    uplinks.note_live(&seed);
+    assert!(!uplinks.has_lost_a_call(), "a feed is open");
+    uplinks.ended(&seed, true, Duration::ZERO, now);
+    assert!(uplinks.has_lost_a_call(), "a feed that closed");
+
+    let uplinks = Uplinks::new();
+    call(&uplinks);
+    uplinks.ended_early(&seed, Duration::ZERO, false, now);
+    assert!(uplinks.has_lost_a_call(), "hung up on after a moment");
+
+    let uplinks = Uplinks::new();
+    call(&uplinks);
+    uplinks.note_self(&seed);
+    uplinks.ended_early(&seed, Duration::ZERO, false, now);
+    assert!(
+        !uplinks.has_lost_a_call(),
+        "a call to this node itself counts as one that was lost"
+    );
+}
+
+// Not the Go program's. The same over real connections, the three ways a
+// seed whose 600 places are all taken meets a caller: a seed of a version
+// of 15 December 2026 says `RELAY_PLACE:none` and hangs up (the fake seed
+// here says it itself); a seed of any other release hangs up with nothing
+// said; and a seed that is not there at all. In each
+// the node has lost a call and counts no feed. Of the first it does not
+// tell its owner that the seed "has no place free among the nodes it
+// pushes blocks to": that line is for a connection that stays open, and
+// this one is called again every 20 seconds.
+#[test]
+fn a_node_a_full_seed_hangs_up_on_has_lost_a_call_whether_or_not_it_was_told() {
+    // Told, and hung up on.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let mesh = mesh_at(28080);
+    let key: MessageKey = mesh.key.clone();
+    assert!(!mesh.uplinks.has_lost_a_call());
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    let (far, _) = listener.accept().expect("the node calls");
+    send_frame(&far, &key, b"RELAY_PLACE:none");
+    far.shutdown(Shutdown::Write).expect("hanging up");
+    assert!(
+        comes_true(|| mesh.uplinks.has_lost_a_call() && mesh.uplinks.open().is_empty()),
+        "a node told there is no place and hung up on did not note the call as lost"
+    );
+    assert_eq!(mesh.uplinks.live_count(), 0);
+    let said: Vec<String> = mesh
+        .take_said()
+        .iter()
+        .map(|said| said.to_string())
+        .collect();
+    assert_eq!(
+        said,
+        Vec::<String>::new(),
+        "the owner is told a line about a connection that is already over"
+    );
+    drop(far);
+
+    // Hung up on with nothing said, as a seed of an older release does.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    let mesh = mesh_at(28080);
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    let (far, _) = listener.accept().expect("the node calls");
+    drop(far);
+    assert!(
+        comes_true(|| mesh.uplinks.has_lost_a_call() && mesh.uplinks.open().is_empty()),
+        "a node hung up on with nothing said did not note the call as lost"
+    );
+
+    // Nobody there.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port on this machine");
+    let address = listener.local_addr().expect("its address").to_string();
+    drop(listener);
+    let mesh = mesh_at(28080);
+    assert_eq!(mesh.open_uplinks(std::slice::from_ref(&address)).len(), 1);
+    assert!(
+        comes_true(|| mesh.uplinks.has_lost_a_call() && mesh.uplinks.open().is_empty()),
+        "a node whose call could not be made did not note the call as lost"
+    );
 }

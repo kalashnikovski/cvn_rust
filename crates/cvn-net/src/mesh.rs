@@ -32,6 +32,7 @@ use crate::chain::Node;
 use crate::hosts::{
     ip_text, is_loopback, join_host_port, listed_peer_address, parse_ip, split_host_port,
 };
+use crate::in_hand::{BlocksInHand, Placer};
 use crate::known::read_peer_list;
 use crate::line::{Line, LineId};
 use crate::moment::Moment;
@@ -40,7 +41,8 @@ use crate::params::NetParams;
 use crate::places::{Places, Taken};
 use crate::relay::{
     ANNOUNCE_BLOCKS_OVER_BYTES, BLOCK_FETCH_PATIENCE, FRESH_CALL_FEATURE_WAIT,
-    FRESH_CALLS_PER_MESSAGE, Follow, MISSING_PARENT_WALK, Relay, ask_for_block, parent_to_ask_for,
+    FRESH_CALLS_PER_MESSAGE, Follow, MISSING_PARENT_WALK, Relay, Subscription, ask_for_block,
+    parent_to_ask_for,
 };
 use crate::room::{FrameRoom, RateLimiters, RoomShare, RoomTaker, address_key};
 use crate::standing::Standing;
@@ -72,6 +74,9 @@ pub const INCOMING_TRANSFERS_KEPT: usize = 1024;
 pub const INCOMING_TRANSFER_CHECKERS: usize = 2;
 /// How long a call to give a node a block or a transfer may take to open.
 pub const CALL_TO_SEND_WITHIN: Duration = Duration::from_secs(3);
+/// How long telling a connection that it has made way among those blocks
+/// are pushed to may take, before the word is given up.
+pub const WORD_TO_ONE_TURNED_AWAY_WITHIN: Duration = Duration::from_millis(100);
 /// How long a call to say hello may take to open.
 pub const CALL_TO_GREET_WITHIN: Duration = Duration::from_secs(2);
 /// How long the list a hello is answered with is waited for.
@@ -248,6 +253,8 @@ pub struct Mesh<N: Node> {
     pub instance_id: String,
     pub relay: Relay,
     pub asks: Asks,
+    /// Blocks that came whole and are being placed, or wait to be.
+    pub blocks_in_hand: Arc<BlocksInHand>,
     pub standing: Mutex<Standing>,
     pub own: Mutex<OwnHosts>,
     pub node: Arc<N>,
@@ -309,6 +316,7 @@ impl<N: Node> Mesh<N> {
             instance_id: new_instance_id(),
             relay: Relay::new(),
             asks: Asks::new(),
+            blocks_in_hand: Arc::new(BlocksInHand::new()),
             standing: Mutex::new(standing),
             own: Mutex::new(OwnHosts::new("")),
             node,
@@ -601,6 +609,15 @@ impl<N: Node> Mesh<N> {
             );
             match taken {
                 Taken::TurnedAway => {
+                    // Hung up on with nothing said, as ever. A version of
+                    // 15 December 2026 told it `RELAY_PLACE:none` first
+                    // (the third round of outside review, part R11,
+                    // C-01), and that was taken out the same day: the word is not what
+                    // has a caller look for blocks itself (its own side
+                    // does, `Uplinks::has_lost_a_call`); about one caller
+                    // in seven that speaks first never heard it on
+                    // Windows; and an older caller that is sent a frame
+                    // comes back sooner than one hung up on untold.
                     self.one_connection_fewer(&who);
                     return false;
                 }
@@ -830,10 +847,35 @@ impl<N: Node> Mesh<N> {
             // node's own name means it called itself.
             let subscriber = trimmed(body);
             if subscriber != self.instance_id.as_bytes() {
-                if self.relay.register_subscriber(line, remote_ip) {
+                // When every place is taken, one with a good record is
+                // given the place of one without, as with the places for
+                // connections ([`Mesh::let_in`]). A seed takes none of
+                // those places and so never makes way there; it does not
+                // make way here either.
+                let (became, made_way) = self.relay.subscribe_or_take_a_place(
+                    line,
+                    remote_ip,
+                    Instant::now(),
+                    self.has_good_record(remote_ip),
+                    |host| self.is_seed_host(host) || self.has_good_record(host),
+                    random_below,
+                );
+                if became == Subscription::Taken {
                     self.say(Said::Subscribed {
                         ip: remote_ip.to_string(),
                     });
+                }
+                // The one that made way is told that it is pushed no more
+                // blocks, so that it looks for them itself. Its
+                // connection is another's to serve, so the word is given
+                // up after a moment if it does not go.
+                if let Some(made_way) = made_way
+                    && let Some(news) = self.relay.place_news(made_way.id())
+                {
+                    made_way.send_within(
+                        &format!("{RELAY_PLACE}{news}"),
+                        WORD_TO_ONE_TURNED_AWAY_WITHIN,
+                    );
                 }
                 self.relay.note_identity(line.id(), subscriber);
             }
@@ -911,11 +953,25 @@ impl<N: Node> Mesh<N> {
             {
                 self.follow(line, who, &parent);
             }
-            let (node, from) = (self.node.clone(), who.to_string());
-            std::thread::spawn(move || node.block_arrived(block, &from));
+            self.hand_block_to_the_node(block, who, body.len());
             return true;
         }
         true
+    }
+
+    /// Hands a block that came whole, `bytes` long as it was sent, to the
+    /// rest of the node, away from the connection it came down. So many
+    /// are in hand at once, those from one address are placed one after
+    /// another, and one that finds no room is let go (see
+    /// [`crate::in_hand`]).
+    ///
+    /// Go: a goroutine is started for every block (`go
+    /// bc.processWireBlockFrom`), however many come (the third round of
+    /// outside review, part R13, N-12).
+    pub fn hand_block_to_the_node(self: &Arc<Self>, block: Block, who: &str, bytes: usize) {
+        let node = self.node.clone();
+        let place: Placer = Arc::new(move |block, from| node.block_arrived(block, from));
+        self.blocks_in_hand.take(who, block, bytes, place);
     }
 
     /// Does what [`Relay::follow_announced_block`] decides about a block

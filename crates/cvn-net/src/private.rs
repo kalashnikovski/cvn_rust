@@ -27,7 +27,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::chain::Node;
-use crate::hosts::{host_of_address, ip_text, is_loopback, parse_ip, split_host_port, web_address};
+use crate::hosts::{
+    host_of_address, ip_text, is_link_local, is_loopback, is_unspecified, parse_ip,
+    split_host_port, web_address,
+};
 use crate::known::{KnownNodes, gossip_address};
 use crate::mesh::Mesh;
 use crate::moment::{MINUTE, Moment, SECOND, Span};
@@ -631,6 +634,20 @@ type CallBack = Arc<dyn Fn(&str) + Send + Sync>;
 /// Whether an address is this node's own.
 type IsOwn = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// Whether a node listed in the settings file is never called: one at an
+/// address on this machine's own link (169.254.0.0/16, fe80::/10), where
+/// many clouds answer questions about the machine itself, or at the address
+/// that means no address. This machine's own addresses and private networks
+/// are called: a private network and the tests use them. A name is called,
+/// whatever it stands for.
+///
+/// Go: every one listed is called (the third round of outside review, part
+/// R13, N-10 (c)).
+pub fn never_called(listed: &str) -> bool {
+    let host = split_host_port(listed.trim()).map_or(listed.trim(), |(host, _)| host);
+    parse_ip(host).is_some_and(|ip| is_link_local(ip) || is_unspecified(ip))
+}
+
 /// What a node knows of the nodes around it, put together: whether it is
 /// private, which nodes accept connections, and the nodes it remembers from
 /// earlier runs.
@@ -645,6 +662,8 @@ pub struct Neighbours {
     /// The nodes the owner listed in the settings file to ask and to keep
     /// connections to, in place of the seeds. With none listed, the seeds.
     static_seeds: Mutex<Vec<String>>,
+    /// Those listed that are not called (see [`never_called`]).
+    passed_over: Mutex<Vec<String>>,
     is_own: Mutex<IsOwn>,
     call_back: Mutex<CallBack>,
     /// How a name among the nodes the owner named is looked up, once the
@@ -659,6 +678,7 @@ impl Neighbours {
     pub fn new(privacy: Privacy, known: KnownNodes) -> Self {
         Neighbours {
             static_seeds: Mutex::new(privacy.seed_gossip_addresses()),
+            passed_over: Mutex::default(),
             privacy,
             known: Mutex::new(known),
             is_own: Mutex::new(Arc::new(|_| false)),
@@ -699,11 +719,20 @@ impl Neighbours {
     /// Names the nodes the owner listed in the settings file, which stand
     /// in place of the seeds as the nodes to ask and to keep connections
     /// to. With none listed, they are the seeds again.
+    ///
+    /// One at an address on this machine's own link, or at the address
+    /// that means no address, is not called (see [`never_called`]). If
+    /// every one listed is such, nobody of them is called, and the seeds do
+    /// not take their place: the owner listed nodes.
     pub fn set_static_seeds(&self, listed: Vec<String>) {
-        *locked(&self.static_seeds) = if listed.is_empty() {
+        let none_listed = listed.is_empty();
+        let (passed_over, called): (Vec<String>, Vec<String>) =
+            listed.into_iter().partition(|listed| never_called(listed));
+        *locked(&self.passed_over) = passed_over;
+        *locked(&self.static_seeds) = if none_listed {
             self.privacy.seed_gossip_addresses()
         } else {
-            listed
+            called
         };
     }
 
@@ -720,8 +749,14 @@ impl Neighbours {
         connect: &[String],
         extra: &[String],
     ) {
+        // Every one listed is named, also one that is not called: whom the
+        // owner named is never shut out.
+        let mut named = if in_settings_file.is_empty() {
+            self.privacy.seed_gossip_addresses()
+        } else {
+            in_settings_file.clone()
+        };
         self.set_static_seeds(in_settings_file);
-        let mut named = locked(&self.static_seeds).clone();
         named.extend(connect.iter().cloned());
         named.extend(extra.iter().cloned());
         self.privacy.set_owner_named(named);
@@ -805,6 +840,26 @@ impl Neighbours {
 
     pub fn forget_cached_peer(&self, address: &str) {
         locked(&self.known).forget(address);
+    }
+
+    /// The nodes listed in the settings file that are not called: those
+    /// at an address on this machine's own link, or at the address that
+    /// means no address (see [`never_called`]).
+    pub fn passed_over(&self) -> Vec<String> {
+        locked(&self.passed_over).clone()
+    }
+
+    /// What the owner is told of them, in one line; nothing if there are
+    /// none.
+    pub fn passed_over_line(&self) -> Option<String> {
+        let passed_over = self.passed_over();
+        if passed_over.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "miner_config.json lists {} among the nodes to keep connections to. An address on this machine's own link (169.254.0.0/16 or fe80::/10), or one that means no address, is not called.",
+            passed_over.join(", ")
+        ))
     }
 
     /// The seeds and the nodes remembered from earlier runs, without this
