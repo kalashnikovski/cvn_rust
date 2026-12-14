@@ -731,7 +731,7 @@ pub fn keep_ports_mapped(
     own_host: impl FnMut(&str),
     sleep: impl FnMut(Duration) -> bool,
 ) {
-    let _ = keep(settings, setup, tell, own_host, sleep, None);
+    let _ = keep(settings, setup, || {}, tell, own_host, sleep, None);
 }
 
 /// The same, and when `sleep` says not to go on, the router is asked to
@@ -742,20 +742,35 @@ pub fn keep_ports_mapped(
 /// even in the middle of a round of asking, and what that round was granted
 /// is given back with the rest.
 ///
+/// `before_asking` is called once, before the router is first asked, and
+/// not at all where it is not asked. A node has the program listen for the
+/// word to end then, so that an end at any moment after the first request
+/// gives back whatever was granted. It used to wait until it told its owner
+/// the ports were forwarded, after the router had granted them, and an end
+/// in between left them passed to the machine (the third round of outside
+/// review, part R13, N-07 (b)).
+///
 /// A router is trusted by the Go program to let a mapping run out by
 /// itself. One did not (`PORTING.md`, follow-up 19): the ports stayed
 /// passed to the machine for hours after its node had stopped.
 pub fn keep_ports_mapped_and_give_them_back(
     settings: &Settings,
     setup: &Setup,
+    before_asking: impl FnOnce(),
     mut tell: impl FnMut(Said),
     own_host: impl FnMut(&str),
     sleep: impl FnMut(Duration) -> bool,
     ended: impl Fn() -> bool,
 ) {
-    let Some((local_ip, to_give_back)) =
-        keep(settings, setup, &mut tell, own_host, sleep, Some(&ended))
-    else {
+    let Some((local_ip, to_give_back)) = keep(
+        settings,
+        setup,
+        before_asking,
+        &mut tell,
+        own_host,
+        sleep,
+        Some(&ended),
+    ) else {
         return;
     };
     if give_each_back(settings, local_ip, &to_give_back) {
@@ -769,10 +784,12 @@ pub fn keep_ports_mapped_and_give_them_back(
 /// says the program is ending, and gives what is to be given back then,
 /// port by port, with this machine's address: the newest mapping the router
 /// agreed to, and what a round of asking that was cut short by the end was
-/// granted. Nothing if the router agreed to nothing.
+/// granted. Nothing if the router agreed to nothing. `before_asking` is
+/// called before the router is first asked.
 fn keep(
     settings: &Settings,
     setup: &Setup,
+    before_asking: impl FnOnce(),
     mut tell: impl FnMut(Said),
     mut own_host: impl FnMut(&str),
     mut sleep: impl FnMut(Duration) -> bool,
@@ -790,6 +807,7 @@ fn keep(
         tell(Said::PublicAddress(local_ip));
         return None;
     }
+    before_asking();
     let (mut said_success, mut said_failure) = (false, false);
     // What the newest mapping is held by. It is kept when a later asking
     // fails: the router may hold that mapping still.

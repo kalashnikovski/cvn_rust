@@ -1795,6 +1795,7 @@ fn keep_and_give_back(settings: &Settings, rounds: usize) -> Vec<Said> {
     keep_ports_mapped_and_give_them_back(
         settings,
         &a_public_node(),
+        || {},
         |line| said.push(line),
         |_| {},
         |_| {
@@ -2009,6 +2010,7 @@ fn the_two_ports_are_given_back_at_the_same_time() {
     keep_ports_mapped_and_give_them_back(
         &settings,
         &a_public_node(),
+        || {},
         |line| said.push(line),
         |_| {},
         |_| {
@@ -2075,6 +2077,7 @@ fn an_end_while_the_router_is_being_asked_is_heard_between_the_steps_of_asking()
     keep_ports_mapped_and_give_them_back(
         &settings,
         &a_public_node(),
+        || {},
         |line| said.push(line),
         |_| {},
         |_| !the_end.has_come(),
@@ -2107,6 +2110,7 @@ fn a_renewal_the_router_does_not_answer_leaves_the_time_to_give_the_ports_back()
     keep_ports_mapped_and_give_them_back(
         &settings,
         &a_public_node(),
+        || {},
         |line| said.push(line),
         |_| {},
         |_| {
@@ -2133,6 +2137,79 @@ fn a_renewal_the_router_does_not_answer_leaves_the_time_to_give_the_ports_back()
     assert_eq!(given_back, 2);
 }
 
+// The third round of outside review, part R13, N-07 (b). The way to be
+// told of the end was put in place when the owner was told the ports were
+// forwarded, after the router had granted them. A node ended in between, as
+// one is when its owner presses Ctrl-C as the first lines show, left them
+// passed to the machine. It is put in place before the router is first
+// asked, and only by a node that asks its router at all: any other ends as
+// the Go program does.
+#[test]
+fn the_end_is_listened_for_before_the_router_is_first_asked() {
+    let router = UpnpRouter::start(Mood::Grants);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let mut heard_by_then = Vec::new();
+    let mut said = Vec::new();
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        || heard_by_then.push(router.searches.lock().expect("the list").len()),
+        |line| said.push(line),
+        |_| {},
+        |_| false,
+        || false,
+    );
+    assert_eq!(heard_by_then, [0], "listened for once, before any asking");
+    assert_eq!(said, mapped_and_given_back());
+
+    // Nothing is listened for where the router is not asked.
+    let mut as_a_node_has_it = settings.clone();
+    as_a_node_has_it.behind_nat = is_behind_nat_address;
+    for (settings, setup) in [
+        (
+            &settings,
+            Setup {
+                asks_its_router: false,
+                ..a_public_node()
+            },
+        ),
+        (
+            &settings,
+            Setup {
+                listens_on_one_address: true,
+                ..a_public_node()
+            },
+        ),
+        (
+            &settings,
+            Setup {
+                disabled: true,
+                ..a_public_node()
+            },
+        ),
+        (
+            &as_a_node_has_it,
+            Setup {
+                local_ip: Some(Ipv4Addr::new(203, 0, 113, 50)),
+                ..a_public_node()
+            },
+        ),
+    ] {
+        let mut listened = false;
+        keep_ports_mapped_and_give_them_back(
+            settings,
+            &setup,
+            || listened = true,
+            |_| {},
+            |_| {},
+            |_| false,
+            || false,
+        );
+        assert!(!listened, "{setup:?}");
+    }
+}
+
 #[test]
 fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
     let (_quiet, search_address) = nobody_answers_the_search();
@@ -2154,6 +2231,7 @@ fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
     keep_ports_mapped_and_give_them_back(
         &settings,
         &private,
+        || {},
         |line| said.push(line),
         |_| {},
         |_| false,
