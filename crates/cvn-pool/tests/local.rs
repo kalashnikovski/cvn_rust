@@ -8,8 +8,8 @@ use cvn_pool::local::{
 };
 use cvn_pool::payments::{Payment, PaymentLine, PaymentState, Pays, Spent};
 
-fn no_headers(_: &str) -> &'static str {
-    ""
+fn no_headers(_: &str) -> bool {
+    false
 }
 
 fn a_payment(serial: u64) -> Payment {
@@ -85,16 +85,12 @@ fn only_a_caller_on_this_machine_that_came_straight_here_is_answered() {
         "Via",
     ] {
         assert!(
-            !from_this_machine("127.0.0.1:50000", |name| if name == said {
-                "198.51.100.7"
-            } else {
-                ""
-            }),
+            !from_this_machine("127.0.0.1:50000", |name| name == said),
             "{said}"
         );
     }
     assert!(from_this_machine("127.0.0.1:50000", |name| {
-        if name == "User-Agent" { "anything" } else { "" }
+        name == "User-Agent"
     }));
 }
 

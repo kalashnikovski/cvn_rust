@@ -59,9 +59,15 @@ pub fn pay_host(listen_host: &str) -> String {
 }
 
 /// Whether a request was made on this machine and came straight here.
-/// `remote` is where it came from, as "address:port", and `header` gives
-/// the first value of a header or an empty text.
-pub fn from_this_machine<'a>(remote: &str, header: impl Fn(&str) -> &'a str) -> bool {
+/// `remote` is where it came from, as "address:port", and `came_with` says
+/// whether the request has a header of a name, whatever the header holds.
+///
+/// Go: the first header of each name is read, and one that holds nothing
+/// counts as none. A caller who sends such a header empty, before a web
+/// server in front adds its own of the same name, is then taken to have
+/// come straight here. A header of such a name says it here whatever it
+/// holds (the third round of outside review, part R11, P-05).
+pub fn from_this_machine(remote: &str, came_with: impl Fn(&str) -> bool) -> bool {
     let Some((host, _)) = remote.rsplit_once(':') else {
         return false;
     };
@@ -74,7 +80,7 @@ pub fn from_this_machine<'a>(remote: &str, header: impl Fn(&str) -> &'a str) -> 
     }
     // A web server in front of the node calls from this machine too, on
     // behalf of anyone. It says so in these headers.
-    SAYS_PASSED_ON.iter().all(|name| header(name).is_empty())
+    !SAYS_PASSED_ON.iter().any(|name| came_with(name))
 }
 
 /// What a caller is told that did not call the port by its own address.

@@ -92,7 +92,7 @@ impl Site for PayPages {
             response.body = b"404 page not found\n".to_vec();
             return response;
         }
-        if !from_this_machine(&request.remote, |name| request.header(name)) {
+        if !from_this_machine(&request.remote, |name| request.has_header(name)) {
             return json(403, error_reply(NOT_THIS_MACHINE));
         }
         // Before anything of the request is read.

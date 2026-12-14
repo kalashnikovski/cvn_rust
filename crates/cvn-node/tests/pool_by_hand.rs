@@ -1562,6 +1562,20 @@ fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here
             );
         }
     }
+    // The third round of outside review, part R11, P-05: a caller who
+    // sends such a header with nothing in it, before the web server in
+    // front adds its own, was taken to have come straight here, since
+    // only the first of a name was looked at. A header of such a name says
+    // it whatever it holds, and however many there are.
+    for said in [
+        "X-Forwarded-For:\r\nX-Forwarded-For: 198.51.100.7\r\n",
+        "Via:\r\nVia: 1.1 proxy\r\n",
+        "X-Real-Ip:\r\n",
+        "Forwarded: \r\n",
+    ] {
+        let (status, body) = world.ask("POST", "/prepare", &format!("{AS_JSON}{said}"), "{}");
+        assert_eq!(status, 403, "{said}: {body}");
+    }
     // A caller from another machine, if the port were ever open to one.
     let request = request_from_bytes(
         b"POST /prepare HTTP/1.1\r\nHost: pool\r\nContent-Type: application/json\r\n\r\n",
