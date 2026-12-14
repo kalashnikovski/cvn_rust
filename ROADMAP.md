@@ -51,7 +51,7 @@ What is ported runs on the development network: on the project's six seeds and i
 
 ## 4. Rules that wait behind a height
 
-Three rules are written that the Go program does not have. Each changes which blocks are valid or what a block's identifier is, so every node of a network must have it from the same height. The development network names height 1 for all three since it was begun afresh on 11 December 2026 with this program alone. The CVN Testnet names none, and a test holds both. Where none is named, this program judges every block as the Go program does. [UPGRADES.md](UPGRADES.md) says what must happen first.
+Three rules are written that the Go program does not have. Each changes which blocks are valid or what a block's identifier is, so every node of a network must have it from the same height. The development network names height 1 for all three since it was begun afresh on 11 December 2026 with this program alone. The CVN Testnet, which has not started, names its first block for the first of them (a size written plainly, decided 14 December 2026) and none for the other two, and tests hold each. Where none is named, this program judges every block as the Go program does. [UPGRADES.md](UPGRADES.md) says what must happen first.
 
 The boxes stay open. The three rules run on a network for the first time: in the new development network's first day, with one miner, all six seeds held the same blocks and the wallet's balance was the reward times the blocks mined. They have had no review round of their own from outside, no other program checks a block under them, and no block has yet tried to break one on a network.
 

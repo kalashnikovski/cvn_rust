@@ -27,8 +27,9 @@ use cvn_core::block::transaction_size_bytes;
 use cvn_core::economics::FREE_SHARE_OF_BLOCK;
 use cvn_core::network::Network;
 use cvn_core::transfer::{
-    Coin, SpentCoin, TransferError, check_transfer_against_coins, check_transfer_standalone,
-    coin_key, size_is_refused_at, version_is_refused_at,
+    Coin, SpentCoin, TransferError, check_sound_transfer_against_coins,
+    check_transfer_against_coins, check_transfer_standalone, coin_key, size_is_refused_at,
+    version_is_refused_at,
 };
 use cvn_core::wire::{Block, Transaction};
 
@@ -298,13 +299,16 @@ impl Waiting {
         coins: &dyn CoinView,
         now: Instant,
     ) -> Result<(), Refused> {
-        if let Err(error) = check_transfer_standalone(network, &tx) {
-            return Err(Refused {
-                why: NotAdmitted::Transfer(error),
-                sound_in_itself: false,
-            });
-        }
-        self.admit_sound(network, tx, next_height, coins, now)
+        let sender = match check_transfer_standalone(network, &tx) {
+            Ok(sender) => sender,
+            Err(error) => {
+                return Err(Refused {
+                    why: NotAdmitted::Transfer(error),
+                    sound_in_itself: false,
+                });
+            }
+        };
+        self.admit_sound(network, tx, &sender, next_height, coins, now)
             .map_err(|why| Refused {
                 why,
                 sound_in_itself: true,
@@ -312,11 +316,14 @@ impl Waiting {
     }
 
     /// Takes in a transfer that is sound in itself, if the coins and the
-    /// transfers already waiting allow it.
+    /// transfers already waiting allow it. `sender` is the address the
+    /// check of the transfer itself found to have signed it; that check
+    /// is not made again here.
     fn admit_sound(
         &self,
         network: &Network,
         mut tx: Transaction,
+        sender: &str,
         next_height: i64,
         coins: &dyn CoinView,
         now: Instant,
@@ -394,9 +401,9 @@ impl Waiting {
         let nothing_pending = HashSet::new();
         let mut checked = None;
         coins.look(&mut |lookup| {
-            checked = Some(check_transfer_against_coins(
-                network,
+            checked = Some(check_sound_transfer_against_coins(
                 &tx,
+                sender,
                 lookup,
                 &nothing_pending,
             ));

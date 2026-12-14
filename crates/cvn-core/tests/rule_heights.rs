@@ -143,17 +143,34 @@ fn a_block_of_the_new_development_network_is_none_of_the_go_programs_and_the_oth
     assert_eq!(as_go.judge(&theirs), Verdict::Sound);
 }
 
-// The development network as the Go program ran it, and the CVN Testnet,
-// which has not started and for which nothing has been decided.
+// The development network as the Go program ran it, and the CVN Testnet
+// as the Go program has it.
 #[test]
 fn no_network_the_go_program_knows_names_a_height_for_either_rule() {
-    for network in [Network::devnet_as_go(), Network::cvn_testnet()] {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet_as_go()] {
         assert_eq!(network.plain_sizes_from, None, "{}", network.name);
         assert_eq!(network.published_randomx_from, None, "{}", network.name);
         for height in [0, 1, 1_000_000, i64::MAX] {
             assert!(!network.sizes_must_be_plain_at(height));
             assert!(!network.randomx_is_published_at(height));
         }
+    }
+}
+
+// The CVN Testnet, which has not started, wants a size written plainly
+// from its first block (14 December 2026, with shared addresses: see
+// `shared_addresses.rs`). For the published RandomX nothing is decided.
+#[test]
+fn the_test_network_names_its_first_block_for_plain_sizes_and_none_for_the_published_randomx() {
+    let network = Network::cvn_testnet();
+    assert_eq!(network.plain_sizes_from, Some(1));
+    assert!(!network.sizes_must_be_plain_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(network.sizes_must_be_plain_at(height));
+    }
+    assert_eq!(network.published_randomx_from, None);
+    for height in [0, 1, 1_000_000, i64::MAX] {
+        assert!(!network.randomx_is_published_at(height));
     }
 }
 

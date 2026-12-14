@@ -102,17 +102,29 @@ fn with_the_rule_from(height: i64) -> Network {
 }
 
 #[test]
-fn no_network_names_a_height_for_shared_addresses() {
-    for network in [
-        Network::devnet(),
-        Network::devnet_as_go(),
-        Network::cvn_testnet(),
-    ] {
+fn the_test_network_takes_shared_addresses_from_its_first_block_and_the_development_network_names_no_height()
+ {
+    for network in [Network::devnet(), Network::devnet_as_go()] {
         assert_eq!(network.shared_addresses_from, None, "{}", network.name);
         for height in [0, 1, 2, 1_000_000, i64::MAX] {
             assert!(!network.shared_addresses_at(height));
         }
     }
+    // Nikola's decision of 14 December 2026: on the CVN Testnet the rule
+    // is in force "from the beginning", so no block it ever has is
+    // without it. Block 0 holds no transfer.
+    let testnet = Network::cvn_testnet();
+    assert_eq!(testnet.shared_addresses_from, Some(1));
+    assert!(!testnet.shared_addresses_at(0));
+    for height in [1, 2, 1_000_000, i64::MAX] {
+        assert!(testnet.shared_addresses_at(height));
+    }
+    assert_eq!(
+        Network::named("")
+            .expect("the test network")
+            .shared_addresses_from,
+        Some(1)
+    );
     let named = with_the_rule_from(10);
     assert!(!named.shared_addresses_at(9));
     assert!(named.shared_addresses_at(10));
@@ -780,5 +792,429 @@ fn a_key_that_is_no_point_of_the_curve_is_no_key_of_a_shared_address() {
     assert_eq!(
         check_transfer_standalone(&network, &tx),
         Err(TransferError::SharedKeysForm)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// What the third round's first reviewer found no test held (14 December
+// 2026). Each of these fails when the line it names is taken out.
+// ---------------------------------------------------------------------------
+
+/// A sound transfer from a shared address, signed by the first two keys.
+fn sound(network: &Network, keys: &[TestKey; 3]) -> Transaction {
+    let tx = signed_by(
+        unsigned(network, keys, "TX_some_coin", cvn("50")),
+        keys,
+        &[0, 1],
+    );
+    assert!(check_transfer_standalone(network, &tx).is_ok(), "set-up");
+    tx
+}
+
+#[test]
+fn a_shared_transfer_states_no_size_and_carries_no_signature_on_a_coin() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let tx = sound(&network, &keys);
+
+    // Neither is in what is signed, so neither may be there at all.
+    let mut sized = tx.clone();
+    sized.data_size_kb = 1.0;
+    assert_eq!(
+        check_transfer_standalone(&network, &sized),
+        Err(TransferError::ExtraFields)
+    );
+    let mut on_a_coin = tx;
+    on_a_coin.inputs.as_mut_slice()[0].signature = "anything".to_string();
+    assert_eq!(
+        check_transfer_standalone(&network, &on_a_coin),
+        Err(TransferError::ExtraFields)
+    );
+}
+
+#[test]
+fn a_shared_transfer_signed_for_one_network_is_none_on_another() {
+    let network = with_the_rule_from(1);
+    let other = Network {
+        name: "another network".to_string(),
+        ..with_the_rule_from(1)
+    };
+    let keys = three_keys();
+    let tx = sound(&network, &keys);
+
+    // The network's name is in what is signed: on another network the
+    // identifier is another, and the signatures are of the first.
+    assert_ne!(transaction_id(&other, &tx), tx.id);
+    assert_eq!(
+        check_transfer_standalone(&other, &tx),
+        Err(TransferError::IdMismatch)
+    );
+    let mut renamed = tx;
+    renamed.id = transaction_id(&other, &renamed);
+    assert_eq!(
+        check_transfer_standalone(&other, &renamed),
+        Err(TransferError::BadSharedSignature(1))
+    );
+}
+
+/// Everything that says where the coins go is in what both keys signed.
+/// A holder who has the first signature, or anyone who sees the signed
+/// transfer, changes one thing: the identifier is then another, and with
+/// the new identifier written in the signatures are of the old one.
+#[test]
+fn nothing_that_was_signed_can_be_changed_afterwards() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let tx = sound(&network, &keys);
+    type Change = Box<dyn Fn(&mut Transaction)>;
+    fn a(change: impl Fn(&mut Transaction) + 'static) -> Change {
+        Box::new(change)
+    }
+    let changes: Vec<(&str, Change)> = vec![
+        ("the fee", a(|tx| tx.fee = Amount::from_units(1))),
+        (
+            "what a coin is said to be worth",
+            a(|tx| tx.inputs.as_mut_slice()[0].amount_units += 1),
+        ),
+        (
+            "which coin is spent",
+            a(|tx| tx.inputs.as_mut_slice()[0].source_tx_id = "TX_another_coin".to_string()),
+        ),
+        (
+            "which output of it",
+            a(|tx| tx.inputs.as_mut_slice()[0].index = 1),
+        ),
+        (
+            "a second coin",
+            a(|tx| {
+                tx.inputs.push(Input {
+                    source_tx_id: "TX_another_coin".to_string(),
+                    index: 0,
+                    signature: String::new(),
+                    amount_units: 1,
+                })
+            }),
+        ),
+        (
+            "who is paid",
+            a(|tx| tx.outputs.as_mut_slice()[0].recipient = test_address("a thief")),
+        ),
+        (
+            "how much",
+            a(|tx| tx.outputs.as_mut_slice()[0].amount = Amount::from_units(cvn("49"))),
+        ),
+        (
+            "a second payment",
+            a(|tx| {
+                tx.outputs.push(Output {
+                    recipient: test_address("a thief"),
+                    amount: Amount::from_units(cvn("1")),
+                })
+            }),
+        ),
+        ("the date", a(|tx| tx.timestamp += 1)),
+    ];
+    for (what, change) in changes {
+        let mut altered = tx.clone();
+        change(&mut altered);
+        assert_ne!(transaction_id(&network, &altered), tx.id, "{what}");
+        assert_eq!(
+            check_transfer_standalone(&network, &altered),
+            Err(TransferError::IdMismatch),
+            "{what}"
+        );
+        altered.id = transaction_id(&network, &altered);
+        assert_eq!(
+            check_transfer_standalone(&network, &altered),
+            Err(TransferError::BadSharedSignature(1)),
+            "{what}"
+        );
+    }
+}
+
+/// A block of a branch is asked, before its work is counted, whether any
+/// chain could hold it. One below the height that holds such a transfer
+/// could be in none.
+#[test]
+fn no_chain_could_hold_a_block_below_the_height_with_such_a_transfer() {
+    use cvn_core::chain::no_chain_could_hold;
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.shared_addresses_from = Some(3);
+    });
+    let keys = three_keys();
+    let address = shared_address(&keys_text(&keys));
+    let miner = test_address("miner");
+    let mut date = chain.network().genesis_timestamp + 100;
+    let first = chain.extend_test_chain(date, &address, &[]);
+    let reward = &first.transactions[0];
+    let units = reward.outputs[0].amount.units();
+    let network = chain.network().clone();
+    let transfer = signed_by(unsigned(&network, &keys, &reward.id, units), &keys, &[0, 2]);
+
+    date += 100;
+    chain.now = date;
+    let empty = chain.mine_test_block(date, &miner, &[], 0);
+    let mut early = empty.clone();
+    early.transactions.push(transfer.clone());
+    let early = chain.mined(early);
+    assert_eq!(early.height, 2);
+    assert!(no_chain_could_hold(&network, &early));
+    assert!(!no_chain_could_hold(&network, &empty));
+    assert!(chain.store(empty));
+
+    date += 100;
+    chain.now = date;
+    let third = chain.extend_test_chain(date, &miner, std::slice::from_ref(&transfer));
+    assert_eq!(third.height, 3);
+    assert!(!no_chain_could_hold(&network, &third));
+}
+
+/// Such a block is refused for its height before anything is worked out
+/// of its transfer: no signature is checked and no coin is looked for.
+#[test]
+fn a_block_below_the_height_is_refused_for_the_version_before_its_coins_are_looked_at() {
+    use cvn_core::transfer::{BlockRuleError, validate_block_transactions};
+    let mut chain = start_test_chain_with("devnet", |network| {
+        network.shared_addresses_from = Some(3);
+    });
+    let keys = three_keys();
+    let miner = test_address("miner");
+    let date = chain.network().genesis_timestamp + 100;
+    let network = chain.network().clone();
+    // It spends a coin that is nowhere, and one of its signatures is by
+    // no key of the three.
+    let mut transfer = signed_by(
+        unsigned(&network, &keys, "TX_no_such_coin", cvn("50")),
+        &keys,
+        &[0, 2],
+    );
+    let stranger = generate_key_pair();
+    let (r, s) = sign(&stranger.private_key, &transfer.id).expect("a test key signs");
+    let first = transfer
+        .signature
+        .split(',')
+        .next()
+        .expect("a place")
+        .to_string();
+    transfer.signature = format!("{first},,{r}|{s}");
+
+    let mut early = chain.mine_test_block(date, &miner, &[], 0);
+    early.transactions.push(transfer.clone());
+    let early = chain.mined(early);
+    assert_eq!(early.height, 1);
+    let looked = std::cell::Cell::new(0);
+    let lookup = |_: &str| {
+        looked.set(looked.get() + 1);
+        None
+    };
+    let refused = validate_block_transactions(&network, &early, &lookup, 0).unwrap_err();
+    assert_eq!(
+        refused,
+        BlockRuleError::Transfer {
+            id: transfer.id.clone(),
+            source: TransferError::UnknownVersion(2),
+        }
+    );
+    // One look, for the reward's own name; none for the transfer.
+    assert_eq!(looked.get(), 1);
+}
+
+#[test]
+fn a_key_of_noughts_and_a_key_with_a_space_are_no_keys_of_a_shared_address() {
+    use cvn_core::address::{SharedKeysError, address_of_shared_keys, shared_keys_text};
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let (a, b) = (keys[0].public_key.as_str(), keys[1].public_key.as_str());
+
+    // 128 noughts are the coordinates of no point: not of the point at
+    // infinity either, which has none.
+    let noughts = "0".repeat(128);
+    assert_eq!(
+        shared_keys_text([a, b, &noughts]),
+        Err(SharedKeysError::NotAKey)
+    );
+    let written = format!("{noughts}|{a}|{b}");
+    assert_eq!(address_of_shared_keys(&written), None);
+
+    // A space before a key, after one, or in place of a digit.
+    let spaced = [
+        format!("{a}|{b}| {}", keys[2].public_key),
+        format!("{a}|{b}|{} ", keys[2].public_key),
+        format!("{a}|{b}|{} ", &keys[2].public_key[..127]),
+        format!(" {}|{b}|{}", &a[1..], keys[2].public_key),
+    ];
+    for text in spaced {
+        assert_eq!(address_of_shared_keys(&text), None, "{text:?}");
+        let mut tx = sound(&network, &keys);
+        tx.public_key = text.clone();
+        tx.id = transaction_id(&network, &tx);
+        assert_eq!(
+            check_transfer_standalone(&network, &tx),
+            Err(TransferError::SharedKeysForm),
+            "{text:?}"
+        );
+    }
+    let with_space = format!("{} ", &keys[2].public_key[..127]);
+    assert_eq!(
+        shared_keys_text([a, b, &with_space]),
+        Err(SharedKeysError::KeyForm)
+    );
+}
+
+/// A transfer from a shared address is longer than an ordinary one, by its
+/// two more keys and its second signature, and is measured at its length:
+/// the room of a block and the fifth kept for transfers that pay nothing
+/// are counted in these bytes.
+#[test]
+fn a_shared_transfer_is_measured_at_its_own_length() {
+    use cvn_core::block::transaction_size_bytes;
+    use cvn_core::transfer::signing_body;
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let shared = sound(&network, &keys);
+    assert_eq!(shared.public_key.len(), 3 * 128 + 2);
+    assert_eq!(shared.signature.len(), 2 * 129 + 2);
+    assert_eq!(
+        transaction_size_bytes(&network, &shared),
+        shared.id.len() + signing_body(&network, &shared).len() + shared.signature.len()
+    );
+    let ordinary = common::signed_test_transfer(&network, &keys[0], "TX_some_coin", cvn("50"));
+    assert!(
+        transaction_size_bytes(&network, &shared)
+            >= transaction_size_bytes(&network, &ordinary) + 2 * 129 + 131
+    );
+}
+
+/// The same transfer can be signed by another two of the three, and a
+/// key may sign it more than once with another number of its own: the
+/// identifier is of what is signed and not of the signatures, as an
+/// ordinary transfer's is. Every such signing is sound, they all have the
+/// one identifier, and the chain holds one of them: once the coin is
+/// spent the others spend nothing.
+#[test]
+fn one_identifier_has_three_pairs_of_signers_and_the_chain_holds_one() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let address = shared_address(&keys_text(&keys));
+    let coin = cvn_core::transfer::Coin {
+        amount: Amount::from_units(cvn("50")),
+        recipient: address,
+        ..Default::default()
+    };
+    let name = coin_key("TX_some_coin", 0);
+    let lookup = |key: &str| (key == name).then(|| coin.clone());
+    let tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
+    let pairs = [[0usize, 1], [0, 2], [1, 2]];
+    let mut written = HashSet::new();
+    for pair in pairs {
+        let signed = signed_by(tx.clone(), &keys, &pair);
+        assert_eq!(signed.id, tx.id);
+        assert!(check_transfer_against_coins(&network, &signed, &lookup, &HashSet::new()).is_ok());
+        written.insert(signed.signature.clone());
+    }
+    assert_eq!(written.len(), 3);
+
+    // One of them is in a block: its first output is a coin of that name.
+    let made = coin_key(&tx.id, 0);
+    let after = |key: &str| (key == made).then(|| coin.clone());
+    for pair in pairs {
+        let signed = signed_by(tx.clone(), &keys, &pair);
+        assert_eq!(
+            check_transfer_against_coins(&network, &signed, &after, &HashSet::new()),
+            Err(TransferError::AlreadyOnChain(tx.id.clone()))
+        );
+    }
+}
+
+/// The CVN Testnet has shared addresses from its first block, and from
+/// the same block a size must be written as a node writes it: a size of
+/// minus nought reads as nought, and without that rule the one transfer
+/// could be kept and passed on in two writings (the third round's first
+/// reviewer, 14 December 2026). The Go program has neither rule, and the
+/// network as the Go program has it names neither height.
+#[test]
+fn the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_neither_rule() {
+    use cvn_core::transfer::size_is_refused_at;
+    let testnet = Network::cvn_testnet();
+    assert_eq!(testnet.plain_sizes_from, Some(1));
+    let keys = three_keys();
+    let mut tx = sound(&testnet, &keys);
+    tx.data_size_kb = -0.0;
+    tx.size_oddly_written = true;
+    assert!(check_transfer_standalone(&testnet, &tx).is_ok());
+    assert!(size_is_refused_at(&testnet, 1, &tx));
+
+    let as_go = Network::named_as_go("cvn_testnet").expect("the test network");
+    assert_eq!(as_go.name, "cvn_testnet");
+    assert_eq!(as_go.shared_addresses_from, None);
+    assert_eq!(as_go.plain_sizes_from, None);
+    assert_eq!(
+        Network {
+            shared_addresses_from: Some(1),
+            plain_sizes_from: Some(1),
+            ..as_go
+        },
+        testnet
+    );
+    assert_eq!(
+        check_transfer_standalone(&Network::named_as_go("").expect("the test network"), &tx),
+        Err(TransferError::UnknownVersion(2))
+    );
+}
+
+/// What a holder is handed to sign second is asked how many signatures
+/// it has that stand: each one written is checked against the key of its
+/// place, before anybody is asked for a key of their own.
+#[test]
+fn the_signatures_a_begun_transfer_has_are_counted_only_if_they_stand() {
+    use cvn_core::transfer::shared_signatures_that_stand;
+    use cvn_core::wallet::shared_signatures_made;
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
+
+    let mut none = tx.clone();
+    none.signature = ",,".to_string();
+    assert_eq!(shared_signatures_that_stand(&none), Ok(0));
+    for place in 0..3 {
+        let one = signed_by(tx.clone(), &keys, &[place]);
+        assert_eq!(shared_signatures_that_stand(&one), Ok(1));
+    }
+    assert_eq!(
+        shared_signatures_that_stand(&signed_by(tx.clone(), &keys, &[0, 2])),
+        Ok(2)
+    );
+
+    // A signature by a stranger, or by another of the three, in the
+    // second place.
+    let stranger = generate_key_pair();
+    for signer in [&stranger, &keys[0]] {
+        let (r, s) = sign(&signer.private_key, &tx.id).expect("a test key signs");
+        let mut forged = tx.clone();
+        forged.signature = format!(",{r}|{s},");
+        assert_eq!(shared_signatures_made(&forged), Some(1));
+        assert_eq!(
+            shared_signatures_that_stand(&forged),
+            Err(TransferError::BadSharedSignature(2))
+        );
+    }
+    // Something that is no signature at all.
+    let mut junk = tx.clone();
+    junk.signature = ",not a signature,".to_string();
+    assert_eq!(shared_signatures_made(&junk), Some(1));
+    assert_eq!(
+        shared_signatures_that_stand(&junk),
+        Err(TransferError::SharedSignatureForm)
+    );
+
+    // Places are counted without a list of them being made: a text of
+    // nothing but commas, as long as a begun transfer may be, is no
+    // three places.
+    let mut commas = tx;
+    commas.signature = ",".repeat(256 * 1024);
+    assert_eq!(shared_signatures_made(&commas), None);
+    assert_eq!(
+        shared_signatures_that_stand(&commas),
+        Err(TransferError::SharedSignatureForm)
     );
 }

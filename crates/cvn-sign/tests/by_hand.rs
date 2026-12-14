@@ -542,7 +542,7 @@ const THIRD_KEY: &str = "0000000000000000000000000000000000000000000000000000000
 /// named; and since no network has shared addresses yet, building and
 /// signing refuse on every network the program knows.
 #[test]
-fn a_public_key_is_shown_and_a_shared_address_made_and_no_network_has_them_yet() {
+fn a_public_key_is_shown_and_a_shared_address_made_and_the_development_network_has_none() {
     use cvn_core::address::{address_of_shared_keys, looks_like_address};
     use cvn_core::signature::public_key_of;
 
@@ -584,7 +584,31 @@ fn a_public_key_is_shown_and_a_shared_address_made_and_no_network_has_them_yet()
     );
 
     let pay = format!("{OTHER}=20");
-    for network in ["devnet", "cvn_testnet"] {
+    // The CVN Testnet has shared addresses from its first block (14
+    // December 2026): there a transfer from one is begun.
+    let on_testnet = ask(&[
+        "build-shared",
+        "--network",
+        "cvn_testnet",
+        "--keys",
+        keys_line,
+        "--key",
+        &key,
+        "--coins",
+        &coins,
+        "--pay",
+        &pay,
+    ]);
+    assert_eq!(on_testnet.ended, 0, "{}", on_testnet.said);
+    assert!(
+        on_testnet.out.contains("\"version\":2"),
+        "{}",
+        on_testnet.out
+    );
+
+    // The development network names no height for them.
+    {
+        let network = "devnet";
         let begun = ask(&[
             "build-shared",
             "--network",

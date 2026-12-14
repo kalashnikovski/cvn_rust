@@ -109,8 +109,16 @@ pub fn shared_keys_text(mut keys: [&str; SHARED_KEYS]) -> Result<String, SharedK
 /// keys of a shared address are written.
 pub fn address_of_shared_keys(keys_text: &str) -> Option<String> {
     shared_keys(keys_text)?;
+    Some(address_of_shared_keys_as_written(keys_text))
+}
+
+/// The address of a text already shown to be the keys of a shared address
+/// ([`shared_keys`]). For the rules, which have read the keys once and do
+/// not read them again; of any other text it makes an address nobody can
+/// spend from.
+pub(crate) fn address_of_shared_keys_as_written(keys_text: &str) -> String {
     let hash = sha256(format!("{SHARED_ADDRESS_TAG}{keys_text}").as_bytes());
-    Some(address_with_body(&hex_lower(&hash[..20])))
+    address_with_body(&hex_lower(&hash[..20]))
 }
 
 /// What an address looks like on this network, in words for a person (Go:
