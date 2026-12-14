@@ -745,8 +745,11 @@ fn one_holder_builds_a_shared_transfer_and_a_second_makes_it_sound() {
 
     let (signed, pays) =
         sign_shared_transfer_begun(&network, &keys[2], written.as_bytes()).unwrap();
+    assert_eq!(pays[9], "Signed so far: key 1 of 3");
+    assert!(pays[10].starts_with("Key 1: ") && pays[12].starts_with("Key 3: "));
+    assert_eq!(pays.len(), 13);
     assert_eq!(
-        pays,
+        pays[..9],
         [
             format!("From:   {address} (shared)"),
             format!("To:     {OTHER}"),
@@ -814,8 +817,9 @@ fn one_holder_builds_a_transfer_that_pays_a_shared_address_its_own_coins() {
     }
     let (signed, pays) =
         sign_shared_transfer_begun(&network, &keys[0], written.as_bytes()).unwrap();
+    assert_eq!(pays[5], "Signed so far: key 3 of 3");
     assert_eq!(
-        pays,
+        pays[..5],
         [
             format!("From:   {address} (shared)"),
             "Pays nobody: 89 CVN comes back to the shared address as one new coin".to_string(),

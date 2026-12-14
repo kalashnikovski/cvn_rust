@@ -5,6 +5,7 @@
 //! how a transfer is put together are in `cvn-core`; nothing here decides
 //! what is valid.
 
+use cvn_core::address::shared_keys;
 use cvn_core::address::{
     AddressError, address_form_description, address_of_public_key, address_of_shared_keys,
     looks_like_address,
@@ -17,7 +18,7 @@ use cvn_core::choosing::{
 use cvn_core::giving::{build_shared_transfer_with_gift, build_signed_transfer_with_gift};
 use cvn_core::network::Network;
 use cvn_core::renewals::RenewalWaiting;
-use cvn_core::transfer::{shared_signatures_that_stand, transaction_id};
+use cvn_core::transfer::{TransferError, check_begun_shared_transfer, transaction_id};
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_combine, build_shared_renewal, build_shared_transfer,
     build_signed_combine, build_signed_renewal, build_signed_transfer, shared_signatures_made,
@@ -73,6 +74,10 @@ pub enum BegunError {
         "that is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for it again"
     )]
     NotAsSigned,
+    #[error(
+        "that transfer does not add up: what it says its coins give is not what it pays and its fee together, so no node would take it and the fee it shows is not the one that would be taken. Do not sign it. Ask the holder who began it for it again"
+    )]
+    DoesNotAddUp,
 }
 
 /// The longest text taken for a transfer a holder began. One of the most
@@ -89,16 +94,19 @@ pub fn begun_shared_transfer(network: &Network, data: &[u8]) -> Result<Transacti
         return Err(BegunError::NotATransfer);
     }
     let begun = decode_transfer_from_peer(data).map_err(|_| BegunError::NotATransfer)?;
-    let sender = address_of_shared_keys(&begun.public_key);
-    // The one signature must be by the key of its place: checked here,
-    // before the second holder is asked for a key or a password, and not
-    // only when the second signature is added.
-    if shared_signatures_made(&begun) != Some(1)
-        || sender.as_deref() != Some(begun.witness.as_str())
-        || begun.id != transaction_id(network, &begun)
-        || shared_signatures_that_stand(&begun) != Ok(1)
-    {
-        return Err(BegunError::NotAsSigned);
+    // Everything a node would look at that needs no coins, with the one
+    // signature by the key of its place: checked here, before the second
+    // holder is asked for a key or a password, and not only when the
+    // second signature is added (the third round of outside review, part
+    // R10, F-01).
+    match check_begun_shared_transfer(network, &begun) {
+        Ok(_) => {}
+        Err(
+            TransferError::PaysOutMore { .. }
+            | TransferError::FeeMismatch { .. }
+            | TransferError::Amount(_),
+        ) => return Err(BegunError::DoesNotAddUp),
+        Err(_) => return Err(BegunError::NotAsSigned),
     }
     Ok(begun)
 }
@@ -140,6 +148,22 @@ pub fn describe_shared_transfer(begun: &Transaction) -> Vec<String> {
         begun.inputs.len()
     ));
     lines.push(format!("Transfer ID: {}", begun.id));
+    // Which of the three keys began it, and all three, so that a holder
+    // can see they are the keys the address was made from.
+    if let Some(keys) = shared_keys(&begun.public_key) {
+        for (place, signature) in begun.signature.split(',').enumerate() {
+            if !signature.is_empty() {
+                lines.push(format!(
+                    "Signed so far: key {} of {}",
+                    place + 1,
+                    keys.len()
+                ));
+            }
+        }
+        for (place, key) in keys.iter().enumerate() {
+            lines.push(format!("Key {}: {key}", place + 1));
+        }
+    }
     lines
 }
 

@@ -3501,3 +3501,111 @@ fn a_begun_transfer_whose_signature_does_not_stand_is_not_shown_for_signing() {
         }
     }
 }
+
+/// The third round of outside review, part R10, F-01: a second holder was
+/// shown a begun transfer that no node would take, with a fee that was not
+/// the one its coins leave, or on a network without shared addresses.
+#[test]
+fn a_begun_transfer_no_node_would_take_is_not_shown_for_signing() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::signature::public_key_of;
+    use cvn_core::transfer::transaction_id;
+    use cvn_core::wallet::{SpendableCoin, build_shared_transfer, sign_shared_transfer};
+    use cvn_core::wire::transaction_to_json;
+    use cvn_wallet::actions::{BegunError, begun_shared_transfer, describe_shared_transfer};
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let coins = [SpendableCoin {
+        tx_id: "SHARED_COIN".to_string(),
+        index: 0,
+        amount: Amount::from_units(5_000_000_000),
+        held_units: 0,
+        sweep_at: 99_999,
+    }];
+    let unsigned = build_shared_transfer(
+        &network,
+        &keys_text,
+        "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda",
+        1_000_000_000,
+        0,
+        &coins,
+        NOW,
+    )
+    .unwrap();
+    // A holder changes it, names it afresh and signs it: the signature
+    // stands, and only what the transfer says of itself can show it up.
+    let begun_after = |change: &dyn Fn(&mut cvn_core::wire::Transaction)| {
+        let mut changed = unsigned.clone();
+        change(&mut changed);
+        changed.id = transaction_id(&network, &changed);
+        let signed = sign_shared_transfer(&network, &changed, SECOND).unwrap();
+        begun_shared_transfer(&network, transaction_to_json(&signed).as_bytes())
+    };
+    assert!(begun_after(&|_| {}).is_ok());
+
+    // The change is left out, so four coins would go to the miner under a
+    // fee written as nothing.
+    assert_eq!(
+        begun_after(&|tx| {
+            let paid = tx.outputs.iter().next().unwrap().clone();
+            tx.outputs = vec![paid].into();
+        }),
+        Err(BegunError::DoesNotAddUp)
+    );
+    // The coin is said to give more than the transfer accounts for.
+    assert_eq!(
+        begun_after(&|tx| {
+            let mut input = tx.inputs.iter().next().unwrap().clone();
+            input.amount_units += 1;
+            tx.inputs = vec![input].into();
+        }),
+        Err(BegunError::DoesNotAddUp)
+    );
+    // A payment to what is no address, and one coin listed twice.
+    assert_eq!(
+        begun_after(&|tx| {
+            let mut outputs: Vec<_> = tx.outputs.iter().cloned().collect();
+            outputs[0].recipient = "CVN_62fc\u{1b}[2K".to_string();
+            tx.outputs = outputs.into();
+        }),
+        Err(BegunError::NotAsSigned)
+    );
+    assert_eq!(
+        begun_after(&|tx| {
+            let input = tx.inputs.iter().next().unwrap().clone();
+            tx.inputs = vec![input.clone(), input].into();
+        }),
+        Err(BegunError::NotAsSigned)
+    );
+
+    // On a network that has no shared addresses nothing is shown.
+    let begun = sign_shared_transfer(&network, &unsigned, THIRD).unwrap();
+    let text = transaction_to_json(&begun);
+    assert_eq!(
+        begun_shared_transfer(&Network::named_as_go("devnet").unwrap(), text.as_bytes()),
+        Err(BegunError::NotAsSigned)
+    );
+
+    // What is shown says which key signed, and names all three.
+    let told = describe_shared_transfer(&begun).join("\n");
+    // The keys stand in the order the address is made from them.
+    let third = public_key_of(THIRD).unwrap();
+    let place = keys_text.split('|').position(|key| key == third).unwrap() + 1;
+    assert!(
+        told.contains(&format!("Signed so far: key {place} of 3")),
+        "{told}"
+    );
+    for key in &public {
+        assert!(told.contains(key.as_str()), "{told}");
+    }
+}
