@@ -7920,6 +7920,23 @@ In the order they are meant to be done.
     each time a miner chooses for a block, as an ordinary one is and
     as the Go program does.
 
+    **Read by a second reviewer, 15 December 2026 (the third round,
+    part R10: the wallets and `cvn_sign`; an AI reviewer).** It found
+    no way for a key to leave the program or for coins to be lost.
+    What it found, each checked against the code and found true:
+
+    | What | Done |
+    |---|---|
+    | F-01. A second holder was shown a begun transfer that no node would take: on a network without shared addresses, with a payment to what is no address, a coin listed twice, or coins, payments and fee that do not add up, so that the fee shown was not the fee that would be taken. Nothing said which key had signed, or which three keys the address is made from | Mended: `check_begun_shared_transfer` in `cvn-core` (everything `check_transfer_standalone` checks, with one signature, and that the coins as stated are the payments and the fee together), asked by `begun_shared_transfer`; `describe_shared_transfer` goes on to say "Signed so far: key N of 3" and the three keys. `a_begun_transfer_no_node_would_take_is_not_shown_for_signing` |
+    | F-02. The window's "Begin again, with a fee" signed with the fee the wallet proposes while its question said "Fee: 0 CVN" | Mended: with no fee typed nothing is signed and no key is asked for; the answer says the fee the wallet proposes, and the holder types the one they agree to. `the_window_begins_a_renewal_again_only_with_a_fee_that_was_typed` |
+    | F-03. `cvn_sign` read a file whole whatever its size | Mended: 8 MiB at most for a list of coins or a transfer, 4096 bytes for a key. `a_file_larger_than_any_this_program_reads_is_refused_unread` |
+    | F-04. Private keys left in memory unwiped | Mended where a key is held as text by the wallets: a new key's line is given its room first, a key typed into the text wallet or the window is wiped when whoever asked is done, the window's eight commands wipe the key they were handed, and the bytes a signing key is made from are wiped. No test can see memory, so none was written. **Not done:** `signing_key_from` itself still hands back a `String` (twenty-five tests compare it), the pool's payer (`pool_pay.rs`) holds its key as before, and what the screen's own code (JavaScript) and the operating system keep of a typed key is outside the program |
+    | F-05. The text wallet asked a node twice when it began a shared renewal again, so what was signed could differ from what was shown | Mended: `start_shared_renewal_again_of` signs for the coins the holder was shown. `a_shared_renewal_is_begun_again_from_what_was_shown_and_sent_with_no_list_asked_for` |
+    | F-06. A node's list naming a coin twice, or a coin with an index below nought or a name over 200 characters, was believed; a first signature was given without the checks the second gets | Mended: `a_chain_could_hold`, and `sign_shared_transfer` asks `check_begun_shared_transfer` at the first signature. `a_list_that_names_a_coin_twice_or_a_coin_none_could_spend_is_not_believed`, and two cases in `a_transfer_changed_between_the_two_signatures_does_not_go_through`. **Kept as the Go wallet has it:** a coin with no name at all (a `null` in the list), which Go's recorded answers count as a coin of nothing; no transfer can spend it |
+    | F-07. With a gift, the window asked a holder to agree before the figures were worked out, and the text wallet did not say what leaves in all | Mended: the window asks `GiftPreview` first and refuses half a gift; the text wallet prints "In all:" |
+    | F-08. A list of coins was asked for only to find a node to send a completed transfer to, so a node with a list too long, or not to be believed, kept a sound transfer back | Mended: `Nodes::submit_to_any`. A node not reached (or with no such page) is passed over; a refusal is told as given and the transfer is not taken to another node. `a_completed_shared_transfer_goes_to_the_next_node_when_one_is_not_reached` |
+    | F-09. `cvn_sign --help` said no network has shared addresses | Mended |
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
