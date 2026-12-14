@@ -157,14 +157,20 @@ def settings(sources):
     # Some crates compile C (ring does, under the wallet window), and a C
     # compiler writes the folder into what it makes as well.
     mapped = [(sources, "cvn_rust"), (cargo_home(), "cargo")]
-    if any(" " in str(folder) or "\t" in str(folder) for folder, _ in mapped):
-        # CFLAGS is cut at blanks, so such a folder cannot be named in it.
-        print(
-            "a folder with a blank in its name: the C compiler is not told to "
-            "leave it out, and what is built may differ from a release",
-            file=sys.stderr,
+    blank = [str(folder) for folder, _ in mapped if any(c.isspace() for c in str(folder))]
+    if blank:
+        # CFLAGS is cut at blanks, so such a folder cannot be named in it,
+        # and what is built would hold it. The script used to go on with a
+        # warning and build what may differ from a release (the third round
+        # of outside review, part R13, N-23).
+        sys.exit(
+            f"a folder with a blank in its name: {', '.join(blank)}\n"
+            "The C compiler could not be told to leave it out of what it makes, and "
+            "what is built would differ from a release. Put the sources, cargo's "
+            "folder (CARGO_HOME) and, with --check, the folder for temporary files "
+            "(TMP or TMPDIR) where no folder on the way has a blank in its name."
         )
-    elif host_is_msvc():
+    if host_is_msvc():
         env["CFLAGS"] = " ".join(
             ["/experimental:deterministic"]
             + [f"/pathmap:{folder}={name}" for folder, name in mapped]
