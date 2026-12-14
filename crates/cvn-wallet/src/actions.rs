@@ -18,7 +18,7 @@ use cvn_core::giving::build_signed_transfer_with_gift;
 use cvn_core::network::Network;
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_transfer, build_signed_combine, build_signed_renewal,
-    build_signed_transfer, sign_shared_transfer,
+    build_signed_transfer, shared_signatures_made, sign_shared_transfer,
 };
 use cvn_core::wire::Transaction;
 
@@ -299,6 +299,11 @@ impl Wallet<'_> {
         private_key_hex: &str,
         begun: &Transaction,
     ) -> Result<Transaction, ActionError> {
+        // One that nobody has signed would leave here with one signature,
+        // and no node takes that.
+        if shared_signatures_made(begun) == Some(0) {
+            return Err(WalletError::NotBegun.into());
+        }
         let transfer = sign_shared_transfer(self.network, begun, private_key_hex.trim())?;
         let (_, gateway) = self.nodes.spendable_coins(&transfer.witness)?;
         self.nodes.submit(&gateway, &transfer)?;

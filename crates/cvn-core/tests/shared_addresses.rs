@@ -756,7 +756,7 @@ fn a_key_that_is_no_point_of_the_curve_is_no_key_of_a_shared_address() {
         shared_keys_text([a, b, &junk]),
         Err(SharedKeysError::NotAKey)
     );
-    let mut written = vec![a, b, junk.as_str()];
+    let mut written = [a, b, junk.as_str()];
     written.sort_unstable();
     let written = written.join("|");
     assert_eq!(address_of_shared_keys(&written), None);

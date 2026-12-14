@@ -11,6 +11,7 @@
 //! three keys spend its coins (`transfer.rs`, "Two of three").
 
 use crate::hash::{hex_lower, is_lower_hex, sha256};
+use crate::signature::is_public_key;
 
 /// What every address starts with.
 pub const ADDRESS_PREFIX: &str = "CVN_";
@@ -61,14 +62,18 @@ pub const SHARED_ADDRESS_TAG: &str = "CVN shared address v1|";
 /// written: three public keys of 128 lower-case hex digits each, with a
 /// bar between, in rising order. Rising order means no key is there twice,
 /// and three keys have one text and so one address, whoever writes them
-/// down.
+/// down. Each must be a point of the curve, a key somebody could hold: an
+/// address made with two that are not would hold its coins for ever.
 pub fn shared_keys(text: &str) -> Option<[&str; SHARED_KEYS]> {
     let mut parts = text.split('|');
     let keys = [parts.next()?, parts.next()?, parts.next()?];
     if parts.next().is_some() || keys.iter().any(|key| !is_lower_hex(key, 128)) {
         return None;
     }
-    (keys[0] < keys[1] && keys[1] < keys[2]).then_some(keys)
+    if !(keys[0] < keys[1] && keys[1] < keys[2]) {
+        return None;
+    }
+    keys.iter().all(|key| is_public_key(key)).then_some(keys)
 }
 
 /// Why three keys could not be written as the keys of a shared address.
@@ -89,6 +94,9 @@ pub enum SharedKeysError {
 pub fn shared_keys_text(mut keys: [&str; SHARED_KEYS]) -> Result<String, SharedKeysError> {
     if keys.iter().any(|key| !is_lower_hex(key, 128)) {
         return Err(SharedKeysError::KeyForm);
+    }
+    if keys.iter().any(|key| !is_public_key(key)) {
+        return Err(SharedKeysError::NotAKey);
     }
     keys.sort_unstable();
     if keys[0] == keys[1] || keys[1] == keys[2] {
