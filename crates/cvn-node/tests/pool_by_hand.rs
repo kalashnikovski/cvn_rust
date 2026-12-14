@@ -1332,6 +1332,24 @@ fn by_hand_nothing_is_signed_without_a_yes() {
         screen.contains(" Type YES to sign and send them: "),
         "{screen}"
     );
+    // The third round of outside review, part R11, P-01: before the
+    // question, every transfer is shown with the coins it spends and every
+    // address it pays, so that the person who types YES has seen who is
+    // paid. The Go program shows the total and how many.
+    let prepared = record.payment(1).expect("the payment");
+    let units = cvn_core::amount::format_units;
+    let shown = format!(
+        " Payment 1 spends {} CVN:\n   coin {} #{} of {} CVN\n   pays {} {} CVN, which is the {} CVN it is owed less its part of the fee\n Type YES",
+        units(prepared.inputs[0].units),
+        prepared.inputs[0].txid,
+        prepared.inputs[0].index,
+        units(prepared.inputs[0].units),
+        address_of("anna"),
+        units(prepared.lines[0].receives),
+        units(prepared.lines[0].debit),
+    );
+    assert_eq!((prepared.inputs.len(), prepared.change_units), (1, 0));
+    assert!(screen.contains(&shown), "{screen}\n\nwanted:\n{shown}");
     assert!(
         screen.contains(" Nothing was signed. The amounts are still owed.\n"),
         "{screen}"

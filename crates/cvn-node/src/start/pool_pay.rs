@@ -312,6 +312,51 @@ fn heading(command: &PayCommand) {
     command.voice.print(&line);
 }
 
+/// Prints one transfer the pool's node prepared: the coins it spends, every
+/// address it pays and how much, and its change. The addresses have been
+/// looked at already ([`payment_looks_right`]); the name of a coin is the
+/// node's word, and is shown as plain text.
+fn show_payment(voice: &Voice, payment: &Payment) {
+    let spent = payment
+        .inputs
+        .iter()
+        .fold(0i64, |sum, coin| sum.saturating_add(coin.units));
+    voice.print(&format!(
+        " Payment {} spends {} CVN:",
+        payment.serial,
+        format_units(spent)
+    ));
+    for coin in &payment.inputs {
+        voice.print(&format!(
+            "   coin {} #{} of {} CVN",
+            shown_plainly(&coin.txid, 100),
+            coin.index,
+            format_units(coin.units)
+        ));
+    }
+    if payment.lines.is_empty() {
+        voice.print(&format!(
+            "   pays nobody: it makes one coin of {} CVN of them, at the pool's address",
+            format_units(payment.change_units)
+        ));
+        return;
+    }
+    for line in &payment.lines {
+        voice.print(&format!(
+            "   pays {} {} CVN, which is the {} CVN it is owed less its part of the fee",
+            shown_plainly(&line.address, 100),
+            format_units(line.receives),
+            format_units(line.debit)
+        ));
+    }
+    if payment.change_units > 0 {
+        voice.print(&format!(
+            "   change of {} CVN, back to the pool's address",
+            format_units(payment.change_units)
+        ));
+    }
+}
+
 /// The paying command, with what it needs handed in.
 pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
@@ -473,6 +518,13 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             " Not everything that is owed: {}.",
             shown_plainly(&prepared.reason, 500)
         ));
+    }
+    // Go: the total and how many, and nothing of who is paid. Whoever
+    // types YES is shown every transfer first: the coins it spends, every
+    // address it pays and how much (the third round of outside review,
+    // part R11, P-01). A run by a timer prints the same, for the log.
+    for payment in &prepared.payments {
+        show_payment(voice, payment);
     }
     if by_hand {
         voice.write_on_screen(b" Type YES to sign and send them: ");
