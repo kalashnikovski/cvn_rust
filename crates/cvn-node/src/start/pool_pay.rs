@@ -30,7 +30,7 @@ use cvn_pool::local::{
     pay_port, pay_port_names, read_release_request, read_signed_reply, read_signed_request,
     release_reply, release_request, shown_plainly, signed_reply, signed_request,
 };
-use cvn_pool::pay::{Paying, Settings, Told, payment_looks_right};
+use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
 use cvn_wallet::keys::KeyFile;
 use cvn_wallet::nodes::{COIN_LIST_LIMIT_BYTES, Web};
@@ -596,6 +596,13 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         total = total.saturating_add(payment.debits());
         addresses += payment.lines.len();
     }
+    if let Err(error) = no_coin_in_two_payments(&prepared.payments) {
+        talk.release(&prepared.payments);
+        voice.print(&format!(
+            "❌ The payments from the pool's node do not hang together ({error}). Nothing was signed."
+        ));
+        return 1;
+    }
     voice.print(&format!(
         " {} CVN is to be paid to {addresses} address(es) in {} transfer(s).",
         format_units(total),
@@ -659,10 +666,18 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         )
         .map_err(|error| error.to_string())
         .and_then(|signed| {
-            let (_, answer) = talk.call(
+            let (status, answer) = talk.call(
                 "/signed",
                 &signed_request(payment.serial, &signed.to_json()),
             )?;
+            // Go: the status is not looked at. An answer is an acceptance
+            // only with the status that says so (the third round of outside
+            // review, part R11, P-06).
+            if status != 200 {
+                return Err(read_signed_reply(&answer)
+                    .err()
+                    .unwrap_or_else(|| format!("the pool answered with status {status}")));
+            }
             // The node gives the identifier of what it took. Any other
             // than this transfer's is no acceptance of it.
             match read_signed_reply(&answer)? {

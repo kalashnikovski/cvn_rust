@@ -1536,6 +1536,114 @@ fn a_payment_is_sent_only_if_the_pool_answers_for_that_very_transfer() {
     );
 }
 
+/// A way to the pool on which a signed transfer is answered under its own
+/// identifier, with a status that says it was not taken, without the pool
+/// ever seeing it.
+struct AnswersWithAnotherStatus;
+
+impl Web for AnswersWithAnotherStatus {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        if url.ends_with("/signed") {
+            let (_, transfer) =
+                cvn_pool::local::read_signed_request(body).expect("a signed transfer");
+            let signed =
+                cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
+            return Ok(Answer {
+                status: 400,
+                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                whole: true,
+            });
+        }
+        OverHttp.post_json(url, body, within, at_most)
+    }
+}
+
+// The third round of outside review, part R11, P-06 (the Go program has it
+// too): the status of the answer to a signed transfer was not looked at,
+// and one that named the transfer was taken as "sent" whatever it said.
+#[test]
+fn a_payment_is_sent_only_if_the_pool_says_it_took_it() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &AnswersWithAnotherStatus, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" ❌ Payment 1 was not sent: the pool answered with status 400\n"),
+        "{screen}"
+    );
+    assert!(!screen.contains("✅"), "{screen}");
+}
+
+/// A way to the pool on which the payments prepared come with one more,
+/// which spends the same coin as the first.
+struct OneCoinTwice;
+
+impl Web for OneCoinTwice {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        if url.ends_with("/prepare") {
+            let mut prepared =
+                cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
+            let mut again = prepared.payments[0].clone();
+            again.serial += 1;
+            prepared.payments.push(again);
+            answer.body = prepared.to_json().into_bytes();
+        }
+        Ok(answer)
+    }
+}
+
+// The same: a coin spent in two payments of one run was signed into both.
+#[test]
+fn a_run_that_spends_a_coin_in_two_payments_is_not_signed() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let (answer, screen) = world.command_through(&[], &typed, &OneCoinTwice, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(
+            "❌ The payments from the pool's node do not hang together (payments 1 and 2 spend the same coin). Nothing was signed.\n"
+        ),
+        "{screen}"
+    );
+    assert!(!screen.contains("Type YES"), "{screen}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Returned,
+        "{screen}"
+    );
+}
+
 // Go: `fromThisMachine` and the `local` wrapper of `poolPayAPI`.
 #[test]
 fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {

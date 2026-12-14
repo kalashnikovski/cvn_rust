@@ -579,6 +579,15 @@ pub fn payment_looks_right(
                 "it pays nobody and is not a combining of the pool's own coins".to_string(),
             );
         }
+        // Go: the coin it makes is not held to the smallest a coin may be,
+        // and no node would take it (the third round of outside review,
+        // part R11, P-06).
+        if spent < min_output_units.max(1) {
+            return Err(format!(
+                "it makes one coin of {} CVN, which is too small to be one",
+                format_units(spent)
+            ));
+        }
         return Ok(());
     }
     if payment.inputs.is_empty()
@@ -608,6 +617,19 @@ pub fn payment_looks_right(
         .any(|line| !paid_seen.insert(line.address.as_str()))
     {
         return Err("it pays one address twice".to_string());
+    }
+    // Go: change below nought is no output, and is taken from what the
+    // transfer spends all the same, so that a payment that pays out more
+    // than its coins hold adds up; and change too small to be a coin, which
+    // no node takes, is let through. Change is nought, or a coin (the third
+    // round of outside review, part R11, P-06).
+    if payment.change_units < 0
+        || (payment.change_units > 0 && payment.change_units < min_output_units.max(1))
+    {
+        return Err(format!(
+            "its change is {} CVN",
+            format_units(payment.change_units)
+        ));
     }
     let has_change = payment.change_units > 0;
     if payment.outputs.len() != payment.lines.len() + usize::from(has_change) {
@@ -655,6 +677,32 @@ pub fn payment_looks_right(
             format_units(payment.fee_units),
             format_units(payment.change_units)
         ));
+    }
+    Ok(())
+}
+
+/// Whether any coin is spent by two payments of one run: no more than one
+/// of them could be mined, and the other would wait two hours with its
+/// amounts on their way (the third round of outside review, part R11,
+/// P-06; the Go program does not ask).
+pub fn no_coin_in_two_payments(payments: &[Payment]) -> Result<(), String> {
+    let mut spent_by: BTreeMap<String, u64> = BTreeMap::new();
+    for payment in payments {
+        for input in &payment.inputs {
+            let coin = coin_key(&input.txid, input.index);
+            match spent_by.get(&coin) {
+                Some(first) if *first != payment.serial => {
+                    return Err(format!(
+                        "payments {first} and {} spend the same coin",
+                        payment.serial
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    spent_by.insert(coin, payment.serial);
+                }
+            }
+        }
     }
     Ok(())
 }
