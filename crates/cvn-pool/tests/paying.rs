@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use cvn_core::address::{ADDRESS_PREFIX, complete_older_address};
 use cvn_core::amount::Amount;
 use cvn_core::json::GoList;
+use cvn_core::network::Network;
+use cvn_core::transfer::transaction_id;
 use cvn_core::wire::{Input, Output, Transaction};
 use cvn_pool::chain::{Chain, SeenBlock, SeenTransfer, read_chain};
 use cvn_pool::pay::{Node, Paying, Settings, Told, payment_looks_right, payment_matches};
@@ -184,15 +186,17 @@ fn what_is_owed_is_set_aside_sent_and_settled() {
         .expect("a run");
     assert!(again.is_empty());
 
+    // The transfer as it was signed: the check of the record reads it.
+    let signed = really_signed_for(&prepared[0], &pool, 1);
     let sent = record
-        .mark_sent(1, "transfer-1", "{}".to_string(), 1_010, 12)
+        .mark_sent(1, &signed.id, signed.to_json(), 1_010, 12)
         .expect("written")
         .expect("it was waiting to be signed");
     assert_eq!(
         (sent.state, sent.sent_at, sent.sent_at_height),
         (PaymentState::Sent, 1_010, 12)
     );
-    assert!(record.knows_transfer("transfer-1"));
+    assert!(record.knows_transfer(&signed.id));
     // Sent is sent: it is not given back, and not marked sent again.
     assert!(!record.return_payment(1, 12).expect("written"));
     assert!(
@@ -222,7 +226,7 @@ fn what_is_owed_is_set_aside_sent_and_settled() {
     assert_eq!(
         record.coins(),
         vec![Coin {
-            txid: "transfer-1".to_string(),
+            txid: signed.id.clone(),
             index: 2,
             units: 200_000,
             held_by: 0
@@ -238,7 +242,7 @@ fn what_is_owed_is_set_aside_sent_and_settled() {
         record.payment(1).expect("kept").state,
         PaymentState::Settled
     );
-    assert!(record.knows_transfer("transfer-1"));
+    assert!(record.knows_transfer(&signed.id));
 }
 
 #[test]
@@ -562,6 +566,16 @@ fn signed_for(payment: &Payment, pool: &str, id: &str) -> Transaction {
     }
 }
 
+/// The same under the identifier its contents give it on the development
+/// network, as a transfer that was really signed bears. `timestamp` tells
+/// two transfers of one payment apart.
+fn really_signed_for(payment: &Payment, pool: &str, timestamp: i64) -> Transaction {
+    let mut signed = signed_for(payment, pool, "");
+    signed.timestamp = timestamp;
+    signed.id = transaction_id(&Network::devnet(), &signed);
+    signed
+}
+
 fn one_payment(record: &PoolRecord, pool: &str) -> Payment {
     owed_from(
         record,
@@ -703,6 +717,84 @@ fn the_paying_command_refuses_a_payment_that_does_not_hang_together() {
     other.change_units = -2;
     other.outputs[0].units = -2;
     assert!(looks(&other).is_err());
+}
+
+// The third round of outside review, part R11, R-01: the check of a record
+// reads the transfer a sent payment holds, as the Go program's does
+// (`checkPoolRecordFile`). A record whose transfer is damaged would warn
+// every five minutes and never send it again, with its coins set aside; no
+// copy of such a record is kept, and none is put back.
+#[test]
+fn a_record_whose_sent_transfer_is_damaged_or_not_the_payments_fails_its_check() {
+    let pool = pool();
+    let checked_with = |transfer: &dyn Fn(&Payment) -> (String, String)| {
+        let folder = folder();
+        let path = record_in(folder.path());
+        let record = PoolRecord::open(&path, 100).expect("a new record");
+        let payment = one_payment(&record, &pool);
+        let (id, text) = transfer(&payment);
+        record
+            .mark_sent(1, &id, text, 1_010, 12)
+            .expect("written")
+            .expect("it was prepared");
+        drop(record);
+        cvn_pool::check::check_record_file(&path)
+            .map(|_| ())
+            .map_err(|problem| {
+                problem
+                    .split_once(": ")
+                    .map(|(_, what)| what.to_string())
+                    .unwrap_or(problem)
+            })
+    };
+    let good = |payment: &Payment| really_signed_for(payment, &pool, 1);
+    assert_eq!(
+        checked_with(&|payment| {
+            let signed = good(payment);
+            (signed.id.clone(), signed.to_json())
+        }),
+        Ok(())
+    );
+    assert_eq!(
+        checked_with(&|payment| (good(payment).id, "{CORRUPTED_NOT_A_TRANSFER".to_string())),
+        Err("payment 1 holds a transfer that cannot be read".to_string())
+    );
+    // Another transfer than the one the payment names.
+    assert_eq!(
+        checked_with(&|payment| (
+            good(payment).id,
+            really_signed_for(payment, &pool, 2).to_json()
+        )),
+        Err("payment 1 was sent, and the record no longer holds its transfer".to_string())
+    );
+    // One whose contents were changed under its identifier.
+    assert_eq!(
+        checked_with(&|payment| {
+            let mut signed = good(payment);
+            signed.fee = Amount::from_units(FEE + 1);
+            (signed.id.clone(), signed.to_json())
+        }),
+        Err("payment 1 holds a transfer that has been altered".to_string())
+    );
+    // And one that is whole, and pays somebody else.
+    assert_eq!(
+        checked_with(&|payment| {
+            let mut other = payment.clone();
+            other.outputs[0].recipient = address(9);
+            let signed = really_signed_for(&other, &pool, 1);
+            (signed.id.clone(), signed.to_json())
+        }),
+        Err("payment 1 holds a transfer that pays something else".to_string())
+    );
+    assert_eq!(
+        checked_with(&|payment| {
+            let mut other = payment.clone();
+            other.inputs[0].txid = "another-coin".to_string();
+            let signed = really_signed_for(&other, &pool, 1);
+            (signed.id.clone(), signed.to_json())
+        }),
+        Err("payment 1 holds a transfer that spends other coins".to_string())
+    );
 }
 
 // ---------------------------------------------------------------------------
