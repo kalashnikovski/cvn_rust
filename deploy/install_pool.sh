@@ -48,6 +48,9 @@
 #
 #   CVN_POOL_PAY_HOURS=2 bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
 #
+# A later run that names no number keeps the hours of the timer that is on
+# the server, and falls back on five only where there is no timer yet.
+#
 # The pool runs as a user of its own, cvnpool. It keeps its chain and its
 # record in /var/lib/cvn_pool/devnet_HEIGHT (or
 # /var/lib/cvn_pool/cvn_testnet_rust), a folder apart from the Go pool's:
@@ -85,7 +88,7 @@ TAG="${2:-}"
 ADDRESS="${3:-}"
 HEIGHT="${4:-}"
 SEEDS="${5:-}"
-PAY_HOURS="${CVN_POOL_PAY_HOURS:-5}"
+PAY_HOURS="${CVN_POOL_PAY_HOURS:-}"   # empty: the hours of the timer that is there, or 5
 DRY="${CVN_INSTALL_DRY_RUN:-}"
 PINNED="${CVN_PACKAGE_SHA256:-}"    # the package's sum, had from somewhere else
 REPO=https://github.com/kalashnikovski/cvn_rust
@@ -150,9 +153,10 @@ else
   DATA="/var/lib/cvn_pool/${NETWORK}_rust"
 fi
 case "$PAY_HOURS" in
-  ''|*[!0-9]*|0*|???*) echo "The hours between payments must be a whole number from 1 to 24, for example 5. Got: $PAY_HOURS"; exit 1 ;;
+  '') ;;
+  *[!0-9]*|0*|???*) echo "The hours between payments must be a whole number from 1 to 24, for example 5. Got: $PAY_HOURS"; exit 1 ;;
 esac
-if [ "$PAY_HOURS" -gt 24 ]; then
+if [ -n "$PAY_HOURS" ] && [ "$PAY_HOURS" -gt 24 ]; then
   echo "The hours between payments must be a whole number from 1 to 24, for example 5: a pool pays what it owes within a day. Got: $PAY_HOURS"; exit 1
 fi
 if [ -z "$DRY" ] && [ "$(id -u)" -ne 0 ]; then
@@ -185,8 +189,37 @@ FROM="$REPO/releases/download/$TAG"
 UNIT="cvn-pool-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 PAY_UNIT="cvn-pool-pay-$NETWORK-rust"
+PAY_FILE="/etc/systemd/system/$PAY_UNIT.service"
+TIMER_FILE="/etc/systemd/system/$PAY_UNIT.timer"
 GO_UNIT="cvn-pool-$NETWORK"
 GO_PAY_UNIT="cvn-pool-pay-$NETWORK"
+
+# The hours between payments, where CVN_POOL_PAY_HOURS names none: those of
+# the timer that is on the server, so that a run which only brings a newer
+# release does not quietly put a pool that pays every two hours back to
+# five. A timer whose hours cannot be read as this script writes them is not
+# guessed at: the run stops here, before anything is changed.
+HOURS_FROM="given in CVN_POOL_PAY_HOURS"
+if [ -z "$PAY_HOURS" ]; then
+  PAY_HOURS=5
+  HOURS_FROM="no timer is there yet and no number was given, so the usual five"
+  if [ -n "$DRY" ]; then
+    HOURS_FROM="a trial run does not look for a timer; a real run takes the hours of $TIMER_FILE if it is there"
+  elif [ -f "$TIMER_FILE" ]; then
+    WAS=$(sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h[[:space:]]*$/\1/p' "$TIMER_FILE")
+    case "$WAS" in
+      ''|*[!0-9]*|0*|???*) WAS="" ;;
+    esac
+    if [ -z "$WAS" ] || [ "$WAS" -gt 24 ]; then
+      echo "The paying timer on this server, $TIMER_FILE, does not give its hours as this script"
+      echo "writes them: one line, OnUnitActiveSec=5h, with a whole number from 1 to 24. They are not guessed at."
+      echo "Read the file, say the hours yourself, and run this again:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
+      echo "Nothing was changed."; exit 1
+    fi
+    PAY_HOURS="$WAS"
+    HOURS_FROM="as the timer on this server had it"
+  fi
+fi
 
 # The program the service runs until now, read from its file before anything
 # is changed, wherever that program is and however its folder was named: the
@@ -223,7 +256,30 @@ write_file() {
 fetch() {
   curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o "$1" "$2"
 }
-# The folder the download is put in. It is the one thing this script deletes.
+# A service or timer file that is there is copied aside, with the date in its
+# name, before it is written afresh. systemd reads only names that end in
+# .service or .timer, so it never reads a copy. Once the file is written, a
+# copy of one that has not changed is removed again; the others stay, and
+# REPLACED names the files they are copies of.
+STAMP="before-$(date +%Y%m%d-%H%M%S)-$$"
+REPLACED=()
+keep_copy() {
+  if [ -z "$DRY" ] && [ -f "$1" ]; then
+    cp -p "$1" "$1.$STAMP"
+  fi
+}
+copy_kept_or_dropped() {
+  if [ -z "$DRY" ] && [ -f "$1.$STAMP" ]; then
+    if cmp -s "$1.$STAMP" "$1"; then
+      rm -f "$1.$STAMP"   # the copy this run made a moment ago: the file has not changed
+    else
+      REPLACED+=("$1")
+      echo "   $1 said something else before. The old one is kept as $1.$STAMP"
+    fi
+  fi
+}
+# The folder the download is put in. It, and a copy made a moment before of
+# a file that did not change, are the only things this script deletes.
 TMP=""
 tidy() {
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
@@ -489,11 +545,11 @@ if [ -n "$SEEDS" ]; then
   ARGS="$ARGS --seeds $SEEDS"
 fi
 # A service file of this name that says something else is copied aside before
-# it is replaced. systemd reads only names that end in .service.
-if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
-  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
-  cp -p "$UNIT_FILE" "$KEPT"
+# it is replaced.
+if [ -n "$DRY" ]; then
+  echo "WOULD KEEP a copy of each service and timer file below that is there and says something else, beside it: NAME.before-DATE-TIME-NUMBER"
 fi
+keep_copy "$UNIT_FILE"
 # The node listens to strangers. It may write in its own folder and nowhere
 # else, and can never become another user.
 {
@@ -526,19 +582,18 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 } | write_file "$UNIT_FILE"
-if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
-  if cmp -s "$KEPT" "$UNIT_FILE"; then
-    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
-  else
-    echo "   The service file said something else before. The old one is kept as $KEPT"
-  fi
-fi
+copy_kept_or_dropped "$UNIT_FILE"
 
-echo "== Writing the paying service and its timer (every $PAY_HOURS hours). The timer is NOT enabled."
+echo "== Writing the paying service and its timer. This run does not enable the timer."
+echo "   Every $PAY_HOURS hours: $HOURS_FROM."
 # Nothing is tried until the pool's key has been saved on this server and
 # its password put beside it: the two ConditionPathExists lines.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
+# Both files are copied aside first, as the pool's service file is: a paying
+# service or a timer changed by hand is not lost.
+keep_copy "$PAY_FILE"
+keep_copy "$TIMER_FILE"
 {
   cat <<EOF
 [Unit]
@@ -555,10 +610,11 @@ EOF
   if [ "$NETWORK" = devnet ]; then
     echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
   fi
-} | write_file "/etc/systemd/system/$PAY_UNIT.service"
+} | write_file "$PAY_FILE"
+copy_kept_or_dropped "$PAY_FILE"
 # The hours are counted from the last payment run, and from fifteen minutes
 # after the server starts: time for the pool to catch up with the network.
-write_file "/etc/systemd/system/$PAY_UNIT.timer" <<EOF
+write_file "$TIMER_FILE" <<EOF
 [Unit]
 Description=Covenant Standard (CVN) pool, $NETWORK, Rust: pay what is owed, every $PAY_HOURS hours
 
@@ -570,6 +626,7 @@ AccuracySec=1min
 [Install]
 WantedBy=timers.target
 EOF
+copy_kept_or_dropped "$TIMER_FILE"
 
 # The Go program's pool uses the same ports, so it goes first: its timer,
 # then the pool. Both are stopped and disabled, and nothing of them is

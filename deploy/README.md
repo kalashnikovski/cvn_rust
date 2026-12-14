@@ -63,6 +63,7 @@ It does what the seed's script does, with these differences:
   systemctl enable --now cvn-pool-pay-devnet-rust.timer
   ```
 
+- **The hours between payments are kept from one run to the next.** A run with `CVN_POOL_PAY_HOURS=N` (1 to 24) writes a timer of N hours. A run without it takes the hours from the timer that is on the server, and writes five only where there is no timer yet; it prints which it did. Until 15 December 2026 a run without the variable put every pool back to five. If the timer on the server does not give its hours as the script writes them (one line `OnUnitActiveSec=5h`, a whole number from 1 to 24; a timer made or changed by hand may not), the script stops before changing anything and asks for `CVN_POOL_PAY_HOURS`.
 - The saved key and its password file are looked for where the Go installer keeps them, `/root/cvn_pool_keys/NETWORK` (`wallet_key.json` and `password`). This program reads the Go program's saved key, so one that is there is used as it is. If there is none, the script does not make one: it prints the two steps to save the key with this program's wallet, as the Go installer does. Until they are done the paying service does nothing.
 
 **Before moving a Go pool:** this program does not read a Go pool's record. What the Go pool still owes its miners is not carried over, and the script does not ask. See to that first. The Go pool's record stays in its own folder.
@@ -103,7 +104,7 @@ The sum is only worth as much as the place you had it from. It must not be read 
 - The saved key and password in `/root/cvn_pool_keys`.
 - A paying timer that its owner has enabled: a later run leaves it on.
 
-The one thing they delete is the folder they make for the download, `/opt/cvn_rust/TAG/.getting.XXXXXX`. A service file of the same name that said something else is kept beside the new one as `NAME.service.before-DATE`.
+The one thing they delete is the folder they make for the download, `/opt/cvn_rust/TAG/.getting.XXXXXX`. A service file of the same name that said something else is kept beside the new one as `NAME.service.before-DATE-TIME-NUMBER`. So are the pool's paying service and its timer (`NAME.timer.before-...`), which until 15 December 2026 were written over with no copy kept. systemd reads none of these copies. They are never removed: clear old ones away yourself when you no longer want them.
 
 Running a script again with the same words is safe. To move to a newer release, run it again with the new tag: the new program is unpacked beside the old one and the service is pointed at it.
 
@@ -127,4 +128,5 @@ A trial run does not look at the server, but for the kind of processor, which na
 - The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
 - Unpacking as root with `--no-same-owner --no-same-permissions`, and the refusal of a package whose folder is a link: on Windows `tar` took the two options, but a link could not be made there and permissions mean nothing, so neither was shown.
 - Running a script a second time on a real server, and an `arm64` server.
+- Taking the hours from the timer on the server, and keeping copies of the paying service and timer: each was tried by itself on made-up files (timers of 2 and 24 hours are read; 25 hours, minutes, `OnCalendar`, two lines, and `05h` stop the run), not on a server.
 - The firewall step. Whether `ufw` is on is read from the first line of `ufw status` (`Status: active`), which was tried only on made-up answers. A server with another firewall, or with its host's firewall in front of it, is told which ports to open and nothing is done for it.
