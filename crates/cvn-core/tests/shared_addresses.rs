@@ -543,3 +543,187 @@ fn the_programs_own_functions_make_the_address_the_recipe_makes() {
     assert_eq!(address_of_shared_keys(&format!("{b}|{a}|{c}")), None);
     assert_eq!(address_of_shared_keys(a), None);
 }
+
+// ---------------------------------------------------------------------------
+// The wallet's side
+// ---------------------------------------------------------------------------
+
+mod the_wallet {
+    use super::*;
+    use cvn_core::wallet::{
+        SpendableCoin, WalletError, build_shared_transfer, shared_signatures_made,
+        sign_shared_transfer,
+    };
+
+    fn one_coin(units: i64) -> Vec<SpendableCoin> {
+        vec![SpendableCoin {
+            tx_id: "TX_some_coin".to_string(),
+            index: 0,
+            amount: Amount::from_units(units),
+            ..SpendableCoin::default()
+        }]
+    }
+
+    fn started(network: &Network, keys: &[TestKey; 3]) -> Transaction {
+        build_shared_transfer(
+            network,
+            &keys_text(keys),
+            &test_address("recipient"),
+            cvn("20"),
+            cvn("1"),
+            &one_coin(cvn("50")),
+            1,
+        )
+        .expect("the transfer is put together")
+    }
+
+    #[test]
+    fn one_key_starts_a_transfer_and_a_second_completes_it_in_either_order() {
+        let network = with_the_rule_from(1);
+        let keys = three_keys();
+        let address = shared_address(&keys_text(&keys));
+        let tx = started(&network, &keys);
+        assert_eq!(tx.version, 2);
+        assert_eq!(tx.witness, address);
+        assert_eq!(tx.signature, ",,");
+        assert_eq!(shared_signatures_made(&tx), Some(0));
+        assert_eq!(tx.id, transaction_id(&network, &tx));
+        // 20 to the recipient, 29 back to the shared address, 1 as the fee.
+        assert_eq!(tx.outputs.len(), 2);
+        assert_eq!(tx.outputs[0].recipient, test_address("recipient"));
+        assert_eq!(tx.outputs[0].amount.units(), cvn("20"));
+        assert_eq!(tx.outputs[1].recipient, address);
+        assert_eq!(tx.outputs[1].amount.units(), cvn("29"));
+        assert_eq!(tx.fee.units(), cvn("1"));
+
+        let once = sign_shared_transfer(&network, &tx, &keys[2].private_key).expect("one signs");
+        assert_eq!(shared_signatures_made(&once), Some(1));
+        assert_eq!(once.id, tx.id);
+        // With one signature it is no transfer yet.
+        assert_eq!(
+            check_transfer_standalone(&network, &once),
+            Err(TransferError::SharedSignatureCount(1))
+        );
+        let twice =
+            sign_shared_transfer(&network, &once, &keys[0].private_key).expect("another signs");
+        assert_eq!(shared_signatures_made(&twice), Some(2));
+        assert_eq!(check_transfer_standalone(&network, &twice), Ok(address));
+        // It is the transfer the recipe makes, whoever signed first.
+        assert_eq!(twice, signed_by(tx.clone(), &keys, &[0, 2]));
+        let other_way = sign_shared_transfer(
+            &network,
+            &sign_shared_transfer(&network, &tx, &keys[0].private_key).expect("one signs"),
+            &keys[2].private_key,
+        )
+        .expect("another signs");
+        assert_eq!(other_way, twice);
+    }
+
+    #[test]
+    fn a_key_signs_once_and_only_a_key_of_the_address_signs() {
+        let network = with_the_rule_from(1);
+        let keys = three_keys();
+        let tx = started(&network, &keys);
+        let stranger = generate_key_pair();
+        assert_eq!(
+            sign_shared_transfer(&network, &tx, &stranger.private_key),
+            Err(WalletError::NotOneOfTheKeys)
+        );
+        let once = sign_shared_transfer(&network, &tx, &keys[1].private_key).expect("one signs");
+        assert_eq!(
+            sign_shared_transfer(&network, &once, &keys[1].private_key),
+            Err(WalletError::AlreadySigned)
+        );
+        let twice =
+            sign_shared_transfer(&network, &once, &keys[2].private_key).expect("another signs");
+        assert_eq!(
+            sign_shared_transfer(&network, &twice, &keys[0].private_key),
+            Err(WalletError::AlreadyHasTwo)
+        );
+        // An ordinary transfer is not one to add a signature to.
+        let ordinary = common::signed_test_transfer(&network, &keys[0], "TX_some_coin", cvn("50"));
+        assert_eq!(
+            sign_shared_transfer(&network, &ordinary, &keys[0].private_key),
+            Err(WalletError::NotASharedTransfer)
+        );
+    }
+
+    // The second holder is shown who is paid and how much, and signs the
+    // identifier. A transfer whose contents no longer make its identifier
+    // is not signed; and one remade to pay somebody else leaves the first
+    // signature a signature of something else.
+    #[test]
+    fn a_transfer_changed_between_the_two_signatures_does_not_go_through() {
+        let network = with_the_rule_from(1);
+        let keys = three_keys();
+        let once = sign_shared_transfer(&network, &started(&network, &keys), &keys[0].private_key)
+            .expect("one signs");
+
+        let mut repaid = once.clone();
+        repaid.outputs.as_mut_slice()[0].recipient = test_address("a thief");
+        assert_eq!(
+            sign_shared_transfer(&network, &repaid, &keys[1].private_key),
+            Err(WalletError::SharedTransferChanged(
+                TransferError::IdMismatch
+            ))
+        );
+        repaid.id = transaction_id(&network, &repaid);
+        assert_eq!(
+            sign_shared_transfer(&network, &repaid, &keys[1].private_key),
+            Err(WalletError::KeysDoNotSign(
+                TransferError::BadSharedSignature(1)
+            ))
+        );
+
+        let mut resent = once.clone();
+        resent.witness = keys[0].address.clone();
+        assert_eq!(
+            sign_shared_transfer(&network, &resent, &keys[1].private_key),
+            Err(WalletError::SharedTransferChanged(
+                TransferError::SenderField
+            ))
+        );
+    }
+
+    #[test]
+    fn a_wallet_makes_no_such_transfer_on_a_network_without_shared_addresses() {
+        let keys = three_keys();
+        let with_rule = with_the_rule_from(1);
+        let tx = started(&with_rule, &keys);
+        for network in [Network::devnet_as_go(), Network::devnet()] {
+            assert_eq!(
+                build_shared_transfer(
+                    &network,
+                    &keys_text(&keys),
+                    &test_address("recipient"),
+                    cvn("20"),
+                    cvn("1"),
+                    &one_coin(cvn("50")),
+                    1,
+                ),
+                Err(WalletError::NoSharedAddressesHere)
+            );
+            assert_eq!(
+                sign_shared_transfer(&network, &tx, &keys[0].private_key),
+                Err(WalletError::NoSharedAddressesHere)
+            );
+        }
+        // Keys not written as the keys of a shared address.
+        let unordered = format!(
+            "{}|{}|{}",
+            keys[1].public_key, keys[0].public_key, keys[2].public_key
+        );
+        assert_eq!(
+            build_shared_transfer(
+                &with_rule,
+                &unordered,
+                &test_address("recipient"),
+                cvn("20"),
+                cvn("1"),
+                &one_coin(cvn("50")),
+                1,
+            ),
+            Err(WalletError::NotSharedKeys)
+        );
+    }
+}
