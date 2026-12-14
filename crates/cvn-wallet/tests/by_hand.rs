@@ -671,6 +671,16 @@ fn one_holder_begins_a_transfer_from_a_shared_address_and_another_sends_it() {
     let read = cvn_core::wire::decode_transfer_from_peer(begun.to_json().as_bytes()).unwrap();
     assert_eq!(read, begun);
 
+    // One that nobody has signed yet is not completed: it would go to a
+    // node with one signature.
+    let mut unsigned = read.clone();
+    unsigned.signature = ",,".to_string();
+    assert_eq!(
+        wallet.complete_shared_transfer(THIRD, &unsigned),
+        Err(ActionError::Wallet(WalletError::NotBegun))
+    );
+    assert!(web.asked().iter().all(|asked| asked.method != "POST"));
+
     // The key that began it cannot also complete it.
     assert_eq!(
         wallet.complete_shared_transfer(KEY, &read),

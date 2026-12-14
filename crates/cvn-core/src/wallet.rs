@@ -154,6 +154,8 @@ pub enum WalletError {
     NotOneOfTheKeys,
     #[error("this key has already signed the transfer")]
     AlreadySigned,
+    #[error("nobody has signed this transfer yet; the holder who made it signs first")]
+    NotBegun,
     #[error("the transfer already has the two signatures it needs")]
     AlreadyHasTwo,
     /// Why a gift could not go with a transfer (`giving.rs`).

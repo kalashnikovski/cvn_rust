@@ -727,3 +727,58 @@ mod the_wallet {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Found by a reviewer on 14 December 2026
+// ---------------------------------------------------------------------------
+
+/// 128 hex digits that are the coordinates of no point of the curve.
+fn no_point() -> String {
+    let made_up = "1".repeat(128);
+    assert!(
+        !cvn_core::signature::verify_signature(&made_up, "x", &"1".repeat(64), &"1".repeat(64)),
+        "set-up"
+    );
+    made_up
+}
+
+// Each of the three must be a key somebody could hold. Coins paid to an
+// address made with two that are not could never be spent, and a mistyped
+// key is, half the time, no point of the curve.
+#[test]
+fn a_key_that_is_no_point_of_the_curve_is_no_key_of_a_shared_address() {
+    use cvn_core::address::{SharedKeysError, address_of_shared_keys, shared_keys_text};
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let junk = no_point();
+    let (a, b) = (keys[0].public_key.as_str(), keys[1].public_key.as_str());
+    assert_eq!(
+        shared_keys_text([a, b, &junk]),
+        Err(SharedKeysError::NotAKey)
+    );
+    let mut written = vec![a, b, junk.as_str()];
+    written.sort_unstable();
+    let written = written.join("|");
+    assert_eq!(address_of_shared_keys(&written), None);
+
+    // Two true keys sign beside it, and the sender is the address the
+    // recipe would make of the three: refused for the keys all the same.
+    let mut tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
+    tx.public_key = written.clone();
+    tx.witness = shared_address(&written);
+    tx.id = transaction_id(&network, &tx);
+    let mut places = vec![String::new(); 3];
+    for key in &keys[..2] {
+        let place = written
+            .split('|')
+            .position(|k| k == key.public_key)
+            .expect("the key is among the three");
+        let (r, s) = sign(&key.private_key, &tx.id).expect("a test key signs");
+        places[place] = format!("{r}|{s}");
+    }
+    tx.signature = places.join(",");
+    assert_eq!(
+        check_transfer_standalone(&network, &tx),
+        Err(TransferError::SharedKeysForm)
+    );
+}

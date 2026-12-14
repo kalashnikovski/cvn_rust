@@ -78,6 +78,10 @@ pub enum SharedKeysError {
     KeyForm,
     #[error("the same public key was given twice; a shared address needs three different keys")]
     KeyTwice,
+    #[error(
+        "one of these is not a public key: it was mistyped or cut short. Ask its holder for it again"
+    )]
+    NotAKey,
 }
 
 /// Three public keys written as the keys of a shared address: in rising
