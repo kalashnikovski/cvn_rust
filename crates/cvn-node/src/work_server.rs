@@ -422,6 +422,9 @@ pub struct WorkServer {
     serial: AtomicI64,
     /// How many callers have been given a thread of their own.
     threads_begun: AtomicUsize,
+    /// On a pool: how many connections are open that have handed in a
+    /// share the pool took (see [`WorkServer::miners_working`]).
+    working: Arc<AtomicUsize>,
     say: Box<dyn Fn(WorkSaid) + Send + Sync>,
     /// The key last asked about, and whether its programs are the same
     /// made the Go way and the published way.
@@ -480,6 +483,7 @@ impl WorkServer {
             own_address: own_address.trim().to_string(),
             serial: AtomicI64::new(0),
             threads_begun: AtomicUsize::new(0),
+            working: Arc::new(AtomicUsize::new(0)),
             say,
             key_asked_about: Mutex::new(None),
             transfers_last: Mutex::new(None),
@@ -505,6 +509,7 @@ impl WorkServer {
             own_address: pool.address.trim().to_string(),
             serial: AtomicI64::new(0),
             threads_begun: AtomicUsize::new(0),
+            working: Arc::new(AtomicUsize::new(0)),
             say,
             key_asked_about: Mutex::new(None),
             transfers_last: Mutex::new(None),
@@ -515,6 +520,15 @@ impl WorkServer {
     /// The pool this server serves, if the node is one.
     pub fn pool(&self) -> Option<&PoolSide> {
         self.pool.as_ref()
+    }
+
+    /// On a pool: how many miners are at work, as the pool's pages count
+    /// them. A miner is a connection that is open and has handed in a share
+    /// the pool took; one that only logged in, or holds a socket open, is
+    /// not (the third round of outside review, part R11, G-02; the Go
+    /// program counts every connection that logged in).
+    pub fn miners_working(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.working)
     }
 
     /// How many callers have been given a thread of their own since the
@@ -986,6 +1000,7 @@ impl WorkServer {
             jobs: Mutex::new((Vec::new(), None)),
             done: AtomicBool::new(false),
             pace: Mutex::new(MinerPace::default()),
+            worked: AtomicBool::new(false),
         });
         // A node that mines for itself holds every miner that is not on
         // this machine to limits: its owner may have opened the work port
@@ -1014,6 +1029,9 @@ impl WorkServer {
         let remote = client.remote;
         let logged_in = self.converse(client, limited);
         client.done.store(true, Ordering::SeqCst);
+        if client.worked.load(Ordering::SeqCst) {
+            self.working.fetch_sub(1, Ordering::SeqCst);
+        }
         if logged_in {
             if !limited {
                 self.switches
@@ -1187,6 +1205,12 @@ impl WorkServer {
                     let params = request.params.as_deref().unwrap_or(b"");
                     let given = read_texts_leniently(params, &["job_id", "nonce"]);
                     let refused = self.submit(client, &given[0], &given[1]);
+                    if refused.is_empty()
+                        && self.pool.is_some()
+                        && !client.worked.swap(true, Ordering::SeqCst)
+                    {
+                        self.working.fetch_add(1, Ordering::SeqCst);
+                    }
                     if refused.is_empty() {
                         if !client.reply(id, r#"{"status":"OK"}"#) {
                             return logged_in;
@@ -1487,6 +1511,9 @@ struct Client {
     done: AtomicBool,
     /// On a pool: this miner's own difficulty.
     pace: Mutex<MinerPace>,
+    /// On a pool: it has handed in a share the pool took, and is counted
+    /// among the miners at work.
+    worked: AtomicBool,
 }
 
 impl Client {

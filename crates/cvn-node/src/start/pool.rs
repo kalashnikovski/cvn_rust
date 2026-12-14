@@ -322,6 +322,7 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
         record: Arc::clone(&record),
         keeper: Arc::clone(keeper),
         switches: Arc::clone(&running.switches),
+        working: server.miners_working(),
         pools_address: pools_address.clone(),
         work_port: places.stratum_port,
         depth,

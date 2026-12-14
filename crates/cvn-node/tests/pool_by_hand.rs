@@ -1873,17 +1873,22 @@ fn pages_of(pool: &Pool, pools_address: &str, depth: i64, shares: ShareSettings)
         Vec::new(),
         Box::new(|| None),
     );
-    pages.set_pool(Arc::new(PoolPages::new(PoolShown {
+    pages.set_pool(Arc::new(pool_pages_of(pool, pools_address, depth, shares)));
+    pages
+}
+
+fn pool_pages_of(pool: &Pool, pools_address: &str, depth: i64, shares: ShareSettings) -> PoolPages {
+    PoolPages::new(PoolShown {
         record: Arc::clone(&pool.record),
         keeper: Arc::clone(&pool.node.keeper),
         switches: Arc::clone(&pool.switches),
+        working: pool.server.miners_working(),
         pools_address: pools_address.to_string(),
         work_port: WORK_PORT,
         depth,
         paying: Settings::default(),
         shares,
-    })));
-    pages
+    })
 }
 
 fn page_asked_as(pages: &Pages, method: &str, target: &str, host: &str) -> Response {
@@ -2439,6 +2444,75 @@ fn the_page_for_one_address_is_answered_from_the_reading_of_a_moment_ago() {
     );
     pool.node.clock.move_on(Duration::from_secs(6));
     assert_eq!(of_anna(&pages), ((2 * ASKED).into(), 100.into()));
+}
+
+// The third round of outside review, part R11, G-02: the page for a person
+// was written afresh at every request.
+#[test]
+fn the_page_for_a_person_is_written_once_for_each_reading_of_the_record() {
+    let pool = Pool::serving();
+    let pages = pool_pages_of(&pool, &pools_address(), 7, share_settings());
+    let first = pages.html("pool.example.org");
+    let other = pages.html("203.0.113.9:8080");
+    assert_eq!(pages.html("pool.example.org"), first);
+    assert_eq!(pages.pages_written(), 1);
+    let text = String::from_utf8(other).expect("a page");
+    assert!(
+        text.contains("--pool-mine 203.0.113.9</code>") && text.contains("-o 203.0.113.9:28083 "),
+        "the name it was reached by is the visitor's own"
+    );
+    assert!(!text.contains('\u{0}'));
+    pool.node.clock.move_on(Duration::from_secs(6));
+    pages.html("pool.example.org");
+    assert_eq!(pages.pages_written(), 2);
+}
+
+// The same: the page said the addresses it had no room for were in
+// pool.json, which has no room for them either.
+#[test]
+fn the_page_for_a_person_says_truly_where_the_addresses_it_cannot_list_are() {
+    let pool = Pool::serving();
+    let pages = pool_pages_of(&pool, &pools_address(), 7, share_settings());
+    for number in 0..=cvn_node::pool_page::PAGE_ADDRESSES {
+        pool.record
+            .add_share(
+                &address_of(&format!("miner {number}")),
+                1,
+                support::NOW,
+                1_000_000,
+            )
+            .expect("a share");
+    }
+    let text = String::from_utf8(pages.html("pool.example.org")).expect("a page");
+    assert!(!text.contains("more addresses are in"), "{text}");
+    assert!(
+        text.contains("<p class=\"quiet\">1 more address(es) are not listed here. <code>pool.json?address=</code> and an address gives any one of them.</p>"),
+        "{text}"
+    );
+    let whole: Value = serde_json::from_slice(&pages.json()).expect("figures");
+    assert_eq!(whole["addresses_not_shown"], 1);
+}
+
+// The same: a miner was counted as connected from the moment it logged in,
+// whether it ever did any work or not.
+#[test]
+fn the_page_counts_the_miners_that_are_at_work() {
+    let pool = Pool::serving();
+    let pages = pages_of(&pool, &pools_address(), 7, share_settings());
+    let connected = |pages: &Pages| json_of(&page(pages, "/pool.json"))["miners_connected"].clone();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let idle = Miner::logged_in(&pool, &address_of("bert"));
+    assert_eq!(connected(&pages), 0);
+    assert_eq!(miner.submit(100), None);
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(connected(&pages), 1);
+    drop((miner, idle));
+    assert!(until(
+        || pool.switches.external_miners.load(Ordering::SeqCst) == 0,
+        Duration::from_secs(3)
+    ));
+    pool.node.clock.move_on(Duration::from_secs(6));
+    assert_eq!(connected(&pages), 0);
 }
 
 // Go: `readPoolPage`, the payments, and what the pool's address holds.

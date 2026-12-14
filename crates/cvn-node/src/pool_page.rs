@@ -16,8 +16,8 @@
 //! with its number in `PARITY.md`.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use cvn_core::amount::format_units;
@@ -55,6 +55,11 @@ pub const ALGORITHM: &str = "RandomX (CVN settings)";
 /// What stands for the pool's name where the visitor reached it by
 /// nothing that is plainly a name.
 const NO_NAME: &str = "THIS-POOL";
+/// Where the page for a person, as it is kept, has the name the visitor
+/// reached the pool by, alone and with the port. Nothing else in the page
+/// holds a character of nought.
+const BARE_NAME_HERE: &str = "\u{0}name\u{0}";
+const NAME_WITH_PORT_HERE: &str = "\u{0}name and port\u{0}";
 
 /// The network's speed in hashes a second, from the difficulty and the
 /// date of each of its newest blocks, newest first: their difficulties
@@ -87,6 +92,10 @@ pub struct PoolShown {
     pub keeper: Arc<Keeper>,
     /// For how many miners are connected.
     pub switches: Arc<MinerSwitches>,
+    /// How many miners are at work ([`WorkServer::miners_working`]).
+    ///
+    /// [`WorkServer::miners_working`]: crate::work_server::WorkServer::miners_working
+    pub working: Arc<AtomicUsize>,
     pub pools_address: String,
     /// The port miners connect to.
     pub work_port: i64,
@@ -107,12 +116,16 @@ struct Reading {
     payments: Vec<Payment>,
     height: i64,
     network_difficulty: i64,
-    miners: i32,
+    /// How many miners are at work.
+    miners: usize,
     held_units: i64,
     transfers_not_in_record: usize,
     at: i64,
     /// The whole of it as `/pool.json` gives it.
     json: String,
+    /// The page for a person, written the first time it is asked for, with
+    /// the places for the visitor's name of the pool.
+    page: OnceLock<String>,
 }
 
 /// The pool's pages.
@@ -122,6 +135,8 @@ pub struct PoolPages {
     /// The network's speed as of the newest block, by that block's
     /// identifier: it is worked out once for each block.
     speed: Mutex<Option<(String, i64)>>,
+    /// How many times the page for a person has been written.
+    written: AtomicUsize,
 }
 
 // ---------------------------------------------------------------------------
@@ -406,7 +421,14 @@ impl PoolPages {
             shown,
             kept: Mutex::new(None),
             speed: Mutex::new(None),
+            written: AtomicUsize::new(0),
         }
+    }
+
+    /// How many times the page for a person has been written: for the
+    /// tests, which look that it is written once for each reading.
+    pub fn pages_written(&self) -> usize {
+        self.written.load(Ordering::SeqCst)
     }
 
     /// The network's speed as of the newest block (see `network_speed`).
@@ -518,13 +540,17 @@ impl PoolPages {
             payments: shown.record.payments(PAGE_PAYMENTS),
             height: tip.height,
             network_difficulty,
-            miners: shown.switches.external_miners.load(Ordering::SeqCst),
+            // Go: every connection that logged in, whether or not it ever
+            // did any work (the third round of outside review, part R11,
+            // G-02).
+            miners: shown.working.load(Ordering::SeqCst),
             // What the pool's address holds on the chain: the rewards of
             // its blocks, less what has been paid out.
             held_units: keeper.balances.of(&shown.pools_address).unwrap_or(0),
             transfers_not_in_record: shown.record.unknown_transfers().len(),
             at: now,
             json: String::new(),
+            page: OnceLock::new(),
         };
         reading.json = self.json_of(&reading);
         reading
@@ -656,18 +682,33 @@ impl PoolPages {
     }
 
     /// `/pool`: the page for a person, who reached the pool as `host`.
+    ///
+    /// Go: the page is written afresh at every request. Here it is written
+    /// once for each reading of the record, and the name the visitor
+    /// reached the pool by is put in its places (the third round of outside
+    /// review, part R11, G-02).
     pub fn html(&self, host: &str) -> Vec<u8> {
         let reading = self.current();
+        let kept = reading.page.get_or_init(|| self.page_of(&reading));
+        let name = pool_name_for(host);
+        kept.replace(BARE_NAME_HERE, &escaped(&name.bare))
+            .replace(
+                NAME_WITH_PORT_HERE,
+                &escaped(&name.with_port(self.shown.work_port)),
+            )
+            .into_bytes()
+    }
+
+    /// The page for a person, from one reading, with places for the name
+    /// the visitor reached the pool by.
+    fn page_of(&self, reading: &Reading) -> String {
+        self.written.fetch_add(1, Ordering::SeqCst);
         let shown = &self.shown;
         let view = &reading.view;
         let depth = shown.depth;
         let cvn = format_units;
         let network = escaped(&shown.keeper.network().name);
-        let name = pool_name_for(host);
-        let (bare, with_port) = (
-            escaped(&name.bare),
-            escaped(&name.with_port(shown.work_port)),
-        );
+        let (bare, with_port) = (BARE_NAME_HERE, NAME_WITH_PORT_HERE);
         let mut page = String::with_capacity(16 * 1024);
         let mut put = |text: &str| page.push_str(text);
 
@@ -775,9 +816,12 @@ impl PoolPages {
                 ));
             }
             put("</table>\n</div>\n");
+            // Go: "more addresses are in pool.json", which lists no more
+            // of them than this (the third round of outside review, part
+            // R11, G-02).
             if view.addresses.len() > listed {
                 put(&format!(
-                    "<p class=\"quiet\">{} more addresses are in <a href=\"pool.json\">pool.json</a>.</p>\n",
+                    "<p class=\"quiet\">{} more address(es) are not listed here. <code>pool.json?address=</code> and an address gives any one of them.</p>\n",
                     view.addresses.len() - listed
                 ));
             }
@@ -857,6 +901,6 @@ impl PoolPages {
         put(
             "\n<p class=\"quiet\">The same figures for a program: <a href=\"pool.json\">pool.json</a>. This page reloads every 30 seconds.</p>\n</main>\n</body>\n</html>\n",
         );
-        page.into_bytes()
+        page
     }
 }
