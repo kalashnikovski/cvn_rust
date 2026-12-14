@@ -1288,6 +1288,47 @@ fn the_nodes_listed_in_the_settings_file_are_held_to_host_and_port() {
     );
 }
 
+// A new mining address is saved by writing the whole file anew beside the
+// old one and moving it into its place, so that the file is never seen
+// half-written, and a file the settings file was a second name of (a hard
+// link) is left as it was. It used to be written over where it stood. What
+// is read of the old file is held to the settings file's largest size, and
+// a file that cannot be read is not written over (the third round of
+// outside review, part R13, N-18).
+#[test]
+fn a_new_mining_address_is_saved_by_a_new_file_moved_into_place() {
+    use cvn_node::start::chosen::{read_settings_in, save_miner_address};
+
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("miner_config.json");
+    let elsewhere = folder.path().join("another name.json");
+    const BEFORE: &str = r#"{"miner": "builtin"}"#;
+    std::fs::write(&elsewhere, BEFORE).unwrap();
+    std::fs::hard_link(&elsewhere, &settings).unwrap();
+    // What a write cut off before left behind.
+    std::fs::write(folder.path().join("miner_config.json.writing"), "{").unwrap();
+
+    let address = test_address("saved");
+    save_miner_address(folder.path(), &address).unwrap();
+    let saved = read_settings_in(folder.path());
+    assert_eq!(saved.text("miner_address"), address);
+    assert_eq!(saved.text("miner"), "builtin");
+    assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), BEFORE);
+    let mut names: Vec<String> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["another name.json", "miner_config.json"]);
+
+    // A settings file that cannot be read (here a folder) is not written
+    // over, and the owner is told why.
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("miner_config.json")).unwrap();
+    assert!(save_miner_address(folder.path(), &address).is_err());
+    assert!(folder.path().join("miner_config.json").is_dir());
+}
+
 #[test]
 fn a_settings_file_is_read_for_no_more_than_its_largest_size() {
     use cvn_node::start::chosen::{

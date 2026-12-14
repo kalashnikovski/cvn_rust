@@ -441,10 +441,39 @@ pub fn settings_with_address(raw: Option<&[u8]>, address: &str) -> String {
 }
 
 /// Writes a new mining address to the settings file in a folder.
+///
+/// The old file is read as far as [`read_settings_file`] reads one, and
+/// one that is there and cannot be read is not written over. The new file
+/// is written whole beside it, under a name of its own made afresh, and
+/// then moved into its place: the settings file is never seen half
+/// written, and a file it was a second name of is left as it was. It was
+/// read whole, however long, and written over where it stood (the third
+/// round of outside review, part R13, N-18). The Go program writes it over
+/// where it stands.
 pub fn save_miner_address(folder: &Path, address: &str) -> std::io::Result<()> {
+    use std::io::Write;
     let path = folder.join(SETTINGS_FILE);
-    let raw = std::fs::read(&path).ok();
-    std::fs::write(path, settings_with_address(raw.as_deref(), address))
+    let raw = read_settings_file(&path)?;
+    let written = settings_with_address(raw.as_deref(), address);
+    let new = folder.join(format!("{SETTINGS_FILE}.writing"));
+    // What a write cut off before left there is not written through.
+    match std::fs::remove_file(&new) {
+        Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(why),
+        _ => {}
+    }
+    let saved = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&new)
+        .and_then(|mut file| {
+            file.write_all(written.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&new, &path));
+    if saved.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    saved
 }
 
 // ---------------------------------------------------------------------------
