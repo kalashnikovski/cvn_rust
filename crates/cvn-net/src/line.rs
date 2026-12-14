@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use std::time::{Duration, Instant};
 
-use crate::wire::{MessageKey, ReadUntil, send_frame};
+use crate::wire::{MessageKey, ReadUntil, send_frame, send_frame_within};
 
 /// The name a connection is kept under in a node's tables: a number no
 /// other connection of this program has had.
@@ -65,6 +65,14 @@ impl Line {
     pub fn send(&self, payload: &str) -> bool {
         let _one_at_a_time = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         send_frame(&self.stream, &self.key, payload.as_bytes())
+    }
+
+    /// The same, with less time allowed than a message is given as a
+    /// rule: for a word to a connection that whoever sends it does not
+    /// serve, and must not be kept waiting by.
+    pub fn send_within(&self, payload: &str, limit: Duration) -> bool {
+        let _one_at_a_time = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        send_frame_within(&self.stream, &self.key, payload.as_bytes(), limit)
     }
 
     /// Closes the connection. Whoever is reading it finds it ended.

@@ -25,6 +25,7 @@ use cvn_net::mesh::{
     wire_block_passes_the_first_look,
 };
 use cvn_net::params::NetParams;
+use cvn_net::places::PLACES;
 use cvn_net::relay::{
     ANNOUNCE_BLOCKS_OVER_BYTES, FRESH_CALLS_PER_MESSAGE, MAX_SUBSCRIBERS, MISSING_PARENT_WALK,
 };
@@ -1254,5 +1255,82 @@ fn a_node_with_no_place_left_says_so_to_one_that_understands_and_to_no_other() {
     assert!(
         heard.iter().any(|message| message == "RELAY_PLACE:held"),
         "{heard:?}"
+    );
+}
+
+/// A connection to a node, made from one of this machine's own addresses
+/// that the test names, so that the node sees callers at many addresses.
+fn call_from(from: &str, to: &str) -> TcpStream {
+    let to: std::net::SocketAddr = to.parse().expect("the node's address");
+    let from: std::net::SocketAddr = format!("{from}:0")
+        .parse()
+        .expect("an address to call from");
+    let socket = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )
+    .expect("a socket");
+    socket
+        .bind(&from.into())
+        .expect("one of this machine's addresses");
+    // Without a time limit of the test's own: a node that hangs up at
+    // once has been seen to make the wait for the connection fail.
+    socket
+        .connect(&to.into())
+        .expect("a connection to the node");
+    socket.into()
+}
+
+// Not the Go program's. Found by the third round of outside review, part
+// R11, C-01: a caller that came when all 600 places were taken was hung up
+// on with nothing said, so it could not tell a full node from one that is
+// not there. It is told `RELAY_PLACE:none`, the line a node with no place
+// among its subscribers sends, and then hung up on as before. It holds no
+// place and is not counted against its address while it is told.
+#[test]
+fn a_caller_turned_away_when_every_place_is_taken_is_told_so_before_it_is_hung_up_on() {
+    let mesh = mesh_of(TestNode::default(), &[]);
+    let address = listening(&mesh);
+    // 300 addresses with two connections each take all 600 places.
+    assert_eq!(PLACES, 600);
+    let mut holding = Vec::new();
+    for at in 0..PLACES / 2 {
+        let from = format!("127.9.{}.{}", at / 250, at % 250 + 1);
+        holding.push(call_from(&from, &address));
+        holding.push(call_from(&from, &address));
+    }
+    let begun = Instant::now();
+    while mesh.places_free() > 0 && begun.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(mesh.places_free(), 0, "not every place was taken");
+
+    // One more, from an address with no good record. It says nothing: it
+    // is told without the node waiting to hear from it.
+    let mut late = call_from("127.9.9.9", &address);
+    let (heard, hung_up) = heard_within(&mut late, 3000);
+    assert_eq!(
+        heard,
+        ["RELAY_PLACE:none"],
+        "a caller turned away was not told that the node is full"
+    );
+    assert!(hung_up, "a caller turned away was not hung up on");
+    assert_eq!(mesh.places_free(), 0);
+    assert_eq!(
+        mesh.connections_of("127.9.9.9"),
+        0,
+        "a caller turned away is still counted against its address"
+    );
+    // And the next is let in when a place comes free.
+    drop(holding.pop());
+    let begun = Instant::now();
+    while mesh.places_free() == 0 && begun.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut next = call_from("127.9.9.9", &address);
+    assert!(
+        answers_a_hello(&mut next, &mesh.key),
+        "a place came free and the next caller was not served"
     );
 }
