@@ -3431,3 +3431,73 @@ fn the_window_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     );
     assert_eq!(posts(), 1);
 }
+
+// What a second holder is handed must be what the first holder signed. A
+// transfer whose one signature is not by the key of its place was not
+// signed by a holder at all: the second holder is told so before being
+// asked for a key or a password (the third round's first reviewer, 14
+// December 2026; before, it was found out only after the key was given).
+#[test]
+fn a_begun_transfer_whose_signature_does_not_stand_is_not_shown_for_signing() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::signature::{public_key_of, sign};
+    use cvn_core::wallet::{SpendableCoin, build_shared_transfer, sign_shared_transfer};
+    use cvn_core::wire::transaction_to_json;
+    use cvn_wallet::actions::{BegunError, begun_shared_transfer};
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    const STRANGER: &str = "0000000000000000000000000000000000000000000000000000000000000004";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let coins = [SpendableCoin {
+        tx_id: "SHARED_COIN".to_string(),
+        index: 0,
+        amount: Amount::from_units(5_000_000_000),
+        held_units: 0,
+        sweep_at: 99_999,
+    }];
+    let unsigned = build_shared_transfer(
+        &network,
+        &keys_text,
+        "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda",
+        1_000_000_000,
+        0,
+        &coins,
+        NOW,
+    )
+    .unwrap();
+
+    // As a holder signed it, it is shown.
+    let begun = sign_shared_transfer(&network, &unsigned, KEY).unwrap();
+    let text = transaction_to_json(&begun);
+    assert_eq!(
+        begun_shared_transfer(&network, text.as_bytes()),
+        Ok(begun.clone())
+    );
+
+    // With a stranger's signature in a holder's place, or something that
+    // is no signature, it is not.
+    let (r, s) = sign(STRANGER, &unsigned.id).unwrap();
+    for place in 0..3 {
+        for written in [format!("{r}|{s}"), "not a signature".to_string()] {
+            let mut places = [String::new(), String::new(), String::new()];
+            places[place] = written;
+            let mut forged = unsigned.clone();
+            forged.signature = places.join(",");
+            let text = transaction_to_json(&forged);
+            assert_eq!(
+                begun_shared_transfer(&network, text.as_bytes()),
+                Err(BegunError::NotAsSigned),
+                "place {place}"
+            );
+        }
+    }
+}

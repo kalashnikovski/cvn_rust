@@ -17,7 +17,7 @@ use cvn_core::choosing::{
 use cvn_core::giving::{build_shared_transfer_with_gift, build_signed_transfer_with_gift};
 use cvn_core::network::Network;
 use cvn_core::renewals::RenewalWaiting;
-use cvn_core::transfer::transaction_id;
+use cvn_core::transfer::{shared_signatures_that_stand, transaction_id};
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_combine, build_shared_renewal, build_shared_transfer,
     build_signed_combine, build_signed_renewal, build_signed_transfer, shared_signatures_made,
@@ -90,9 +90,13 @@ pub fn begun_shared_transfer(network: &Network, data: &[u8]) -> Result<Transacti
     }
     let begun = decode_transfer_from_peer(data).map_err(|_| BegunError::NotATransfer)?;
     let sender = address_of_shared_keys(&begun.public_key);
+    // The one signature must be by the key of its place: checked here,
+    // before the second holder is asked for a key or a password, and not
+    // only when the second signature is added.
     if shared_signatures_made(&begun) != Some(1)
         || sender.as_deref() != Some(begun.witness.as_str())
         || begun.id != transaction_id(network, &begun)
+        || shared_signatures_that_stand(&begun) != Ok(1)
     {
         return Err(BegunError::NotAsSigned);
     }
