@@ -105,6 +105,15 @@ pub fn is_unspecified(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether an address is one that reaches only the machines on the same
+/// link: 169.254.0.0/16, or fe80::/10.
+pub fn is_link_local(ip: IpAddr) -> bool {
+    match unmapped(ip) {
+        IpAddr::V4(ip) => ip.octets()[..2] == [169, 254],
+        IpAddr::V6(ip) => ip.segments()[0] & 0xffc0 == 0xfe80,
+    }
+}
+
 /// Whether an address is one many machines listen on together.
 pub fn is_multicast(ip: IpAddr) -> bool {
     match unmapped(ip) {

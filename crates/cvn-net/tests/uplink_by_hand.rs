@@ -1238,6 +1238,79 @@ fn a_node_remembers_and_forgets_the_nodes_around_it() {
     assert!(!neighbours.privacy.peer_has_answered(node, now));
 }
 
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-10 (c): a node the owner listed in the settings file was called whatever
+// its address, also one on the machine's own link (169.254.169.254:80 is where
+// many clouds answer questions about the machine) and the address that means
+// no address. Such a one is not called now, and the owner is told in one line.
+// This machine's own addresses and private networks are called as before: a
+// private network and the tests use them. And every one listed is still among
+// those the owner named, and so never shut out.
+#[test]
+fn a_listed_node_on_the_machine_s_own_link_or_at_no_address_is_not_called_and_the_owner_is_told() {
+    let net = net_with(&["198.51.100.7"]);
+    let neighbours = Neighbours::new(Privacy::new(net, "", Vec::new()), KnownNodes::new());
+    let listed: Vec<String> = [
+        "169.254.169.254:80",
+        "127.0.0.1:28080",
+        "[fe80::1]:28080",
+        "192.168.1.20:28080",
+        "0.0.0.0:28080",
+        "10.0.0.5:28080",
+        "[::]:28080",
+        "seed.example:28080",
+        "[::ffff:169.254.1.1]:28080",
+        "203.0.113.50:28080",
+        "[febf::2]:28080",
+        "[fec0::3]:28080",
+    ]
+    .iter()
+    .map(|listed| listed.to_string())
+    .collect();
+    neighbours.set_owner_lists(listed.clone(), &[], &[]);
+    assert_eq!(
+        neighbours.seeds_and_known(),
+        [
+            "127.0.0.1:28080",
+            "192.168.1.20:28080",
+            "10.0.0.5:28080",
+            "seed.example:28080",
+            "203.0.113.50:28080",
+            "[fec0::3]:28080",
+        ],
+        "a node on the machine's own link or at no address is called"
+    );
+    let passed_over = [
+        "169.254.169.254:80",
+        "[fe80::1]:28080",
+        "0.0.0.0:28080",
+        "[::]:28080",
+        "[::ffff:169.254.1.1]:28080",
+        "[febf::2]:28080",
+    ];
+    assert_eq!(neighbours.passed_over(), passed_over);
+    let line = neighbours.passed_over_line().expect("the owner is told");
+    assert!(!line.contains('\n'), "{line}");
+    for address in passed_over {
+        assert!(line.contains(address), "{line}");
+    }
+    assert_eq!(
+        neighbours.privacy.owner_named(),
+        listed,
+        "a node the owner listed is no longer among those never shut out"
+    );
+
+    // With only such nodes listed nobody of them is called, and the seeds
+    // do not take their place: the owner listed nodes.
+    neighbours.set_owner_lists(vec!["169.254.169.254:80".to_string()], &[], &[]);
+    assert_eq!(neighbours.seeds_and_known(), Vec::<String>::new());
+    // With none listed, the seeds, and nothing to tell.
+    neighbours.set_owner_lists(Vec::new(), &[], &[]);
+    assert_eq!(neighbours.seeds_and_known(), ["198.51.100.7:28080"]);
+    assert!(neighbours.passed_over().is_empty());
+    assert_eq!(neighbours.passed_over_line(), None);
+}
+
 // Go: `considerCallingBack` ends in
 // `inBackground(func() { defer func() { <-peerCallBackPlaces }(); callPeerBack(address) })`:
 // the call is made away from the connection, and its place is given back

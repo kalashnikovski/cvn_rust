@@ -907,6 +907,12 @@ pub fn start(program: &Arc<Program>, mut plan: Plan) -> Result<Arc<Running>, i32
         },
         known,
     );
+    // A node listed on this machine's own link, or at no address, is not
+    // called, and the owner is told (the third round of outside review,
+    // part R13, N-10 (c)).
+    if let Some(line) = node.joined.near.passed_over_line() {
+        voice.announce(&format!("{WARNING}{AS_PICTURE} {line}"));
+    }
     // The names among the nodes the owner named are looked up, now, each
     // time the settings file changes and every ten minutes besides (see
     // `SettingsWatch`), so that the numbers they stand for are never
@@ -1488,6 +1494,10 @@ impl SettingsWatch {
                     &Others::operator_sources(&**joined),
                     &running.plan.chosen.places.extra_sync_urls,
                 );
+                if let Some(line) = joined.near.passed_over_line() {
+                    self.voice
+                        .announce(&format!("{WARNING}{AS_PICTURE} {line}"));
+                }
                 self.names_looked_up = now;
                 return true;
             };
