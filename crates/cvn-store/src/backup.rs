@@ -565,18 +565,125 @@ pub fn restore_backup_watched(
         }
         kept = Some((shown, real));
     }
-    if let Err(error) = std::fs::rename(&partial, chain_file) {
-        let _ = std::fs::remove_file(&partial);
-        if let Some((shown, real)) = &kept
-            && let Err(back) = std::fs::rename(real, chain_file)
-        {
-            return Err(format!(
-                "the backup could not be copied into place ({error}), and the chain file could not be put back under its own name ({back}). It is whole, and is now called {shown}: rename it to {called} before starting the node"
-            ));
-        }
+    let set_aside = kept
+        .as_ref()
+        .map(|(shown, real)| (shown.as_str(), real.as_path()));
+    put_in_place(&partial, chain_file, called, set_aside, &|from, to| {
+        std::fs::rename(from, to)
+    })?;
+    Ok((report, kept.map(|(shown, _)| shown)))
+}
+
+/// The second of a restore's two moves: the backup's copy takes the chain
+/// file's name. If it cannot, the chain file that was set aside, named
+/// `shown` where it lies at `real`, is moved back. `rename` moves a file;
+/// it is given so that a test can have it fail.
+fn put_in_place(
+    partial: &Path,
+    chain_file: &Path,
+    called: &str,
+    set_aside: Option<(&str, &Path)>,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let Err(error) = rename(partial, chain_file) else {
+        return Ok(());
+    };
+    // The working copy is removed only once the chain file is back under
+    // its own name. While it lies there with no chain file beside it, a node
+    // will not begin a new chain (`restore_cut_off`) and says where the real
+    // one lies; removed first, it left nothing to stop that where the chain
+    // file could not be moved back either (the third round of outside
+    // review, part R13, N-08).
+    if let Some((shown, real)) = set_aside
+        && let Err(back) = rename(real, chain_file)
+    {
         return Err(format!(
-            "the backup could not be copied into place; the chain file is as it was: {error}"
+            "the backup could not be copied into place ({error}), and the chain file could not be put back under its own name ({back}). It is whole, and is now called {shown}: rename it to {called} before starting the node. The backup's copy lies beside it as {called}.restoring"
         ));
     }
-    Ok((report, kept.map(|(shown, _)| shown)))
+    let _ = std::fs::remove_file(partial);
+    Err(format!(
+        "the backup could not be copied into place; the chain file is as it was: {error}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The third round of outside review, part R13, N-08: where neither of
+    // the two moves could be made, the working copy was removed first. The
+    // folder then held the chain under the name it was set aside by and
+    // nothing else, which is what a finished restore leaves too, and a node
+    // started there began an empty chain, with the real one lying beside it.
+    #[test]
+    fn a_restore_that_can_make_neither_move_leaves_what_stops_a_node_from_beginning_anew() {
+        let folder = tempfile::tempdir().expect("a folder for the test");
+        let chain_file = folder.path().join("cvn_devnet.db");
+        let partial = beside(&chain_file, ".restoring");
+        let aside = beside(&chain_file, ".replaced-20261215-101600");
+        let shown = "cvn_devnet.db.replaced-20261215-101600";
+        std::fs::write(&partial, b"the backup's copy").expect("written");
+        std::fs::write(&aside, b"the chain").expect("written");
+        let no_move = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::Error::other("the disk will not"))
+        };
+
+        let refusal = put_in_place(
+            &partial,
+            &chain_file,
+            "cvn_devnet.db",
+            Some((shown, &aside)),
+            &no_move,
+        )
+        .expect_err("nothing could be moved");
+        assert!(
+            refusal.contains(&format!(
+                "is now called {shown}: rename it to cvn_devnet.db"
+            )),
+            "{refusal}"
+        );
+        assert_eq!(
+            restore_cut_off(&chain_file),
+            Some(CutOffRestore {
+                working_copy: "cvn_devnet.db.restoring".to_string(),
+                set_aside: Some(shown.to_string()),
+            }),
+            "a node started here would begin an empty chain"
+        );
+        assert_eq!(std::fs::read(&aside).expect("the chain"), b"the chain");
+        assert_eq!(
+            std::fs::read(&partial).expect("the copy"),
+            b"the backup's copy"
+        );
+
+        // Where the chain file could be moved back, the working copy goes:
+        // the folder is as it was.
+        let back_only = |from: &Path, to: &Path| -> std::io::Result<()> {
+            if from == partial {
+                return Err(std::io::Error::other("the disk will not"));
+            }
+            std::fs::rename(from, to)
+        };
+        let refusal = put_in_place(
+            &partial,
+            &chain_file,
+            "cvn_devnet.db",
+            Some((shown, &aside)),
+            &back_only,
+        )
+        .expect_err("the copy could not be moved");
+        assert!(refusal.ends_with("the disk will not"), "{refusal}");
+        assert_eq!(std::fs::read(&chain_file).expect("the chain"), b"the chain");
+        assert!(!partial.exists() && !aside.exists());
+
+        // And where there was no chain file to set aside, the folder is as
+        // it was too: with none.
+        std::fs::write(&partial, b"the backup's copy").expect("written");
+        let elsewhere = folder.path().join("elsewhere.db");
+        let refusal = put_in_place(&partial, &elsewhere, "elsewhere.db", None, &no_move)
+            .expect_err("the copy could not be moved");
+        assert!(refusal.contains("the chain file is as it was"), "{refusal}");
+        assert!(!partial.exists() && !elsewhere.exists());
+    }
 }
