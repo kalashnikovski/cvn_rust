@@ -147,10 +147,10 @@ impl Uplinks {
     /// Found by the third round of outside review, part R11, C-01: a node
     /// that every seed hung up on, all their places being taken, was told
     /// nothing and so looked for newer blocks once a minute, with a block
-    /// every 45 seconds. A node that is told is hung up on a moment later,
-    /// and what it was told is forgotten with the connection; and a seed
-    /// of an older release tells nothing. So the node goes by what it can
-    /// see for itself (`lag_watch_is_due` in the node's `run.rs`).
+    /// every 45 seconds. A seed that is full hangs up with nothing said
+    /// (one that said something would be hung up on a moment later, and
+    /// what it said forgotten with the connection). So the node goes by
+    /// what it can see for itself (`lag_watch_is_due` in the node's `run.rs`).
     pub fn has_lost_a_call(&self) -> bool {
         self.tables().lost_a_call
     }
@@ -717,12 +717,13 @@ impl<N: Node> Mesh<N> {
                     if word == PLACE_NONE.as_bytes() {
                         // The owner is told of a far end that answered
                         // and keeps the connection. One that says this
-                        // before any answer has every place for a
-                        // connection taken and hangs up now
-                        // (`Mesh::let_in`); it is called again like any
-                        // that hung up, and a line each time would be a
-                        // line every 20 seconds for each seed. That the
-                        // call was lost is noted when it ends.
+                        // before any answer is taken to be about to hang
+                        // up, as a node of a version of 15 December 2026
+                        // did when every place for a connection was
+                        // taken; it is called again like any that hung
+                        // up, and a line each time would be a line every
+                        // 20 seconds for each seed. That the call was lost
+                        // is noted when it ends.
                         if self.uplinks.note_without_place(address) && was_live {
                             self.say(Said::NoPlace {
                                 address: address.to_string(),

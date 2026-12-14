@@ -47,9 +47,8 @@ use crate::room::{FrameRoom, RateLimiters, RoomShare, RoomTaker, address_key};
 use crate::standing::Standing;
 use crate::talk::{
     Announcement, BLOCK_ANNOUNCE, BLOCK_BROADCAST, BLOCK_REQUEST, CHAIN_ANSWER, FEATURE_ANNOUNCE,
-    FEATURE_ASK, FEATURE_PLACE, PEER_LIST, PEER_PING, PING_PRIVATE_MARK, PLACE_NONE, RELAY_ACK,
-    RELAY_FEATURES, RELAY_PLACE, RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, says_feature,
-    trimmed,
+    FEATURE_ASK, FEATURE_PLACE, PEER_LIST, PEER_PING, PING_PRIVATE_MARK, RELAY_ACK, RELAY_FEATURES,
+    RELAY_PLACE, RELAY_SUBSCRIBE, TX_BROADCAST, body_of, holds, says_feature, trimmed,
 };
 use crate::uplink::Uplinks;
 use crate::wire::{
@@ -74,9 +73,8 @@ pub const INCOMING_TRANSFERS_KEPT: usize = 1024;
 pub const INCOMING_TRANSFER_CHECKERS: usize = 2;
 /// How long a call to give a node a block or a transfer may take to open.
 pub const CALL_TO_SEND_WITHIN: Duration = Duration::from_secs(3);
-/// How long telling a caller that every place is taken may take, before
-/// it is hung up on untold; and telling a connection that it has made way
-/// among those blocks are pushed to, before the word is given up.
+/// How long telling a connection that it has made way among those blocks
+/// are pushed to may take, before the word is given up.
 pub const WORD_TO_ONE_TURNED_AWAY_WITHIN: Duration = Duration::from_millis(100);
 /// How long a call to say hello may take to open.
 pub const CALL_TO_GREET_WITHIN: Duration = Duration::from_secs(2);
@@ -607,22 +605,15 @@ impl<N: Node> Mesh<N> {
             );
             match taken {
                 Taken::TurnedAway => {
-                    // It is told that there is no place for it, in the
-                    // words a node with no place among its subscribers
-                    // uses, and then hung up on as before. Until 15
-                    // December 2026 nothing was said, and a caller could
-                    // not tell a full node from one that is not there
+                    // Hung up on with nothing said, as ever. A version of
+                    // 15 December 2026 told it `RELAY_PLACE:none` first
                     // (the third round of outside review, part R11,
-                    // C-01). A program that does not know the line lets
-                    // it pass. The word is a few bytes down a connection
-                    // nothing has been written to, so it does not wait;
-                    // should it, it is given up after a moment, for
-                    // nobody else is let in meanwhile. The caller holds no
-                    // place while it is told.
-                    line.send_within(
-                        &format!("{RELAY_PLACE}{PLACE_NONE}"),
-                        WORD_TO_ONE_TURNED_AWAY_WITHIN,
-                    );
+                    // C-01), and that was taken out the same day: the word is not what
+                    // has a caller look for blocks itself (its own side
+                    // does, `Uplinks::has_lost_a_call`); about one caller
+                    // in seven that speaks first never heard it on
+                    // Windows; and an older caller that is sent a frame
+                    // comes back sooner than one hung up on untold.
                     self.one_connection_fewer(&who);
                     return false;
                 }

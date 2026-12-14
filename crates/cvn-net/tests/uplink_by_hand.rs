@@ -2314,9 +2314,10 @@ fn a_call_that_failed_or_was_hung_up_on_is_noted_until_a_feed_is_open() {
 }
 
 // Not the Go program's. The same over real connections, the three ways a
-// seed whose 600 places are all taken meets a caller: a seed of this
-// release says `RELAY_PLACE:none` and hangs up; a seed of an older release
-// hangs up with nothing said; and a seed that is not there at all. In each
+// seed whose 600 places are all taken meets a caller: a seed of a version
+// of 15 December 2026 says `RELAY_PLACE:none` and hangs up (the fake seed
+// here says it itself); a seed of any other release hangs up with nothing
+// said; and a seed that is not there at all. In each
 // the node has lost a call and counts no feed. Of the first it does not
 // tell its owner that the seed "has no place free among the nodes it
 // pushes blocks to": that line is for a connection that stays open, and
