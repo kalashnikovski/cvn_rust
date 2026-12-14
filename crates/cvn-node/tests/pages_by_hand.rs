@@ -2092,6 +2092,68 @@ fn the_networks_figures_are_those_of_its_newest_blocks() {
     );
 }
 
+// The next halving is the first height after the newest block whose reward
+// is less than the one before it, by the reward's own arithmetic, where
+// epochs count from block 1. The newest block being the last of an epoch,
+// the next block halves; it used to be passed over for the halving after
+// it, and the last halving was given as none from the block before it (the
+// third round of outside review, part R13, N-15).
+#[test]
+fn the_next_halving_is_the_first_block_the_reward_halves_at() {
+    use cvn_node::pages::next_halving_height;
+
+    let network = start_test_node("devnet").network().clone();
+    let economics = &network.economics;
+    let (per_epoch, end) = (economics.epoch_blocks, economics.emission_end_height());
+    assert!(per_epoch > 2 && economics.emission_epochs > 2, "set-up");
+    let last_halving = end - per_epoch + 1;
+    for (newest, halving) in [
+        (0, per_epoch + 1),
+        (1, per_epoch + 1),
+        (per_epoch - 1, per_epoch + 1),
+        (per_epoch, per_epoch + 1),
+        (per_epoch + 1, 2 * per_epoch + 1),
+        (2 * per_epoch, 2 * per_epoch + 1),
+        (last_halving - 2, last_halving),
+        (last_halving - 1, last_halving),
+        (last_halving, 0),
+        (end - 1, 0),
+        (end, 0),
+        (end + 1, 0),
+    ] {
+        assert_eq!(
+            next_halving_height(&network, newest),
+            halving,
+            "newest block {newest}"
+        );
+        if halving > 0 {
+            // The reward halves there, and not before.
+            let reward = |height| economics.reward_units_at(height);
+            assert_eq!(reward(halving), reward(halving - 1) / 2, "{newest}");
+            assert!((newest + 1..halving).all(|h| h < 2 || reward(h) == reward(h - 1)));
+        }
+    }
+
+    // On the page, with a schedule short enough to mine through: the
+    // newest block the last of the first epoch.
+    let mut mined = start_test_node_with("devnet", |network| {
+        network.economics.epoch_blocks = 3;
+        network.economics.emission_epochs = 3;
+    });
+    let pages = pages_of(&mined);
+    let mut at = mined.network().genesis_timestamp + 100;
+    for (newest, halving) in [(1, 4), (2, 4), (3, 4), (4, 7), (5, 7), (6, 7), (7, 0)] {
+        at += 45;
+        mined.extend_test_chain(at, &generate_key_pair().address, &[]);
+        let network = body(&get(&pages, "203.0.113.5:1", "/network"));
+        assert!(
+            network.contains(&format!("\"height\":{newest},"))
+                && network.contains(&format!("\"next_halving_height\":{halving},")),
+            "{network}"
+        );
+    }
+}
+
 // A network of one block has no speed to tell.
 #[test]
 fn a_network_of_its_first_block_alone_has_no_speed_and_nothing_issued() {

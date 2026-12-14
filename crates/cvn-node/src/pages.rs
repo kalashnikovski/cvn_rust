@@ -324,6 +324,40 @@ struct Figures {
     network: Vec<u8>,
 }
 
+/// The height of the first block after the newest, at `newest`, whose
+/// reward is halved: nought where no halving is left.
+///
+/// Epochs are counted as the reward counts them
+/// ([`cvn_core::network::Economics::reward_units_at`]): from block 1, the
+/// epoch of a height being `(height - 1) / epoch_blocks`, so that an epoch
+/// begins at a height one more than a whole number of epochs. The next
+/// block is itself the halving where it begins an epoch after the first.
+/// The figure was worked out from `newest / epoch_blocks`, which passed
+/// over the halving one block away when the newest block was the last of
+/// an epoch, and so gave none for the last halving from the block before
+/// it (the third round of outside review, part R13, N-15).
+pub fn next_halving_height(network: &Network, newest: i64) -> i64 {
+    let economics = &network.economics;
+    let per_epoch = economics.epoch_blocks;
+    if per_epoch <= 0 {
+        return 0;
+    }
+    let next = newest.max(0).saturating_add(1);
+    let epoch_of_next = (next - 1) / per_epoch;
+    let begins_an_epoch = (next - 1) % per_epoch == 0 && epoch_of_next > 0;
+    let halving = if begins_an_epoch {
+        Some(next)
+    } else {
+        epoch_of_next
+            .checked_add(1)
+            .and_then(|epoch| epoch.checked_mul(per_epoch))
+            .and_then(|before_it| before_it.checked_add(1))
+    };
+    halving
+        .filter(|halving| *halving <= economics.emission_end_height())
+        .unwrap_or(0)
+}
+
 /// Everything the schedule has issued through the block at `height`,
 /// reckoned an epoch at a time. It is what
 /// [`cvn_core::records::issued_through`] gives going through every block,
@@ -706,17 +740,7 @@ impl Pages {
         // each by itself.
         let next = newest.height.saturating_add(1);
         let paid = network.account_for_block(next, 0, vault);
-        let per_epoch = network.economics.epoch_blocks;
-        let halving = if per_epoch > 0 {
-            (newest.height / per_epoch)
-                .checked_add(1)
-                .and_then(|epoch| epoch.checked_mul(per_epoch))
-                .and_then(|last_of_this| last_of_this.checked_add(1))
-                .filter(|first_of_next| *first_of_next <= network.economics.emission_end_height())
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        let halving = next_halving_height(network, newest.height);
         let block_seconds = network.economics.block_seconds;
         let a_day = if block_seconds > 0 {
             86_400 / block_seconds
