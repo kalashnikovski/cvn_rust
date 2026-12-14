@@ -2061,15 +2061,17 @@ fn the_supply_is_what_was_issued_and_circulating_is_that_less_the_vault() {
 
 // `/network`: what mining calculators ask for (part A2). The speed is the
 // difficulties of the newest blocks added up, at most 120 of them and
-// never the first block of all, over the seconds from the oldest of them
-// to the newest. The reward is the next block's, new coins only.
+// never the first block of all, but the oldest's of them, over the seconds
+// from the oldest of them to the newest: the work of two blocks over the
+// two gaps between three (the third round of outside review, part R13,
+// N-06). The reward is the next block's, new coins only.
 #[test]
 fn the_networks_figures_are_those_of_its_newest_blocks() {
     let mined = three_blocks();
     let pages = pages_of(&mined);
     let keeper = &mined.node.keeper;
     let newest = keeper.tip();
-    let difficulties: i64 = (1..=3)
+    let difficulties: i64 = (2..=3)
         .map(|height| keeper.block_at(height).expect("a block").difficulty)
         .sum();
     assert!(newest.difficulty > 0);

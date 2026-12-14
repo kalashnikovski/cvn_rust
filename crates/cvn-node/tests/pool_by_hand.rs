@@ -1895,18 +1895,31 @@ fn the_pools_figures_are_given_under_the_names_trackers_read() {
 
 // The network's speed is worked out as the explorer works it out
 // (`endpoint_spec.md`, A2), so that the two never give two figures: the
-// difficulties of the last 120 blocks added up, over the seconds between
-// the first and the last of them.
+// difficulties of the last 120 blocks added up, but the oldest's, over the
+// seconds between the first and the last of them. The oldest block's work
+// was done before its date, which is where the time begins: counting it
+// gave a figure too high by half for three blocks (the third round of
+// outside review, part R13, N-06).
 #[test]
 fn the_networks_speed_is_the_work_of_the_last_blocks_over_the_time_they_took() {
     use cvn_node::pool_page::{SPEED_BLOCKS, network_speed};
     assert_eq!(SPEED_BLOCKS, 120);
-    // Newest first: a difficulty and a date.
+    // Newest first: a difficulty and a date. Two blocks of 900 hashes
+    // were found in the 90 seconds after the oldest.
     assert_eq!(
         network_speed(&[(900, 1_090), (900, 1_045), (900, 1_000)]),
-        30
+        20
     );
-    assert_eq!(network_speed(&[(1_000, 2_007), (500, 2_000)]), 214);
+    assert_eq!(network_speed(&[(1_000, 2_007), (500, 2_000)]), 142);
+    // Blocks found steadily, one of 4,500 hashes every 45 seconds, are a
+    // hundred hashes a second however many of them are looked at.
+    for blocks in [2, 3, 120] {
+        let steady: Vec<(i64, i64)> = (0..blocks)
+            .rev()
+            .map(|block| (4_500, 1_000 + 45 * block))
+            .collect();
+        assert_eq!(network_speed(&steady), 100, "{blocks}");
+    }
     // Too few blocks, and blocks that took no time or less.
     assert_eq!(network_speed(&[]), 0);
     assert_eq!(network_speed(&[(900, 1_000)]), 0);
@@ -1914,7 +1927,7 @@ fn the_networks_speed_is_the_work_of_the_last_blocks_over_the_time_they_took() {
     assert_eq!(network_speed(&[(900, 1_000), (900, 1_045)]), 0);
     // Figures too large for one number's room are added up all the same.
     assert_eq!(
-        network_speed(&[(i64::MAX, 1_002), (i64::MAX, 1_000)]),
+        network_speed(&[(i64::MAX, 1_002), (i64::MAX, 1_001), (i64::MAX, 1_000)]),
         i64::MAX
     );
 }
