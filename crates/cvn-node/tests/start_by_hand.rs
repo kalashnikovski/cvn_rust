@@ -2618,6 +2618,43 @@ fn ends(stage: &Stage) -> i32 {
     }
 }
 
+// A settings file that is there and cannot be read (here a folder of that
+// name, which no system reads as a file) stops the start, as one with a
+// mistake in it does, with a message that names the file and what kept it
+// from being read; no new wallet is written over it either. It used to be
+// taken for no file at all, and the node started without the settings its
+// owner wrote (the third round of outside review, part R13, N-10).
+#[test]
+fn a_settings_file_that_cannot_be_read_stops_the_start() {
+    for args in [
+        &["--network", "devnet", "--no-mining"][..],
+        &["--network", "devnet", "--generate-wallet"][..],
+    ] {
+        let stage = stage(args, false);
+        let settings = stage.folder.path().join("miner_config.json");
+        std::fs::create_dir(&settings).unwrap();
+        let why = std::fs::File::open(&settings)
+            .and_then(|mut file| std::io::Read::read_to_end(&mut file, &mut Vec::new()))
+            .expect_err("set-up: a folder cannot be read as a file");
+        assert_eq!(ends(&stage), 1, "{args:?}");
+        let screen = stage.screen.text();
+        let said = format!(
+            "miner_config.json could not be read ({}: {why}), so none of it can be used. Let the program read it, or move it away.",
+            why.kind()
+        );
+        let refused = if args.contains(&"--generate-wallet") {
+            format!("🚨 No wallet was created. {said}")
+        } else {
+            format!("🚨 {said}")
+        };
+        assert!(screen.contains(&refused), "{args:?}: {screen}");
+        assert!(
+            settings.is_dir() && !screen.contains("PRIVATE KEY"),
+            "{screen}"
+        );
+    }
+}
+
 /// An environment in which one name is set.
 fn with_one_set(name: &'static str, to: &'static str) -> impl FnOnce(&mut Program) {
     move |program| {

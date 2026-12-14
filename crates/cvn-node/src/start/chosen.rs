@@ -258,6 +258,17 @@ pub fn read_settings_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     Ok(Some(raw))
 }
 
+/// What the owner is told of a settings file that is there and could not
+/// be read. The start stops on it, as on one with a mistake in it: its
+/// owner wrote it to be used. It used to be taken for no file at all (the
+/// third round of outside review, part R13, N-10).
+pub fn settings_unreadable(why: &std::io::Error) -> String {
+    format!(
+        "{SETTINGS_FILE} could not be read ({}: {why}), so none of it can be used. Let the program read it, or move it away.",
+        why.kind()
+    )
+}
+
 /// Reads the settings file from a folder.
 pub fn read_settings_in(folder: &Path) -> SettingsFile {
     let raw = read_settings_file(&folder.join(SETTINGS_FILE));

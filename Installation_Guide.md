@@ -501,6 +501,7 @@ export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
 | "DATABASE DAMAGED" | The node read its chain file and found something it cannot trust, and will not start on it. Move the chain file out of your folder, then put back a backup (`--restore-backup`) or start again and let the node download the chain. Your wallet is not in that file |
 | "The chain file ... is held by another program" | Most likely another copy of the node in this folder. This one waits for it to be let go |
 | "miner_config.json is not written correctly" | The file has a mistake, most often a missing comma. The message names the line. Fix it, or delete the file |
+| "miner_config.json could not be read" | The file is there and the program may not read it (for instance it belongs to another user, or another program holds it), so it does not start. The message says what the system answered. Let your user read the file, or move it away |
 | Windows Defender removes a file from `xmrig-cvn`, or the window says the fast miner could not apply its `msr` tuning | See "Windows Defender and the fast miner" near the top: exclude the folder, or allow the file, then close the window and start the launcher again |
 | "Mining with the built-in miner." after a line about the fast miner | The fast miner was not found, was removed by an antivirus program, or is not the CVN edition. Unpack the package again into an excluded folder |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |
