@@ -7893,6 +7893,33 @@ In the order they are meant to be done.
     Rust program (plain sizes, the published RandomX, the
     transactions' root), which the development network names at 1.
 
+    **Read by a reviewer, 14 December 2026 (the third round, part R9;
+    an AI reviewer, as every review so far).** It found no way to
+    spend with one key or none, to carry a signature from one network,
+    version or transfer to another, or to set two honest nodes against
+    each other over a block. What it did find, each checked against
+    the code and found true:
+
+    | What | Done |
+    |---|---|
+    | One identifier, several signings: the identifier is of what is signed, so the three pairs of signers (and a key signing again with another number of its own) give one transfer several sound writings. Two nodes can hold different ones while it waits; a digest of the whole transfer made before it is mined may not be the one `/proof` shows | Kept: it is so for every transfer, and to close it for pairs would change the rule. Said plainly in the white paper and the exchange guide, where the paper had said "one way to write it". Tests: `one_identifier_has_three_pairs_of_signers_and_the_chain_holds_one`, and in the node's test a second signing is "already known" |
+    | On the Testnet a size of minus nought gave one transfer two writings, because shared addresses were named and plain sizes were not | Mended: `Network::cvn_testnet()` names block 1 for plain sizes. `the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_neither_rule` |
+    | `Network::named_as_go("cvn_testnet")` gave the Testnet with the new rule | Mended: `Network::cvn_testnet_as_go()`, with neither rule |
+    | A second holder was asked for a key before the first signature was checked (nothing could be lost: the finished transfer was refused) | Mended: `shared_signatures_that_stand`, asked by `begun_shared_transfer`. `a_begun_transfer_whose_signature_does_not_stand_is_not_shown_for_signing` |
+    | Work done several times over: the three keys read and shown to be points three times in one check; a transfer that came in checked in itself twice; a block below the height had its transfer's signatures checked before it was refused; a length that could never be reached was asked | Mended: the keys are read once (`checked_format`), the door's check is handed on (`check_sound_transfer_against_coins`), the version is asked first in a block, and the dead line is gone. `a_block_below_the_height_is_refused_for_the_version_before_its_coins_are_looked_at` |
+    | The count of places made a list of a text that could be all commas | Mended: counted as read |
+    | Seven changes to the code that no test noticed (the size, a signature on a coin, the network's name, the fee and a coin's worth in what is signed, the height in `no_chain_could_hold`, and the dead line) | Six have a test each, and each was broken again to see the test fail; the seventh was the dead line, now gone. Also new: a key of noughts and keys with spaces, the length a shared transfer is measured at |
+
+    **Not done of what it named:** no test takes a chain back across
+    the height through the keeper (only the waiting table is asked
+    with a lower height); none runs the sweep, a renewal and the paid
+    fifth of a block on a chain with such transfers. A node that does
+    not mine keeps a waiting shared transfer if the chain goes back
+    below the height, until it ages out; no block can hold it and no
+    rule is touched. A waiting transfer is still checked in itself
+    each time a miner chooses for a block, as an ordinary one is and
+    as the Go program does.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
