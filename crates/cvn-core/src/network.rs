@@ -149,6 +149,13 @@ pub struct Network {
     /// names a height only where every node of it has the rule: the
     /// development network, from height 1.
     pub transactions_root_from: Option<i64>,
+    /// The height from which a transfer may spend the coins of an address
+    /// that three keys share, with the signatures of two of them
+    /// (`transfer.rs`, "Two of three"). Below it, and on a network that
+    /// names none, such a transfer is of a version nobody knows, as it is
+    /// to the Go program. Every node of a network must have the rule from
+    /// the same height. No network names one yet.
+    pub shared_addresses_from: Option<i64>,
 }
 
 impl Network {
@@ -182,6 +189,7 @@ impl Network {
             plain_sizes_from: Some(1),
             published_randomx_from: Some(1),
             transactions_root_from: Some(1),
+            shared_addresses_from: None,
         }
     }
 
@@ -242,6 +250,13 @@ impl Network {
                 network
             }
         })
+    }
+
+    /// Whether a block at this height may hold a transfer signed by two
+    /// of the three keys of a shared address.
+    pub fn shared_addresses_at(&self, height: i64) -> bool {
+        self.shared_addresses_from
+            .is_some_and(|from| height >= from)
     }
 
     /// Whether a block at this height is refused for a size written as
