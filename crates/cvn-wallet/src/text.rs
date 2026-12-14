@@ -11,7 +11,10 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use cvn_core::address::{address_of_public_key, looks_like_address};
+use cvn_core::address::{
+    address_of_public_key, address_of_shared_keys, looks_like_address, shared_keys,
+    shared_keys_text,
+};
 use cvn_core::amount::{format_units, parse_cvn};
 use cvn_core::choosing::{
     RENEW_HORIZON_BLOCKS, RENEW_URGENT_BLOCKS, describe_blocks_away, describe_coin_dates,
@@ -25,7 +28,9 @@ use cvn_core::recovery::{
     SAVED_KEY_FILE, SAVED_KEY_MIN_PASSWORD, key_from_recovery_words, private_key_bytes,
     public_key_as_go, recovery_words_lines, trimmed_as_go,
 };
-use cvn_core::wallet::SpendableCoin;
+use cvn_core::transfer::transaction_id;
+use cvn_core::wallet::{SpendableCoin, shared_signatures_made};
+use cvn_core::wire::{Transaction, decode_transfer_from_peer};
 
 use crate::actions::Wallet;
 use crate::keys::{KeyFile, RandomBytes, new_key_pair};
@@ -251,11 +256,29 @@ impl TextWallet<'_> {
             t.say(" 4. Renew my coins (before their seven-year date)");
             t.say(" 5. Create a new wallet");
             t.say(" 6. Recovery words and saved key");
-            t.say(" 7. Exit");
+            // The Go program's menu ends here. A network that has shared
+            // addresses, which none of the Go program's has, gets one
+            // line more.
+            let shared = self.wallet.network.shared_addresses_from.is_some();
+            if shared {
+                t.say(" 7. Shared address (three keys, any two sign)");
+                t.say(" 8. Exit");
+            } else {
+                t.say(" 7. Exit");
+            }
             t.say(RULE);
 
-            let chosen = t.ask("Choose 1-7: ");
+            let chosen = t.ask(if shared {
+                "Choose 1-8: "
+            } else {
+                "Choose 1-7: "
+            });
             match chosen.as_str() {
+                "7" if shared => self.shared_menu(t),
+                "8" if shared => {
+                    t.say("Wallet closed.");
+                    return;
+                }
                 "1" => self.show_balance(t, &own_address),
                 "2" => self.send(t),
                 "3" => self.combine(t),
@@ -310,6 +333,258 @@ impl TextWallet<'_> {
                 );
                 None
             }
+        }
+    }
+
+    /// What three holders of one address do: show a public key, make the
+    /// address, begin a transfer, and sign one another began and send it.
+    /// The Go program has none of this.
+    fn shared_menu(&self, t: &mut Terminal) {
+        loop {
+            t.say("");
+            t.say(LINE);
+            t.say(" SHARED ADDRESS");
+            t.say(" A shared address belongs to three keys. Any two of them together can");
+            t.say(" spend its coins; no one of them can alone, and losing one key loses");
+            t.say(" nothing. Each holder keeps their own private key to themselves.");
+            t.say(LINE);
+            t.say(" 1. Show my public key (to give to the other two holders)");
+            t.say(" 2. Make a shared address from three public keys");
+            t.say(" 3. Begin a transfer from a shared address (first signature)");
+            t.say(" 4. Sign a transfer another holder began, and send it");
+            t.say(" 5. Back");
+            match t.ask("Choose 1-5: ").as_str() {
+                "1" => self.shared_show_public_key(t),
+                "2" => self.shared_make_address(t),
+                "3" => self.shared_begin(t),
+                "4" => self.shared_sign_and_send(t),
+                "5" | "q" | "exit" => return,
+                _ => {}
+            }
+            if t.ended {
+                return;
+            }
+        }
+    }
+
+    fn shared_show_public_key(&self, t: &mut Terminal) {
+        let Some((_, public_key, address)) = self.key_typed(t, KEY_PROMPT) else {
+            return;
+        };
+        t.say("\n Your public key. It is safe to give to the other holders; it spends nothing:");
+        t.say(&format!(" {public_key}"));
+        t.say(&format!(" (It is the key of your own address, {address}.)"));
+    }
+
+    /// The three keys of a shared address as a person gives them: pasted
+    /// as the one line this wallet printed when the address was made, or
+    /// typed one after another in any order.
+    fn shared_keys_typed(&self, t: &mut Terminal) -> Option<String> {
+        let first =
+            t.ask("\nThe keys line of the shared address, or the first of the three public keys: ");
+        if first.contains('|') {
+            if shared_keys(&first).is_none() {
+                t.say("❌ That is not the keys line of a shared address: three public keys with a bar between, as this wallet printed them when the address was made.");
+                return None;
+            }
+            return Some(first);
+        }
+        let second = t.ask("The second public key: ");
+        let third = t.ask("The third public key: ");
+        match shared_keys_text([&first, &second, &third]) {
+            Ok(text) => Some(text),
+            Err(why) => {
+                t.say(&format!("❌ {why}."));
+                None
+            }
+        }
+    }
+
+    fn shared_make_address(&self, t: &mut Terminal) {
+        let Some(keys_text) = self.shared_keys_typed(t) else {
+            return;
+        };
+        let Some(address) = address_of_shared_keys(&keys_text) else {
+            return;
+        };
+        t.say("\n The shared address. Coins are sent to it like to any other:");
+        t.say(&format!(" {address}"));
+        t.say("\n Its keys line. EVERY holder must keep a copy: the coins cannot be spent");
+        t.say(" without it, and the address alone does not tell it. It is not secret.");
+        t.say(&format!(" {keys_text}"));
+        t.say("\n Before any coins are sent there, each holder should make the address");
+        t.say(" from the three keys on their own machine and see that it is this one.");
+    }
+
+    fn shared_begin(&self, t: &mut Terminal) {
+        let Some(keys_text) = self.shared_keys_typed(t) else {
+            return;
+        };
+        let Some(sender) = address_of_shared_keys(&keys_text) else {
+            return;
+        };
+        t.say(&format!(" Shared address: {sender}"));
+        let recipient = t.ask("Recipient address (CVN_...): ");
+        if !looks_like_address(&recipient) {
+            t.say("❌ That is not a valid CVN address.");
+            return;
+        }
+        let amount_units = match parse_cvn(&t.ask("Amount of CVN to send: ")) {
+            Ok(units) if units >= 1 => units,
+            _ => {
+                t.say("❌ The amount must be a number greater than zero, with at most 8 decimal places.");
+                return;
+            }
+        };
+        let Some(fee_units) = self.fee_typed(t, "Voluntary fee (press Enter for 0): ") else {
+            return;
+        };
+        let Some((private_key, _, _)) = self.key_typed(t, KEY_PROMPT) else {
+            return;
+        };
+        t.say(&format!("\n{LINE}"));
+        t.say(&format!(" From:   {sender} (shared)"));
+        t.say(&format!(" To:     {recipient}"));
+        t.say(&format!(" Amount: {} CVN", format_units(amount_units)));
+        t.say(&format!(" Fee:    {} CVN", format_units(fee_units)));
+        t.say(LINE);
+        if !t.yes("Sign this transfer as the first of two? Nothing is sent yet. (y/n): ") {
+            t.say("Nothing was signed.");
+            return;
+        }
+        let begun = match self.wallet.start_shared_transfer(
+            &private_key,
+            &keys_text,
+            &recipient,
+            amount_units,
+            fee_units,
+        ) {
+            Ok(begun) => begun,
+            Err(why) => {
+                t.say(&format!("❌ Not signed: {why}"));
+                return;
+            }
+        };
+        let name = format!(
+            "shared_transfer_{}.json",
+            begun
+                .id
+                .trim_start_matches("TX_")
+                .chars()
+                .take(12)
+                .collect::<String>()
+        );
+        let path = self
+            .settings_file
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(name);
+        match std::fs::write(&path, begun.to_json()) {
+            Ok(()) => {
+                t.say("✅ Signed by one key. Nothing has been sent.");
+                t.say(&format!(
+                    "   The transfer is in the file {}",
+                    path.display()
+                ));
+                t.say("   Give that file to another holder. It holds no private key. They choose");
+                t.say("   \"Sign a transfer another holder began\" in this menu, and it is sent.");
+            }
+            Err(why) => t.say(&format!(
+                "❌ Signed, but the file {} could not be written: {why}. Nothing was sent.",
+                path.display()
+            )),
+        }
+    }
+
+    /// Reads a transfer another holder began from a file, as the name was
+    /// typed or beside the settings file.
+    fn shared_transfer_from_file(&self, t: &mut Terminal) -> Option<Transaction> {
+        use std::io::Read;
+        /// A transfer of the most coins and payments is well under this.
+        const LARGEST: u64 = 256 * 1024;
+        let typed = t.ask("\nThe file of the transfer another holder began: ");
+        let typed = typed.trim_matches('"');
+        if typed.is_empty() {
+            t.say("❌ No file given.");
+            return None;
+        }
+        let beside = self
+            .settings_file
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(typed);
+        let mut raw = Vec::new();
+        let read = std::fs::File::open(typed)
+            .or_else(|_| std::fs::File::open(&beside))
+            .and_then(|file| file.take(LARGEST + 1).read_to_end(&mut raw));
+        if let Err(why) = read {
+            t.say(&format!("❌ The file could not be read: {why}."));
+            return None;
+        }
+        let transfer = (raw.len() as u64 <= LARGEST)
+            .then(|| decode_transfer_from_peer(&raw).ok())
+            .flatten();
+        if transfer.is_none() {
+            t.say("❌ That file does not hold a transfer.");
+        }
+        transfer
+    }
+
+    fn shared_sign_and_send(&self, t: &mut Terminal) {
+        let network = self.wallet.network;
+        let Some(begun) = self.shared_transfer_from_file(t) else {
+            return;
+        };
+        // Nothing of it is shown, and no key is asked for, unless it is
+        // what one holder signed: what is shown is then what is signed.
+        let sender = address_of_shared_keys(&begun.public_key);
+        if shared_signatures_made(&begun) != Some(1)
+            || sender.as_deref() != Some(begun.witness.as_str())
+            || begun.id != transaction_id(network, &begun)
+        {
+            t.say("❌ That is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for the file again.");
+            return;
+        }
+        let sender = begun.witness.clone();
+        t.say(&format!("\n{LINE}"));
+        t.say(&format!(" From:   {sender} (shared)"));
+        let mut paid = 0i64;
+        for output in begun.outputs.iter() {
+            let units = output.amount.units();
+            paid = paid.wrapping_add(units);
+            if output.recipient == sender {
+                t.say(&format!(
+                    " Change: {} CVN back to the shared address",
+                    format_units(units)
+                ));
+            } else {
+                t.say(&format!(" To:     {}", output.recipient));
+                t.say(&format!(" Amount: {} CVN", format_units(units)));
+            }
+        }
+        t.say(&format!(" Fee:    {} CVN", format_units(begun.fee.units())));
+        t.say(&format!(
+            " In all: {} CVN, from {} coin(s) of the shared address",
+            format_units(paid.wrapping_add(begun.fee.units())),
+            begun.inputs.len()
+        ));
+        t.say(&format!(" Transfer ID: {}", begun.id));
+        t.say(LINE);
+        t.say(" Check the address and the amount with the holder who began it, by voice");
+        t.say(" or in person, before you sign.");
+        let Some((private_key, _, _)) = self.key_typed(t, KEY_PROMPT) else {
+            return;
+        };
+        if !t.yes("Sign and send this transfer? It cannot be undone. (y/n): ") {
+            t.say("Nothing was sent.");
+            return;
+        }
+        match self.wallet.complete_shared_transfer(&private_key, &begun) {
+            Err(why) => t.say(&format!("❌ Not sent: {why}")),
+            Ok(transfer) => t.say(&format!(
+                "✅ Sent. Transfer ID: {}\n   It will confirm in one of the next blocks.",
+                transfer.id
+            )),
         }
     }
 

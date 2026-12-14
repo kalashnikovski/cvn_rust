@@ -850,6 +850,199 @@ fn run_menu_on(
     wallet.run(&mut input, screen);
 }
 
+/// The menu on a network that has shared addresses, which no network has
+/// yet.
+fn run_shared_menu(web: &FakeWeb, folder: &std::path::Path, typed: &str) -> String {
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let now = || NOW;
+    let args: Vec<String> = Vec::new();
+    let save_miner_address = |_: &str| Ok(());
+    let random_bytes = || Some([9u8; 32]);
+    let hide_typing = || -> (Box<dyn FnOnce()>, bool) { (Box::new(|| {}), false) };
+    let wallet = TextWallet {
+        wallet: Wallet {
+            network: &network,
+            nodes: nodes(web, &["local"]),
+            record: RenewalRecord::in_folder(folder),
+            now: &now,
+        },
+        keys: KeyFile::in_folder(folder, &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.join("miner_config.json"),
+        save_miner_address: &save_miner_address,
+        random_bytes: &random_bytes,
+        east_of_utc: 0,
+        hide_typing: &hide_typing,
+    };
+    let mut input = Cursor::new(typed.as_bytes().to_vec());
+    let mut screen: Vec<u8> = Vec::new();
+    wallet.run(&mut input, &mut screen);
+    String::from_utf8(screen).unwrap()
+}
+
+/// Three holders, through the menu: one shows a public key, the address is
+/// made from three, one begins a transfer and nothing is sent, another is
+/// shown what it pays, signs it, and it is sent. On a network without
+/// shared addresses the menu is the Go program's, with no such line.
+#[test]
+fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::signature::public_key_of;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+    let recipient = "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda";
+    let folder = tempfile::tempdir().unwrap();
+    let web = FakeWeb::new(|url| {
+        Some(if url.contains("/utxos") {
+            answer(
+                200,
+                "[{\"tx_id\":\"SHARED_COIN\",\"output_index\":0,\"amount\":5000000000,\"sweep_at\":99999}]",
+            )
+        } else {
+            answer(404, "")
+        })
+    });
+    let posts = |web: &FakeWeb| {
+        web.asked()
+            .into_iter()
+            .filter(|asked| asked.method == "POST")
+            .count()
+    };
+
+    // The Go program's menu, where the network has no shared addresses.
+    let plain = run_menu(&web, folder.path(), "7\n");
+    assert!(plain.contains("Choose 1-7: "), "{plain}");
+    assert!(!plain.contains("Shared address"), "{plain}");
+
+    // A holder shows a public key; the address is made from the three,
+    // given in another order than the one they are kept in.
+    let shown = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!(
+            "7\n1\n{SECOND}\n2\n{}\n{}\n{}\n5\n8\n",
+            public[2], public[0], public[1]
+        ),
+    );
+    assert!(
+        shown.contains(" 7. Shared address (three keys, any two sign)"),
+        "{shown}"
+    );
+    assert!(shown.contains("Choose 1-8: "), "{shown}");
+    assert!(shown.contains(&format!(" {}\n", public[1])), "{shown}");
+    assert!(shown.contains(&format!(" {shared}\n")), "{shown}");
+    assert!(shown.contains(&format!(" {keys_text}\n")), "{shown}");
+    assert!(shown.ends_with("Wallet closed.\n"), "{shown}");
+    // No private key is ever shown.
+    for key in [KEY, SECOND, THIRD] {
+        assert!(!shown.contains(key));
+    }
+
+    // The first holder begins: 10 CVN, no fee. Nothing is sent.
+    let begun = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n3\n{keys_text}\n{recipient}\n10\n\n{KEY}\ny\n5\n8\n"),
+    );
+    assert!(
+        begun.contains(&format!(" From:   {shared} (shared)")),
+        "{begun}"
+    );
+    assert!(
+        begun.contains("✅ Signed by one key. Nothing has been sent."),
+        "{begun}"
+    );
+    assert_eq!(posts(&web), 0);
+    let file = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("shared_transfer_")
+        })
+        .expect("the transfer was written to a file");
+    let written = std::fs::read_to_string(&file).unwrap();
+    for key in [KEY, SECOND, THIRD] {
+        assert!(!written.contains(key));
+    }
+
+    // The same holder cannot be the second.
+    let same = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n4\n{}\n{KEY}\ny\n5\n8\n", file.display()),
+    );
+    assert!(
+        same.contains("❌ Not sent: this key has already signed the transfer"),
+        "{same}"
+    );
+    assert_eq!(posts(&web), 0);
+
+    // A file changed on its way pays somebody else: nothing of it is
+    // shown and no key is asked for.
+    let changed = folder.path().join("changed.json");
+    std::fs::write(
+        &changed,
+        written.replace(
+            recipient,
+            "CVN_f2a9798145702ab434964ed33c42b5568679a7378702e642",
+        ),
+    )
+    .unwrap();
+    let refused = run_shared_menu(&web, folder.path(), &format!("7\n4\nchanged.json\n5\n8\n"));
+    assert!(
+        refused.contains("it was changed after it was signed. Do not sign it."),
+        "{refused}"
+    );
+    assert!(!refused.contains("Private key"), "{refused}");
+
+    // Another holder is shown what it pays, signs, and it is sent. The
+    // file is found by its name alone, beside the settings file.
+    let name = file.file_name().unwrap().to_string_lossy().into_owned();
+    let sent = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n4\n{name}\n{THIRD}\ny\n5\n8\n"),
+    );
+    assert!(
+        sent.contains(&format!(" To:     {recipient}\n Amount: 10 CVN\n")),
+        "{sent}"
+    );
+    assert!(
+        sent.contains(" Change: 40 CVN back to the shared address\n"),
+        "{sent}"
+    );
+    assert!(sent.contains(" Fee:    0 CVN\n"), "{sent}");
+    assert!(
+        sent.contains(" In all: 50 CVN, from 1 coin(s) of the shared address\n"),
+        "{sent}"
+    );
+    assert!(sent.contains("✅ Sent. Transfer ID: TX_"), "{sent}");
+    assert_eq!(posts(&web), 1);
+
+    // Answering no sends nothing.
+    let declined = run_shared_menu(
+        &web,
+        folder.path(),
+        &format!("7\n4\n{name}\n{SECOND}\nn\n5\n8\n"),
+    );
+    assert!(declined.contains("Nothing was sent."), "{declined}");
+    assert_eq!(posts(&web), 1);
+}
+
 /// A screen that what hides the typing can look at too.
 struct SharedScreen(Rc<RefCell<Vec<u8>>>);
 
