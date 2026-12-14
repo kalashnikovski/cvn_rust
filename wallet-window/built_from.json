@@ -1,10 +1,10 @@
 {
-  "dist/assets/index-CK-1Q9H1.js": "1278024f632245a4a20dc90afa26c7050d185110c995890268a3004b7cda3a5f",
-  "dist/index.html": "2627c9c2d24e0e12cfca7235ca76ca85dbb8ea970391733fbe988b4d4243b8da",
+  "dist/assets/index-DkebqNWk.js": "7a34e10848f184c3b736e34adb792cac1a85bbe04bed1374562a9cf0676b8748",
+  "dist/index.html": "a713f3ca39c7fd3d9bb10b3b73ca4b7206fe0725d6b04d737e0c160ef18bf34d",
   "index.html": "95965df90a6c6f8bc7dc5061b6f7b65b265c1d530814274d2b03f0271952474f",
   "package-lock.json": "0567bdeff7e3f5f4180dc47b8c1e1bb657316667815c0af06f60d4cbf84fe01e",
   "package.json": "3d23c84f3458e92fbb0385f28bee18559adc4aeb7efb7f7e868d2afa71f00358",
-  "src/App.svelte": "3fa2fc7021705d3738aad14ca069871f048cef0b2e5006f221dc85ca343b6fac",
+  "src/App.svelte": "97fdb81a114b51cc8133ffccc7ab734c0462bc0bd3fb81a24b30d8fff455dce1",
   "src/calls.js": "ac5dfb8fdaa65f56f0934b2e85981a02de12fd9165f4098c38ba791a75ca25c1",
   "src/main.js": "766d4dbb568a3ecb67f96cf29081b469b6da41935ce55b24dc99c50dca3000bb",
   "vite.config.js": "81846e17e06fcdc495363145903212063e2e630b154bae71abe267296a65d252"

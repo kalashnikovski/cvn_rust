@@ -339,6 +339,28 @@ impl Nodes<'_> {
         }
     }
 
+    /// Hands a signed transfer to the first node that answers, and gives
+    /// that node. A node that is not reached, or has no such page, is
+    /// passed over for the next; a node's refusal is an answer, and the
+    /// transfer is not taken from node to node after it. For a transfer
+    /// the wallet did not choose the coins of, so that no node was asked
+    /// for a list first (the third round of outside review, part R10,
+    /// F-08: a list was asked for only to find a node, and a node with a
+    /// list too long or not to be believed kept a sound transfer back).
+    pub fn submit_to_any(&self, transfer: &Transaction) -> Result<String, NodesError> {
+        let mut last = NodesError::NoNodeAnswered;
+        for gateway in &self.gateways {
+            match self.submit(gateway, transfer) {
+                Ok(()) => return Ok(gateway.clone()),
+                Err(why @ (NodesError::NotReached(_) | NodesError::RefusedWithStatus(404))) => {
+                    last = why;
+                }
+                Err(why) => return Err(why),
+            }
+        }
+        Err(last)
+    }
+
     /// The address the miner on this machine says it mines to, if one is
     /// running and says so (Go: the middle of `walletAddressFromConfig`).
     /// The answer is read whatever its status.

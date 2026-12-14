@@ -123,7 +123,32 @@
 			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
 			return;
 		}
-		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${String(sharedGiftTo).trim() || String(sharedGift).trim() ? `\nGift: ${String(sharedGift).trim()} to ${String(sharedGiftTo).trim()}, in addition to the amount` : ""}\n\nNothing is sent until a second holder signs it.`)) {
+		// A gift needs both its address and its amount, and its figures
+		// (what a share such as 10% comes to in CVN, and everything that
+		// leaves the shared address) are worked out by the program and
+		// shown before the holder agrees, as for a transfer of one's own.
+		const giftTo = String(sharedGiftTo ?? "").trim();
+		const giftAmount = String(sharedGift ?? "").trim();
+		if ((giftTo === "") !== (giftAmount === "")) {
+			sharedStatus = "❌ ERROR: To give something, fill in both the address to give to and the amount. To give nothing, leave both empty.";
+			return;
+		}
+		let giftInWords = "";
+		if (giftTo !== "") {
+			let preview = "";
+			try {
+				preview = await GiftPreview(String(sharedRecipient).trim(), String(sharedAmount).trim(), String(sharedFee).trim(), giftTo, giftAmount);
+			} catch (error) {
+				sharedStatus = `❌ The wallet could not work out the gift, so nothing was signed: ${error?.message ?? error}`;
+				return;
+			}
+			if (!preview.startsWith("GIFT: ")) {
+				sharedStatus = `🚨 ${preview.replace("Nothing was sent.", "Nothing was signed.")}`;
+				return;
+			}
+			giftInWords = `\n\n${preview.slice("GIFT: ".length).replaceAll("this wallet", "the shared address")}`;
+		}
+		if (!window.confirm(`Sign this transfer as the first of two holders?\n\nTo: ${String(sharedRecipient).trim()}\nAmount: ${String(sharedAmount).trim()} CVN\nFee: ${String(sharedFee).trim() || "0"} CVN${giftInWords}\n\nNothing is sent until a second holder signs it.`)) {
 			sharedStatus = "Nothing was signed.";
 			return;
 		}

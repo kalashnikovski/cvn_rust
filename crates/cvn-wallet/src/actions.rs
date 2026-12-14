@@ -423,8 +423,9 @@ impl Wallet<'_> {
             return Err(WalletError::NotBegun.into());
         }
         let transfer = sign_shared_transfer(self.network, begun, private_key_hex.trim())?;
-        let (_, gateway) = self.nodes.spendable_coins(&transfer.witness)?;
-        self.nodes.submit(&gateway, &transfer)?;
+        // No list of coins is asked for: the coins were chosen by the
+        // holder who began it.
+        self.nodes.submit_to_any(&transfer)?;
         // One that pays the address its own coins back is a renewal (or a
         // combining, which renews too). The wallet that sent it notes it,
         // so that it can say so if no miner has taken it some days later
@@ -511,6 +512,26 @@ impl Wallet<'_> {
             return Err(WalletError::NoSharedAddressesHere.into());
         }
         let waiting = self.shared_renewal_waiting(keys_text)?;
+        self.start_shared_renewal_again_of(private_key_hex, keys_text, fee_units, &waiting)
+    }
+
+    /// [`Wallet::start_shared_renewal_again`], of the renewals a node has
+    /// already been asked about ([`Wallet::shared_renewal_waiting`]). A
+    /// wallet that showed a holder what waits, and was told to begin it
+    /// again, signs that: it does not ask the node a second time, for a
+    /// node may say something else then (the third round of outside
+    /// review, part R10, F-05).
+    pub fn start_shared_renewal_again_of(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        fee_units: i64,
+        waiting: &RenewalWaiting,
+    ) -> Result<Transaction, ActionError> {
+        let keys_text = keys_text.trim();
+        if self.network.shared_addresses_from.is_none() {
+            return Err(WalletError::NoSharedAddressesHere.into());
+        }
         let group = (plan_renewal(&waiting.coins, 0, 0).into_iter().next())
             .ok_or(ActionError::NoRenewalWaiting)?;
         let fee_units = if fee_units <= 0 {

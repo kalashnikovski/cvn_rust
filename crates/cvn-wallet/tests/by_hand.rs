@@ -1523,6 +1523,13 @@ fn the_menu_gives_from_a_shared_address_and_begins_a_renewal_again() {
         given.contains(&format!(" Gift:   1 CVN to {ADDRESS}")),
         "{given}"
     );
+    // The third round of outside review, part R10, F-07: with a gift the
+    // holder is told what leaves the shared address in all before they
+    // sign, as the sender of an ordinary transfer is.
+    assert!(
+        given.contains(" In all: 11 CVN leaves the shared address (and change of less than "),
+        "{given}"
+    );
     assert!(
         given.contains("✅ Signed by one key. Nothing has been sent."),
         "{given}"
@@ -3550,8 +3557,14 @@ fn a_begun_transfer_no_node_would_take_is_not_shown_for_signing() {
         let mut changed = unsigned.clone();
         change(&mut changed);
         changed.id = transaction_id(&network, &changed);
-        let signed = sign_shared_transfer(&network, &changed, SECOND).unwrap();
-        begun_shared_transfer(&network, transaction_to_json(&signed).as_bytes())
+        // Signed by hand, in the key's own place: the wallet's own signing
+        // gives no first signature to what no node would take (F-06).
+        let (r, s) = cvn_core::signature::sign(SECOND, &changed.id).unwrap();
+        let second = public_key_of(SECOND).unwrap();
+        let mut places = [String::new(), String::new(), String::new()];
+        places[keys_text.split('|').position(|key| key == second).unwrap()] = format!("{r}|{s}");
+        changed.signature = places.join(",");
+        begun_shared_transfer(&network, transaction_to_json(&changed).as_bytes())
     };
     assert!(begun_after(&|_| {}).is_ok());
 
@@ -3731,4 +3744,160 @@ fn a_list_that_names_a_coin_twice_or_a_coin_none_could_spend_is_not_believed() {
     let web = FakeWeb::new(move |_| Some(answer(200, possible.clone())));
     let (coins, _) = nodes(&web, &["local"]).spendable_coins(ADDRESS).unwrap();
     assert_eq!(coins.len(), 3);
+}
+
+/// The third round of outside review, part R10, F-05 and F-08. A renewal
+/// of a shared address's coins is begun again from the coins the holder
+/// was shown, with no second question to a node, which may answer
+/// something else the second time. And a transfer a second holder signs
+/// is handed to a node with no list of coins asked for first: the list
+/// was read only to find a node, and a node that gave none, or one that
+/// could not be right, kept a sound transfer from being sent.
+#[test]
+fn a_shared_renewal_is_begun_again_from_what_was_shown_and_sent_with_no_list_asked_for() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::signature::public_key_of;
+    use std::cell::Cell;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    // The node lists two coins until it is told to list another: after
+    // that its list names a coin the holder was never shown.
+    let lists = Arc::new(AtomicUsize::new(0));
+    let changed = Arc::new(AtomicUsize::new(0));
+    let (counted, turned) = (lists.clone(), changed.clone());
+    let web = FakeWeb::new(move |url| {
+        Some(if url.contains("/utxos") {
+            counted.fetch_add(1, Ordering::SeqCst);
+            if turned.load(Ordering::SeqCst) == 0 {
+                answer(
+                    200,
+                    "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":300000000,\"sweep_at\":6242}]",
+                )
+            } else {
+                answer(
+                    200,
+                    "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":1,\"sweep_at\":6242}]",
+                )
+            }
+        } else if url.contains("/block") {
+            answer(200, "{\"current_height\": 4242}")
+        } else {
+            answer(404, "")
+        })
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let clock = Cell::new(NOW);
+    let now = || clock.get();
+    let wallet = Wallet {
+        network: &network,
+        nodes: nodes(&web, &["local"]),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    let begun = wallet
+        .start_shared_renewal(KEY, &keys_text, 0, false)
+        .unwrap();
+    // Sending asks for no list of coins.
+    let before = lists.load(Ordering::SeqCst);
+    wallet.complete_shared_transfer(SECOND, &begun).unwrap();
+    assert_eq!(lists.load(Ordering::SeqCst), before);
+
+    // Three days on the holder is shown what waits; the node then says
+    // something else, and what is signed is what was shown.
+    clock.set(NOW + 3 * DAY);
+    let waiting = wallet.shared_renewal_waiting(&keys_text).unwrap();
+    assert!(waiting.any());
+    changed.store(1, Ordering::SeqCst);
+    let before = lists.load(Ordering::SeqCst);
+    let again = wallet
+        .start_shared_renewal_again_of(THIRD, &keys_text, 700_000, &waiting)
+        .unwrap();
+    assert_eq!(lists.load(Ordering::SeqCst), before);
+    assert_eq!(again.inputs[0].amount_units, 300_000_000);
+    assert_eq!(again.fee.units(), 700_000);
+}
+
+/// A transfer a second holder signed goes to the next node when the first
+/// cannot be reached, and a node's refusal is told as it was given.
+#[test]
+fn a_completed_shared_transfer_goes_to_the_next_node_when_one_is_not_reached() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::signature::public_key_of;
+    use cvn_wallet::actions::ActionError;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let web = FakeWeb::new(|url| {
+        if url.starts_with("http://gone/") {
+            None
+        } else if url.contains("/utxos") {
+            Some(answer(
+                200,
+                "[{\"tx_id\":\"NEAR\",\"output_index\":0,\"amount\":300000000,\"sweep_at\":6242}]",
+            ))
+        } else if url.contains("/block") {
+            Some(answer(200, "{\"current_height\": 4242}"))
+        } else {
+            Some(answer(404, ""))
+        }
+    })
+    .posting(|url, _| {
+        if url.starts_with("http://gone/") {
+            Err("no answer".to_string())
+        } else if url.starts_with("http://refuses/") {
+            Ok(answer(400, "{\"error\":\"that coin is spent\"}"))
+        } else {
+            Ok(answer(201, "{\"status\":\"queued\"}"))
+        }
+    });
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let now = || NOW;
+    let wallet_on = |gateways: &[&str]| Wallet {
+        network: &network,
+        nodes: nodes(&web, gateways),
+        record: RenewalRecord::in_folder(folder.path()),
+        now: &now,
+    };
+    let begun = wallet_on(&["local"])
+        .start_shared_renewal(KEY, &keys_text, 0, false)
+        .unwrap();
+    wallet_on(&["gone", "local"])
+        .complete_shared_transfer(SECOND, &begun)
+        .unwrap();
+    let posted: Vec<String> = (web.asked().into_iter())
+        .filter(|asked| asked.method == "POST")
+        .map(|asked| asked.url)
+        .collect();
+    assert_eq!(
+        posted,
+        ["http://gone/transaction", "http://local/transaction"]
+    );
+    // A refusal is an answer: the transfer is not taken from node to node.
+    assert_eq!(
+        wallet_on(&["refuses", "local"]).complete_shared_transfer(THIRD, &begun),
+        Err(ActionError::Nodes(NodesError::Refused(
+            "that coin is spent".to_string()
+        )))
+    );
 }
