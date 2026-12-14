@@ -159,19 +159,35 @@ fn no_network_the_go_program_knows_names_a_height_for_either_rule() {
 
 // The CVN Testnet, which has not started, wants a size written plainly
 // from its first block (14 December 2026, with shared addresses: see
-// `shared_addresses.rs`). For the published RandomX nothing is decided.
+// `shared_addresses.rs`), and works out its proofs with the published
+// RandomX from its first block too (15 December 2026: the third round of
+// outside review, part R13, found that the RandomX the Go program made
+// can leave a key nobody can make programs for, which stops a chain for
+// good, and that it shuts outside miners out for a day on some keys; and
+// the Testnet is held to the Go program's blocks by nothing any more).
 #[test]
-fn the_test_network_names_its_first_block_for_plain_sizes_and_none_for_the_published_randomx() {
+fn the_test_network_names_its_first_block_for_plain_sizes_and_for_the_published_randomx() {
     let network = Network::cvn_testnet();
     assert_eq!(network.plain_sizes_from, Some(1));
+    assert_eq!(network.published_randomx_from, Some(1));
     assert!(!network.sizes_must_be_plain_at(0));
+    assert!(!network.randomx_is_published_at(0));
     for height in [1, 2, 1_000_000, i64::MAX] {
         assert!(network.sizes_must_be_plain_at(height));
+        assert!(network.randomx_is_published_at(height));
     }
-    assert_eq!(network.published_randomx_from, None);
-    for height in [0, 1, 1_000_000, i64::MAX] {
-        assert!(!network.randomx_is_published_at(height));
-    }
+    // Every rule the development network has been run with, the test
+    // network has: nothing is first tried on the network that counts.
+    let devnet = Network::devnet();
+    assert_eq!(network.plain_sizes_from, devnet.plain_sizes_from);
+    assert_eq!(
+        network.published_randomx_from,
+        devnet.published_randomx_from
+    );
+    assert_eq!(
+        network.transactions_root_from,
+        devnet.transactions_root_from
+    );
 }
 
 #[test]
