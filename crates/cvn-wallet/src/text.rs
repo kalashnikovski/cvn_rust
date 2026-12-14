@@ -28,11 +28,13 @@ use cvn_core::recovery::{
     SAVED_KEY_FILE, SAVED_KEY_MIN_PASSWORD, key_from_recovery_words, private_key_bytes,
     public_key_as_go, recovery_words_lines, trimmed_as_go,
 };
-use cvn_core::transfer::transaction_id;
-use cvn_core::wallet::{SpendableCoin, shared_signatures_made};
-use cvn_core::wire::{Transaction, decode_transfer_from_peer};
+use cvn_core::wallet::SpendableCoin;
+use cvn_core::wire::Transaction;
 
-use crate::actions::Wallet;
+use crate::actions::{
+    BEGUN_TRANSFER_MAX_BYTES, Wallet, begun_shared_transfer, describe_shared_transfer,
+    shared_transfer_file_name,
+};
 use crate::keys::{KeyFile, RandomBytes, new_key_pair};
 use crate::nodes::Nodes;
 use zeroize::Zeroizing;
@@ -465,15 +467,7 @@ impl TextWallet<'_> {
                 return;
             }
         };
-        let name = format!(
-            "shared_transfer_{}.json",
-            begun
-                .id
-                .trim_start_matches("TX_")
-                .chars()
-                .take(12)
-                .collect::<String>()
-        );
+        let name = shared_transfer_file_name(&begun);
         let path = self
             .settings_file
             .parent()
@@ -501,7 +495,7 @@ impl TextWallet<'_> {
     fn shared_transfer_from_file(&self, t: &mut Terminal) -> Option<Transaction> {
         use std::io::Read;
         /// A transfer of the most coins and payments is well under this.
-        const LARGEST: u64 = 256 * 1024;
+        const LARGEST: u64 = BEGUN_TRANSFER_MAX_BYTES as u64;
         let typed = t.ask("\nThe file of the transfer another holder began: ");
         let typed = typed.trim_matches('"');
         if typed.is_empty() {
@@ -521,54 +515,25 @@ impl TextWallet<'_> {
             t.say(&format!("❌ The file could not be read: {why}."));
             return None;
         }
-        let transfer = (raw.len() as u64 <= LARGEST)
-            .then(|| decode_transfer_from_peer(&raw).ok())
-            .flatten();
-        if transfer.is_none() {
-            t.say("❌ That file does not hold a transfer.");
+        match begun_shared_transfer(self.wallet.network, &raw) {
+            Ok(begun) => Some(begun),
+            Err(why) => {
+                t.say(&format!("❌ Not signed: {why}."));
+                None
+            }
         }
-        transfer
     }
 
     fn shared_sign_and_send(&self, t: &mut Terminal) {
-        let network = self.wallet.network;
+        // Nothing of it is shown, and no key is asked for, unless it is
+        // what one holder signed: what is shown is then what is signed.
         let Some(begun) = self.shared_transfer_from_file(t) else {
             return;
         };
-        // Nothing of it is shown, and no key is asked for, unless it is
-        // what one holder signed: what is shown is then what is signed.
-        let sender = address_of_shared_keys(&begun.public_key);
-        if shared_signatures_made(&begun) != Some(1)
-            || sender.as_deref() != Some(begun.witness.as_str())
-            || begun.id != transaction_id(network, &begun)
-        {
-            t.say("❌ That is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for the file again.");
-            return;
-        }
-        let sender = begun.witness.clone();
         t.say(&format!("\n{LINE}"));
-        t.say(&format!(" From:   {sender} (shared)"));
-        let mut paid = 0i64;
-        for output in begun.outputs.iter() {
-            let units = output.amount.units();
-            paid = paid.wrapping_add(units);
-            if output.recipient == sender {
-                t.say(&format!(
-                    " Change: {} CVN back to the shared address",
-                    format_units(units)
-                ));
-            } else {
-                t.say(&format!(" To:     {}", output.recipient));
-                t.say(&format!(" Amount: {} CVN", format_units(units)));
-            }
+        for line in describe_shared_transfer(&begun) {
+            t.say(&format!(" {line}"));
         }
-        t.say(&format!(" Fee:    {} CVN", format_units(begun.fee.units())));
-        t.say(&format!(
-            " In all: {} CVN, from {} coin(s) of the shared address",
-            format_units(paid.wrapping_add(begun.fee.units())),
-            begun.inputs.len()
-        ));
-        t.say(&format!(" Transfer ID: {}", begun.id));
         t.say(LINE);
         t.say(" Check the address and the amount with the holder who began it, by voice");
         t.say(" or in person, before you sign.");

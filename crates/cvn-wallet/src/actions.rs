@@ -16,11 +16,12 @@ use cvn_core::choosing::{
 };
 use cvn_core::giving::build_signed_transfer_with_gift;
 use cvn_core::network::Network;
+use cvn_core::transfer::transaction_id;
 use cvn_core::wallet::{
     SpendableCoin, WalletError, build_shared_transfer, build_signed_combine, build_signed_renewal,
     build_signed_transfer, shared_signatures_made, sign_shared_transfer,
 };
-use cvn_core::wire::Transaction;
+use cvn_core::wire::{Transaction, decode_transfer_from_peer};
 
 use crate::nodes::{Nodes, NodesError};
 use crate::record::RenewalRecord;
@@ -58,6 +59,82 @@ pub enum ActionError {
     NothingDueYet { earliest: i64, tip: i64 },
     #[error("no renewal of this wallet is waiting to be sent again")]
     NoRenewalWaiting,
+}
+
+/// Why what a holder handed over is not a transfer to add a second
+/// signature to.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BegunError {
+    #[error("that does not hold a transfer")]
+    NotATransfer,
+    #[error(
+        "that is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for it again"
+    )]
+    NotAsSigned,
+}
+
+/// The longest text taken for a transfer a holder began. One of the most
+/// coins and payments a transfer can have is well under it.
+pub const BEGUN_TRANSFER_MAX_BYTES: usize = 256 * 1024;
+
+/// Reads a transfer one holder of a shared address began and signed, as
+/// they handed it over. It is given back only if it is what that holder
+/// signed: one signature in its place, the sender the address its three
+/// keys make, and the identifier the transfer's own on this network. So
+/// what a second holder is shown of it is what their key will sign.
+pub fn begun_shared_transfer(network: &Network, data: &[u8]) -> Result<Transaction, BegunError> {
+    if data.len() > BEGUN_TRANSFER_MAX_BYTES {
+        return Err(BegunError::NotATransfer);
+    }
+    let begun = decode_transfer_from_peer(data).map_err(|_| BegunError::NotATransfer)?;
+    let sender = address_of_shared_keys(&begun.public_key);
+    if shared_signatures_made(&begun) != Some(1)
+        || sender.as_deref() != Some(begun.witness.as_str())
+        || begun.id != transaction_id(network, &begun)
+    {
+        return Err(BegunError::NotAsSigned);
+    }
+    Ok(begun)
+}
+
+/// What a transfer from a shared address pays, line by line, for the
+/// holder who is asked to sign it second.
+pub fn describe_shared_transfer(begun: &Transaction) -> Vec<String> {
+    let sender = &begun.witness;
+    let mut lines = vec![format!("From:   {sender} (shared)")];
+    let mut paid = 0i64;
+    for output in begun.outputs.iter() {
+        let units = output.amount.units();
+        paid = paid.wrapping_add(units);
+        if &output.recipient == sender {
+            lines.push(format!(
+                "Change: {} CVN back to the shared address",
+                format_units(units)
+            ));
+        } else {
+            lines.push(format!("To:     {}", output.recipient));
+            lines.push(format!("Amount: {} CVN", format_units(units)));
+        }
+    }
+    lines.push(format!("Fee:    {} CVN", format_units(begun.fee.units())));
+    lines.push(format!(
+        "In all: {} CVN, from {} coin(s) of the shared address",
+        format_units(paid.wrapping_add(begun.fee.units())),
+        begun.inputs.len()
+    ));
+    lines.push(format!("Transfer ID: {}", begun.id));
+    lines
+}
+
+/// The name of the file a begun transfer is written to.
+pub fn shared_transfer_file_name(begun: &Transaction) -> String {
+    let short: String = begun
+        .id
+        .trim_start_matches("TX_")
+        .chars()
+        .take(12)
+        .collect();
+    format!("shared_transfer_{short}.json")
 }
 
 /// What a combine action did.

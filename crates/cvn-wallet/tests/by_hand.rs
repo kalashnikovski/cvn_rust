@@ -1002,7 +1002,7 @@ fn the_menu_takes_three_holders_from_their_keys_to_a_transfer_sent() {
         ),
     )
     .unwrap();
-    let refused = run_shared_menu(&web, folder.path(), &format!("7\n4\nchanged.json\n5\n8\n"));
+    let refused = run_shared_menu(&web, folder.path(), "7\n4\nchanged.json\n5\n8\n");
     assert!(
         refused.contains("it was changed after it was signed. Do not sign it."),
         "{refused}"
@@ -2587,4 +2587,143 @@ fn keys_saved_by_several_at_once_are_all_kept() {
     kept.sort();
     assert_eq!(kept, saved);
     assert_eq!(kept.len(), 8);
+}
+
+/// The window's answers for a shared address, from the keys to a transfer
+/// sent. No network has such addresses yet; the one here is given them.
+#[test]
+fn the_window_takes_three_holders_from_their_keys_to_a_transfer_sent() {
+    use cvn_core::address::{address_of_shared_keys, shared_keys_text};
+    use cvn_core::signature::public_key_of;
+
+    const SECOND: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+    const THIRD: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+    let public: Vec<String> = [KEY, SECOND, THIRD]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+    let keys_text = shared_keys_text([&public[0], &public[1], &public[2]]).unwrap();
+    let shared = address_of_shared_keys(&keys_text).unwrap();
+    let recipient = "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda";
+    let folder = tempfile::tempdir().unwrap();
+    let web = FakeWeb::new(|url| {
+        Some(if url.contains("/utxos") {
+            answer(
+                200,
+                "[{\"tx_id\":\"SHARED_COIN\",\"output_index\":0,\"amount\":5000000000,\"sweep_at\":99999}]",
+            )
+        } else {
+            answer(404, "")
+        })
+    });
+    let posts = || {
+        web.asked()
+            .into_iter()
+            .filter(|asked| asked.method == "POST")
+            .count()
+    };
+    let now = || NOW;
+    let args: Vec<String> = Vec::new();
+    let asked_again = cvn_wallet::window::AskedAgainKept::default();
+    let window_on = |network| cvn_wallet::window::WindowWallet {
+        wallet: Wallet {
+            network,
+            nodes: nodes(&web, &["local"]),
+            record: RenewalRecord::in_folder(folder.path()),
+            now: &now,
+        },
+        keys: KeyFile::in_folder(folder.path(), &PasswordLock),
+        args: &args,
+        status_url: "http://local/status".to_string(),
+        settings_file: folder.path().join("miner_config.json"),
+        east_of_utc: 0,
+        asked_again: &asked_again,
+    };
+
+    // A network without shared addresses: the screen is told so and
+    // shows none of it, and nothing is made if it is asked all the same.
+    let plain = Network::named_as_go("devnet").unwrap();
+    let window = window_on(&plain);
+    assert!(!window.shared_here());
+    assert_eq!(
+        window.shared_address(&public[0], &public[1], &public[2]),
+        "REJECTED: this network has no shared addresses."
+    );
+    assert_eq!(
+        window.shared_begin(&keys_text, recipient, "10", "", KEY),
+        "REJECTED: this network has no shared addresses"
+    );
+
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named_as_go("devnet").unwrap()
+    };
+    let window = window_on(&network);
+    assert!(window.shared_here());
+    assert_eq!(
+        window.shared_public_key(SECOND),
+        format!("SUCCESS: {}", public[1])
+    );
+    assert_eq!(
+        window.shared_public_key(""),
+        "REJECTED: Enter the private key of the wallet whose public key you want to show."
+    );
+    // The keys in any order, with blank space round them.
+    assert_eq!(
+        window.shared_address(&format!(" {} ", public[2]), &public[0], &public[1]),
+        format!("SUCCESS: {shared}\n{keys_text}")
+    );
+    assert_eq!(
+        window.shared_address(&public[0], &public[0], &public[1]),
+        "REJECTED: the same public key was given twice; a shared address needs three different keys."
+    );
+    assert_eq!(
+        window.shared_address(&public[0], "not a key", &public[1]),
+        "REJECTED: a public key must be 128 characters, each a digit or a letter from a to f."
+    );
+
+    // The first holder begins; nothing is sent.
+    let begun = window.shared_begin(&keys_text, recipient, "10", "", KEY);
+    let (said, transfer) = begun.split_once('\n').expect("the transfer follows");
+    assert!(
+        said.starts_with("SUCCESS: Signed by one key. Nothing has been sent."),
+        "{said}"
+    );
+    assert!(said.contains("shared_transfer_"), "{said}");
+    assert_eq!(posts(), 0);
+    for key in [KEY, SECOND, THIRD] {
+        assert!(!begun.contains(key));
+    }
+
+    // The second holder is shown what it pays before any key is typed.
+    assert_eq!(
+        window.shared_preview(&format!("  {transfer}\n")),
+        format!(
+            "SUCCESS: From:   {shared} (shared)\nTo:     {recipient}\nAmount: 10 CVN\nChange: 40 CVN back to the shared address\nFee:    0 CVN\nIn all: 50 CVN, from 1 coin(s) of the shared address\nTransfer ID: {}",
+            &transfer[transfer.find("TX_").unwrap()..][..67]
+        )
+    );
+    let changed = transfer.replace(recipient, ADDRESS);
+    let not_as_signed = "REJECTED: that is not a transfer from a shared address with one signature, made for this network, or it was changed after it was signed. Do not sign it. Ask the holder who began it for it again.";
+    assert_eq!(window.shared_preview(&changed), not_as_signed);
+    assert_eq!(window.shared_sign_and_send(&changed, THIRD), not_as_signed);
+    assert_eq!(
+        window.shared_preview("hello"),
+        "REJECTED: that does not hold a transfer."
+    );
+    assert_eq!(
+        window.shared_sign_and_send(transfer, KEY),
+        "REJECTED: this key has already signed the transfer"
+    );
+    assert_eq!(posts(), 0);
+
+    let sent = window.shared_sign_and_send(transfer, THIRD);
+    assert!(sent.starts_with("SUCCESS: Transfer TX_"), "{sent}");
+    assert!(
+        sent.ends_with(&format!(
+            "sent from {shared}. It will confirm in one of the next blocks."
+        )),
+        "{sent}"
+    );
+    assert_eq!(posts(), 1);
 }
