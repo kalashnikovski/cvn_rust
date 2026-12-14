@@ -7641,6 +7641,97 @@ In the order they are meant to be done.
     `audit/load_test/` holds the stand-ins (`miners.py`), the
     figures and the trial's file.
 
+58. **Three keys can share an address, and two of them spend its
+    coins.** Asked for by Nikola on 14 December 2026 ("i would like to
+    have 2 signatures done before testnet if thats recommended"; then
+    "Yes, two of three"; the design was put to him and he said "Yes,
+    approved"). It is a rule of the chain that the Go program does not
+    have and will not get, the Go program being about to be frozen. It
+    is on the branch `two-of-three`, cut from `eee8b84`, and is in no
+    release: release candidate 18 is to be cut without it.
+
+    *What it is.* Only two of three; no other numbers. The address
+    (`address.rs`): `CVN_`, the first 20 bytes of the SHA-256 hash of
+    `CVN shared address v1|` followed by the three public keys in
+    rising order with a bar between, and the checksum every address
+    has. Rising order means three keys make one address whoever
+    writes them down, and no key is there twice. The address looks
+    like any other, so anything that pays an address pays it: a
+    transfer, a reward, a pool's payout, the Go program. The transfer
+    (`transfer.rs`, "Two of three"): version 2; `public_key` holds
+    the three keys as the address is made from them; `signature`
+    holds three places with a comma between, one for each key in its
+    order, two of them a signature of the transfer's identifier by
+    that place's key, written as an ordinary transfer writes one
+    (lower form only), and the third empty. The sender field holds
+    the shared address. Nothing else differs, and no field was added
+    to what a node sends or stores. The identifier covers the version
+    and the three keys, so what a key signs cannot be read as an
+    ordinary transfer or as a transfer of other keys. The longest
+    such signature is 260 characters, under the 300 a signature was
+    already held to.
+
+    *From a height.* `Network::shared_addresses_from`, beside the
+    three heights a network already names. No network names one yet,
+    the development network included, and with none named nothing
+    about any block or transfer is judged otherwise than before:
+    version 2 is refused as a version nobody knows, with the words
+    and at the place it was refused before. With a height named, a
+    block below it that holds such a transfer breaks a rule
+    (`validate_block_transactions`, and `no_chain_could_hold`), and a
+    node does not keep one waiting while the next block is below the
+    height: it refuses it with words of its own, "transfers from a
+    shared address are taken from block N on, and the next block is
+    below it; send it again then", holds its sender to nothing, and
+    drops one that waits if the chain goes back below the height
+    (`waiting.rs`).
+
+    *The wallet's side* (`wallet.rs` in `cvn-core`, `actions.rs` in
+    `cvn-wallet`). One holder puts the transfer together from the
+    address's coins, with change back to the shared address, and
+    signs it; nothing is sent. It travels to a second holder as a
+    transfer is written. The second signs and sends. Before a key
+    signs, the sender must be the address the three keys make and
+    the identifier must be the transfer's own, so that what the
+    holder is shown is what the key signs; a transfer remade to pay
+    somebody else between the two signatures leaves the first
+    signature a signature of something else, and does not pass. A
+    key signs once, only a key of the address signs, and a third
+    signature is not added.
+
+    *Tests*, written before what they test where that could be done
+    (the commits beginning "Tests:"): `crates/cvn-core/tests/
+    shared_addresses.rs`, 18, which make the address and the transfer
+    by hand from the recipe above and not with the program's own
+    functions; one in `crates/cvn-node/tests/waiting_by_hand.rs`; one
+    in `crates/cvn-wallet/tests/by_hand.rs`, against a stand-in node.
+
+    **Not done, and needed before any network names a height:**
+    nothing in the wallet's menus or its window asks for any of it
+    (showing one's public key to share, making the address, beginning
+    a transfer, signing second); `cvn_sign` does not know it; the
+    explorer shows such a transfer as it shows any, and has not been
+    looked at with one; the guides and the white paper say nothing of
+    it; combining and renewing the coins of a shared address are not
+    written (its coins are swept like any others, and a renewal is
+    only a transfer back to the address, but no wallet action makes
+    one); giving with such a transfer is not written. Not tried on
+    any running network: only in tests, on chains in memory. No
+    outside review has read it.
+
+    **To be weighed by Nikola before the Testnet:** the address is 20
+    bytes of a hash, as every address is. For an ordinary address
+    that is ample. For a shared one there is a known weaker point,
+    the same as Bitcoin's older shared addresses had: somebody who
+    chooses one of the three keys last, and can do about 2^80 hashes
+    of work, could look for a set of keys the others agreed to and a
+    second set of their own that make the same address. It is far
+    out of reach today and needs the attacker to be one of the three
+    at the making of the address. A longer address for shared ones
+    would close it and would make them look different from other
+    addresses, which is the opposite of what was approved. Left as
+    approved.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
