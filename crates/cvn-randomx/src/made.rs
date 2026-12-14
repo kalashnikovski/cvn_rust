@@ -600,7 +600,14 @@ impl Made {
     /// handed in is not what the code reaches into, or where the system
     /// would not have the code run.
     pub(crate) fn run(&mut self, run: Run<'_>) -> bool {
-        if !cfg!(target_arch = "x86_64") {
+        self.run_so_often(run, PROGRAM_ITERATIONS as u64)
+    }
+
+    /// The same, with the program run `runs` times, at least once: a test
+    /// has it run once, to hold one run against the plain machine's.
+    fn run_so_often(&mut self, run: Run<'_>, runs: u64) -> bool {
+        // The code counts the runs down to nought after each.
+        if runs == 0 || !cfg!(target_arch = "x86_64") {
             return false;
         }
         // The code reaches anywhere in 2 MiB of working memory and in
@@ -620,7 +627,7 @@ impl Made {
             e_mask: run.e_mask,
             scratchpad: run.scratchpad.as_mut_ptr(),
             items: run.items.as_ptr(),
-            runs: PROGRAM_ITERATIONS as u64,
+            runs,
             ma_mx: (u64::from(run.ma) << 32) | u64::from(run.mx),
             setting: SETTING | ((*run.rounding as u32) << 13),
             callers_setting: 0,
@@ -645,11 +652,12 @@ impl Made {
         // setting for floats back, and its stack is as it found it. What
         // it reads and writes is the state, whose layout is checked above
         // against the distances in the code; the working memory, at
-        // addresses cut by constants to within the 2 MiB `run` saw there
-        // is; and the table, at no more than 2 GiB from an item that `run`
-        // saw has that many items after it. All three are borrowed by
-        // `run` for as long as the call lasts, the first two to be
-        // written.
+        // addresses cut by constants to within the 2 MiB `run_so_often`
+        // saw there is; and the table, at no more than 2 GiB from an item
+        // that `run_so_often` saw has that many items after it. All three
+        // are borrowed by `run_so_often` for as long as the call lasts, the
+        // first two to be written. The code runs as many times as the
+        // state says, which is at least once.
         #[allow(unsafe_code)]
         unsafe {
             let made: extern "sysv64" fn(*mut State) = std::mem::transmute(start);
@@ -969,6 +977,255 @@ mod tests {
             assert!(scratchpad.iter().all(|byte| *byte == 0));
         }
         assert_eq!(held.load(Ordering::Relaxed), 0);
+    }
+
+    /// What one run left: the whole registers, the F and E values as bits,
+    /// and the rounding mode.
+    type Left = ([u64; 8], [u64; 8], [u64; 8], Rounding);
+
+    /// A plain machine and memory to run code in, side by side, each with
+    /// working memory of its own that is the same in both, and a table
+    /// whose first items are not nought.
+    struct SideBySide {
+        cache: Cache,
+        items: Vec<[u64; 8]>,
+        plain: Vec<u8>,
+        quick: Vec<u8>,
+        made: Made,
+    }
+
+    /// How many items of the table hold something.
+    const ITEMS_FILLED: usize = 16;
+
+    impl SideBySide {
+        fn new() -> SideBySide {
+            let cache = Cache::new(b"a key for one run", &Settings::cvn()).expect("a cache");
+            // Working memory as a hash fills it.
+            let mut machine = Vm::new(&cache);
+            machine.begin(b"working memory for one run alone");
+            let plain = machine.scratchpad().to_vec();
+            drop(machine);
+            let mut items = vec![[0u64; 8]; ITEMS_IN_REACH];
+            for (number, item) in items.iter_mut().take(ITEMS_FILLED).enumerate() {
+                *item = std::array::from_fn(|word| {
+                    (number as u64 * 8 + word as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                });
+            }
+            let memory = tried_in::Memory::of(CODE_BYTES).expect("memory to run code in");
+            SideBySide {
+                cache,
+                items,
+                quick: plain.clone(),
+                plain,
+                made: Made::in_memory(Box::new(memory)),
+            }
+        }
+
+        /// One run of a program, by the code made of it and by the plain
+        /// machine, from the same registers and working memory: what each
+        /// left, the code's first. The working memory each left is the
+        /// same, or this says so.
+        #[allow(clippy::too_many_arguments)]
+        fn one_run(
+            &mut self,
+            program: &[Instruction],
+            read_reg: [usize; 4],
+            a: [[f64; 2]; 4],
+            e_mask: [u64; 2],
+            ma: u32,
+            mx: u32,
+            rounding: Rounding,
+        ) -> (Left, Left) {
+            let mut left = |quick: bool| {
+                let (mut r, mut f, mut e) = ([0u64; 8], [[0.0; 2]; 4], [[0.0; 2]; 4]);
+                let mut rounding = rounding;
+                let run = Run {
+                    program,
+                    read_reg,
+                    r: &mut r,
+                    f: &mut f,
+                    e: &mut e,
+                    a: &a,
+                    e_mask,
+                    scratchpad: if quick {
+                        &mut self.quick
+                    } else {
+                        &mut self.plain
+                    },
+                    items: &self.items,
+                    ma,
+                    mx,
+                    rounding: &mut rounding,
+                };
+                if quick {
+                    assert!(self.made.run_so_often(run, 1), "the code was run");
+                } else {
+                    crate::vm::one_plain_run(&self.cache, run);
+                }
+                let bits = |values: [[f64; 2]; 4]| -> [u64; 8] {
+                    std::array::from_fn(|i| values[i / 2][i % 2].to_bits())
+                };
+                (r, bits(f), bits(e), rounding)
+            };
+            let made = left(true);
+            let plain = left(false);
+            assert!(
+                self.quick == self.plain,
+                "the working memory after {program:?}"
+            );
+            (made, plain)
+        }
+    }
+
+    /// Bits forced into E values as a program's settings force them: the
+    /// exponent from 0x300 up, and 22 bits of mantissa.
+    const E_MASK: [u64; 2] = [0x3500_0000_0001_2345, 0x3a00_0000_002a_bcde];
+
+    // Every kind of instruction, with every pair of registers and the
+    // numbers that change what code is written for it, is carried out by
+    // the code made of it as the plain machine carries it out: one run of a
+    // program of that instruction alone, from the same registers and
+    // working memory, in each of the four ways of rounding in turn. No
+    // pairing then rests on a hash happening to have it: r12 named with one
+    // byte more and r13 with a constant, in every instruction that reads or
+    // writes memory, above all (the third round of outside review, part
+    // R12, F-04).
+    #[test]
+    fn every_kind_of_instruction_is_right_for_every_pair_of_registers() {
+        // An instruction's first byte, for each kind or pair of kinds, with
+        // the fourth bytes and constants that change what is written.
+        let kinds: [(u8, &[u8], &[u32]); 29] = [
+            (0, &[0, 4, 8, 12], &[0x7654_3210, 0x8000_0001]),
+            (16, &[0, 1], &[0, 0x1234_5678, 0xffff_fff8]),
+            (23, &[0], &[1, 0x8000_0000]),
+            (39, &[0, 1], &[0, 0x1234_5678]),
+            (46, &[0], &[3, 0xffff_ffff]),
+            (62, &[0, 1], &[0x10, 0x8765_4320]),
+            (66, &[0], &[0]),
+            (70, &[0, 1], &[0x40, 0xdead_beef]),
+            (71, &[0], &[0]),
+            (75, &[0, 1], &[0x40, 0xdead_beef]),
+            // A reciprocal of 64 bits, and a power of two, which has none.
+            (76, &[0], &[3, 0xffff_ffff, 0x10]),
+            (84, &[0], &[0]),
+            (86, &[0], &[0x8000_0000, 0x0f0f_0f0f]),
+            (101, &[0, 1], &[0, 0x7fff_fff0]),
+            (106, &[0], &[0, 1, 63, 0x8000_003f]),
+            (114, &[0], &[0, 1, 63]),
+            (116, &[0], &[0]),
+            (120, &[0], &[0]),
+            (124, &[0], &[0]),
+            (140, &[0, 1], &[0, 0x1234_5678]),
+            (145, &[0], &[0]),
+            (161, &[0, 1], &[0, 0x1234_5678]),
+            (166, &[0], &[0]),
+            (172, &[0], &[0]),
+            (204, &[0, 1], &[0, 0x1234_5678]),
+            (208, &[0], &[0]),
+            (214, &[0x00, 0x70, 0xf0], &[0, 0x1234_5678, 0xffff_ffff]),
+            (239, &[0], &[0, 1, 13, 63]),
+            (240, &[0, 1, 0xe0], &[0, 0x1234_5678]),
+        ];
+        // As a program's settings make them: from one to 2^32.
+        let a = [
+            [1.5, 3.25],
+            [17.000_001, 1_000.5],
+            [2.5e9, 7.75],
+            [65_537.125, 4_097.0],
+        ];
+        let mut both = SideBySide::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut tried = 0u32;
+        for (first, fourths, constants) in kinds {
+            for &fourth in fourths {
+                for &constant in constants {
+                    for dst in 0..8u8 {
+                        for src in 0..8u8 {
+                            let mut bytes = vec![first, dst, src, fourth];
+                            bytes.extend_from_slice(&constant.to_le_bytes());
+                            let program = crate::vm::compile(&bytes);
+                            seen.insert(program[0].op as u8);
+                            let read_reg = if tried.is_multiple_of(2) {
+                                [0, 2, 4, 6]
+                            } else {
+                                [1, 3, 5, 7]
+                            };
+                            // The run reads its registers from all over the
+                            // working memory, and one of the filled items.
+                            let ma = (tried as usize % ITEMS_FILLED * 64) as u32;
+                            let mx = tried.wrapping_mul(0x0001_0440) & 0x001f_ffc0;
+                            let rounding = Rounding::from_bits(u64::from(tried));
+                            let (made, plain) =
+                                both.one_run(&program, read_reg, a, E_MASK, ma, mx, rounding);
+                            assert_eq!(made, plain, "{:?}, rounding {rounding:?}", program[0]);
+                            tried += 1;
+                        }
+                    }
+                }
+            }
+        }
+        // All 41 kinds, the one that does nothing among them.
+        assert_eq!(seen.len(), 41, "{seen:?}");
+        assert_eq!(tried, 91 * 64);
+    }
+
+    // The code made of a program takes a number too small to hold in full
+    // for nought, as a result and as a number it is handed, as the plain
+    // machine does (`float.rs`) and as RandomX has the processor do: the
+    // setting has flush-to-zero (bit 15) and denormals-are-zero (bit 6).
+    // No program of a hash makes such a number, so the hashes would not
+    // show either bit gone (the third round of outside review, part R12,
+    // F-04).
+    #[test]
+    fn numbers_too_small_to_hold_in_full_are_taken_for_nought_by_the_made_code() {
+        let mut both = SideBySide::new();
+        // The run reads its F and E values at nought, where F is to be one
+        // and E the forced bits alone: two to the power of -255.
+        let ready = |both: &mut SideBySide| {
+            for memory in [&mut both.plain, &mut both.quick] {
+                for word in memory[..32].as_chunks_mut::<4>().0 {
+                    *word = 1i32.to_le_bytes();
+                }
+                memory[32..64].fill(0);
+            }
+        };
+        ready(&mut both);
+        let e_mask = [0x3000_0000_0000_0000; 2];
+        let smallest = f64::from_bits(1);
+        // Just under two to the power of -799, so that the product is not
+        // only too small but cannot be held in full either.
+        let tiny = f64::from_bits(((1023 - 800) << 52) | ((1 << 52) - 1));
+        let a = [
+            [tiny, tiny],
+            [smallest, smallest],
+            [-smallest, -smallest],
+            [1.0, 1.0],
+        ];
+        // A product too small to hold in full: E0 times A0, just under two
+        // to the power of -1054, is nought.
+        let product = crate::vm::compile(&[172, 0, 0, 0, 0, 0, 0, 0]);
+        let (made, plain) = both.one_run(
+            &product,
+            [0, 2, 4, 6],
+            a,
+            e_mask,
+            0,
+            0x1000,
+            Rounding::Nearest,
+        );
+        assert_eq!(&made.2[..2], &[0, 0], "the product is nought");
+        assert_eq!(made, plain, "a product too small");
+        // A number handed in too small to hold in full: F1 plus A1, or plus
+        // A2, rounded away from one, is one, as one plus nought is.
+        for (src, rounding) in [(1, Rounding::Up), (2, Rounding::Down)] {
+            ready(&mut both);
+            let sum = crate::vm::compile(&[124, 1, src, 0, 0, 0, 0, 0]);
+            let (made, plain) = both.one_run(&sum, [0, 2, 4, 6], a, e_mask, 0, 0x1000, rounding);
+            // What is written back is F stirred with E.
+            let one_stirred = 1f64.to_bits() ^ f64::from_bits(e_mask[0]).to_bits();
+            assert_eq!(&made.1[2..4], &[one_stirred; 2], "{rounding:?}");
+            assert_eq!(made, plain, "a number handed in too small, {rounding:?}");
+        }
     }
 
     // The longest code a program can come to fits the memory asked for,

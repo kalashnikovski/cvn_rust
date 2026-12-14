@@ -1013,6 +1013,41 @@ pub(crate) fn hash_and_items_read(cache: &Cache, input: &[u8]) -> ([u8; 32], Vec
     (machine.finish(), numbers)
 }
 
+/// One run of a program carried out the plain way on what `run` hands in,
+/// as the code made of the program carries out each of its runs: for the
+/// tests of `made.rs`, which have the code do one run alone. The run
+/// begins as a program's first does, with the whole registers at nought,
+/// so that the places in the working memory come from `ma` and `mx` alone.
+/// The item it reads is the one of `run.items` at `ma`.
+#[cfg(test)]
+pub(crate) fn one_plain_run(cache: &Cache, run: Run<'_>) {
+    assert_eq!(*run.r, [0; 8], "a run begun as a program's first");
+    let mut machine = Vm::working_in(Items::WorkedOut(cache), 0, &mut *run.scratchpad);
+    machine.registers = Registers {
+        r: *run.r,
+        f: *run.f,
+        e: *run.e,
+        a: *run.a,
+    };
+    machine.rounding = *run.rounding;
+    let mut running = Running {
+        program: run.program.to_vec(),
+        ma: run.ma,
+        mx: run.mx,
+        read_reg: run.read_reg,
+        dataset_offset: 0,
+        e_mask: run.e_mask,
+        sp_addr0: u64::from(run.mx),
+        sp_addr1: u64::from(run.ma),
+    };
+    let number = machine.run_to_the_item(&mut running);
+    machine.run_on_from_the_item(&mut running, &run.items[number as usize]);
+    *run.r = machine.registers.r;
+    *run.f = machine.registers.f;
+    *run.e = machine.registers.e;
+    *run.rounding = machine.rounding;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
