@@ -791,6 +791,45 @@ fn a_pool_holds_a_miner_on_this_machine_to_the_limits_too() {
     assert!(matches!(again.read(&mut piece), Ok(0) | Err(_)));
 }
 
+// The third round of outside review, part R11, W-04: a caller for whom
+// there is no place was given a thread of its own before it was told so,
+// and a machine can be made to start threads far faster than it can be made
+// to keep connections. A place is asked for first, where the connection is
+// taken, and a caller without one costs no thread.
+#[test]
+fn a_caller_without_a_place_is_given_no_thread() {
+    use cvn_node::work_server::CONNECTIONS_PER_HOST;
+    let pool = Pool::serving();
+    let callers: Vec<TcpStream> = (0..CONNECTIONS_PER_HOST)
+        .map(|_| {
+            TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+                .expect("the port is open")
+        })
+        .collect();
+    assert!(until(
+        || pool.server.limits.held("127.0.0.1").1 == CONNECTIONS_PER_HOST,
+        Duration::from_secs(5)
+    ));
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST);
+    for _ in 0..5 {
+        let mut one_more = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
+            .expect("the port is open");
+        let _ = one_more.set_read_timeout(Some(Duration::from_secs(3)));
+        let mut piece = [0u8; 64];
+        assert!(matches!(one_more.read(&mut piece), Ok(0) | Err(_)));
+    }
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST);
+    // A place given back is a place again.
+    drop(callers);
+    assert!(until(
+        || pool.server.limits.held("127.0.0.1").1 == 0,
+        Duration::from_secs(5)
+    ));
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST + 1);
+}
+
 // Go: `handleStratumClient`: "[POOL] A miner joined: ADDRESS (REMOTE)." and
 // "[POOL] A miner left: ADDRESS (REMOTE).", both written to the log only,
 // and none of the lines of a node that mines for itself.

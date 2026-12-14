@@ -31,7 +31,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -389,6 +389,8 @@ pub struct WorkServer {
     /// `CustomMinerAddress`).
     pub own_address: String,
     serial: AtomicI64,
+    /// How many callers have been given a thread of their own.
+    threads_begun: AtomicUsize,
     say: Box<dyn Fn(WorkSaid) + Send + Sync>,
     /// The key last asked about, and whether its programs are the same
     /// made the Go way and the published way.
@@ -446,6 +448,7 @@ impl WorkServer {
             settings,
             own_address: own_address.trim().to_string(),
             serial: AtomicI64::new(0),
+            threads_begun: AtomicUsize::new(0),
             say,
             key_asked_about: Mutex::new(None),
             transfers_last: Mutex::new(None),
@@ -470,6 +473,7 @@ impl WorkServer {
             settings,
             own_address: pool.address.trim().to_string(),
             serial: AtomicI64::new(0),
+            threads_begun: AtomicUsize::new(0),
             say,
             key_asked_about: Mutex::new(None),
             transfers_last: Mutex::new(None),
@@ -480,6 +484,12 @@ impl WorkServer {
     /// The pool this server serves, if the node is one.
     pub fn pool(&self) -> Option<&PoolSide> {
         self.pool.as_ref()
+    }
+
+    /// How many callers have been given a thread of their own since the
+    /// server began.
+    pub fn threads_begun(&self) -> usize {
+        self.threads_begun.load(Ordering::SeqCst)
     }
 
     fn next_serial(&self) -> i64 {
@@ -891,20 +901,39 @@ impl WorkServer {
                 std::thread::sleep(TAKE_AGAIN_AFTER);
                 continue;
             };
-            let server = Arc::clone(self);
-            let started = std::thread::Builder::new().spawn(move || server.handle(stream));
-            // A machine that will not start one more thread turns the
-            // miner away.
-            drop(started);
+            // Go: every caller is given a thread of its own, and is asked
+            // there whether there is a place for it. A place is asked for
+            // here first, so that a caller without one costs no thread
+            // (the third round of outside review, part R11, W-04).
+            let Some((client, limited)) = self.let_in(stream) else {
+                continue;
+            };
+            let (server, served) = (Arc::clone(self), Arc::clone(&client));
+            let started =
+                std::thread::Builder::new().spawn(move || server.attend(&served, limited));
+            match started {
+                Ok(_) => {
+                    self.threads_begun.fetch_add(1, Ordering::SeqCst);
+                }
+                // A machine that will not start one more thread turns the
+                // miner away, and its place is free again.
+                Err(_) => self.let_go(&client, limited),
+            }
         }
     }
 
     /// Serves one miner until it leaves or is turned away (Go:
     /// `handleStratumClient`).
     pub fn handle(self: &Arc<Self>, stream: TcpStream) {
-        let Ok(remote) = stream.peer_addr() else {
-            return;
-        };
+        if let Some((client, limited)) = self.let_in(stream) {
+            self.attend(&client, limited);
+        }
+    }
+
+    /// Takes a place for a caller, or hangs up on it where there is none.
+    /// It gives the miner, and whether it is held to the limits.
+    fn let_in(&self, stream: TcpStream) -> Option<(Arc<Client>, bool)> {
+        let remote = stream.peer_addr().ok()?;
         let from = remote.ip().to_canonical();
         // A caller that came over IPv4 to a listener that takes both is
         // named by its IPv4 address, as the Go program names it.
@@ -935,9 +964,24 @@ impl WorkServer {
         let limited = self.pool.is_some() || !is_this_machine(from);
         if limited && !self.limits.admit(&client.host, self.keeper.clock.instant()) {
             let _ = client.stream.shutdown(Shutdown::Both);
-            return;
+            return None;
         }
-        let logged_in = self.converse(&client, limited);
+        Some((client, limited))
+    }
+
+    /// Gives a miner's place back and hangs up.
+    fn let_go(&self, client: &Client, limited: bool) {
+        if limited {
+            self.limits.release(&client.host);
+        }
+        let _ = client.stream.shutdown(Shutdown::Both);
+    }
+
+    /// The conversation with a miner that has a place, and what is said
+    /// and counted when it is over.
+    fn attend(self: &Arc<Self>, client: &Arc<Client>, limited: bool) {
+        let remote = client.remote;
+        let logged_in = self.converse(client, limited);
         client.done.store(true, Ordering::SeqCst);
         if logged_in {
             if !limited {
@@ -963,10 +1007,7 @@ impl WorkServer {
                 )));
             }
         }
-        if limited {
-            self.limits.release(&client.host);
-        }
-        let _ = client.stream.shutdown(Shutdown::Both);
+        self.let_go(client, limited);
     }
 
     /// The conversation with one miner. It says whether the miner logged
