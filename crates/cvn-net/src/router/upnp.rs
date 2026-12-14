@@ -31,6 +31,8 @@ pub enum UpnpError {
     NoRouterAnswered,
     #[error("router refused port {port}: {reason}")]
     Refused { port: u16, reason: String },
+    #[error("the node is ending")]
+    Ended,
 }
 
 /// What a router may call itself in answer to the search.
@@ -56,21 +58,30 @@ pub struct Granted {
 
 /// Finds the router and asks it to forward every one of `ports`. Each port
 /// the router grants is written down in `round`, so that it can be given
-/// back if a later one is refused.
+/// back if a later one is refused. Once the program is ending nothing more
+/// is asked.
 pub(crate) fn map_ports(
     settings: &Settings,
     local_ip: Ipv4Addr,
     ports: &[u16],
     round: &Round,
 ) -> Result<Granted, UpnpError> {
-    let (control_url, service_type) = discover_gateway(settings, local_ip)?;
+    let (control_url, service_type) = discover_gateway_in(settings, local_ip, round)?;
     for port in ports {
-        add_port_mapping(settings, &control_url, &service_type, *port, local_ip).map_err(
-            |reason| UpnpError::Refused {
-                port: *port,
-                reason,
-            },
-        )?;
+        let refused = |reason| UpnpError::Refused {
+            port: *port,
+            reason,
+        };
+        add_port_mapping(
+            settings,
+            &control_url,
+            &service_type,
+            *port,
+            local_ip,
+            round,
+        )
+        .ok_or(UpnpError::Ended)?
+        .map_err(refused)?;
         round.granted(
             *port,
             Held::Upnp {
@@ -79,8 +90,12 @@ pub(crate) fn map_ports(
             },
         );
     }
+    let external_ip = external_ip(settings, &control_url, &service_type, round);
+    if round.has_ended() {
+        return Err(UpnpError::Ended);
+    }
     Ok(Granted {
-        external_ip: external_ip(settings, &control_url, &service_type).unwrap_or_default(),
+        external_ip: external_ip.unwrap_or_default(),
         control_url,
         service_type,
     })
@@ -107,8 +122,9 @@ pub fn give_ports_back(
             service_type,
             "DeletePortMapping",
             &arguments,
+            &Round::to_its_end(),
         )
-        .is_ok_and(|(status, _)| status == 200);
+        .is_some_and(|answer| answer.is_ok_and(|(status, _)| status == 200));
         all && agreed
     })
 }
@@ -119,6 +135,18 @@ pub fn discover_gateway(
     settings: &Settings,
     local_ip: Ipv4Addr,
 ) -> Result<(String, String), UpnpError> {
+    discover_gateway_in(settings, local_ip, &Round::to_its_end())
+}
+
+/// [`discover_gateway`], which stops once the program is ending.
+fn discover_gateway_in(
+    settings: &Settings,
+    local_ip: Ipv4Addr,
+    round: &Round,
+) -> Result<(String, String), UpnpError> {
+    if round.has_ended() {
+        return Err(UpnpError::Ended);
+    }
     let socket = UdpSocket::bind((local_ip, 0)).map_err(|_| UpnpError::NoLanSocket)?;
     for target in SEARCH_TARGETS {
         let search = format!(
@@ -134,12 +162,29 @@ pub fn discover_gateway(
     let mut tried = HashSet::new();
     let mut buffer = [0u8; 4096];
     loop {
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() || socket.set_read_timeout(Some(left)).is_err() {
+        // Nothing is waited for once the program is ending: no answer to the
+        // search grants anything.
+        if round.has_ended() {
+            return Err(UpnpError::Ended);
+        }
+        let Some(left) = round.next_wait(Some(until), &mut None) else {
+            break;
+        };
+        if socket.set_read_timeout(Some(left)).is_err() {
             break;
         }
-        let Ok((length, sender)) = socket.recv_from(&mut buffer) else {
-            break;
+        let (length, sender) = match socket.recv_from(&mut buffer) {
+            Ok(heard) => heard,
+            // Waited as long as was said; the next wait is looked at.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => break,
         };
         let location = ssdp_header(&String::from_utf8_lossy(&buffer[..length]), "location");
         if location.is_empty() || !tried.insert(location.clone()) {
@@ -148,8 +193,10 @@ pub fn discover_gateway(
         if !is_believed(settings, gateway, sender.ip(), &location) {
             continue;
         }
-        if let Ok(found) = fetch_control_url(settings, &location) {
-            return Ok(found);
+        match fetch_control_url(settings, &location, round) {
+            Some(Ok(found)) => return Ok(found),
+            Some(Err(_)) => {}
+            None => return Err(UpnpError::Ended),
         }
     }
     Err(UpnpError::NoRouterAnswered)
@@ -208,8 +255,18 @@ fn http_agent(settings: &Settings) -> ureq::Agent {
 }
 
 /// Reads the router's description of itself and returns the control URL and
-/// the type of its WAN connection service.
-fn fetch_control_url(settings: &Settings, location: &str) -> Result<(String, String), String> {
+/// the type of its WAN connection service. Nothing comes back where the
+/// program ended first (`Round::unless_it_ends`).
+fn fetch_control_url(
+    settings: &Settings,
+    location: &str,
+    round: &Round,
+) -> Option<Result<(String, String), String>> {
+    let (settings, location) = (settings.clone(), location.to_string());
+    round.unless_it_ends(move || fetch_control_url_now(&settings, &location))
+}
+
+fn fetch_control_url_now(settings: &Settings, location: &str) -> Result<(String, String), String> {
     let mut response = http_agent(settings)
         .get(location)
         .call()
@@ -459,8 +516,25 @@ pub fn resolve(base: &str, reference: &str) -> Option<String> {
 }
 
 /// Asks the router's WAN connection service to do one thing, and returns the
-/// status it answered with and what it said.
+/// status it answered with and what it said. Nothing comes back where the
+/// program ended first (`Round::unless_it_ends`).
 fn soap_call(
+    settings: &Settings,
+    control_url: &str,
+    service_type: &str,
+    action: &str,
+    arguments: &str,
+    round: &Round,
+) -> Option<Result<(u16, String), String>> {
+    let settings = settings.clone();
+    let [control_url, service_type, action, arguments] =
+        [control_url, service_type, action, arguments].map(str::to_string);
+    round.unless_it_ends(move || {
+        soap_call_now(&settings, &control_url, &service_type, &action, &arguments)
+    })
+}
+
+fn soap_call_now(
     settings: &Settings,
     control_url: &str,
     service_type: &str,
@@ -490,13 +564,15 @@ fn soap_call(
 }
 
 /// Asks the router to forward one TCP port to this machine for an hour.
+/// Nothing comes back where the program ended before the router answered.
 fn add_port_mapping(
     settings: &Settings,
     control_url: &str,
     service_type: &str,
     port: u16,
     local_ip: Ipv4Addr,
-) -> Result<(), String> {
+    round: &Round,
+) -> Option<Result<(), String>> {
     let attempt = |lease_seconds: u32| {
         let arguments = format!(
             "<NewRemoteHost></NewRemoteHost><NewExternalPort>{port}</NewExternalPort><NewProtocol>TCP</NewProtocol>\
@@ -509,12 +585,19 @@ fn add_port_mapping(
             service_type,
             "AddPortMapping",
             &arguments,
+            round,
         )
     };
-    let (mut status, mut body) = attempt(LEASE_SECONDS)?;
+    let (mut status, mut body) = match attempt(LEASE_SECONDS)? {
+        Ok(answer) => answer,
+        Err(error) => return Some(Err(error)),
+    };
     if status != 200 && body.contains("<errorCode>725</errorCode>") {
         // This router only accepts mappings without an expiry.
-        (status, body) = attempt(0)?;
+        (status, body) = match attempt(0)? {
+            Ok(answer) => answer,
+            Err(error) => return Some(Err(error)),
+        };
     }
     if status != 200 {
         let described = body
@@ -524,24 +607,31 @@ fn add_port_mapping(
                     .split_once("</errorDescription>")
                     .map(|(description, _)| description)
             });
-        return Err(match described {
+        return Some(Err(match described {
             Some(description) => description.to_string(),
             None => format!("HTTP {status}"),
-        });
+        }));
     }
-    Ok(())
+    Some(Ok(()))
 }
 
 /// The router's outside address as the router reports it. Nothing if the
-/// router does not say, or says something that cannot be its address.
-fn external_ip(settings: &Settings, control_url: &str, service_type: &str) -> Option<String> {
+/// router does not say, or says something that cannot be its address, or
+/// the program ended before it said.
+fn external_ip(
+    settings: &Settings,
+    control_url: &str,
+    service_type: &str,
+    round: &Round,
+) -> Option<String> {
     let (status, body) = soap_call(
         settings,
         control_url,
         service_type,
         "GetExternalIPAddress",
         "",
-    )
+        round,
+    )?
     .ok()?;
     if status != 200 {
         return None;

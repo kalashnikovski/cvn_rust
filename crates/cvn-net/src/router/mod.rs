@@ -211,6 +211,8 @@ pub enum FallbackError {
         "the router offered outside port {given} in place of {wanted}: another machine on this network probably holds it"
     )]
     PortTaken { wanted: u16, given: u16 },
+    #[error("the node is ending")]
+    Ended,
 }
 
 /// The router forwards nothing, and why each way failed.
@@ -221,16 +223,56 @@ pub struct NotMapped {
     pub fallback: FallbackError,
 }
 
-/// What one round of asking the router was granted, port by port. A round
-/// that does not end with every port granted gives back what it was
-/// granted: a node is of no use to others with one of its two ports passed
-/// to it (the third round of outside review, part R13, N-07 (a)).
-#[derive(Default)]
-pub(crate) struct Round {
+/// How often a wait for the router looks whether the program is ending.
+const THE_END_LOOKED_AT_EVERY: Duration = Duration::from_millis(50);
+/// How long the answer to a request already sent is still waited for once
+/// the program is ending. A router that answers at all answers well within
+/// it, and what it grants is then given back with the rest.
+const LAST_ANSWER_WAITED_FOR: Duration = Duration::from_millis(500);
+
+/// One round of asking the router: what it was granted, port by port, and
+/// whether the program is ending.
+///
+/// A round that does not end with every port granted gives back what it
+/// was granted: a node is of no use to others with one of its two ports
+/// passed to it (the third round of outside review, part R13, N-07 (a)).
+///
+/// A round that the end of the program comes in the middle of stops there:
+/// the end is looked at before each step, and in the middle of each wait for
+/// the router. It was looked at only once a round was over, which took ten
+/// seconds by the three ways where nothing answered, and as long as any
+/// request where a router did not answer a renewal, while the program gave
+/// the ports four and a half to be given back in (N-07 (c)).
+pub(crate) struct Round<'a> {
+    /// Says whether the program is ending. Nothing for a round that is
+    /// waited out whatever comes: one that gives ports back, or one of a
+    /// node that has nothing to give back.
+    ended: Option<&'a dyn Fn() -> bool>,
     granted: RefCell<Vec<(u16, Held)>>,
 }
 
-impl Round {
+impl<'a> Round<'a> {
+    /// A round that is waited out whatever comes.
+    pub(crate) fn to_its_end() -> Round<'static> {
+        Round {
+            ended: None,
+            granted: RefCell::default(),
+        }
+    }
+
+    /// A round that stops when `ended` says the program is ending.
+    fn until(ended: Option<&'a dyn Fn() -> bool>) -> Self {
+        Round {
+            ended,
+            granted: RefCell::default(),
+        }
+    }
+
+    /// Whether the program is ending.
+    pub(crate) fn has_ended(&self) -> bool {
+        self.ended.is_some_and(|ended| ended())
+    }
+
     /// The router agreed to forward `port`, and gives it back by `held`.
     pub(crate) fn granted(&self, port: u16, held: Held) {
         self.granted.borrow_mut().push((port, held));
@@ -240,6 +282,75 @@ impl Round {
     /// more.
     fn take_granted(&self) -> Vec<(u16, Held)> {
         std::mem::take(&mut *self.granted.borrow_mut())
+    }
+
+    /// How long to wait in one go for an answer that is due by `until`, if
+    /// it is due by any time: no longer than the next look at whether the
+    /// program is ending, and once it is, no longer than `last`, which is
+    /// then set to the moment the answer is waited for no more. Nothing
+    /// once there is nothing left to wait.
+    pub(crate) fn next_wait(
+        &self,
+        until: Option<Instant>,
+        last: &mut Option<Instant>,
+    ) -> Option<Duration> {
+        if last.is_none() && self.has_ended() {
+            *last = Some(Instant::now() + LAST_ANSWER_WAITED_FOR);
+        }
+        let until = match (until, *last) {
+            (Some(until), Some(last)) => Some(until.min(last)),
+            (until, last) => until.or(last),
+        };
+        let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+        match (left, self.ended) {
+            (Some(left), _) if left.is_zero() => None,
+            (Some(left), Some(_)) => Some(left.min(THE_END_LOOKED_AT_EVERY)),
+            (Some(left), None) => Some(left),
+            (None, _) => Some(THE_END_LOOKED_AT_EVERY),
+        }
+    }
+
+    /// Does `work`, an exchange with the router that cannot be cut short,
+    /// and waits for it as `next_wait` says. Nothing comes back where the
+    /// program ended before it was done, or before it was begun: it is then
+    /// left to end by itself, on a thread of its own, and what it gives is
+    /// not looked at.
+    pub(crate) fn unless_it_ends<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        if self.ended.is_none() {
+            return Some(work());
+        }
+        if self.has_ended() {
+            return None;
+        }
+        let (done, answer) = std::sync::mpsc::channel();
+        let work = std::sync::Arc::new(std::sync::Mutex::new(Some(work)));
+        let on_its_own = std::sync::Arc::clone(&work);
+        let spawned = std::thread::Builder::new()
+            .name("router".to_string())
+            .spawn(move || {
+                let work = on_its_own.lock().ok().and_then(|mut work| work.take());
+                if let Some(work) = work {
+                    let _ = done.send(work());
+                }
+            });
+        if spawned.is_err() {
+            // No thread to be had: it is done here, and waited out.
+            let work = work.lock().ok().and_then(|mut work| work.take())?;
+            return Some(work());
+        }
+        // It is due by no time of this one's: it ends by its own limits.
+        let mut last = None;
+        while let Some(wait) = self.next_wait(None, &mut last) {
+            match answer.recv_timeout(wait) {
+                Ok(answer) => return Some(answer),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+        None
     }
 }
 
@@ -321,12 +432,16 @@ pub(crate) const GRANTED_FOR_NO_TIME: &str = "the router granted the mapping for
 /// Datagrams from any other address are passed over, and so are those
 /// `answers` does not take for an answer to this request. Nothing comes back
 /// if the router stays silent, or says it does not listen on that port.
+///
+/// Once the program is ending (`round`), the request is sent no more, and
+/// the answer to the one sent last is waited for a moment and no longer.
 fn ask_gateway(
     settings: &Settings,
     gateway: Ipv4Addr,
     local_ip: Ipv4Addr,
     request: &[u8],
     answers: impl Fn(&[u8]) -> bool,
+    round: &Round,
 ) -> Result<Option<Vec<u8>>, FallbackError> {
     // Sent from the address the router knows this machine by: PCP holds the
     // address inside the request against the one the packet came from.
@@ -339,13 +454,16 @@ fn ask_gateway(
     // it.
     let mut buffer = vec![0u8; 65_535];
     for _ in 0..settings.tries {
+        if round.has_ended() {
+            return Err(FallbackError::Ended);
+        }
         if socket.send_to(request, router).is_err() {
             return Ok(None);
         }
         let until = Instant::now() + wait;
-        loop {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() || socket.set_read_timeout(Some(left)).is_err() {
+        let mut last = None;
+        while let Some(left) = round.next_wait(Some(until), &mut last) {
+            if socket.set_read_timeout(Some(left)).is_err() {
                 break;
             }
             match socket.recv_from(&mut buffer) {
@@ -357,20 +475,21 @@ fn ask_gateway(
                         return Ok(Some(buffer[..length].to_vec()));
                     }
                 }
+                // Waited as long as was said; the next wait is looked at.
                 Err(error)
                     if matches!(
                         error.kind(),
                         std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-                    ) =>
-                {
-                    break;
-                }
+                    ) => {}
                 // The router said nothing listens there. The standards let
                 // a client stop asking at once.
                 Err(_) => return Ok(None),
             }
         }
         wait *= 2;
+    }
+    if round.has_ended() {
+        return Err(FallbackError::Ended);
     }
     Ok(None)
 }
@@ -431,8 +550,19 @@ pub fn map_ports(
     local_ip: Ipv4Addr,
     ports: &[u16],
 ) -> Result<Mapped, NotMapped> {
-    let round = Round::default();
-    let upnp = match upnp::map_ports(settings, local_ip, ports, &round) {
+    map_ports_in(settings, local_ip, ports, &Round::to_its_end())
+}
+
+/// [`map_ports`], as one round of asking. A round in which the program
+/// ends stops where it is and gives back nothing itself: what it was
+/// granted is given back with the rest, by its caller.
+fn map_ports_in(
+    settings: &Settings,
+    local_ip: Ipv4Addr,
+    ports: &[u16],
+    round: &Round,
+) -> Result<Mapped, NotMapped> {
+    let upnp = match upnp::map_ports(settings, local_ip, ports, round) {
         Ok(granted) => {
             return Ok(Mapped {
                 way: Way::Upnp,
@@ -446,9 +576,15 @@ pub fn map_ports(
         }
         Err(error) => error,
     };
+    if round.has_ended() {
+        let fallback = FallbackError::Ended;
+        return Err(NotMapped { upnp, fallback });
+    }
     give_each_back(settings, local_ip, &round.take_granted());
-    map_ports_by_fallback(settings, local_ip, ports, &round).map_err(|fallback| {
-        give_each_back(settings, local_ip, &round.take_granted());
+    map_ports_by_fallback(settings, local_ip, ports, round).map_err(|fallback| {
+        if !round.has_ended() {
+            give_each_back(settings, local_ip, &round.take_granted());
+        }
         NotMapped { upnp, fallback }
     })
 }
@@ -595,13 +731,16 @@ pub fn keep_ports_mapped(
     own_host: impl FnMut(&str),
     sleep: impl FnMut(Duration) -> bool,
 ) {
-    let _ = keep(settings, setup, tell, own_host, sleep);
+    let _ = keep(settings, setup, tell, own_host, sleep, None);
 }
 
 /// The same, and when `sleep` says not to go on, the router is asked to
 /// forward the ports no longer, if it ever agreed to forward them. The
 /// owner is told when the router agreed to that too. A node passes a
-/// `sleep` that says no when the program is told to end.
+/// `sleep` that says no when the program is told to end, and an `ended`
+/// that says whether it was: the router is asked nothing more once it was,
+/// even in the middle of a round of asking, and what that round was granted
+/// is given back with the rest.
 ///
 /// A router is trusted by the Go program to let a mapping run out by
 /// itself. One did not (`PORTING.md`, follow-up 19): the ports stayed
@@ -612,27 +751,33 @@ pub fn keep_ports_mapped_and_give_them_back(
     mut tell: impl FnMut(Said),
     own_host: impl FnMut(&str),
     sleep: impl FnMut(Duration) -> bool,
+    ended: impl Fn() -> bool,
 ) {
-    let Some((local_ip, held)) = keep(settings, setup, &mut tell, own_host, sleep) else {
+    let Some((local_ip, to_give_back)) =
+        keep(settings, setup, &mut tell, own_host, sleep, Some(&ended))
+    else {
         return;
     };
-    if give_each_back(settings, local_ip, &each_port(&held, &setup.ports)) {
+    if give_each_back(settings, local_ip, &to_give_back) {
         tell(Said::GivenBack {
             ports: setup.ports_text(),
         });
     }
 }
 
-/// Keeps the ports forwarded until `sleep` says not to go on, and gives
-/// what the last mapping the router agreed to is held by, with this
-/// machine's address: nothing if the router never agreed to one.
+/// Keeps the ports forwarded until `sleep` says not to go on, or `ended`
+/// says the program is ending, and gives what is to be given back then,
+/// port by port, with this machine's address: the newest mapping the router
+/// agreed to, and what a round of asking that was cut short by the end was
+/// granted. Nothing if the router agreed to nothing.
 fn keep(
     settings: &Settings,
     setup: &Setup,
     mut tell: impl FnMut(Said),
     mut own_host: impl FnMut(&str),
     mut sleep: impl FnMut(Duration) -> bool,
-) -> Option<(Ipv4Addr, Held)> {
+    ended: Option<&dyn Fn() -> bool>,
+) -> Option<(Ipv4Addr, Vec<(u16, Held)>)> {
     if setup.listens_on_one_address || !setup.asks_its_router {
         return None;
     }
@@ -648,11 +793,32 @@ fn keep(
     let (mut said_success, mut said_failure) = (false, false);
     // What the newest mapping is held by. It is kept when a later asking
     // fails: the router may hold that mapping still.
-    let mut held = None;
+    let mut held: Option<Held> = None;
+    let to_give_back = |held: &Option<Held>, round: &Round| {
+        let mut ports = held
+            .as_ref()
+            .map(|held| each_port(held, &setup.ports))
+            .unwrap_or_default();
+        for granted in round.take_granted() {
+            if !ports.contains(&granted) {
+                ports.push(granted);
+            }
+        }
+        (!ports.is_empty()).then_some((local_ip, ports))
+    };
     loop {
-        let wait = match map_ports(settings, local_ip, &setup.ports) {
+        let round = Round::until(ended);
+        let mapped = map_ports_in(settings, local_ip, &setup.ports, &round);
+        if let Ok(mapped) = &mapped {
+            held = Some(mapped.held.clone());
+            // Held now by the mapping itself.
+            round.take_granted();
+        }
+        if round.has_ended() {
+            return to_give_back(&held, &round);
+        }
+        let wait = match mapped {
             Ok(mapped) => {
-                held = Some(mapped.held.clone());
                 own_host(&mapped.external_ip);
                 if !said_success {
                     (said_success, said_failure) = (true, false);
@@ -681,7 +847,7 @@ fn keep(
             }
         };
         if !sleep(wait) {
-            return held.map(|held| (local_ip, held));
+            return to_give_back(&held, &round);
         }
     }
 }

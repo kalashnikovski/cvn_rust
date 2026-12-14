@@ -17,8 +17,9 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cvn_net::router::upnp::UpnpError;
 use cvn_net::router::{
@@ -60,6 +61,9 @@ enum Mood {
     /// Grants, and when it is asked to forward a port no longer keeps the
     /// connection open and never answers.
     SilentWhenAskedToGiveBack,
+    /// Grants the two ports once, and when it is asked for them again keeps
+    /// the connection open and never answers.
+    SilentWhenAskedAgain,
 }
 
 /// One request the pretend router was sent over HTTP.
@@ -206,6 +210,7 @@ impl UpnpRouter {
         let asked = router.asked.clone();
         let sends_on = router.sends_on.clone();
         std::thread::spawn(move || {
+            let mut asked_to_forward = 0;
             for stream in http.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let Some((first_line, headers, body)) = read_request(&mut stream) else {
@@ -229,6 +234,9 @@ impl UpnpRouter {
                     let sends_on = sends_on.lock().expect("where it sends on");
                     (sends_on.description.clone(), sends_on.requests.clone())
                 };
+                if soap_action.ends_with("#AddPortMapping\"") {
+                    asked_to_forward += 1;
+                }
                 if first_line.starts_with("GET /rootDesc.xml ") {
                     match description_elsewhere {
                         Some(to) => redirect(&mut stream, "302 Found", &to),
@@ -236,6 +244,15 @@ impl UpnpRouter {
                     }
                 } else if let Some(to) = requests_elsewhere {
                     redirect(&mut stream, "307 Temporary Redirect", &to);
+                } else if soap_action.ends_with("#AddPortMapping\"")
+                    && mood == Mood::SilentWhenAskedAgain
+                    && asked_to_forward > PORTS.len()
+                {
+                    // Held open, unanswered, while it goes on hearing.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(20));
+                        drop(stream);
+                    });
                 } else if soap_action.ends_with("#AddPortMapping\"") {
                     let expires = !body.contains("<NewLeaseDuration>0</NewLeaseDuration>");
                     let error = |code: u16, description: &str| {
@@ -1784,6 +1801,7 @@ fn keep_and_give_back(settings: &Settings, rounds: usize) -> Vec<Said> {
             waits += 1;
             waits < rounds
         },
+        || false,
     );
     said
 }
@@ -1997,6 +2015,7 @@ fn the_two_ports_are_given_back_at_the_same_time() {
             told_to_end = Some(std::time::Instant::now());
             false
         },
+        || false,
     );
     let took = told_to_end.expect("the end was told").elapsed();
     // Nothing is said: the router did not agree.
@@ -2009,6 +2028,109 @@ fn the_two_ports_are_given_back_at_the_same_time() {
     assert_eq!(asked_to_give_back, 2);
     // One wait of two seconds, and not two.
     assert!(took < Duration::from_secs(3), "it took {took:?}");
+}
+
+/// The word to end, as a node is told it: at any moment, from another
+/// thread.
+#[derive(Clone, Default)]
+struct TheEnd(Arc<AtomicBool>);
+
+impl TheEnd {
+    /// Has the word come `after` so long, and gives the moment it comes.
+    fn comes_after(&self, after: Duration) -> Instant {
+        let told = self.0.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            told.store(true, Ordering::SeqCst);
+        });
+        Instant::now() + after
+    }
+
+    fn has_come(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+// The third round of outside review, part R13, N-07 (c). The end was looked
+// at only between one asking of the router and the next. A node told to end
+// while it was asking, at the start or at a renewal, went on waiting for
+// answers that do not come, some ten seconds by the three ways, while the
+// program gave it four and a half to give its ports back. It is looked at
+// between the steps of asking, and in the middle of each wait.
+#[test]
+fn an_end_while_the_router_is_being_asked_is_heard_between_the_steps_of_asking() {
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::silent();
+    // The search waited on, and the requests sent, as a node waits and
+    // sends them.
+    let settings = Settings {
+        ssdp_wait: Duration::from_secs(3),
+        first_wait: Duration::from_millis(250),
+        tries: 4,
+        ..settings(search_address, router.address)
+    };
+    let the_end = TheEnd::default();
+    let mut said = Vec::new();
+    let ends_at = the_end.comes_after(Duration::from_millis(300));
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        |line| said.push(line),
+        |_| {},
+        |_| !the_end.has_come(),
+        || the_end.has_come(),
+    );
+    let took = ends_at.elapsed();
+    assert!(
+        took < Duration::from_secs(1),
+        "it took {took:?} after the end"
+    );
+    // The router granted nothing, so nothing is given back, and the owner
+    // is not told that it forwards nothing as the program ends.
+    assert_eq!(said, []);
+    // Nor is it asked another way once the end has come.
+    assert!(router.heard().is_empty(), "{:?}", router.heard());
+}
+
+// The same, for a renewal sent to a router that does not answer it. It was
+// waited for as long as any request, five seconds, and then the other two
+// ways were tried, before the ports were given back. The answer to a request
+// already sent is waited for a moment once the end has come, and no longer.
+#[test]
+fn a_renewal_the_router_does_not_answer_leaves_the_time_to_give_the_ports_back() {
+    let router = UpnpRouter::start(Mood::SilentWhenAskedAgain);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let the_end = TheEnd::default();
+    let mut ends_at = None;
+    let mut said = Vec::new();
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        |line| said.push(line),
+        |_| {},
+        |_| {
+            // The renewal is sent at once, and the end comes while the
+            // router is silent over it.
+            if ends_at.is_none() {
+                ends_at = Some(the_end.comes_after(Duration::from_millis(600)));
+            }
+            !the_end.has_come()
+        },
+        || the_end.has_come(),
+    );
+    let took = ends_at.expect("the end came").elapsed();
+    assert!(
+        took < Duration::from_secs(2),
+        "it took {took:?} after the end"
+    );
+    assert_eq!(said, mapped_and_given_back());
+    let given_back = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+        .count();
+    assert_eq!(given_back, 2);
 }
 
 #[test]
@@ -2035,6 +2157,7 @@ fn a_node_whose_router_forwarded_nothing_asks_nothing_of_it_when_it_ends() {
         |line| said.push(line),
         |_| {},
         |_| false,
+        || false,
     );
     assert_eq!(said, []);
 }

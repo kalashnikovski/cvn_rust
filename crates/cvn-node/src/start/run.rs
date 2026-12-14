@@ -1357,6 +1357,7 @@ fn ask_the_router(program: &Arc<Program>, running: &Arc<Running>) {
             // others see it; a list of nodes may hand it back.
             |outside| locked(&node.mesh.own).note(outside),
             |long| ending.sleep(long),
+            || ending.is_told(),
         );
         // Asked, or tried: the program may end.
         drop(to_give_back);
