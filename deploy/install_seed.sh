@@ -144,6 +144,8 @@ PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
 PROG="$PROG_DIR/cvn_miner"
 FROM="$REPO/releases/download/$TAG"
 
+KIND=SEED    # in the loudest messages
+WAIT=5       # seconds the seed is given to come up before it is looked at
 UNIT="cvn-seed-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 GO_UNIT="cvn-seed-$NETWORK"
@@ -183,7 +185,81 @@ write_file() {
 fetch() {
   curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 -o "$1" "$2"
 }
-# The folder the download is put in. It is the one thing this script deletes.
+# A service file that is there is copied aside, with the date in its name,
+# before it is written afresh. systemd reads only names that end in
+# .service, so it never reads a copy. Once the file is written, a copy of
+# one that has not changed is removed again; another stays, and REPLACED
+# names the file it is a copy of.
+STAMP="before-$(date +%Y%m%d-%H%M%S)-$$"
+REPLACED=()
+keep_copy() {
+  if [ -z "$DRY" ] && [ -f "$1" ]; then
+    cp -p "$1" "$1.$STAMP"
+  fi
+}
+copy_kept_or_dropped() {
+  if [ -z "$DRY" ] && [ -f "$1.$STAMP" ]; then
+    if cmp -s "$1.$STAMP" "$1"; then
+      rm -f "$1.$STAMP"   # the copy this run made a moment ago: the file has not changed
+    else
+      REPLACED+=("$1")
+      echo "   $1 said something else before. The old one is kept as $1.$STAMP"
+    fi
+  fi
+}
+# Puts back every file this run wrote over, from its dated copy. What this
+# run wrote is kept too, under a name of its own, so that it can be read.
+put_back() {
+  local file
+  if [ "${#REPLACED[@]}" -eq 0 ]; then
+    return 0
+  fi
+  for file in "${REPLACED[@]}"; do
+    cp -p "$file" "$file.set-aside-${STAMP#before-}"
+    cp -p "$file.$STAMP" "$file.new"
+    mv -f "$file.new" "$file"
+    echo "   $file is as it was before this run. What this run wrote is kept as $file.set-aside-${STAMP#before-}"
+  done
+}
+# After a start that failed. Where the service file said something else
+# before this run, the files kept in the dated copies are put back and the
+# service is started from them: a node that ran before this run is not left
+# starting over and over on a release that does not start.
+start_again_as_before() {
+  local file had_another=""
+  if [ "${#REPLACED[@]}" -gt 0 ]; then
+    for file in "${REPLACED[@]}"; do
+      if [ "$file" = "$UNIT_FILE" ]; then
+        had_another=yes
+      fi
+    done
+  fi
+  echo
+  if [ -z "$had_another" ]; then
+    echo "== THERE IS NO EARLIER SERVICE FILE TO GO BACK TO: $UNIT_FILE is new, or says what it said before this run."
+    echo "   The service is left as it is, and systemd goes on trying to start it every ten seconds."
+    echo "   To stop that:  systemctl disable --now $UNIT"
+    return 0
+  fi
+  echo "== PUTTING BACK THE SERVICE FILES THAT WERE THERE BEFORE THIS RUN, AND STARTING THE $KIND FROM THEM."
+  put_back
+  systemctl daemon-reload
+  systemctl restart "$UNIT" || true
+  sleep "$WAIT"
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if systemctl is-active --quiet "$UNIT"; then
+    echo "== THE $KIND RUNS AGAIN AS IT DID BEFORE THIS RUN${RAN_BEFORE:+, FROM $RAN_BEFORE}."
+    echo "   RELEASE $TAG IS NOT RUNNING. It stays unpacked in $RELEASE; nothing of it was removed."
+  else
+    echo "== THE $KIND DOES NOT RUN FROM THE EARLIER SERVICE FILE EITHER. IT IS DOWN."
+    echo "   The earlier file is in place and systemd goes on trying. Read:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "   (A program of an earlier release may refuse a chain that a later one has written to; its log says.)"
+  fi
+}
+# The folder the download is put in. It, and a copy made a moment before of
+# a file that did not change, are the only things this script deletes.
 TMP=""
 tidy() {
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
@@ -419,11 +495,11 @@ if [ -n "$SEEDS" ]; then
   ARGS="$ARGS --seeds $SEEDS"
 fi
 # A service file of this name that says something else is copied aside before
-# it is replaced. systemd reads only names that end in .service.
-if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
-  KEPT="$UNIT_FILE.before-$(date +%Y%m%d-%H%M%S)-$$"
-  cp -p "$UNIT_FILE" "$KEPT"
+# it is replaced.
+if [ -n "$DRY" ]; then
+  echo "WOULD KEEP a copy of the service file below, if it is there and says something else, beside it: NAME.before-DATE-TIME-NUMBER"
 fi
+keep_copy "$UNIT_FILE"
 # The seed needs little; MemoryMax stops a fault from taking the whole server
 # down. The node may write in its own folder and nowhere else, and can never
 # become another user.
@@ -458,21 +534,17 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 } | write_file "$UNIT_FILE"
-if [ -z "$DRY" ] && [ -n "${KEPT:-}" ]; then
-  if cmp -s "$KEPT" "$UNIT_FILE"; then
-    rm -f "$KEPT"   # the copy this run made a moment ago: the file has not changed
-  else
-    echo "   The service file said something else before. The old one is kept as $KEPT"
-  fi
-fi
+copy_kept_or_dropped "$UNIT_FILE"
 
 # The Go program's seed uses the same ports, so it goes first. It is stopped
 # and disabled, and nothing of it is deleted.
+GO_SEED_STOPPED=""
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if the Go program's seed $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO if it did."
 elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
   systemctl disable --now "$GO_UNIT"
+  GO_SEED_STOPPED=yes
   echo "== STOPPED AND DISABLED THE GO PROGRAM'S SEED, $GO_UNIT: it uses the same ports."
   echo "   Its folder ($GO_DIR), its chain and its service file are left as they are."
   echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
@@ -482,15 +554,21 @@ run systemctl enable "$UNIT"
 run systemctl restart "$UNIT"
 
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: sleep 5; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD RUN: sleep $WAIT; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD, if the seed is not running then and its service file said something else before this run: put the file kept in the dated copy back, restart the seed from it, and say so loudly."
   echo "WOULD STOP with a message if the seed is not running then."
 else
-  sleep 5
+  sleep "$WAIT"
   echo
   systemctl --no-pager --lines=8 status "$UNIT" || true
   echo
   if ! systemctl is-active --quiet "$UNIT"; then
-    echo "The seed did not stay running. The lines above say why; more:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "THE SEED DID NOT STAY RUNNING ON RELEASE $TAG. The lines above say why; more:  journalctl -u $UNIT -n 50 --no-pager"
+    start_again_as_before
+    if [ -n "$GO_SEED_STOPPED" ]; then
+      echo "   The Go program's seed was stopped and disabled by this run and is NOT started again."
+      echo "   To go back to it:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
+    fi
     exit 1
   fi
 fi

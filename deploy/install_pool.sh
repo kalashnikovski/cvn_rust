@@ -61,10 +61,18 @@
 #
 # A pool of the Go program (cvn-pool-NETWORK, and its timer
 # cvn-pool-pay-NETWORK.timer) uses the same ports. If it is enabled or
-# running it is stopped and disabled first, and this script says so. Its
-# folders, its chain, its record and its service files are left as they
-# are. WHAT THE GO POOL STILL OWES ITS MINERS IS NOT CARRIED OVER: see to
-# that before running this.
+# running, this script says what stopping it leaves behind and asks for the
+# word YES on the terminal, before anything is changed; then it is stopped
+# and disabled. Its folders, its chain, its record and its service files are
+# left as they are. WHAT THE GO POOL STILL OWES ITS MINERS IS NOT CARRIED
+# OVER: see to that before running this. Where there is no terminal to ask
+# on, say so beforehand:
+#
+#   CVN_INSTALL_YES=1 bash install_pool.sh ...
+#
+# If the pool does not come up on the new release and its service file said
+# something else before the run, the files the run wrote over are put back
+# from their dated copies and the pool is started from them.
 #
 # Running it again with the same words is safe: the package is checked again,
 # what is already in place is kept, and the pool is restarted. A timer that
@@ -186,6 +194,8 @@ PROG_DIR="$RELEASE/cvn_rust_linux_$ARCH"
 PROG="$PROG_DIR/cvn_miner"
 FROM="$REPO/releases/download/$TAG"
 
+KIND=POOL    # in the loudest messages
+WAIT=8       # seconds the pool is given to come up before it is looked at
 UNIT="cvn-pool-$NETWORK-rust"
 UNIT_FILE="/etc/systemd/system/$UNIT.service"
 PAY_UNIT="cvn-pool-pay-$NETWORK-rust"
@@ -229,6 +239,10 @@ if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
   RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
 fi
 
+# Whether a unit is enabled or running.
+unit_on() {
+  systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null
+}
 # Runs a command. In a trial run it is printed and not run.
 run() {
   if [ -n "$DRY" ]; then
@@ -278,6 +292,67 @@ copy_kept_or_dropped() {
     fi
   fi
 }
+# Puts back every file this run wrote over, from its dated copy. What this
+# run wrote is kept too, under a name of its own, so that it can be read.
+put_back() {
+  local file
+  if [ "${#REPLACED[@]}" -eq 0 ]; then
+    return 0
+  fi
+  for file in "${REPLACED[@]}"; do
+    cp -p "$file" "$file.set-aside-${STAMP#before-}"
+    cp -p "$file.$STAMP" "$file.new"
+    mv -f "$file.new" "$file"
+    echo "   $file is as it was before this run. What this run wrote is kept as $file.set-aside-${STAMP#before-}"
+  done
+}
+# After a start that failed. Where the service file said something else
+# before this run, the files kept in the dated copies are put back and the
+# service is started from them: a node that ran before this run is not left
+# starting over and over on a release that does not start.
+start_again_as_before() {
+  local file had_another=""
+  if [ "${#REPLACED[@]}" -gt 0 ]; then
+    for file in "${REPLACED[@]}"; do
+      if [ "$file" = "$UNIT_FILE" ]; then
+        had_another=yes
+      fi
+    done
+  fi
+  echo
+  if [ -z "$had_another" ]; then
+    echo "== THERE IS NO EARLIER SERVICE FILE TO GO BACK TO: $UNIT_FILE is new, or says what it said before this run."
+    echo "   The service is left as it is, and systemd goes on trying to start it every ten seconds."
+    echo "   To stop that:  systemctl disable --now $UNIT"
+    return 0
+  fi
+  echo "== PUTTING BACK THE SERVICE FILES THAT WERE THERE BEFORE THIS RUN, AND STARTING THE $KIND FROM THEM."
+  put_back
+  systemctl daemon-reload
+  systemctl restart "$UNIT" || true
+  sleep "$WAIT"
+  echo
+  systemctl --no-pager --lines=8 status "$UNIT" || true
+  echo
+  if systemctl is-active --quiet "$UNIT"; then
+    echo "== THE $KIND RUNS AGAIN AS IT DID BEFORE THIS RUN${RAN_BEFORE:+, FROM $RAN_BEFORE}."
+    echo "   RELEASE $TAG IS NOT RUNNING. It stays unpacked in $RELEASE; nothing of it was removed."
+  else
+    echo "== THE $KIND DOES NOT RUN FROM THE EARLIER SERVICE FILE EITHER. IT IS DOWN."
+    echo "   The earlier file is in place and systemd goes on trying. Read:  journalctl -u $UNIT -n 50 --no-pager"
+    echo "   (A program of an earlier release may refuse a chain that a later one has written to; its log says.)"
+  fi
+}
+# Backs out of a run that has written its service files and restarted
+# nothing yet: the files are put back, and a service this run enabled is
+# disabled again.
+back_out() {
+  put_back
+  systemctl daemon-reload
+  if [ -z "$UNIT_WAS_ENABLED" ]; then
+    systemctl disable "$UNIT" >/dev/null 2>&1 || true
+  fi
+}
 # The folder the download is put in. It, and a copy made a moment before of
 # a file that did not change, are the only things this script deletes.
 TMP=""
@@ -307,6 +382,41 @@ fi
 if [ -z "$DRY" ] && systemctl is-active --quiet "$GO_PAY_UNIT.service" 2>/dev/null; then
   echo "The Go pool's paying service, $GO_PAY_UNIT, is running at this moment. Not changing anything."
   echo "Wait until it has ended (journalctl -u $GO_PAY_UNIT -n 30 --no-pager) and run this again."; exit 1
+fi
+
+# Moving off a Go pool leaves behind what it owes its miners. That is said
+# first, and its owner says YES, before anything on the server is changed.
+# This script is often pasted into a terminal, and what it would read from
+# its own input there is the rest of the paste, so the answer is read from
+# the terminal itself. CVN_INSTALL_YES=1 is the answer given beforehand, for
+# a run that has no terminal.
+GO_POOL_AGREED=""
+if [ -n "$DRY" ]; then
+  echo "WOULD ASK, if the Go pool $GO_UNIT is enabled or running: for the word YES on the terminal, after saying what stopping it leaves behind."
+  echo "WOULD NOT ASK with CVN_INSTALL_YES=1. WOULD STOP, with nothing changed, at any other answer or where there is no terminal."
+elif unit_on "$GO_UNIT"; then
+  echo "== A POOL OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT is enabled or running."
+  echo "   It uses the same ports, so this run will stop and disable it, and its paying timer $GO_PAY_UNIT.timer."
+  echo "   WHAT THAT LEAVES BEHIND:"
+  echo "   - What the Go pool still owes its miners. This program does not read a Go pool's record, so none"
+  echo "     of it is carried over, and with its timer disabled the Go pool pays nothing more by itself."
+  echo "     If anything is owed, see to it before going on."
+  echo "   - Its folder, its chain, its record and its service files. They stay where they are; nothing is deleted."
+  echo "   To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
+  if [ "${CVN_INSTALL_YES:-}" = 1 ]; then
+    echo "   CVN_INSTALL_YES=1 was given: going on without asking."
+  elif ! { : < /dev/tty; } 2>/dev/null; then
+    echo "There is no terminal to ask on. To go on all the same, run this again with CVN_INSTALL_YES=1 before it."
+    echo "Nothing was changed."; exit 1
+  else
+    printf '   Type YES to go on. Anything else stops here, with nothing changed: ' > /dev/tty
+    ANSWER=""
+    read -r ANSWER < /dev/tty || true
+    if [ "$ANSWER" != YES ]; then
+      echo "That was not YES. Nothing was changed."; exit 1
+    fi
+  fi
+  GO_POOL_AGREED=yes
 fi
 
 echo "== Installing what this script needs, if it is missing"
@@ -628,44 +738,66 @@ WantedBy=timers.target
 EOF
 copy_kept_or_dropped "$TIMER_FILE"
 
+# Whether the service was enabled before this run: if the run has to back
+# out, a service it enabled is disabled again.
+UNIT_WAS_ENABLED=""
+if [ -z "$DRY" ] && systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
+  UNIT_WAS_ENABLED=yes
+fi
+run systemctl daemon-reload
+run systemctl enable "$UNIT"
+
 # The Go program's pool uses the same ports, so it goes first: its timer,
 # then the pool. Both are stopped and disabled, and nothing of them is
-# deleted. The Go pool's record stays in its own folder.
+# deleted. The Go pool's record stays in its own folder. Its owner was told
+# what that leaves behind, and said YES, when this run began.
+GO_POOL_STOPPED=""
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if the Go pool's timer $GO_PAY_UNIT.timer is enabled or running: systemctl disable --now $GO_PAY_UNIT.timer"
-  echo "WOULD RUN, if the Go pool $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
+  echo "WOULD RUN, if the Go pool $GO_UNIT is enabled or running (and YES was said for it): systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO for each it did."
 else
-  if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null || systemctl is-active --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+  if unit_on "$GO_UNIT" && [ -z "$GO_POOL_AGREED" ]; then
+    echo "The Go pool, $GO_UNIT, was neither enabled nor running when this run began, and is now."
+    echo "It is not stopped without its owner's word. Backing out:"
+    back_out
+    echo "Nothing was stopped or restarted. Run this again."; exit 1
+  fi
+  if unit_on "$GO_PAY_UNIT.timer"; then
     systemctl disable --now "$GO_PAY_UNIT.timer"
     echo "== STOPPED AND DISABLED THE GO POOL'S PAYING TIMER, $GO_PAY_UNIT.timer."
   fi
-  if systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+  if unit_on "$GO_UNIT"; then
     systemctl disable --now "$GO_UNIT"
+    GO_POOL_STOPPED=yes
     echo "== STOPPED AND DISABLED THE GO PROGRAM'S POOL, $GO_UNIT: it uses the same ports."
     echo "   Its folder, its chain, its record of what miners are owed and its service files are left as they are."
     echo "   This program does not read that record: what the Go pool still owed is not carried over."
     echo "   To go back:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
   fi
 fi
-run systemctl daemon-reload
-run systemctl enable "$UNIT"
 run systemctl restart "$UNIT"
 # The timer is left as it is: off after a first run, and still on if its
 # owner has enabled it since.
 
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: sleep 8; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD RUN: sleep $WAIT; systemctl --no-pager --lines=8 status $UNIT"
+  echo "WOULD, if the pool is not running then and its service file said something else before this run: put the files kept in the dated copies back, restart the pool from them, and say so loudly."
   echo "WOULD STOP with a message if the pool is not running then."
 else
-  sleep 8
+  sleep "$WAIT"
   echo
   systemctl --no-pager --lines=8 status "$UNIT" || true
   echo
   if ! systemctl is-active --quiet "$UNIT"; then
-    echo "The pool did not stay running. The lines above say why; the commonest cause is an"
+    echo "THE POOL DID NOT STAY RUNNING ON RELEASE $TAG. The lines above say why; the commonest cause is an"
     echo "address that is not written exactly as the wallet shows it for this network."
     echo "More:  journalctl -u $UNIT -n 50 --no-pager"
+    start_again_as_before
+    if [ -n "$GO_POOL_STOPPED" ]; then
+      echo "   The Go program's pool was stopped and disabled by this run and is NOT started again."
+      echo "   To go back to it:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT $GO_PAY_UNIT.timer"
+    fi
     exit 1
   fi
 fi
