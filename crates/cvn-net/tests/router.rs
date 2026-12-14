@@ -57,6 +57,9 @@ enum Mood {
     /// Grants the first of the two ports, and refuses the second with
     /// "ConflictInMappingEntry" (error 718).
     RefusesTheSecondPort,
+    /// Grants, and when it is asked to forward a port no longer keeps the
+    /// connection open and never answers.
+    SilentWhenAskedToGiveBack,
 }
 
 /// One request the pretend router was sent over HTTP.
@@ -267,6 +270,14 @@ impl UpnpRouter {
                             "<s:Envelope><s:Body><u:AddPortMappingResponse/></s:Body></s:Envelope>",
                         ),
                     }
+                } else if soap_action.ends_with("#DeletePortMapping\"")
+                    && mood == Mood::SilentWhenAskedToGiveBack
+                {
+                    // Held open, unanswered, while it goes on hearing.
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(20));
+                        drop(stream);
+                    });
                 } else if soap_action.ends_with("#DeletePortMapping\"") {
                     answer(
                         &mut stream,
@@ -1807,6 +1818,17 @@ fn a_node_that_ends_has_a_upnp_router_forward_its_ports_no_longer() {
             .iter()
             .all(|request| request.soap_action.ends_with("#DeletePortMapping\""))
     );
+    // The two are asked at the same time, so either may come first.
+    let deletions = in_the_ports_order(deletions, |deletion| {
+        PORTS
+            .into_iter()
+            .find(|port| {
+                deletion
+                    .body
+                    .contains(&format!("<NewExternalPort>{port}</NewExternalPort>"))
+            })
+            .unwrap_or_default()
+    });
     for (deletion, port) in deletions.iter().zip(PORTS) {
         // Asked where the mapping was asked for, as the standard draws it
         // (WANIPConnection:1, 2.4.17): any caller, the outside port, TCP.
@@ -1848,6 +1870,19 @@ fn settings_for(router: &UpnpRouter, fallback: &MappingRouter) -> Settings {
     settings(router.search_address, fallback.address)
 }
 
+/// What the router was asked for each port, in the order of `PORTS`. The
+/// ports are given back at the same time, so either may come first.
+/// `port_of` says which port a request is for.
+fn in_the_ports_order<T>(mut asked: Vec<T>, port_of: impl Fn(&T) -> u16) -> Vec<T> {
+    asked.sort_by_key(|request| PORTS.iter().position(|port| *port == port_of(request)));
+    asked
+}
+
+/// The inside port a NAT-PMP request to forward one is for.
+fn inside_port_of_natpmp(request: &[u8]) -> u16 {
+    u16::from_be_bytes([request[4], request[5]])
+}
+
 #[test]
 fn a_node_that_ends_gives_its_ports_back_by_pcp_under_the_numbers_it_asked_with() {
     let (_quiet, search_address) = nobody_answers_the_search();
@@ -1856,7 +1891,8 @@ fn a_node_that_ends_gives_its_ports_back_by_pcp_under_the_numbers_it_asked_with(
     assert_eq!(keep_and_give_back(&settings, 1), mapped_and_given_back());
     let heard = router.heard();
     assert_eq!(heard.len(), 4, "{heard:?}");
-    for (port, (asked, given_back)) in PORTS.iter().zip(heard[..2].iter().zip(&heard[2..])) {
+    let given_back = in_the_ports_order(heard[2..].to_vec(), |request| inside_port_of_pcp(request));
+    for (port, (asked, given_back)) in PORTS.iter().zip(heard[..2].iter().zip(&given_back)) {
         assert_eq!(asked[4..8], 3600u32.to_be_bytes());
         // RFC 6887, section 15: a lifetime of nought, no outside port, and
         // the nonce of the mapping, without which a router refuses.
@@ -1884,9 +1920,10 @@ fn the_numbers_named_by_pcp_are_those_of_the_newest_mapping() {
     assert_eq!(keep_and_give_back(&settings, 3), mapped_and_given_back());
     let heard = router.heard();
     assert_eq!(heard.len(), 8, "{heard:?}");
-    assert_eq!(heard[6][24..36], heard[4][24..36]);
-    assert_eq!(heard[7][24..36], heard[5][24..36]);
-    assert_ne!(heard[6][24..36], heard[0][24..36]);
+    let given_back = in_the_ports_order(heard[6..].to_vec(), |request| inside_port_of_pcp(request));
+    assert_eq!(given_back[0][24..36], heard[4][24..36]);
+    assert_eq!(given_back[1][24..36], heard[5][24..36]);
+    assert_ne!(given_back[0][24..36], heard[0][24..36]);
 }
 
 #[test]
@@ -1901,6 +1938,7 @@ fn a_node_that_ends_gives_its_ports_back_by_nat_pmp() {
         .filter(|request| request.len() == 12 && request[0] == 0 && request[8..12] == [0; 4])
         .collect();
     assert_eq!(given_back.len(), 2, "{heard:?}");
+    let given_back = in_the_ports_order(given_back, |request| inside_port_of_natpmp(request));
     for (request, port) in given_back.iter().zip(PORTS) {
         // RFC 6886, section 3.4: the inside port, no outside port, a
         // lifetime of nought.
@@ -1936,6 +1974,41 @@ fn a_router_that_does_not_answer_is_asked_twice_for_each_port_and_nothing_is_sai
     // Both ports are tried, twice each: a program that is ending does not
     // wait long, and a mapping not given back lapses within its hour.
     assert_eq!(given_back, 4, "{heard:?}");
+}
+
+// The third round of outside review, part R13, N-07 (d). A program that is
+// ending waits 4.5 seconds at the most for its ports to be given back, and
+// each request to give one back by UPnP may take two. Asked one after the
+// other, the two ports of a router that does not answer took over four, and
+// the second could be cut off. They are asked at the same time.
+#[test]
+fn the_two_ports_are_given_back_at_the_same_time() {
+    let router = UpnpRouter::start(Mood::SilentWhenAskedToGiveBack);
+    let fallback = MappingRouter::silent();
+    let settings = settings(router.search_address, fallback.address);
+    let mut said = Vec::new();
+    let mut told_to_end = None;
+    keep_ports_mapped_and_give_them_back(
+        &settings,
+        &a_public_node(),
+        |line| said.push(line),
+        |_| {},
+        |_| {
+            told_to_end = Some(std::time::Instant::now());
+            false
+        },
+    );
+    let took = told_to_end.expect("the end was told").elapsed();
+    // Nothing is said: the router did not agree.
+    assert!(matches!(said[..], [Said::Mapped { .. }]), "{said:?}");
+    let asked_to_give_back = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.ends_with("#DeletePortMapping\""))
+        .count();
+    assert_eq!(asked_to_give_back, 2);
+    // One wait of two seconds, and not two.
+    assert!(took < Duration::from_secs(3), "it took {took:?}");
 }
 
 #[test]

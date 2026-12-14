@@ -243,12 +243,53 @@ impl Round {
     }
 }
 
+/// Each of `ports` with what it is given back by. A mapping made by PCP is
+/// given back under the number its own port was asked with.
+fn each_port(held: &Held, ports: &[u16]) -> Vec<(u16, Held)> {
+    match held {
+        Held::Pcp { gateway, nonces } => ports
+            .iter()
+            .zip(nonces)
+            .map(|(port, nonce)| {
+                let held = Held::Pcp {
+                    gateway: *gateway,
+                    nonces: vec![*nonce],
+                };
+                (*port, held)
+            })
+            .collect(),
+        held => ports.iter().map(|port| (*port, held.clone())).collect(),
+    }
+}
+
 /// Gives back each port by what it was granted by, and says whether the
 /// router agreed for all of them.
+///
+/// The ports are asked for at the same time, each on a thread of its own. A
+/// program that is ending waits a few seconds at the most, and by UPnP one
+/// request may take two of them: asked one after the other, the second port
+/// of a router that does not answer could be cut off (the third round of
+/// outside review, part R13, N-07 (d)). Where no thread can be had, the
+/// port is asked for on this one.
 fn give_each_back(settings: &Settings, local_ip: Ipv4Addr, granted: &[(u16, Held)]) -> bool {
-    granted.iter().fold(true, |all, (port, held)| {
-        let agreed = give_ports_back(settings, local_ip, &[*port], held);
-        all && agreed
+    std::thread::scope(|scope| {
+        let asking: Vec<_> = granted
+            .iter()
+            .map(|(port, held)| {
+                let give_back = move || give_ports_back(settings, local_ip, &[*port], held);
+                std::thread::Builder::new()
+                    .name("router".to_string())
+                    .spawn_scoped(scope, give_back)
+                    .map_err(|_| give_back())
+            })
+            .collect();
+        asking.into_iter().fold(true, |all, asked| {
+            let agreed = match asked {
+                Ok(thread) => thread.join().unwrap_or(false),
+                Err(agreed) => agreed,
+            };
+            all && agreed
+        })
     })
 }
 
@@ -575,7 +616,7 @@ pub fn keep_ports_mapped_and_give_them_back(
     let Some((local_ip, held)) = keep(settings, setup, &mut tell, own_host, sleep) else {
         return;
     };
-    if give_ports_back(settings, local_ip, &setup.ports, &held) {
+    if give_each_back(settings, local_ip, &each_port(&held, &setup.ports)) {
         tell(Said::GivenBack {
             ports: setup.ports_text(),
         });
