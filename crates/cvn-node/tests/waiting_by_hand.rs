@@ -1419,4 +1419,42 @@ fn a_transfer_from_a_shared_address_is_let_in_only_from_the_height_a_network_nam
     );
     assert_eq!(chosen(&taken_back, 3), Vec::<String>::new());
     assert!(!taken_back.holds(&tx.id));
+
+    // The same transfer signed by another two of the three has the same
+    // identifier: what is signed is the same, and the identifier is of
+    // that. A node holds a waiting transfer by its identifier, so it
+    // keeps the signing it was given first and takes the other for one
+    // it knows. Whichever a miner holds goes into the block, and then
+    // the coin is spent (the third round of outside review, part R9).
+    let other = sign_shared_transfer(&network, &once, &keys[2].private_key).expect("a third signs");
+    assert_eq!(other.id, tx.id);
+    assert_ne!(other.signature, tx.signature);
+    assert_eq!(
+        waiting.admit_judged(&network, other.clone(), 4, &lookup, now),
+        Err(Refused {
+            why: NotAdmitted::AlreadyKnown,
+            sound_in_itself: true
+        })
+    );
+    assert_eq!(chosen(&waiting, 4), vec![tx.id.clone()]);
+    // A table that was given the other signing first keeps that one.
+    let elsewhere = Waiting::new();
+    assert_eq!(elsewhere.admit(&network, other, 4, &lookup, now), Ok(()));
+    assert_eq!(
+        elsewhere.admit(&network, tx.clone(), 4, &lookup, now),
+        Err(NotAdmitted::AlreadyKnown)
+    );
+
+    // One that is sound in itself and spends a coin that is not there is
+    // refused for the coin, and its sender is held to nothing: the check
+    // of the transfer itself is made once, at the door.
+    let nowhere = |_: &str| None;
+    let fresh = Waiting::new();
+    assert!(matches!(
+        fresh.admit_judged(&network, tx.clone(), 4, &nowhere, now),
+        Err(Refused {
+            why: NotAdmitted::Transfer(TransferError::NoSuchCoin(_)),
+            sound_in_itself: true
+        })
+    ));
 }
