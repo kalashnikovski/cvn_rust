@@ -17,8 +17,8 @@ use crate::json::{self, GoList, JsonError, Reader};
 use crate::network::Network;
 use crate::signature::{SigningError, public_key_of, sign};
 use crate::transfer::{
-    Coin, SHARED_TRANSFER_VERSION, TransferError, check_transfer_standalone, coin_key,
-    transaction_id,
+    Coin, SHARED_TRANSFER_VERSION, TransferError, check_begun_shared_transfer,
+    check_transfer_standalone, coin_key, transaction_id,
 };
 use crate::wire::{Input, Output, Transaction, read_amount};
 
@@ -488,9 +488,10 @@ pub fn shared_signatures_made(tx: &Transaction) -> Option<usize> {
 /// The transfer is looked at first: its sender must be the address its
 /// three keys make and its identifier must be its own, so that what the
 /// holder of the key was shown (who is paid, how much, from which coins)
-/// is what the key signs. With the second signature the transfer is
-/// complete, and is checked by the rules as any other before it is handed
-/// back.
+/// is what the key signs. With the first signature it is checked as a
+/// begun transfer is ([`check_begun_shared_transfer`]); with the second
+/// it is complete, and is checked by the rules as any other before it is
+/// handed back.
 pub fn sign_shared_transfer(
     network: &Network,
     tx: &Transaction,
@@ -529,6 +530,11 @@ pub fn sign_shared_transfer(
     signed.signature = places.join(",");
     if made + 1 == SHARED_SIGNERS {
         check_transfer_standalone(network, &signed).map_err(WalletError::KeysDoNotSign)?;
+    } else {
+        // The first signature is given to nothing a node would not take
+        // either, as far as can be told without the coins (the third
+        // round of outside review, part R10, F-06).
+        check_begun_shared_transfer(network, &signed).map_err(WalletError::KeysDoNotSign)?;
     }
     Ok(signed)
 }

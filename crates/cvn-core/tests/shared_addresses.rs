@@ -687,6 +687,26 @@ mod the_wallet {
             ))
         );
 
+        // The third round of outside review, part R10, F-06: what no
+        // node would take is not given a first signature either, so a
+        // holder's key signs nothing that is not a transfer.
+        let mut to_no_address = started(&network, &keys);
+        to_no_address.outputs.as_mut_slice()[0].recipient = "CVN_nobody".to_string();
+        to_no_address.id = transaction_id(&network, &to_no_address);
+        assert_eq!(
+            sign_shared_transfer(&network, &to_no_address, &keys[0].private_key),
+            Err(WalletError::KeysDoNotSign(TransferError::InvalidRecipient))
+        );
+        let mut pays_the_miner_more = started(&network, &keys);
+        pays_the_miner_more.inputs.as_mut_slice()[0].amount_units += 1;
+        pays_the_miner_more.id = transaction_id(&network, &pays_the_miner_more);
+        assert!(matches!(
+            sign_shared_transfer(&network, &pays_the_miner_more, &keys[0].private_key),
+            Err(WalletError::KeysDoNotSign(
+                TransferError::FeeMismatch { .. }
+            ))
+        ));
+
         let mut resent = once.clone();
         resent.witness = keys[0].address.clone();
         assert_eq!(
