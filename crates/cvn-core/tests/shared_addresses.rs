@@ -246,7 +246,7 @@ fn on_a_chain_a_block_holds_such_a_transfer_from_the_height_named_and_not_below_
     // Block 3 is at the height, and holds it.
     date += 100;
     chain.now = date;
-    let third = chain.extend_test_chain(date, &miner, &[transfer.clone()]);
+    let third = chain.extend_test_chain(date, &miner, std::slice::from_ref(&transfer));
     assert_eq!(third.height, 3);
     assert_eq!(chain.balance_of(&address), 0);
     assert_eq!(chain.balance_of(&test_address("recipient")), units);
@@ -258,4 +258,288 @@ fn on_a_chain_a_block_holds_such_a_transfer_from_the_height_named_and_not_below_
     again.transactions.push(transfer);
     let again = chain.mined(again);
     assert_eq!(chain.judge(&again), Verdict::BreaksARule);
+}
+
+// ---------------------------------------------------------------------------
+// What is refused
+// ---------------------------------------------------------------------------
+
+/// The transfer with something changed, its identifier worked out again,
+/// and signed by the keys in the places named.
+fn changed(
+    network: &Network,
+    keys: &[TestKey; 3],
+    places: &[usize],
+    change: impl FnOnce(&mut Transaction),
+) -> Transaction {
+    let mut tx = unsigned(network, keys, "TX_some_coin", cvn("50"));
+    change(&mut tx);
+    tx.id = transaction_id(network, &tx);
+    signed_by(tx, keys, places)
+}
+
+#[test]
+fn one_signature_is_too_few_and_three_are_too_many() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
+    for (places, count) in [
+        (&[][..], 0),
+        (&[0][..], 1),
+        (&[1][..], 1),
+        (&[2][..], 1),
+        (&[0, 1, 2][..], 3),
+    ] {
+        assert_eq!(
+            check_transfer_standalone(&network, &signed_by(tx.clone(), &keys, places)),
+            Err(TransferError::SharedSignatureCount(count)),
+            "{places:?}"
+        );
+    }
+}
+
+#[test]
+fn a_signature_counts_only_in_the_place_of_the_key_that_made_it() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
+    let good = signed_by(tx.clone(), &keys, &[0, 1]);
+    let places: Vec<&str> = good.signature.split(',').collect();
+
+    // The two signatures the other way round.
+    let mut swapped = good.clone();
+    swapped.signature = format!("{},{},", places[1], places[0]);
+    assert_eq!(
+        check_transfer_standalone(&network, &swapped),
+        Err(TransferError::BadSharedSignature(1))
+    );
+    // The second key's signature moved to the third key's place.
+    let mut moved = good.clone();
+    moved.signature = format!("{},,{}", places[0], places[1]);
+    assert_eq!(
+        check_transfer_standalone(&network, &moved),
+        Err(TransferError::BadSharedSignature(3))
+    );
+    // One key's signature written twice is not two keys' signatures.
+    let mut twice = good.clone();
+    twice.signature = format!("{},{},", places[0], places[0]);
+    assert_eq!(
+        check_transfer_standalone(&network, &twice),
+        Err(TransferError::BadSharedSignature(2))
+    );
+    // A signature by a key that is none of the three.
+    let stranger = generate_key_pair();
+    let (r, s) = sign(&stranger.private_key, &tx.id).expect("a test key signs");
+    let mut strange = good.clone();
+    strange.signature = format!("{},{r}|{s},", places[0]);
+    assert_eq!(
+        check_transfer_standalone(&network, &strange),
+        Err(TransferError::BadSharedSignature(2))
+    );
+    // A signature of another transfer.
+    let other = signed_by(
+        unsigned(&network, &keys, "TX_another_coin", cvn("50")),
+        &keys,
+        &[0, 1],
+    );
+    let mut borrowed = good.clone();
+    borrowed.signature = other.signature;
+    assert_eq!(
+        check_transfer_standalone(&network, &borrowed),
+        Err(TransferError::BadSharedSignature(1))
+    );
+}
+
+#[test]
+fn signatures_are_written_one_way() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let good = signed_by(
+        unsigned(&network, &keys, "TX_some_coin", cvn("50")),
+        &keys,
+        &[0, 1],
+    );
+    let places: Vec<&str> = good.signature.split(',').collect();
+    let with = |signature: String| {
+        let mut tx = good.clone();
+        tx.signature = signature;
+        check_transfer_standalone(&network, &tx)
+    };
+    let form = Err(TransferError::SharedSignatureForm);
+    // Two places, four places, an ordinary transfer's signature.
+    assert_eq!(with(format!("{},{}", places[0], places[1])), form);
+    assert_eq!(with(format!("{},{},,", places[0], places[1])), form);
+    assert_eq!(with(places[0].to_string()), form);
+    assert_eq!(with(String::new()), form);
+    // Capital letters, a space, a number a digit short.
+    assert_eq!(
+        with(format!("{},{},", places[0].to_uppercase(), places[1])),
+        form
+    );
+    assert_eq!(with(format!("{}, {},", places[0], places[1])), form);
+    assert_eq!(with(format!("{},{},", &places[0][1..], places[1])), form);
+    // The mirror image of a signature, which the curve takes as well.
+    let (r, s) = places[1].split_once('|').expect("two numbers");
+    let s = num_bigint::BigUint::parse_bytes(s.as_bytes(), 16).expect("hex");
+    let mirror = cvn_core::signature::curve_order() - s;
+    assert_eq!(
+        with(format!("{},{r}|{mirror:064x},", places[0])),
+        Err(TransferError::SignatureNotLower)
+    );
+}
+
+#[test]
+fn the_three_keys_are_written_one_way() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    let [a, b, c] = [
+        keys[0].public_key.as_str(),
+        keys[1].public_key.as_str(),
+        keys[2].public_key.as_str(),
+    ];
+    let form = Err(TransferError::SharedKeysForm);
+    for written in [
+        // Out of order, and a key twice.
+        format!("{b}|{a}|{c}"),
+        format!("{a}|{c}|{b}"),
+        format!("{a}|{a}|{c}"),
+        format!("{a}|{b}|{b}"),
+        // Two keys, four keys, one key.
+        format!("{a}|{b}"),
+        format!("{a}|{b}|{c}|{c}"),
+        a.to_string(),
+        // Capital letters, another mark between, a bar at the end.
+        format!("{}|{b}|{c}", a.to_uppercase()),
+        format!("{a},{b},{c}"),
+        format!("{a}|{b}|{c}|"),
+        String::new(),
+    ] {
+        // The sender is left as it was: the keys are refused for how they
+        // are written before anybody asks whose address they make.
+        let tx = changed(&network, &keys, &[0, 1], |tx| {
+            tx.public_key = written.clone()
+        });
+        assert_eq!(check_transfer_standalone(&network, &tx), form, "{written}");
+    }
+}
+
+#[test]
+fn the_sender_must_be_the_address_the_three_keys_make() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    // The address of one of the keys alone, and that of other three keys.
+    let others = three_keys();
+    for sender in [
+        keys[0].address.clone(),
+        shared_address(&keys_text(&others)),
+        String::new(),
+    ] {
+        let tx = changed(&network, &keys, &[0, 1], |tx| tx.witness = sender.clone());
+        assert_eq!(
+            check_transfer_standalone(&network, &tx),
+            Err(TransferError::SenderField),
+            "{sender}"
+        );
+    }
+}
+
+#[test]
+fn neither_version_is_taken_for_the_other() {
+    let network = with_the_rule_from(1);
+    let keys = three_keys();
+    // What two keys signed, called an ordinary transfer.
+    let good = signed_by(
+        unsigned(&network, &keys, "TX_some_coin", cvn("50")),
+        &keys,
+        &[0, 1],
+    );
+    let mut as_ordinary = good.clone();
+    as_ordinary.version = 1;
+    assert_eq!(
+        check_transfer_standalone(&network, &as_ordinary),
+        Err(TransferError::PublicKeyForm)
+    );
+    // An ordinary transfer, called one from a shared address.
+    let ordinary = common::signed_test_transfer(&network, &keys[0], "TX_some_coin", cvn("50"));
+    assert_eq!(
+        check_transfer_standalone(&network, &ordinary),
+        Ok(keys[0].address.clone()),
+        "set-up"
+    );
+    let mut as_shared = ordinary.clone();
+    as_shared.version = 2;
+    assert_eq!(
+        check_transfer_standalone(&network, &as_shared),
+        Err(TransferError::SharedKeysForm)
+    );
+    // The version is part of what is signed: changed, the identifier is
+    // no longer the transfer's own.
+    let mut renumbered = good.clone();
+    renumbered.version = 3;
+    assert_eq!(
+        check_transfer_standalone(&network, &renumbered),
+        Err(TransferError::UnknownVersion(3))
+    );
+    // Nothing else may ride along, as on an ordinary transfer.
+    let mut with_extra = good.clone();
+    with_extra.extra = GoList::from(vec![1u8]);
+    assert_eq!(
+        check_transfer_standalone(&network, &with_extra),
+        Err(TransferError::ExtraFields)
+    );
+    let mut changed_after = good;
+    changed_after.timestamp += 1;
+    assert_eq!(
+        check_transfer_standalone(&network, &changed_after),
+        Err(TransferError::IdMismatch)
+    );
+}
+
+#[test]
+fn a_transfer_that_waits_is_asked_about_the_block_it_would_go_in() {
+    use cvn_core::transfer::version_is_refused_at;
+    let network = with_the_rule_from(10);
+    let keys = three_keys();
+    let shared = signed_by(
+        unsigned(&network, &keys, "TX_some_coin", cvn("50")),
+        &keys,
+        &[0, 1],
+    );
+    let ordinary = common::signed_test_transfer(&network, &keys[0], "TX_some_coin", cvn("50"));
+    assert!(version_is_refused_at(&network, 9, &shared));
+    assert!(!version_is_refused_at(&network, 10, &shared));
+    assert!(!version_is_refused_at(&network, 9, &ordinary));
+    assert!(version_is_refused_at(&Network::devnet_as_go(), 10, &shared));
+    assert!(!version_is_refused_at(
+        &Network::devnet_as_go(),
+        10,
+        &ordinary
+    ));
+}
+
+#[test]
+fn the_programs_own_functions_make_the_address_the_recipe_makes() {
+    use cvn_core::address::{
+        SharedKeysError, address_of_shared_keys, shared_keys, shared_keys_text,
+    };
+    let keys = three_keys();
+    let text = keys_text(&keys);
+    let [a, b, c] = [
+        keys[0].public_key.as_str(),
+        keys[1].public_key.as_str(),
+        keys[2].public_key.as_str(),
+    ];
+    assert_eq!(shared_keys(&text), Some([a, b, c]));
+    assert_eq!(address_of_shared_keys(&text), Some(shared_address(&text)));
+    // Three keys have one text, in whatever order they are given.
+    for given in [[a, b, c], [c, b, a], [b, c, a], [b, a, c]] {
+        assert_eq!(shared_keys_text(given), Ok(text.clone()));
+    }
+    assert_eq!(shared_keys_text([a, a, c]), Err(SharedKeysError::KeyTwice));
+    assert_eq!(
+        shared_keys_text([a, b, &c[1..]]),
+        Err(SharedKeysError::KeyForm)
+    );
+    assert_eq!(address_of_shared_keys(&format!("{b}|{a}|{c}")), None);
+    assert_eq!(address_of_shared_keys(a), None);
 }

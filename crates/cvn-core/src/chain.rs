@@ -45,6 +45,7 @@ use crate::records::{
 };
 use crate::transfer::{
     BlockRuleError, Coin, SpentCoin, check_transfer_format, coin_key, validate_block_transactions,
+    version_is_refused_at,
 };
 use crate::wire::Block;
 
@@ -967,6 +968,9 @@ pub fn no_chain_could_hold(network: &Network, block: &Block) -> bool {
         || transfers
             .iter()
             .any(|tx| check_transfer_format(tx).is_err())
+        || transfers
+            .iter()
+            .any(|tx| version_is_refused_at(network, block.height, tx))
     {
         return true;
     }
