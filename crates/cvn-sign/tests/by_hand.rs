@@ -529,3 +529,201 @@ fn the_program_checks_itself_against_the_go_nodes_answers() {
     );
     assert!(!answer.shows(&test_key()));
 }
+
+// ---------------------------------------------------------------------------
+// An address three keys share
+// ---------------------------------------------------------------------------
+
+const SECOND_KEY: &str = "0000000000000000000000000000000000000000000000000000000000000002";
+const THIRD_KEY: &str = "0000000000000000000000000000000000000000000000000000000000000003";
+
+/// The Go repository's script has none of this, so nothing here is held
+/// to it. A public key is shown and the address made with no network
+/// named; and since no network has shared addresses yet, building and
+/// signing refuse on every network the program knows.
+#[test]
+fn a_public_key_is_shown_and_a_shared_address_made_and_no_network_has_them_yet() {
+    use cvn_core::address::{address_of_shared_keys, looks_like_address};
+    use cvn_core::signature::public_key_of;
+
+    let (folder, key, coins) = folder_with(COIN);
+    let second = write(folder.path(), "second.txt", SECOND_KEY);
+    let public: Vec<String> = [test_key().as_str(), SECOND_KEY, THIRD_KEY]
+        .iter()
+        .map(|key| public_key_of(key).unwrap())
+        .collect();
+
+    let shown = ask(&["public-key", &key]);
+    assert_eq!(
+        (shown.ended, shown.out.as_str()),
+        (0, &*format!("{}\n", public[0]))
+    );
+    assert_eq!(shown.said, "");
+    assert!(!shown.shows(&test_key()));
+
+    // In whatever order the keys are given, the same two lines.
+    let made = ask(&["shared-address", &public[2], &public[0], &public[1]]);
+    assert_eq!(made.ended, 0, "{}", made.said);
+    let again = ask(&["shared-address", &public[1], &public[2], &public[0]]);
+    assert_eq!(made.out, again.out);
+    let (address, keys_line) = made.out.trim_end().split_once('\n').expect("two lines");
+    assert!(looks_like_address(address));
+    assert_eq!(address_of_shared_keys(keys_line).as_deref(), Some(address));
+
+    let twice = ask(&["shared-address", &public[0], &public[0], &public[1]]);
+    assert_eq!(twice.ended, 2);
+    assert_eq!(twice.out, "");
+    assert_eq!(
+        twice.said,
+        "Not done: the same public key was given twice; a shared address needs three different keys\n"
+    );
+    let two = ask(&["shared-address", &public[0], &public[1]]);
+    assert_eq!(
+        two.said,
+        "Not done: shared-address takes 3 names after it; see --help\n"
+    );
+
+    let pay = format!("{OTHER}=20");
+    for network in ["devnet", "cvn_testnet"] {
+        let begun = ask(&[
+            "build-shared",
+            "--network",
+            network,
+            "--keys",
+            keys_line,
+            "--key",
+            &key,
+            "--coins",
+            &coins,
+            "--pay",
+            &pay,
+        ]);
+        assert_eq!(begun.ended, 2, "{network}");
+        assert_eq!(begun.out, "", "{network}");
+        assert_eq!(
+            begun.said, "Not done: this network has no shared addresses\n",
+            "{network}"
+        );
+        let file = write(folder.path(), "begun.json", "{}");
+        let signed = ask(&["sign-shared", "--network", network, "--key", &second, &file]);
+        assert_eq!((signed.ended, signed.out.as_str()), (2, ""), "{network}");
+    }
+}
+
+/// On a network given shared addresses: one holder builds and signs, a
+/// second is told what it pays and signs, and the transfer is sound. The
+/// largest coins are spent and the change goes back to the shared address,
+/// as an ordinary transfer's goes back to its sender.
+#[test]
+fn one_holder_builds_a_shared_transfer_and_a_second_makes_it_sound() {
+    use cvn_core::address::shared_keys_text;
+    use cvn_core::amount::Amount;
+    use cvn_core::network::Network;
+    use cvn_core::signature::public_key_of;
+    use cvn_core::wallet::{SpendableCoin, shared_signatures_made};
+    use cvn_core::wire::transaction_to_json;
+    use cvn_sign::{
+        build_shared_transfer, shared_address, sign_shared_transfer_begun, what_is_wrong_with,
+    };
+
+    let network = Network {
+        shared_addresses_from: Some(1),
+        ..Network::named("devnet").unwrap()
+    };
+    let keys = [test_key(), SECOND_KEY.to_string(), THIRD_KEY.to_string()];
+    let public: Vec<String> = keys.iter().map(|key| public_key_of(key).unwrap()).collect();
+    let (address, keys_line) = shared_address(&public[0], &public[1], &public[2]).unwrap();
+    assert_eq!(
+        keys_line,
+        shared_keys_text([&public[0], &public[1], &public[2]]).unwrap()
+    );
+    let coin = |name: &str, units: i64| SpendableCoin {
+        tx_id: name.to_string(),
+        index: 0,
+        amount: Amount::from_units(units),
+        ..SpendableCoin::default()
+    };
+    let coins = [
+        coin("SMALL", 1_000_000_000),
+        coin("LARGE", 5_000_000_000),
+        coin("MIDDLE", 3_000_000_000),
+    ];
+    // 60 to one and 15 to another, with a fee of 1: 76 of 80, 4 back.
+    let payments = [
+        (OTHER.to_string(), 6_000_000_000),
+        (ADDRESS.to_string(), 1_500_000_000),
+    ];
+    let begun = build_shared_transfer(
+        &network,
+        &keys[0],
+        &keys_line,
+        &coins,
+        &payments,
+        100_000_000,
+        DATE,
+    )
+    .unwrap();
+    assert_eq!(shared_signatures_made(&begun), Some(1));
+    let spent: Vec<&str> = begun
+        .inputs
+        .iter()
+        .map(|input| input.source_tx_id.as_str())
+        .collect();
+    assert_eq!(spent, ["LARGE", "MIDDLE"]);
+    assert_eq!(begun.outputs[2].recipient, address);
+    assert_eq!(begun.outputs[2].amount.units(), 400_000_000);
+    let written = transaction_to_json(&begun);
+    for key in &keys {
+        assert!(!written.contains(key.as_str()));
+    }
+    // With one signature it is not sound, and says why.
+    assert_eq!(
+        what_is_wrong_with(&network, written.as_bytes()).as_deref(),
+        Some("a transfer from a shared address needs the signatures of 2 of its keys, and has 1")
+    );
+
+    // The key that began it, and a key that is none of the three.
+    assert_eq!(
+        sign_shared_transfer_begun(&network, &keys[0], written.as_bytes()).unwrap_err(),
+        "this key has already signed the transfer"
+    );
+    let stranger = hex_lower(&sha256(b"a stranger"));
+    assert_eq!(
+        sign_shared_transfer_begun(&network, &stranger, written.as_bytes()).unwrap_err(),
+        "this key is not one of the three keys of the shared address"
+    );
+    // One changed on its way is not signed.
+    let changed = written.replace(
+        OTHER,
+        "CVN_62fc991e5253b2ac41bd8979ee579238e37344ace0c50bda",
+    );
+    assert!(
+        sign_shared_transfer_begun(&network, &keys[2], changed.as_bytes())
+            .unwrap_err()
+            .contains("it was changed after it was signed. Do not sign it."),
+    );
+
+    let (signed, pays) =
+        sign_shared_transfer_begun(&network, &keys[2], written.as_bytes()).unwrap();
+    assert_eq!(
+        pays,
+        [
+            format!("From:   {address} (shared)"),
+            format!("To:     {OTHER}"),
+            "Amount: 60 CVN".to_string(),
+            format!("To:     {ADDRESS}"),
+            "Amount: 15 CVN".to_string(),
+            "Change: 4 CVN back to the shared address".to_string(),
+            "Fee:    1 CVN".to_string(),
+            "In all: 80 CVN, from 2 coin(s) of the shared address".to_string(),
+            format!("Transfer ID: {}", begun.id),
+        ]
+    );
+    let finished = transaction_to_json(&signed);
+    assert_eq!(what_is_wrong_with(&network, finished.as_bytes()), None);
+    // And on a network without shared addresses it is of no known version.
+    assert_eq!(
+        what_is_wrong_with(&Network::named("devnet").unwrap(), finished.as_bytes()).as_deref(),
+        Some("transfer version 2 is not known")
+    );
+}

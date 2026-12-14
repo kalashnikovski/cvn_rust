@@ -429,6 +429,25 @@ pub fn build_shared_transfer(
     let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
     let (inputs, outputs, fee_units) =
         choose_payment(network, &sender, recipient, amount_units, fee_units, coins)?;
+    start_shared_transfer(network, keys_text, inputs, outputs, fee_units, timestamp)
+}
+
+/// Turns chosen inputs and outputs into a transfer from the address three
+/// keys share, dated `timestamp`, with its identifier and no signature
+/// yet. Nothing is looked at but the keys: the rules look at the rest
+/// when the second signature is added.
+pub fn start_shared_transfer(
+    network: &Network,
+    keys_text: &str,
+    inputs: Vec<Input>,
+    outputs: Vec<Output>,
+    fee_units: i64,
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let sender = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
     let mut tx = Transaction {
         version: SHARED_TRANSFER_VERSION,
         inputs: GoList::from(inputs),
