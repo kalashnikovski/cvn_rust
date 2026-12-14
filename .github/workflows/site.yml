@@ -1,0 +1,79 @@
+name: Site
+
+# Publishes the folder site/ as the project's web pages (GitHub Pages)
+# whenever something in it changes on main. Nothing is built: the pages are
+# plain files.
+#
+# It needs Pages switched on once, in the repository's settings:
+# Settings, Pages, Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+# Two jobs: the first checks the pages and uploads them, the second
+# publishes them. When both were one job, publishing sometimes asked for
+# the upload a moment before GitHub listed it and failed with "No artifacts
+# named github-pages were found"; a job that waits for the first to finish
+# does not.
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Pages cannot send response headers, so each page says in its own
+      # head how much a visitor's browser tells the sites they go on to
+      # (Lockpick finding LP-SMGKMY). A page without the line is not published.
+      - name: Every page limits what it tells other sites
+        run: |
+          missing=$(grep -rL --include='*.html' '<meta name="referrer" content="strict-origin-when-cross-origin">' site || true)
+          if [ -n "$missing" ]; then
+            echo "These pages lack the referrer line:"
+            echo "$missing"
+            exit 1
+          fi
+      # The pages also say what they may load: their own style sheet and
+      # script, and answers from the seeds; nothing written into the page
+      # itself (Lockpick findings LP-4SJ838 and LP-WFHY62). A script or a
+      # style written into a page would be refused by the browser, so a page
+      # that has one, or lacks the policy, is not published.
+      - name: Every page says what it may load
+        run: |
+          bad=0
+          for page in $(find site -name '*.html'); do
+            grep -q '<meta http-equiv="Content-Security-Policy" content="default-src '"'"'none'"'"';' "$page" || { echo "$page: no content policy"; bad=1; }
+            grep -q "object-src 'none'; base-uri 'none'; form-action 'none'" "$page" || { echo "$page: the policy lacks object-src, base-uri or form-action"; bad=1; }
+            if grep -nE '<script>|<script [^>]*[^c]>|<style|[[:space:]]style=|[[:space:]]on[a-z]+=' "$page" | grep -v '<script src="[^"]*"></script>'; then
+              echo "$page: a script, style or handler is written into the page"; bad=1
+            fi
+          done
+          exit $bad
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      # From version 4 this action leaves out hidden files and folders unless
+      # told otherwise, and site/.well-known/security.txt (where to report a
+      # security problem) is in one.
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

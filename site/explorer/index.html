@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://*.covenantstandard.online; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>CVN Explorer</title>
+<meta name="description" content="The seed nodes of the Covenant Standard test networks, what each one holds, and links to their block explorers.">
+<link rel="canonical" href="https://covenantstandard.online/explorer/">
+<link rel="icon" type="image/png" href="../logo.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="../">Covenant Standard</a>
+    <nav>
+      <a href="./">Explorer</a>
+      <a href="https://github.com/kalashnikovski/cvn_rust">Source</a>
+      <a href="https://github.com/kalashnikovski/cvn_rust/releases">Downloads</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Explorer</h1>
+  <p class="lead">Each seed node keeps the whole chain and has a block explorer of its own. Pick any of them: they should all show the same thing.</p>
+
+  <div class="notice">
+    <p><b>Network shown: the development network</b> (<code>devnet</code>). Its coins have no value, and it may be wiped at any time. The CVN Testnet has not started.</p>
+  </div>
+
+  <p id="summary" class="quiet" aria-live="polite">Asking the seeds&hellip;</p>
+  <div class="scroll">
+  <table>
+    <thead>
+      <tr><th>Seed</th><th>Height</th><th>Newest block</th><th>Races</th><th></th></tr>
+    </thead>
+    <tbody id="seeds"></tbody>
+  </table>
+  </div>
+  <p class="quiet after">This page asks each seed directly from your browser, every 30 seconds. A seed that is a block behind for a moment is normal. "Races" counts the heights at which that seed saw two valid blocks compete, since it last started.</p>
+
+  <h2>Reading it</h2>
+  <ul>
+    <li><b>Height</b> is how many blocks the seed holds.</li>
+    <li><b>Newest block</b> is the start of that block's identifier. Seeds at the same height should show the same one.</li>
+    <li>The seeds are run by the project's maintainer. None of them mines, and none has any say over the rules: every node checks every block for itself.</li>
+  </ul>
+</main>
+
+<footer>
+  <div class="wrap">Covenant Standard is open-source software under the MIT licence. It is a test project: nothing here is an offer of anything of value.</div>
+</footer>
+
+<script src="explorer.js"></script>
+</body>
+</html>
