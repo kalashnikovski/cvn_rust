@@ -34,6 +34,7 @@ pub mod natpmp;
 pub mod pcp;
 pub mod upnp;
 
+use std::cell::RefCell;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::time::{Duration, Instant};
@@ -220,6 +221,37 @@ pub struct NotMapped {
     pub fallback: FallbackError,
 }
 
+/// What one round of asking the router was granted, port by port. A round
+/// that does not end with every port granted gives back what it was
+/// granted: a node is of no use to others with one of its two ports passed
+/// to it (the third round of outside review, part R13, N-07 (a)).
+#[derive(Default)]
+pub(crate) struct Round {
+    granted: RefCell<Vec<(u16, Held)>>,
+}
+
+impl Round {
+    /// The router agreed to forward `port`, and gives it back by `held`.
+    pub(crate) fn granted(&self, port: u16, held: Held) {
+        self.granted.borrow_mut().push((port, held));
+    }
+
+    /// What was granted so far, which is not this round's to give back any
+    /// more.
+    fn take_granted(&self) -> Vec<(u16, Held)> {
+        std::mem::take(&mut *self.granted.borrow_mut())
+    }
+}
+
+/// Gives back each port by what it was granted by, and says whether the
+/// router agreed for all of them.
+fn give_each_back(settings: &Settings, local_ip: Ipv4Addr, granted: &[(u16, Held)]) -> bool {
+    granted.iter().fold(true, |all, (port, held)| {
+        let agreed = give_ports_back(settings, local_ip, &[*port], held);
+        all && agreed
+    })
+}
+
 /// How long to wait before a mapping the router granted for `lifetime`
 /// seconds is asked for again: half its life, and no longer than the usual
 /// interval. A router may grant less than it was asked for.
@@ -307,12 +339,13 @@ fn map_ports_by_fallback(
     settings: &Settings,
     local_ip: Ipv4Addr,
     ports: &[u16],
+    round: &Round,
 ) -> Result<Mapped, FallbackError> {
     let gateway = settings
         .gateway
         .or_else(default_gateway)
         .ok_or(FallbackError::NoGateway)?;
-    match pcp::map_ports(settings, gateway, local_ip, ports) {
+    match pcp::map_ports(settings, gateway, local_ip, ports, round) {
         Ok(granted) => Ok(Mapped {
             way: Way::Pcp,
             external_ip: granted.external_ip.to_string(),
@@ -326,7 +359,7 @@ fn map_ports_by_fallback(
         // that says nothing may still speak it: some pass over what they do
         // not know.
         Err(pcp::PcpError::NotSpoken | pcp::PcpError::OlderProtocol) => {
-            let granted = natpmp::map_ports(settings, gateway, local_ip, ports)?;
+            let granted = natpmp::map_ports(settings, gateway, local_ip, ports, round)?;
             Ok(Mapped {
                 way: Way::NatPmp,
                 external_ip: granted
@@ -344,12 +377,21 @@ fn map_ports_by_fallback(
 /// Asks the router to forward every one of `ports` to this machine: by UPnP
 /// first, as the Go program does, and if that gives nothing by PCP and then
 /// by NAT-PMP.
+///
+/// Where the router grants some of the ports and not all, what it granted
+/// is given back before the next way is tried, and before the refusal is
+/// told: nobody calls a node on one of its two ports. A port the router
+/// refused is not asked to be given back, since by UPnP a router may hold
+/// it for another machine and take that machine's away. The Go program,
+/// which asks by UPnP alone, leaves the first port passed to the machine
+/// (the third round of outside review, part R13, N-07 (a)).
 pub fn map_ports(
     settings: &Settings,
     local_ip: Ipv4Addr,
     ports: &[u16],
 ) -> Result<Mapped, NotMapped> {
-    let upnp = match upnp::map_ports(settings, local_ip, ports) {
+    let round = Round::default();
+    let upnp = match upnp::map_ports(settings, local_ip, ports, &round) {
         Ok(granted) => {
             return Ok(Mapped {
                 way: Way::Upnp,
@@ -363,8 +405,11 @@ pub fn map_ports(
         }
         Err(error) => error,
     };
-    map_ports_by_fallback(settings, local_ip, ports)
-        .map_err(|fallback| NotMapped { upnp, fallback })
+    give_each_back(settings, local_ip, &round.take_granted());
+    map_ports_by_fallback(settings, local_ip, ports, &round).map_err(|fallback| {
+        give_each_back(settings, local_ip, &round.take_granted());
+        NotMapped { upnp, fallback }
+    })
 }
 
 /// How many times a request to give a mapping back is sent by PCP or

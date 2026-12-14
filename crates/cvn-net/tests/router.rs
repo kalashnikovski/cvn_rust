@@ -54,6 +54,9 @@ enum Mood {
     /// Grants, and puts this between the tags its outside address is read
     /// from.
     SaysItsAddressIs(&'static str),
+    /// Grants the first of the two ports, and refuses the second with
+    /// "ConflictInMappingEntry" (error 718).
+    RefusesTheSecondPort,
 }
 
 /// One request the pretend router was sent over HTTP.
@@ -237,7 +240,14 @@ impl UpnpRouter {
                             "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>{code}</errorCode><errorDescription>{description}</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"
                         )
                     };
+                    let second_port =
+                        body.contains(&format!("<NewExternalPort>{}</NewExternalPort>", PORTS[1]));
                     match mood {
+                        Mood::RefusesTheSecondPort if second_port => answer(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            &error(718, "ConflictInMappingEntry"),
+                        ),
                         Mood::Refuses => answer(
                             &mut stream,
                             "500 Internal Server Error",
@@ -1187,6 +1197,119 @@ fn another_outside_port_than_the_one_asked_for_is_of_no_use_and_is_given_back() 
     assert_eq!(
         refused.to_string(),
         "no UPnP router answered; UPnP is probably switched off on the router; the router offered outside port 40000 in place of 18080: another machine on this network probably holds it"
+    );
+}
+
+// The third round of outside review, part R13, N-07 (a). A node is of no use
+// to others with one of its two ports passed to it, so a router that grants
+// the first and refuses the second is asked to give the first back before
+// the refusal is told. Before the mend the first stayed passed to the
+// machine: for its hour, or for good where the router grants only mappings
+// that never run out. The Go program, which asks by UPnP alone, leaves it so.
+#[test]
+fn a_router_that_grants_the_first_port_and_refuses_the_second_is_asked_to_give_the_first_back() {
+    // By UPnP. The refused port is not asked to be given back: a router
+    // that holds it for another machine might take that machine's away.
+    let router = UpnpRouter::start(Mood::RefusesTheSecondPort);
+    let fallback = MappingRouter::silent();
+    let refused = map_ports(
+        &settings(router.search_address, fallback.address),
+        LOCAL,
+        &PORTS,
+    )
+    .expect_err("the router refuses the second port");
+    assert_eq!(
+        refused.upnp,
+        UpnpError::Refused {
+            port: PORTS[1],
+            reason: "ConflictInMappingEntry".to_string()
+        }
+    );
+    let asked: Vec<String> = router
+        .asked()
+        .iter()
+        .filter(|request| request.soap_action.contains("PortMapping"))
+        .map(|request| {
+            let action = request.soap_action.rsplit('#').next().unwrap_or_default();
+            let port = PORTS
+                .iter()
+                .find(|port| {
+                    request
+                        .body
+                        .contains(&format!("<NewExternalPort>{port}</NewExternalPort>"))
+                })
+                .copied()
+                .unwrap_or_default();
+            format!("{} {port}", action.trim_end_matches('"'))
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "AddPortMapping 18080",
+            "AddPortMapping 18081",
+            "DeletePortMapping 18080"
+        ]
+    );
+
+    // By PCP: the first port is given back under the number it was asked
+    // with.
+    let (_quiet, search_address) = nobody_answers_the_search();
+    let router = MappingRouter::start(|request| {
+        let lifetime = u32::from_be_bytes([request[4], request[5], request[6], request[7]]);
+        let port = inside_port_of_pcp(request);
+        (request[0] == 2).then(|| match (port, lifetime) {
+            // Result 8: the router can make no more mappings.
+            (18081, 1..) => pcp_answer(request, 8, 0, Ipv4Addr::UNSPECIFIED, 0),
+            (_, 0) => pcp_answer(request, 0, 0, OUTSIDE, 0),
+            _ => pcp_answer(request, 0, port, OUTSIDE, 3600),
+        })
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses the second port");
+    assert!(
+        matches!(
+            refused.fallback,
+            FallbackError::Refused { way: Way::Pcp, .. }
+        ),
+        "{refused}"
+    );
+    let heard = router.heard();
+    assert_eq!(heard.len(), 3, "{heard:?}");
+    assert_eq!(inside_port_of_pcp(&heard[2]), PORTS[0]);
+    assert_eq!(heard[2][4..8], [0, 0, 0, 0], "the lifetime");
+    assert_eq!(heard[2][24..36], heard[0][24..36], "the nonce");
+    assert_eq!(heard[2][42..44], [0, 0], "the outside port");
+
+    // By NAT-PMP.
+    let router = MappingRouter::start(|request| {
+        let asked_for = |port: u16| request.len() >= 6 && request[4..6] == port.to_be_bytes();
+        let lifetime = request.get(8..12).map(|lifetime| lifetime != [0; 4]);
+        match request[0] {
+            // Result 4: out of resources.
+            0 if request[1] == 2 && asked_for(PORTS[1]) && lifetime == Some(true) => Some(vec![
+                0, 130, 0, 4, 0, 0, 0, 77, request[4], request[5], 0, 0, 0, 0, 0, 0,
+            ]),
+            _ => natpmp_answer(request, |port| port, 3600),
+        }
+    });
+    let refused = map_ports(&settings(search_address, router.address), LOCAL, &PORTS)
+        .expect_err("the router refuses the second port");
+    assert!(
+        matches!(
+            refused.fallback,
+            FallbackError::Refused {
+                way: Way::NatPmp,
+                ..
+            }
+        ),
+        "{refused}"
+    );
+    let heard = router.heard();
+    assert_eq!(
+        heard.last().expect("a datagram"),
+        &[0, 2, 0, 0, 0x46, 0xA0, 0, 0, 0, 0, 0, 0],
+        "{heard:?}"
     );
 }
 

@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use quick_xml::events::Event;
 
-use super::{LEASE_SECONDS, Settings, can_be_an_outside_address, default_gateway};
+use super::{Held, LEASE_SECONDS, Round, Settings, can_be_an_outside_address, default_gateway};
 
 /// Why UPnP gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -54,11 +54,14 @@ pub struct Granted {
     pub service_type: String,
 }
 
-/// Finds the router and asks it to forward every one of `ports`.
-pub fn map_ports(
+/// Finds the router and asks it to forward every one of `ports`. Each port
+/// the router grants is written down in `round`, so that it can be given
+/// back if a later one is refused.
+pub(crate) fn map_ports(
     settings: &Settings,
     local_ip: Ipv4Addr,
     ports: &[u16],
+    round: &Round,
 ) -> Result<Granted, UpnpError> {
     let (control_url, service_type) = discover_gateway(settings, local_ip)?;
     for port in ports {
@@ -68,6 +71,13 @@ pub fn map_ports(
                 reason,
             },
         )?;
+        round.granted(
+            *port,
+            Held::Upnp {
+                control_url: control_url.clone(),
+                service_type: service_type.clone(),
+            },
+        );
     }
     Ok(Granted {
         external_ip: external_ip(settings, &control_url, &service_type).unwrap_or_default(),

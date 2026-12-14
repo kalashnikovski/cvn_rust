@@ -8,7 +8,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use super::{
-    FallbackError, GRANTED_FOR_NO_TIME, LEASE_SECONDS, Settings, Way, ask_gateway,
+    FallbackError, GRANTED_FOR_NO_TIME, Held, LEASE_SECONDS, Round, Settings, Way, ask_gateway,
     can_be_an_outside_address,
 };
 
@@ -179,12 +179,15 @@ fn map_tcp(
 }
 
 /// Asks the router to forward every one of `ports` to this machine, each to
-/// the outside port of the same number.
-pub fn map_ports(
+/// the outside port of the same number. Each port the router grants is
+/// written down in `round`, with the number it was asked with, so that it
+/// can be given back if a later one is refused.
+pub(crate) fn map_ports(
     settings: &Settings,
     gateway: Ipv4Addr,
     local_ip: Ipv4Addr,
     ports: &[u16],
+    round: &Round,
 ) -> Result<Granted, PcpError> {
     let mut shortest = u32::MAX;
     let mut external_ip = Ipv4Addr::UNSPECIFIED;
@@ -238,6 +241,13 @@ pub fn map_ports(
             }
             .into());
         }
+        round.granted(
+            *port,
+            Held::Pcp {
+                gateway,
+                nonces: vec![nonce],
+            },
+        );
         external_ip = address;
         shortest = shortest.min(lifetime);
         nonces.push(nonce);
