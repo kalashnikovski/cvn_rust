@@ -217,14 +217,30 @@ impl Network {
                 ..Anchor::default()
             },
             initial_difficulty: 2_500_000,
+            // A size must be written as a node writes it from this
+            // network's first block (14 December 2026). Without it a size
+            // of minus nought, which reads as nought, gave one transfer
+            // two writings on a network that has shared addresses (the
+            // third round of outside review, part R9).
+            plain_sizes_from: Some(1),
             // Not decided for this network, which has not started.
-            plain_sizes_from: None,
             published_randomx_from: None,
             transactions_root_from: None,
             // Decided 14 December 2026: transfers from an address three
             // keys share are taken from this network's first block on.
             shared_addresses_from: Some(1),
             ..Network::devnet()
+        }
+    }
+
+    /// The CVN Testnet as the Go program has it: with neither of the rules
+    /// the Rust program names a height for there. For what is held to the
+    /// Go program's answers; no node is started on it.
+    pub fn cvn_testnet_as_go() -> Self {
+        Network {
+            plain_sizes_from: None,
+            shared_addresses_from: None,
+            ..Network::cvn_testnet()
         }
     }
 
@@ -243,12 +259,15 @@ impl Network {
 
     /// The network of this name as the Go program has it: what
     /// [`Network::named`] gives, with the development network as it was
-    /// before it was begun afresh. For what is held to the Go program's
+    /// before it was begun afresh and the CVN Testnet without the rules
+    /// the Go program has not. For what is held to the Go program's
     /// answers; no node is started with it.
     pub fn named_as_go(name: &str) -> Result<Self, UnknownNetwork> {
         Network::named(name).map(|network| {
             if network == Network::devnet() {
                 Network::devnet_as_go()
+            } else if network == Network::cvn_testnet() {
+                Network::cvn_testnet_as_go()
             } else {
                 network
             }

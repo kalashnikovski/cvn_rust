@@ -467,9 +467,19 @@ pub fn start_shared_transfer(
 /// How many of its keys have signed a transfer from a shared address, or
 /// nothing if its signatures are not written in three places.
 pub fn shared_signatures_made(tx: &Transaction) -> Option<usize> {
-    let places: Vec<&str> = tx.signature.split(',').collect();
-    (tx.version == SHARED_TRANSFER_VERSION && places.len() == 3)
-        .then(|| places.iter().filter(|place| !place.is_empty()).count())
+    if tx.version != SHARED_TRANSFER_VERSION {
+        return None;
+    }
+    // Three places and no more, counted as they are read: no list is made
+    // of a text that may be nothing but commas.
+    let mut places = tx.signature.split(',');
+    let mut made = 0;
+    for _ in 0..crate::address::SHARED_KEYS {
+        if !places.next()?.is_empty() {
+            made += 1;
+        }
+    }
+    places.next().is_none().then_some(made)
 }
 
 /// Adds one key's signature to a transfer from a shared address, in that
