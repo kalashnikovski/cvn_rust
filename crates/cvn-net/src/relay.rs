@@ -53,6 +53,11 @@ pub const BLOCK_FETCHES_PER_ADDRESS: usize = 8;
 pub const BLOCK_ANNOUNCERS_KEPT: usize = 16;
 /// How long an announced block is followed.
 pub const BLOCK_FETCH_KEPT: Duration = Duration::from_secs(30);
+/// How long an announced block that has not come is followed at most,
+/// counted from when it was first asked for. An honest block never comes
+/// near it: sixteen nodes wait to be asked at most, each is given
+/// [`BLOCK_FETCH_PATIENCE`], and each address is asked once more at most.
+pub const BLOCK_FETCH_LIFE: Duration = Duration::from_secs(180);
 /// How long an address whose block came to nothing is given no place in
 /// a full table of announced blocks (see [`Relay::follow_announced_block`]).
 pub const HELD_BACK_AFTER_A_BLOCK_CAME_TO_NOTHING: Duration = Duration::from_secs(30);
@@ -110,6 +115,22 @@ struct Fetch {
 }
 
 impl Fetch {
+    /// Whether it is followed no longer: it was asked for longer ago than
+    /// [`BLOCK_FETCH_KEPT`], or it has not come and was first asked for
+    /// [`BLOCK_FETCH_LIFE`] ago. Since one node is asked at most every
+    /// [`BLOCK_FETCH_PATIENCE`], and only those asked or waiting are noted
+    /// as having announced it, its lists hold no more than one for each of
+    /// those turns and the sixteen waiting.
+    ///
+    /// Go: only the first; callers that came one after another could keep
+    /// a block followed for ever, and the lists grew by one every four
+    /// seconds (the third round of outside review, part R13, N-11).
+    fn has_run_out(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.last_asked) > BLOCK_FETCH_KEPT
+            || (self.arrived.is_none()
+                && now.saturating_duration_since(self.began) >= BLOCK_FETCH_LIFE)
+    }
+
     /// Whether it has not come, nobody is left waiting to be asked for it,
     /// and whoever was asked last has had their time.
     fn has_come_to_nothing(&self, now: Instant) -> bool {
@@ -552,10 +573,11 @@ impl Relay {
         let mut tables = self.tables();
         // Asked for long ago, and it never came: it is followed no longer,
         // so this is a block nobody has announced.
-        if tables.fetching.get(&announced.hash).is_some_and(|fetch| {
-            fetch.arrived.is_none()
-                && now.saturating_duration_since(fetch.last_asked) > BLOCK_FETCH_KEPT
-        }) {
+        if tables
+            .fetching
+            .get(&announced.hash)
+            .is_some_and(|fetch| fetch.arrived.is_none() && fetch.has_run_out(now))
+        {
             tables.fetching.remove(&announced.hash);
         }
         if let Some(fetch) = tables.fetching.get_mut(&announced.hash) {
@@ -618,9 +640,7 @@ impl Relay {
         // A block nobody has announced before. Old entries are cleared, and
         // the announcement is let pass if this address has begun its share
         // already. Only blocks that have not come count against an address.
-        tables
-            .fetching
-            .retain(|_, other| now.saturating_duration_since(other.last_asked) <= BLOCK_FETCH_KEPT);
+        tables.fetching.retain(|_, other| !other.has_run_out(now));
         let mut begun: HashMap<String, usize> = HashMap::new();
         for other in tables.fetching.values().filter(|o| o.arrived.is_none()) {
             *begun.entry(other.first.clone()).or_default() += 1;
@@ -789,10 +809,19 @@ impl Relay {
 
     /// How much of its time whoever was asked last for a block still has.
     /// Nothing if the block is followed no longer.
+    ///
+    /// No more than is left before the block runs out, so that whoever
+    /// waits to ask the next node ends with it.
     pub fn patience_left(&self, hash: &str, now: Instant) -> Option<Duration> {
         let tables = self.tables();
         let fetch = tables.fetching.get(hash)?;
-        Some(BLOCK_FETCH_PATIENCE.saturating_sub(now.saturating_duration_since(fetch.last_asked)))
+        let patience =
+            BLOCK_FETCH_PATIENCE.saturating_sub(now.saturating_duration_since(fetch.last_asked));
+        if fetch.arrived.is_some() {
+            return Some(patience);
+        }
+        let life = BLOCK_FETCH_LIFE.saturating_sub(now.saturating_duration_since(fetch.began));
+        Some(patience.min(life))
     }
 
     /// What the one who waits finds when the time of whoever was asked last
@@ -802,6 +831,10 @@ impl Relay {
         let Some(fetch) = tables.fetching.get_mut(hash) else {
             return Next::Gone;
         };
+        if fetch.arrived.is_none() && fetch.has_run_out(now) {
+            tables.fetching.remove(hash);
+            return Next::Gone;
+        }
         if held || fetch.waiting.is_empty() {
             fetch.following = false;
             fetch.waiting.clear();

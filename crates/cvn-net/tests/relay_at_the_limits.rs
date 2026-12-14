@@ -22,8 +22,8 @@ use cvn_net::asks::{
 use cvn_net::chain::Chain;
 use cvn_net::line::{Line, LineId};
 use cvn_net::relay::{
-    Follow, MAX_SUBSCRIBERS, Next, Relay, SUBSCRIBER_PLACE_TAKING_EVERY, Subscription,
-    parent_to_ask_for, tip_announcement,
+    BLOCK_ANNOUNCERS_KEPT, BLOCK_FETCH_LIFE, BLOCK_FETCH_PATIENCE, Follow, MAX_SUBSCRIBERS, Next,
+    Relay, SUBSCRIBER_PLACE_TAKING_EVERY, Subscription, parent_to_ask_for, tip_announcement,
 };
 use cvn_net::room::address_key;
 use cvn_net::talk::{Announcement, PLACE_HELD, PLACE_NONE};
@@ -666,6 +666,107 @@ fn a_table_filled_by_the_networks_of_one_56_makes_room_for_a_seed_and_soon_for_a
         let seed = 1001 + at;
         assert!(relay.followed(&hash(seed)).is_some(), "seed block {seed}");
     }
+}
+
+// Not the Go program's. Found by the third round of outside review, part R13,
+// N-11: a block that was announced ran out only thirty seconds after it was
+// last asked for, and each node asked was kept on the list of those that had
+// announced it. Callers that came one after another, each announcing it a
+// moment before the last one's time was over, kept it, and the thread that
+// waits to ask the next, for ever, and the list grew by one every four
+// seconds. Now it runs out three minutes after it was first asked for, which
+// an honest block never comes near: sixteen are waiting at most, and each is
+// given four seconds.
+#[test]
+fn callers_in_turn_cannot_keep_a_block_followed_past_three_minutes_or_grow_its_lists() {
+    let (line, _far) = one_line();
+    let base = Instant::now();
+    let relay = Relay::new();
+    let block = hash(1);
+    begin(&relay, &line, "first", 1, base);
+    assert_eq!(BLOCK_FETCH_LIFE, secs(180));
+    // Each one asked was given its four seconds: a list no longer than the
+    // first, the sixteen waiting and one for every four seconds since.
+    let longest = 1
+        + BLOCK_ANNOUNCERS_KEPT
+        + (BLOCK_FETCH_LIFE.as_secs() / BLOCK_FETCH_PATIENCE.as_secs()) as usize;
+    let mut asked = 0;
+    let mut gone_at = None;
+    for turn in 0..150u64 {
+        let now = base + secs(4 * turn + 3);
+        let from = format!("caller{turn:03}");
+        follow(&relay, &line, &from, 1, now);
+        let at_its_time = base + secs(4 * (turn + 1));
+        if let Some(held) = relay.followed(&block) {
+            assert!(
+                held.heard.len() <= longest && held.again.len() <= longest,
+                "{} have announced the block, {} again, after {} seconds",
+                held.heard.len(),
+                held.again.len(),
+                4 * turn + 3
+            );
+            // The one who waits is never told to sleep past the end.
+            let left = relay
+                .patience_left(&block, at_its_time - secs(1))
+                .expect("still followed");
+            assert!(base + BLOCK_FETCH_LIFE >= at_its_time - secs(1) + left);
+        }
+        match relay.next_to_ask(&block, false, at_its_time) {
+            Next::Ask(..) => asked += 1,
+            Next::Gone => {
+                gone_at = Some(at_its_time);
+                break;
+            }
+            Next::Done | Next::NotYet => panic!("turn {turn}: somebody was waiting"),
+        }
+    }
+    let gone_at = gone_at.expect("the block was still followed after ten minutes");
+    assert_eq!(
+        gone_at,
+        base + BLOCK_FETCH_LIFE,
+        "it ran out at three minutes"
+    );
+    assert_eq!(asked, 44, "one asked every four seconds until then");
+    assert!(relay.followed(&block).is_none(), "it is followed no longer");
+    assert_eq!(relay.patience_left(&block, gone_at), None, "the wait ends");
+    // A block that has come is not touched by this: it is kept as long as
+    // ever, so that whoever announces it is not asked for it.
+    let relay = Relay::new();
+    begin(&relay, &line, "first", 1, base);
+    for turn in 0..44u64 {
+        follow(
+            &relay,
+            &line,
+            &format!("caller{turn:03}"),
+            1,
+            base + secs(4 * turn + 3),
+        );
+        assert!(matches!(
+            relay.next_to_ask(&block, false, base + secs(4 * (turn + 1))),
+            Next::Ask(..)
+        ));
+    }
+    assert!(
+        relay
+            .note_announced_block_arrived(&block, base + secs(177))
+            .is_some()
+    );
+    assert_eq!(
+        follow(&relay, &line, "late", 1, base + secs(190)),
+        Follow::Nothing,
+        "a block that came was asked for again"
+    );
+    // And one that runs out unanswered is begun afresh by the next to
+    // announce it, with its lists begun afresh too.
+    let relay = Relay::new();
+    begin(&relay, &line, "first", 1, base);
+    assert_eq!(
+        follow(&relay, &line, "late", 1, base + BLOCK_FETCH_LIFE),
+        Follow::AskNow
+    );
+    let held = relay.followed(&block).expect("begun afresh");
+    assert_eq!(held.first, "late");
+    assert_eq!(held.heard.len(), 1);
 }
 
 // Go: `placeAfterItsParentFrom` reads `until := asked.Add(2 * blockFetchPatience)`
