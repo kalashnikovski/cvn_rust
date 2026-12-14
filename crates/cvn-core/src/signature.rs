@@ -11,6 +11,7 @@
 use num_bigint::BigUint;
 use p256::ecdsa::signature::hazmat::{PrehashSigner, PrehashVerifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
+use zeroize::Zeroizing;
 
 use crate::hash::{decode_hex, hex_lower, is_lower_hex, sha256};
 
@@ -39,15 +40,6 @@ pub enum SigningError {
         "failed to compute asymmetric ecdsa mathematical signatures: the private key is not a usable key for this curve"
     )]
     PrivateKeyUnusable,
-}
-
-/// A number as 32 bytes, highest first, or nothing if it needs more.
-fn as_32_bytes(number: &BigUint) -> Option<[u8; 32]> {
-    let bytes = number.to_bytes_be();
-    let mut out = [0u8; 32];
-    let start = 32usize.checked_sub(bytes.len())?;
-    out[start..].copy_from_slice(&bytes);
-    Some(out)
 }
 
 /// The key written as 128 lower-case hex digits, if they are the two
@@ -111,10 +103,21 @@ pub fn is_lower_form(s_hex: &str) -> bool {
 }
 
 fn signing_key(private_key_hex: &str) -> Result<SigningKey, SigningError> {
-    let bytes = decode_hex(private_key_hex).ok_or(SigningError::PrivateKeyNotHex)?;
-    let bytes =
-        as_32_bytes(&BigUint::from_bytes_be(&bytes)).ok_or(SigningError::PrivateKeyUnusable)?;
-    SigningKey::from_slice(&bytes).map_err(|_| SigningError::PrivateKeyUnusable)
+    // The key's bytes are wiped where they lay once the key is made (the
+    // third round of outside review, part R10, F-04). They are a number:
+    // noughts before it count for nothing, and it is put at the end of 32
+    // bytes, as a number is written in 32 bytes.
+    let bytes = Zeroizing::new(decode_hex(private_key_hex).ok_or(SigningError::PrivateKeyNotHex)?);
+    let digits = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .map_or(&[][..], |first| &bytes[first..]);
+    let mut key = Zeroizing::new([0u8; 32]);
+    let start = 32usize
+        .checked_sub(digits.len())
+        .ok_or(SigningError::PrivateKeyUnusable)?;
+    key[start..].copy_from_slice(digits);
+    SigningKey::from_slice(key.as_slice()).map_err(|_| SigningError::PrivateKeyUnusable)
 }
 
 /// Signs a message, giving the two numbers of the signature as 64 hex digits

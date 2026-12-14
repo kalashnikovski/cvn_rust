@@ -15,6 +15,7 @@ use cvn_net::bitcoin_peers::{BitcoinSetting, BitcoinSources, TheInternet};
 use cvn_node::keeper::{Clock, MachineClock};
 use cvn_node::start::join_check::JOIN_RETRY_EVERY;
 use cvn_node::start::run::{Program, run};
+use cvn_node::start::typing::WipedTyping;
 use cvn_node::start::voice::Voice;
 use cvn_node::start::wallet::{OverHttp, WalletWorld};
 use cvn_randomx::miner::{Machine, Mode};
@@ -255,7 +256,7 @@ fn main() {
         look_up: Arc::new(cvn_net::private::numbers_of_a_name),
         wallet_world: WalletWorld {
             web: Arc::new(OverHttp),
-            typed: Mutex::new(Box::new(std::io::BufReader::new(std::io::stdin()))),
+            typed: Mutex::new(Box::new(WipedTyping::new(std::io::stdin()))),
             hide_typing: Arc::new(machine::hide_typing),
         },
         fast_miner: cvn_node::start::fast_miner::OfTheMachine {

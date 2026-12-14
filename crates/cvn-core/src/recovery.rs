@@ -190,11 +190,26 @@ pub fn key_from_recovery_words(text: &str) -> Result<String, RecoveryError> {
 /// the key 1. Only nought, and the order itself, have none. (Such a key
 /// cannot sign: the Go program refuses it there, and so does this one.)
 pub fn public_key_as_go(key: &[u8; 32]) -> Result<String, RecoveryError> {
-    let reduced = num_bigint::BigUint::from_bytes_be(key) % curve_order();
-    if reduced == num_bigint::BigUint::from(0u8) {
+    // A key of 32 bytes is less than twice the order, so it is reduced by
+    // taking the order from it once at most. That is done in bytes that are
+    // wiped once used, and so is the key in hex: a number of the library
+    // for big numbers is not, and is left lying where it was (the third
+    // round of outside review, part R11, P-03).
+    let order = curve_order().to_bytes_be();
+    let mut reduced = Zeroizing::new(*key);
+    if reduced[..] >= order[..] {
+        let mut borrow = 0u16;
+        for (digit, of_order) in reduced.iter_mut().rev().zip(order.iter().rev()) {
+            let taken = u16::from(*of_order) + borrow;
+            borrow = u16::from(u16::from(*digit) < taken);
+            *digit = (u16::from(*digit) + (borrow << 8) - taken) as u8;
+        }
+    }
+    if reduced.iter().all(|digit| *digit == 0) {
         return Err(RecoveryError::NotAKey);
     }
-    public_key_of(&format!("{reduced:064x}")).map_err(|_| RecoveryError::NotAKey)
+    let in_hex = Zeroizing::new(hex_lower(&reduced[..]));
+    public_key_of(&in_hex).map_err(|_| RecoveryError::NotAKey)
 }
 
 /// Whether a text is made of hex digits alone, in either case, and is not
@@ -578,8 +593,11 @@ fn signing_key_among(
 ) -> Result<(String, String), RecoveryError> {
     let saved = SavedKey::tried(saved);
     let as_typed = trimmed_as_go(typed);
-    let typed = String::from_utf8_lossy(as_typed);
-    let typed = typed.as_ref();
+    // A copy, wiped when it is let go of: what is typed that is no text is
+    // copied into a text with its stray bytes replaced (the third round of
+    // outside review, part R11, P-03).
+    let typed = Zeroizing::new(String::from_utf8_lossy(as_typed).into_owned());
+    let typed = typed.as_str();
     let words = typed.split_whitespace().count();
     let private_key_hex = if typed.is_empty() {
         return Err(RecoveryError::NothingGiven);

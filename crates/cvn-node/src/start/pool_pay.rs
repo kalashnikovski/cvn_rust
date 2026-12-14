@@ -333,8 +333,12 @@ impl PayCommand<'_> {
     }
 
     /// One line of what is typed, without the blank space at its ends.
+    /// Room is made for a line as long as a password file may be first, so
+    /// that a password typed is not left behind where the room grew (the
+    /// third round of outside review, part R11, P-03).
     fn line_typed(&self) -> Zeroizing<Vec<u8>> {
-        let mut raw = Zeroizing::new(Vec::new());
+        let most = usize::try_from(PASSWORD_FILE_AT_MOST).unwrap_or(usize::MAX);
+        let mut raw = Zeroizing::new(Vec::with_capacity(most.saturating_add(1)));
         let mut typed = self.typed.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = typed.read_until(b'\n', &mut raw);
         Zeroizing::new(trimmed_as_go(&raw).to_vec())
