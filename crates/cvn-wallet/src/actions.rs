@@ -18,8 +18,9 @@ use cvn_core::giving::build_signed_transfer_with_gift;
 use cvn_core::network::Network;
 use cvn_core::transfer::transaction_id;
 use cvn_core::wallet::{
-    SpendableCoin, WalletError, build_shared_transfer, build_signed_combine, build_signed_renewal,
-    build_signed_transfer, shared_signatures_made, sign_shared_transfer,
+    SpendableCoin, WalletError, build_shared_combine, build_shared_renewal, build_shared_transfer,
+    build_signed_combine, build_signed_renewal, build_signed_transfer, shared_signatures_made,
+    sign_shared_transfer,
 };
 use cvn_core::wire::{Transaction, decode_transfer_from_peer};
 
@@ -103,10 +104,18 @@ pub fn describe_shared_transfer(begun: &Transaction) -> Vec<String> {
     let sender = &begun.witness;
     let mut lines = vec![format!("From:   {sender} (shared)")];
     let mut paid = 0i64;
+    // Combining and renewing pay nobody: every coin spent comes back to
+    // the shared address as one.
+    let to_itself = begun.outputs.iter().all(|output| &output.recipient == sender);
     for output in begun.outputs.iter() {
         let units = output.amount.units();
         paid = paid.wrapping_add(units);
-        if &output.recipient == sender {
+        if to_itself {
+            lines.push(format!(
+                "Pays nobody: {} CVN comes back to the shared address as one new coin",
+                format_units(units)
+            ));
+        } else if &output.recipient == sender {
             lines.push(format!(
                 "Change: {} CVN back to the shared address",
                 format_units(units)
@@ -385,6 +394,79 @@ impl Wallet<'_> {
         let (_, gateway) = self.nodes.spendable_coins(&transfer.witness)?;
         self.nodes.submit(&gateway, &transfer)?;
         Ok(transfer)
+    }
+
+    /// Begins combining the coins of an address three keys share: asks a
+    /// node for its coins, puts the smallest of them (200 at most) into
+    /// one transfer that pays them back to the address as one coin, and
+    /// signs it with one of the three keys. Nothing is sent: it goes to
+    /// the holder of another of the keys, as any transfer from a shared
+    /// address does ([`Wallet::complete_shared_transfer`]). One transfer a
+    /// time, since each must go to a second holder; where more coins are
+    /// left it is done again once this one is in a block.
+    pub fn start_shared_combine(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        fee_units: i64,
+    ) -> Result<Transaction, ActionError> {
+        let keys_text = keys_text.trim();
+        let owner = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+        if self.network.shared_addresses_from.is_none() {
+            return Err(WalletError::NoSharedAddressesHere.into());
+        }
+        let (coins, _) = self.nodes.spendable_coins(&owner)?;
+        let group = (plan_combine(&coins).into_iter().next())
+            .ok_or(ActionError::NothingToCombine(coins.len()))?;
+        let transfer =
+            build_shared_combine(self.network, keys_text, fee_units, &group, (self.now)())?;
+        Ok(sign_shared_transfer(
+            self.network,
+            &transfer,
+            private_key_hex.trim(),
+        )?)
+    }
+
+    /// Begins renewing the coins of an address three keys share: those
+    /// whose date is within a year (every coin with a date, if
+    /// `everything` is true), soonest first and 200 at most, go into one
+    /// transfer that pays them back to the address as one new coin, signed
+    /// with one of the three keys. Nothing is sent, and the coins are
+    /// renewed only once a second holder has signed it and it is in a
+    /// block. The wallet keeps no note of it, as it does of a renewal it
+    /// sent itself.
+    pub fn start_shared_renewal(
+        &self,
+        private_key_hex: &str,
+        keys_text: &str,
+        fee_units: i64,
+        everything: bool,
+    ) -> Result<Transaction, ActionError> {
+        let keys_text = keys_text.trim();
+        let owner = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+        if self.network.shared_addresses_from.is_none() {
+            return Err(WalletError::NoSharedAddressesHere.into());
+        }
+        let (coins, _) = self.nodes.spendable_coins(&owner)?;
+        let earliest = earliest_sweep_block(&coins);
+        if earliest == 0 {
+            return Err(ActionError::NoCoinWithADate);
+        }
+        let (tip, horizon) = if everything {
+            (0, 0)
+        } else {
+            let tip = (self.nodes.chain_height()).ok_or(ActionError::HeightNotKnown)?;
+            (tip, RENEW_HORIZON_BLOCKS)
+        };
+        let group = (plan_renewal(&coins, tip, horizon).into_iter().next())
+            .ok_or(ActionError::NothingDueYet { earliest, tip })?;
+        let transfer =
+            build_shared_renewal(self.network, keys_text, fee_units, &group, (self.now)())?;
+        Ok(sign_shared_transfer(
+            self.network,
+            &transfer,
+            private_key_hex.trim(),
+        )?)
     }
 
     /// Fetches a wallet's coins from a node, combines them in groups and

@@ -580,6 +580,28 @@ fn build_transfer_to_self(
     coins: &[SpendableCoin],
     timestamp: i64,
 ) -> Result<Transaction, WalletError> {
+    let owner = address_of_public_key(public_key_hex)?;
+    let (inputs, outputs) = to_self(network, &owner, fee_units, coins)?;
+    sign_transfer(
+        network,
+        private_key_hex,
+        public_key_hex,
+        &owner,
+        inputs,
+        outputs,
+        fee_units,
+        timestamp,
+    )
+}
+
+/// The inputs and the one output of a transfer that spends every coin given
+/// and pays their total, less the fee, back to `owner` as one coin.
+fn to_self(
+    network: &Network,
+    owner: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+) -> Result<(Vec<Input>, Vec<Output>), WalletError> {
     if coins.is_empty() {
         return Err(WalletError::NoCoinsGiven);
     }
@@ -589,7 +611,6 @@ fn build_transfer_to_self(
     if fee_units < 0 {
         return Err(WalletError::NegativeFee);
     }
-    let owner = address_of_public_key(public_key_hex)?;
     let mut inputs = Vec::with_capacity(coins.len());
     let mut total = 0i64;
     for coin in coins {
@@ -610,17 +631,44 @@ fn build_transfer_to_self(
         });
     }
     let outputs = vec![Output {
-        recipient: owner.clone(),
+        recipient: owner.to_string(),
         amount: Amount::from_units(left),
     }];
-    sign_transfer(
-        network,
-        private_key_hex,
-        public_key_hex,
-        &owner,
-        inputs,
-        outputs,
-        fee_units,
-        timestamp,
-    )
+    Ok((inputs, outputs))
+}
+
+/// Puts together a transfer that spends every coin given of the address
+/// three keys share and pays their total, less the fee, back to that
+/// address as one coin. It needs two coins at least. It has its identifier
+/// and no signature yet, as [`build_shared_transfer`] leaves one.
+pub fn build_shared_combine(
+    network: &Network,
+    keys_text: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if coins.len() < 2 {
+        return Err(WalletError::CombiningNeedsTwoCoins);
+    }
+    build_shared_renewal(network, keys_text, fee_units, coins, timestamp)
+}
+
+/// Puts together a transfer that spends every coin given of the address
+/// three keys share and pays their total, less the fee, back to that
+/// address as one new coin, with a new date. One coin is enough. It has
+/// its identifier and no signature yet.
+pub fn build_shared_renewal(
+    network: &Network,
+    keys_text: &str,
+    fee_units: i64,
+    coins: &[SpendableCoin],
+    timestamp: i64,
+) -> Result<Transaction, WalletError> {
+    if network.shared_addresses_from.is_none() {
+        return Err(WalletError::NoSharedAddressesHere);
+    }
+    let owner = address_of_shared_keys(keys_text).ok_or(WalletError::NotSharedKeys)?;
+    let (inputs, outputs) = to_self(network, &owner, fee_units, coins)?;
+    start_shared_transfer(network, keys_text, inputs, outputs, fee_units, timestamp)
 }
