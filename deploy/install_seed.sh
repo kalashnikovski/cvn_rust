@@ -207,26 +207,17 @@ if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
 fi
 
 echo "== Installing what this script needs, if it is missing"
-NEEDED=""
-if [ -z "$DRY" ]; then
-  for tool in curl ufw; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-      NEEDED="$NEEDED $tool"
-    fi
-  done
-fi
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN, for each of curl and ufw that is missing: apt-get update -y; apt-get install -y ca-certificates NAME"
-elif [ -n "$NEEDED" ]; then
+  echo "WOULD RUN, if curl is missing: apt-get update -y; apt-get install -y ca-certificates curl"
+elif ! command -v curl >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   # What apt starts may stay running after this script has ended. It is not
   # handed the lock (9>&-), or the next run would be told another is running.
   apt-get update -y 9>&-
-  # shellcheck disable=SC2086  # a list of names, meant to be split
-  apt-get install -y ca-certificates $NEEDED 9>&-
+  apt-get install -y ca-certificates curl 9>&-
 fi
 if [ -z "$DRY" ]; then
-  for tool in curl sha256sum tar systemctl ufw install; do
+  for tool in curl sha256sum tar systemctl install; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       echo "This server has no '$tool', which this script needs. Not changing anything."; exit 1
     fi
@@ -390,27 +381,36 @@ else
 fi
 run install -d -o "$SEED_USER" -g "$SEED_USER" -m 750 "$DATA"
 
-echo "== Opening the network's ports ($PORTS)"
-# Remote login is allowed first, so that turning the firewall on can never
-# lock you out of the server.
+echo "== The firewall: the network's ports ($PORTS)"
+# This script never turns a firewall on and never adds a rule for remote
+# login. It cannot know which port its owner logs in by (sudo does not hand
+# on SSH_CONNECTION), and a firewall turned on with the wrong port allowed
+# locks him out and cuts off whatever else the server does. Where ufw is on
+# already, the node's ports are added to it. Where it is not, the rules it
+# would need are printed and the run goes on.
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN: ufw allow 22/tcp"
-  echo "WOULD RUN, if this login came in by another port (the last number in SSH_CONNECTION): ufw allow THAT_PORT/tcp"
-  echo "WOULD RUN: ufw allow $PORTS/tcp"
-  echo "WOULD RUN: ufw --force enable"
+  echo "WOULD LOOK: ufw status"
+  echo "WOULD RUN, if ufw is installed and turned on: ufw allow $PORTS/tcp"
+  echo "WOULD SAY, if ufw is missing or not turned on: the rules it would need, and go on."
+  echo "NEVER RUN: ufw enable, or ufw allow for remote login."
 else
-  ufw allow 22/tcp >/dev/null
-  # A server whose remote login is on another port: the port this login came
-  # in by is the last number in SSH_CONNECTION, where sudo has kept it.
-  LOGIN_PORT="${SSH_CONNECTION:-}"
-  LOGIN_PORT="${LOGIN_PORT##* }"
-  case "$LOGIN_PORT" in
-    ''|22|*[!0-9]*) ;;
-    *) ufw allow "$LOGIN_PORT"/tcp >/dev/null
-       echo "   This login came in by port $LOGIN_PORT, which is allowed too." ;;
+  FIREWALL=""
+  if command -v ufw >/dev/null 2>&1; then
+    FIREWALL=$(ufw status 2>/dev/null || true)
+  fi
+  case "$FIREWALL" in
+    "Status: active"*)
+      ufw allow "$PORTS"/tcp >/dev/null
+      echo "   ufw is on. $PORTS/tcp is allowed in it." ;;
+    *)
+      echo "   UFW IS NOT TURNED ON on this server, or is not installed. This script does not turn it on,"
+      echo "   and has added no rule. If you turn it on yourself, allow your own remote login first"
+      echo "   (port 22 unless you have moved it), or it will lock you out:"
+      echo "     ufw allow YOUR_LOGIN_PORT/tcp"
+      echo "     ufw allow $PORTS/tcp"
+      echo "     ufw enable"
+      echo "   If the server has another firewall, or its host keeps one in front of it, open $PORTS/tcp there." ;;
   esac
-  ufw allow "$PORTS"/tcp >/dev/null
-  ufw --force enable >/dev/null
 fi
 
 echo "== Installing the service"

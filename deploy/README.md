@@ -24,11 +24,11 @@ bash install_seed.sh cvn_testnet TAG
 
 What it does, in order:
 
-1. Installs `curl` and `ufw` if they are missing.
+1. Installs `curl` if it is missing. It does not install a firewall.
 2. Fetches the package and its list of sums over HTTPS and nothing else (TLS 1.2 or newer; it gives up on a server that does not answer within half a minute and on a download not done in fifteen), checks the sum, and unpacks under `/opt/cvn_rust/TAG`, the whole tag: `v5.0.0-rc16` gives `/opt/cvn_rust/v5.0.0-rc16`. The program is then `/opt/cvn_rust/v5.0.0-rc16/cvn_rust_linux_amd64/cvn_miner` (`arm64` on such a server). A tag is refused if it is empty, does not begin with `v`, has two dots together, or holds anything but letters, digits, dots, dashes and underscores. If the service is there already and runs another program, the script says which: that is the release it replaces.
 3. Puts `explorer.html` beside the program if the package does not hold it (release candidate 16's does not) and `/opt/cvn_node/explorer.html` is there. If neither has it, it says plainly that the seed's front page will show one line.
 4. Makes the user `cvn-seed` if there is none, and the data folder: `/var/lib/cvn_seed/devnet_HEIGHT` on the development network, `/var/lib/cvn_seed/cvn_testnet_rust` on the CVN Testnet.
-5. Opens the network's ports in `ufw` (28080 and 28081 on the development network, 18080 and 18081 on the CVN Testnet), with remote login (22) allowed first, and turns the firewall on. The Go installer does the same.
+5. Where `ufw` is turned on already, allows the network's ports in it (28080 and 28081 on the development network, 18080 and 18081 on the CVN Testnet). Where `ufw` is off or not installed, it changes nothing, prints the rules that would be needed, and goes on. **It never turns the firewall on and never adds a rule for remote login.** The Go installer did both, and so did this script until 15 December 2026: under `sudo` it could not see which port the login came in by, and on a server whose firewall was off and whose login was not on port 22 that would have locked its owner out and cut off whatever else the server does. If you turn `ufw` on yourself, allow your own login port first.
 6. Writes `/etc/systemd/system/cvn-seed-NETWORK-rust.service`.
 7. Stops and disables the Go program's seed, `cvn-seed-NETWORK`, if it is enabled or running, and says so: the two use the same ports.
 8. Enables and starts the new service, and prints what to look at.
@@ -49,7 +49,7 @@ bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
 
 It does what the seed's script does, with these differences:
 
-- The user is `cvnpool`, the data folder `/var/lib/cvn_pool/devnet_HEIGHT` (or `/var/lib/cvn_pool/cvn_testnet_rust`), the service `cvn-pool-NETWORK-rust`. The port for miners is opened too: 28083 on the development network, 18083 on the CVN Testnet.
+- The user is `cvnpool`, the data folder `/var/lib/cvn_pool/devnet_HEIGHT` (or `/var/lib/cvn_pool/cvn_testnet_rust`), the service `cvn-pool-NETWORK-rust`. The port for miners is allowed too, where `ufw` is on: 28083 on the development network, 18083 on the CVN Testnet.
 - It stops and disables the Go pool's paying timer (`cvn-pool-pay-NETWORK.timer`) and the Go pool (`cvn-pool-NETWORK`) if they are enabled or running, and says so. If a paying run of the Go pool is under way at that moment, it changes nothing and asks you to wait.
 - It writes the paying service, `cvn-pool-pay-NETWORK-rust.service`, and its timer, `cvn-pool-pay-NETWORK-rust.timer`. **The timer is written and not enabled.** Wait until a block of the pool's own is a hundred deep. Then run the paying service once by hand and read its log:
 
@@ -125,4 +125,5 @@ A trial run does not look at the server, but for the kind of processor, which na
 - The pool's service file was made on Chicago with `sed` from the Go one. The script writes its own, which has not been compared with Chicago's.
 - The paying service has never run, here or on Chicago. On the development network the script gives it `CVN_DEVNET_ANCHOR_HEIGHT`, the same as the pool's, so that both reckon with the same network; the one written by hand on Chicago has no such line.
 - Unpacking as root with `--no-same-owner --no-same-permissions`, and the refusal of a package whose folder is a link: on Windows `tar` took the two options, but a link could not be made there and permissions mean nothing, so neither was shown.
-- Running a script a second time on a real server, an `arm64` server, and a server whose remote login is not on port 22. The firewall is turned on with 22 allowed, as the Go installer does it, and with the port the login came in by where `SSH_CONNECTION` names it; under `sudo` that may not be kept, so on such a server allow the port yourself first (`ufw allow PORT/tcp`).
+- Running a script a second time on a real server, and an `arm64` server.
+- The firewall step. Whether `ufw` is on is read from the first line of `ufw status` (`Status: active`), which was tried only on made-up answers. A server with another firewall, or with its host's firewall in front of it, is told which ports to open and nothing is done for it.
