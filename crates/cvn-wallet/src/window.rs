@@ -23,6 +23,8 @@ use cvn_core::json::quoted;
 use cvn_core::wallet::{SpendableCoin, WalletError};
 use cvn_core::wire::Transaction;
 
+use zeroize::Zeroizing;
+
 use crate::actions::{
     ActionError, RenewResult, Wallet, begun_shared_transfer, describe_shared_transfer,
     shared_transfer_file_name,
@@ -158,7 +160,14 @@ impl WindowWallet<'_> {
     /// The key a person typed and the public key that goes with it, or the
     /// answer that refuses it. `asked_for` ends the sentence shown when
     /// nothing was typed.
-    fn key_typed(&self, typed: &str, asked_for: &str) -> Result<(String, String), String> {
+    ///
+    /// The private key is wiped from memory when whoever asked is done
+    /// with it (the third round of outside review, part R10, F-04).
+    fn key_typed(
+        &self,
+        typed: &str,
+        asked_for: &str,
+    ) -> Result<(Zeroizing<String>, String), String> {
         let typed = typed.trim();
         if typed.is_empty() {
             return Err(format!(
@@ -167,12 +176,13 @@ impl WindowWallet<'_> {
         }
         self.keys
             .signing_key_from(typed.as_bytes())
+            .map(|(private_key, public_key)| (Zeroizing::new(private_key), public_key))
             .map_err(|why| format!("REJECTED: {why}"))
     }
 
     /// The key a person typed to send with, the public key that goes with
     /// it and the address it sends from; or the answer that refuses it.
-    fn sender_typed(&self, typed: &str) -> Result<(String, String, String), String> {
+    fn sender_typed(&self, typed: &str) -> Result<(Zeroizing<String>, String, String), String> {
         let (private_key, public_key) = self.key_typed(typed, "you are sending from")?;
         let sender =
             address_of_public_key(&public_key).map_err(|why| format!("REJECTED: {why}"))?;

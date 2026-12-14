@@ -24,6 +24,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["custom-protocol"] }
 cvn-core = { path = "../../crates/cvn-core" }
 cvn-wallet = { path = "../../crates/cvn-wallet" }
+# A key a person types is wiped from memory when the command it came with
+# is done.
+zeroize = "1.9.2"
 # The node's library is here for three things it already knows, so that
 # they are written once: which network was asked for and what its seeds and
 # ports are, the way to a node over HTTP, and the clock. No node is started.
