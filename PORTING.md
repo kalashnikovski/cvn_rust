@@ -7996,6 +7996,27 @@ In the order they are meant to be done.
     Linux (the code that only Linux builds is read, not compiled), Miri
     and the sanitizers, and anything on a live network.
 
+60. **The fourth round of outside review, parts R14 to R16: what changed
+    on 15 December 2026.** Read by three AI reviewers in conversations of
+    their own on 15 and 16 December 2026, each finding checked against the
+    code by a second reader, and mended on Nikola's word "Yes, build them",
+    each mend in a commit of its own with a test seen to fail first, except
+    where the table says none can. 19 findings: three Medium, the rest Low
+    or words only, and one more (X-1) found while checking. None lets coins
+    be taken, and no rule of the chain was changed. The findings are in
+    `audit/out/` (not in this repository).
+
+    | What | Done |
+    |---|---|
+    | R14-1 to R14-6. The pay port's proofs: a proved request was good for ever; the key file was open to all on Windows and not looked at once made; a full port was taken for a pool not running; the command signed on after a transfer got no answer; the key's states were not wiped; no test tried a request twice or an answer proved for another | Mended (follow-up 59, P-01; `PARITY.md` number 188). The request's proof is now `CVN pay request v2` and covers its time, so the node and the command must come from one release. **Left:** a request caught by a program holding the port can be given to the node once within its 60 seconds; a key file made on Windows by an earlier release keeps the rights it took from its folder. The `zeroize` feature of `sha2` wipes every SHA-256 state the program drops, the block hashes of mining included: about a hundred bytes written for each, not measured |
+    | R15 L-1 to E-1. A name that a machine on the owner's own network answers for with an IPv6 link-local number beside another was refused; the comments gave cloud addresses as the reason for a rule that does not refuse them all; `PARITY.md` said more of the IPv6 form than the code does; three helpers had no tests | Mended (`PARITY.md` number 189): such a number is passed over when the name stands for another a pool can be at. 100.100.100.200 and fd00:ec2::254 are kept as mined at, since real pools use their ranges, and a test says so |
+    | R16 F-1 to F-9, X-1. The pool's install script: an upgrade from the root form started the paying timer again on a service never run; the closing lines said the timer was on when the run had left it off, and took a `static` timer for an enabled one; a kept timer's schedule was read from any section; the paying service had no time limit, so a FIFO at `pay_port.key` held it for ever; the version was the program's, not the running systemd's; the password file was not looked at; a missing key's 243 was not said; the seed script looked for a Go seed once, before the download; the command read handed files by the name given, not the folder it judged; a test did not see a folder others may write but not enter | Mended. The upgrade leaves the timer stopped and says in capitals to run the paying service once by hand; the closing lines say the timer is on only when it is enabled, running and not left stopped; `TimeoutStartSec=30min`; `systemctl show --property=Version`; the seed script looks again just before it writes the service, counting a seed starting or stopping as on (`PARITY.md` number 190). Tried with the scripts cut apart and a made-up `systemctl`, and by trial runs; none on a server |
+
+    **How it was checked:** each part on its own branch with its crates'
+    tests, format and lint; then the whole gate on the joined branch
+    `round4-mends`. Not run here: anything built for Linux, systemd itself,
+    and anything on a live network.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
