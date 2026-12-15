@@ -18,7 +18,7 @@
 //! with it (the third round of outside review, part R11, P-01).
 
 use std::io::BufRead;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -89,8 +89,6 @@ pub enum KeyFileRefused {
     NotAFile,
     /// It does not hold 64 hex digits.
     NotAKey,
-    /// Others on this machine may read it or write to it: its permissions.
-    TooOpen(u32),
     /// It could not be read; one that is not there is among these.
     Fault(std::io::Error),
 }
@@ -203,7 +201,7 @@ pub fn pay_key_beside(
             "{shown} is a link. The key for the paying command must be a file of its own, and nothing was read through the link"
         ),
         KeyFileRefused::NotAFile => format!("{shown} is not a file"),
-        KeyFileRefused::NotAKey | KeyFileRefused::TooOpen(_) => format!(
+        KeyFileRefused::NotAKey => format!(
             "{shown} does not hold a key for the paying command, which is 64 characters of 0 to 9 and a to f"
         ),
         KeyFileRefused::Fault(error) => format!("{shown} could not be read: {error}"),
@@ -459,6 +457,20 @@ pub fn password_file_requested(args: &[String]) -> String {
     let mut file = String::new();
     for (place, arg) in args.iter().enumerate() {
         if arg == "--password-file"
+            && let Some(path) = args.get(place + 1)
+        {
+            file.clone_from(path);
+        }
+    }
+    file
+}
+
+/// `--pay-key-file PATH`: where the key the pool's node keeps is read from.
+/// Without it, [`PAY_KEY_FILE`] in the folder the command is run in.
+pub fn pay_key_file_requested(args: &[String]) -> String {
+    let mut file = String::new();
+    for (place, arg) in args.iter().enumerate() {
+        if arg == "--pay-key-file"
             && let Some(path) = args.get(place + 1)
         {
             file.clone_from(path);
@@ -813,20 +825,71 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         }
     };
     // The key the pool's node keeps beside its record: every request is
-    // proved with it (the third round of outside review, part R11, P-01).
-    let key_file = talk.folder.join(PAY_KEY_FILE);
+    // proved with it, and every answer is believed only with its proof
+    // (the third round of outside review, part R11, P-01). Whoever can read
+    // it can answer as the pool's node, so it is held as the password file
+    // is (part R11, P-04).
+    let named = pay_key_file_requested(talk.args);
+    let key_file = if named.is_empty() {
+        talk.folder.join(PAY_KEY_FILE)
+    } else {
+        PathBuf::from(&named)
+    };
+    let key_shown = if named.is_empty() {
+        key_file.display().to_string()
+    } else {
+        named
+    };
     let key = match read_key_file(&key_file) {
-        Ok((key, _)) => key,
-        Err(_) => {
+        Ok((_, Some(mode))) if password_file_too_open(mode) => {
             voice.print(&format!(
-                "❌ {} could not be read. Nothing was signed.",
-                key_file.display()
+                "❌ {key_shown} can be read or written by other users of this machine (its permissions are {mode:04o})."
+            ));
+            voice.print(&format!(
+                "   With it they could answer as the pool's node. Make it its owner's alone and try again:  chmod 600 {key_shown}"
+            ));
+            return 1;
+        }
+        Ok((key, readers_looked_at)) => {
+            if readers_looked_at.is_none() {
+                voice.print(&format!(
+                    "⚠️ This program could not check who else on this machine may read {key_shown}: it can only on Linux and macOS."
+                ));
+                voice.print("   With it, any program could answer as the pool's node. Keep it where no other user of this machine can read it.");
+            }
+            key
+        }
+        Err(KeyFileRefused::Fault(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            voice.print(&format!("❌ There is no {key_shown}."));
+            voice.print("   The pool's node makes it beside its record when it starts. Name where it is with --pay-key-file PATH. Nothing was signed.");
+            return 1;
+        }
+        Err(KeyFileRefused::Fault(error)) => {
+            voice.print(&format!(
+                "❌ {key_shown} could not be read: {error}. Nothing was signed."
+            ));
+            return 1;
+        }
+        Err(KeyFileRefused::Link) => {
+            voice.print(&format!(
+                "❌ {key_shown} is a link. The key the pool's node keeps is read from a file of its own, and nothing was read through the link."
+            ));
+            return 1;
+        }
+        Err(KeyFileRefused::NotAFile) => {
+            voice.print(&format!(
+                "❌ {key_shown} is not a file. Nothing was read from it."
+            ));
+            return 1;
+        }
+        Err(KeyFileRefused::NotAKey) => {
+            voice.print(&format!(
+                "❌ {key_shown} does not hold the key the pool's node makes, which is 64 characters of 0 to 9 and a to f. Nothing was signed."
             ));
             return 1;
         }
     };
 
-    let key_shown = key_file.display().to_string();
     let not_the_pool = || {
         voice.print(&format!(
             "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {key_shown}.",

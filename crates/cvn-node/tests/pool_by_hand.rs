@@ -1102,6 +1102,11 @@ impl PayingPool {
 
     /// The same with a file that holds this, to the byte.
     fn pay_with_file_holding(&self, held: &str) -> (i32, String) {
+        self.pay_with_these(held, &[])
+    }
+
+    /// The same, with these arguments too.
+    fn pay_with_these(&self, held: &str, args: &[&str]) -> (i32, String) {
         let file = self.folder.path().join("the pool's key");
         std::fs::write(&file, held).expect("a password file");
         #[cfg(unix)]
@@ -1110,7 +1115,9 @@ impl PayingPool {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
                 .expect("a file of the owner's alone");
         }
-        self.command(&["--password-file", file.to_str().expect("a path")], "")
+        let mut all = vec!["--password-file", file.to_str().expect("a path")];
+        all.extend_from_slice(args);
+        self.command(&all, "")
     }
 
     /// Runs the paying command with these arguments and this typed.
@@ -2484,6 +2491,107 @@ fn the_pools_node_uses_no_key_file_that_is_a_link_no_file_or_no_key() {
         );
         assert_eq!(std::fs::read_to_string(&file).expect("the file"), held);
     }
+}
+
+// The third round of outside review, part R11, P-01: the paying command
+// reads the key the pool's node keeps from the file `--pay-key-file`
+// names, or from pay_port.key in the folder it is run in. It uses none
+// that is not there, is a link, is not a file, holds no key, or that other
+// users of the machine may read or write, and says which; nothing is asked
+// of the pool then.
+#[test]
+fn the_paying_command_uses_no_key_file_that_is_missing_a_link_no_file_no_key_or_open_to_others() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let elsewhere = tempfile::tempdir().expect("another folder");
+    let key_file = elsewhere.path().join("the pool's pay key");
+    let named = key_file.to_str().expect("a path").to_string();
+    let pay_with = |args: &[&str]| world.pay_with_these(&format!("{}\n", world.private_key), args);
+    let refused = |said: &[String]| {
+        let (answer, screen) = pay_with(&["--pay-key-file", &named]);
+        assert_eq!(answer, 1, "{screen}");
+        for line in said {
+            assert!(
+                screen.contains(line.as_str()),
+                "{screen}\n\nwanted:\n{line}"
+            );
+        }
+        assert_eq!(world.pool.record.payment(1), None, "{screen}");
+    };
+
+    refused(&[format!(
+        "❌ There is no {named}.\n   The pool's node makes it beside its record when it starts. Name where it is with --pay-key-file PATH. Nothing was signed.\n"
+    )]);
+
+    if link_to_another_file(elsewhere.path(), &key_file) {
+        refused(&[format!(
+            "❌ {named} is a link. The key the pool's node keeps is read from a file of its own, and nothing was read through the link.\n"
+        )]);
+        std::fs::remove_file(&key_file).expect("the link taken away");
+    }
+
+    std::fs::create_dir(&key_file).expect("a folder under the name");
+    refused(&[format!(
+        "❌ {named} is not a file. Nothing was read from it.\n"
+    )]);
+    std::fs::remove_dir(&key_file).expect("the folder taken away");
+
+    for held in [
+        String::new(),
+        "ab".repeat(31),
+        format!("{}zz\n", "ab".repeat(31)),
+    ] {
+        std::fs::write(&key_file, &held).expect("a file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
+                .expect("a file of the owner's alone");
+        }
+        refused(&[format!(
+            "❌ {named} does not hold the key the pool's node makes, which is 64 characters of 0 to 9 and a to f. Nothing was signed.\n"
+        )]);
+    }
+
+    // The pool's own key, in the file named.
+    std::fs::copy(world.folder.path().join("pay_port.key"), &key_file).expect("a copy");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o640))
+            .expect("permissions");
+        refused(&[format!(
+            "❌ {named} can be read or written by other users of this machine (its permissions are 0640).\n   With it they could answer as the pool's node. Make it its owner's alone and try again:  chmod 600 {named}\n"
+        )]);
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
+            .expect("permissions");
+    }
+    // Not in the folder the command is run in: only the file named is read.
+    std::fs::remove_file(world.folder.path().join("pay_port.key")).expect("taken away");
+    let (answer, screen) = pay_with(&["--pay-key-file", &named]);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    // Where who may read a file is not written as Linux writes it, the
+    // command says that it could not look.
+    assert_eq!(
+        screen.contains(&format!(
+            "⚠️ This program could not check who else on this machine may read {named}: it can only on Linux and macOS.\n   With it, any program could answer as the pool's node. Keep it where no other user of this machine can read it.\n"
+        )),
+        cfg!(not(unix)),
+        "{screen}"
+    );
+    // Without the flag, pay_port.key in the folder the command is run in.
+    let (answer, screen) = pay_with(&[]);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "❌ There is no {}.\n",
+            world.folder.path().join("pay_port.key").display()
+        )),
+        "{screen}"
+    );
 }
 
 // ---------------------------------------------------------------------------
