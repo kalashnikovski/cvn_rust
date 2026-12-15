@@ -41,9 +41,10 @@
 # /opt/cvn_rust/TAG, for example /opt/cvn_rust/v5.0.0-rc16.
 #
 # A seed of the Go program (cvn-seed-NETWORK) uses the same ports. If one is
-# enabled or running, this script says so in its first lines, before the
+# enabled or at work, this script says so in its first lines, before the
 # download and before anything is changed, and stops and disables it just
-# before the new seed is started. Its folders, its chain and its service
+# before the new seed is started. It looks again before the service file is
+# written, and stops with no service changed if the answer is not the same. Its folders, its chain and its service
 # file are left as they are. To keep a Go seed running, and have the run
 # stop with nothing changed if there is one:
 #
@@ -170,6 +171,19 @@ if [ -z "$DRY" ] && [ -f "$UNIT_FILE" ]; then
   RAN_BEFORE=$(sed -n '/^ExecStart=/{s/^ExecStart=\([^[:space:]]*\).*/\1/p;q}' "$UNIT_FILE")
 fi
 
+# Whether the Go program's seed is on: enabled, or at work. A seed that is
+# starting, or waiting to be started again after it stopped (systemd says
+# "activating" for both), or on its way down, counts as at work: it holds,
+# or will hold, the same ports.
+go_seed_on() {
+  if systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null; then
+    return 0
+  fi
+  case "$(systemctl is-active "$GO_UNIT" 2>/dev/null || true)" in
+    active|activating|deactivating|reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # Runs a command. In a trial run it is printed and not run.
 run() {
   if [ -n "$DRY" ]; then
@@ -297,18 +311,19 @@ fi
 # A seed of the Go program uses the same ports, and is stopped and disabled
 # just before the new seed is started. That is said here, before the
 # download and before anything is changed, so that its owner hears it while
-# he can still stop the run. What is found is remembered for that later
-# step and not looked at again. CVN_KEEP_GO_SEED=1 stops the run here
-# instead, with nothing changed.
+# he can still stop the run. It is looked at again just before the service
+# file is written, and if the answer is not the same, the run stops there
+# with no service changed. CVN_KEEP_GO_SEED=1 stops the run here instead,
+# with nothing changed.
 GO_SEED_ON=""
 if [ -n "$DRY" ]; then
-  echo "WOULD LOOK whether the Go program's seed $GO_UNIT is enabled or running, and if it is, SAY HERE, before anything is changed:"
+  echo "WOULD LOOK whether the Go program's seed $GO_UNIT is enabled or at work (active, activating, deactivating or reloading), and if it is, SAY HERE, before anything is changed:"
   echo "   == A SEED OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT. This run will stop and disable it (it uses the same ports); its folder and chain are kept."
   echo "      To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
   if [ -n "$KEEP_GO" ]; then
     echo "WOULD STOP there, with nothing changed: CVN_KEEP_GO_SEED=1 was given."
   fi
-elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+elif go_seed_on; then
   GO_SEED_ON=yes
   echo "== A SEED OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT. This run will stop and disable it (it uses the same ports); its folder and chain are kept."
   echo "   To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
@@ -526,6 +541,33 @@ else
   esac
 fi
 
+# The download may have taken up to fifteen minutes since the Go seed was
+# looked at. It is looked at again here, the last moment before anything of
+# the services is changed: from here to its stop nothing waits. Where the
+# answer is not the one the run began with, the run stops: a Go seed that
+# came on meanwhile was not told of, and one that went off was told it would
+# be stopped. Nothing of the services has been changed.
+if [ -n "$DRY" ]; then
+  echo "WOULD LOOK AGAIN whether $GO_UNIT is enabled or at work (active, activating, deactivating or reloading), and STOP,"
+  echo "   with no service changed and saying why, if the answer is not the one of the first look"
+else
+  GO_SEED_NOW=""
+  if go_seed_on; then
+    GO_SEED_NOW=yes
+  fi
+  if [ "$GO_SEED_NOW" != "$GO_SEED_ON" ]; then
+    if [ -n "$GO_SEED_NOW" ]; then
+      echo "THE GO PROGRAM'S SEED, $GO_UNIT, WAS NEITHER ENABLED NOR AT WORK WHEN THIS RUN BEGAN, AND IS NOW."
+      echo "It is not stopped without its owner having been told first."
+    else
+      echo "THE GO PROGRAM'S SEED, $GO_UNIT, WAS ENABLED OR AT WORK WHEN THIS RUN BEGAN, AND IS NEITHER NOW."
+      echo "Something else has changed it meanwhile; this run does not go on over it."
+    fi
+    echo "No service was changed: the seed runs as it did, and release $TAG is unpacked and ready in $RELEASE."
+    echo "Run this again; it looks afresh."; exit 1
+  fi
+fi
+
 echo "== Installing the service"
 ARGS="--network $NETWORK --no-mining"
 if [ -n "$SEEDS" ]; then
@@ -600,10 +642,11 @@ copy_kept_or_dropped "$UNIT_FILE"
 
 # The Go program's seed uses the same ports, so it goes first. It is stopped
 # and disabled, and nothing of it is deleted. Whether it is there was looked
-# at, and said, as this run began.
+# at, and said, as this run began, and looked at again before the service
+# file was written.
 GO_SEED_STOPPED=""
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN, if the Go program's seed $GO_UNIT was enabled or running when this run began: systemctl disable --now $GO_UNIT"
+  echo "WOULD RUN, if the Go program's seed $GO_UNIT was enabled or at work when this run began and still was at the look before: systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO if it did."
 elif [ -n "$GO_SEED_ON" ]; then
   systemctl disable --now "$GO_UNIT"
