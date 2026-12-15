@@ -6,13 +6,17 @@
 //! that a test can stand in for both.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use cvn_core::address::{complete_older_address, looks_like_address};
 use cvn_core::amount::quoted;
 use cvn_core::hash::lowercase_as_go;
 use cvn_core::network::Network;
-use cvn_net::hosts::{join_host_port, parse_ip, split_host_port};
+use cvn_net::hosts::{
+    ip_text, is_broadcast, is_link_local, is_loopback, is_multicast, is_own_network,
+    is_unspecified, join_host_port, parse_ip, split_host_port, unmapped,
+};
 
 use super::go_json::{self, Value};
 use crate::anchor_wait::argument_value;
@@ -722,6 +726,107 @@ pub fn pool_mine_target(text: &str, usual_port: i64) -> Result<String, String> {
         return Err(not_one());
     }
     Ok(join_host_port(host, port))
+}
+
+/// Why no pool can be at an address, in words that follow "that address
+/// is", or nothing if one can be. An IPv4 address written in the IPv6 form
+/// is judged as IPv4.
+fn no_pool_can_be_at(ip: IpAddr) -> Option<String> {
+    let v4 = matches!(unmapped(ip), IpAddr::V4(_));
+    let (kind, range) = if is_broadcast(ip) {
+        (
+            "the one for every machine on the local network at once",
+            "255.255.255.255",
+        )
+    } else if is_link_local(ip) {
+        (
+            "on this machine's own link",
+            if v4 { "169.254.0.0/16" } else { "fe80::/10" },
+        )
+    } else if is_unspecified(ip) {
+        ("no address at all", if v4 { "0.0.0.0" } else { "::" })
+    } else if is_multicast(ip) {
+        (
+            "one many machines listen on together",
+            if v4 { "224.0.0.0/4" } else { "ff00::/8" },
+        )
+    } else {
+        return None;
+    };
+    Some(format!("{kind} ({range})"))
+}
+
+/// What a pool's address is called when the owner is told of it, with
+/// where it was given.
+fn pool_address_named(target: &str, asked_by: &str) -> String {
+    if asked_by.starts_with("--") {
+        format!("{asked_by} {target}")
+    } else {
+        format!("{target}, given as {asked_by}")
+    }
+}
+
+/// Whether a machine can mine at the pool `target`, as
+/// [`pool_mine_target`] gives it, or what the owner is told if not: an
+/// address on this machine's own link (169.254.0.0/16, fe80::/10, where
+/// many clouds answer questions about the machine itself), no address at
+/// all, an address many machines listen on together, or the one for every
+/// machine on the local network. No pool can be at any of them, and the
+/// miner would open its connection, and ask for the pool's page, there.
+///
+/// A pool on this computer or on the owner's own network is mined at, and
+/// the owner is told in one line where it is, in case that was not meant:
+/// that line is given. A pool anywhere else is mined at with nothing said.
+///
+/// A name is looked up once, with `look_up`, and judged by every number it
+/// stands for. One that cannot be looked up is taken as it always was: the
+/// fast miner looks it up itself, and it is not looked at again.
+///
+/// Go: any address is taken, and nothing is said of it (the third round of
+/// outside review, part R13, N-19).
+pub fn pool_mine_place(
+    target: &str,
+    asked_by: &str,
+    look_up: &dyn Fn(&str) -> Vec<IpAddr>,
+) -> Result<Option<String>, String> {
+    let host = split_host_port(target).map_or(target, |(host, _)| host);
+    if let Some(ip) = parse_ip(host) {
+        if let Some(why) = no_pool_can_be_at(ip) {
+            return Err(format!(
+                "{}: that address is {why}, where no pool can be. Nothing was started.",
+                pool_address_named(target, asked_by)
+            ));
+        }
+        return Ok(pool_place_said(ip, target));
+    }
+    let numbers = look_up(host);
+    for &ip in &numbers {
+        if let Some(why) = no_pool_can_be_at(ip) {
+            return Err(format!(
+                "{}: {host} stands for {}, which is {why}, where no pool can be. Nothing was started.",
+                pool_address_named(target, asked_by),
+                ip_text(ip)
+            ));
+        }
+    }
+    Ok(numbers
+        .iter()
+        .find_map(|&ip| pool_place_said(ip, &format!("{target}, at {}", ip_text(ip)))))
+}
+
+/// The line that tells the owner the pool at `ip` is on this computer or
+/// on their own network, or nothing if it is neither. `named` is how the
+/// pool's address is written in it.
+fn pool_place_said(ip: IpAddr, named: &str) -> Option<String> {
+    if is_loopback(ip) {
+        Some(format!("📍 The pool is on this computer ({named})."))
+    } else if is_own_network(ip) {
+        Some(format!(
+            "📍 The pool is on your own network ({named}), not on the internet."
+        ))
+    } else {
+        None
+    }
 }
 
 /// Whether a text is written as the name of a machine: letters, digits and

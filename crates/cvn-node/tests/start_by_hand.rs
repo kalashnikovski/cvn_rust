@@ -4823,6 +4823,18 @@ fn stage_at_a_pool_that_says(
     with_fast_miner: bool,
     page: Option<(&str, Arc<Mutex<Vec<String>>>)>,
 ) -> Stage {
+    stage_at_a_pool_changed(args, settings, with_fast_miner, page, |_| {})
+}
+
+/// The same, with anything else of what the program is handed changed
+/// last.
+fn stage_at_a_pool_changed(
+    args: &[&str],
+    settings: Option<&str>,
+    with_fast_miner: bool,
+    page: Option<(&str, Arc<Mutex<Vec<String>>>)>,
+    more: impl FnOnce(&mut Program),
+) -> Stage {
     use cvn_node::start::fast_miner::Times;
     use cvn_node::start::wallet::WalletWorld;
     use cvn_wallet::nodes::{Answer, Web};
@@ -4871,6 +4883,7 @@ fn stage_at_a_pool_that_says(
             restart_pause: Duration::from_millis(20),
             ..Times::default()
         };
+        more(program);
     })
 }
 
@@ -5192,6 +5205,268 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
         stage.screen.text()
     );
     assert_eq!(cvn_node::start::run::POOL_ADDRESS_REFUSED, 3);
+}
+
+/// Starts a machine to mine at the pool `given`, on the command line or in
+/// the settings file, and gives the program's answer, what it printed, and
+/// what was asked of the pool's page and of the fast miner.
+fn started_to_mine_at(given: &str, in_settings_file: bool) -> (i32, String, Vec<String>, String) {
+    started_to_mine_at_looked_up(given, in_settings_file, Arc::new(|_| Vec::new()))
+}
+
+/// The same, with the numbers a name stands for looked up by `look_up`.
+fn started_to_mine_at_looked_up(
+    given: &str,
+    in_settings_file: bool,
+    look_up: cvn_net::private::LookUp,
+) -> (i32, String, Vec<String>, String) {
+    let address = test_address("a miner at a pool");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let settings = format!(r#"{{"mine_at_pool": "{given}"}}"#);
+    let mut args = vec!["--network", "devnet", "--miner-address", &address];
+    if !in_settings_file {
+        args.extend(["--pool-mine", given]);
+    }
+    let stage = stage_at_a_pool_changed(
+        &args,
+        in_settings_file.then_some(settings.as_str()),
+        true,
+        Some((r#"{"network":"devnet"}"#, Arc::clone(&asked))),
+        move |program| program.look_up = look_up,
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let asked = asked.lock().unwrap().clone();
+    (answer, stage.screen.text(), asked, stage.log.text())
+}
+
+// Not the Go program's, which takes any address for a pool. Found by the
+// third round of outside review, part R13, N-19: the miner opened its
+// connection to an address where no pool can be, and asked for the pool's
+// page there, at the address many clouds answer questions about the machine
+// itself on, for one. Such an address is refused before anything starts,
+// with the answer the launcher forgets an address by.
+#[test]
+fn a_pool_at_an_address_where_no_pool_can_be_is_refused_before_anything_starts() {
+    let link = "that address is on this machine's own link (169.254.0.0/16), where no pool can be. Nothing was started.";
+    for (given, target, why) in [
+        ("169.254.169.254", "169.254.169.254:28083", link.to_string()),
+        (
+            "[fe80::1]",
+            "[fe80::1]:28083",
+            "that address is on this machine's own link (fe80::/10), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[::ffff:169.254.1.1]:3333",
+            "[::ffff:169.254.1.1]:3333",
+            link.to_string(),
+        ),
+        (
+            "0.0.0.0",
+            "0.0.0.0:28083",
+            "that address is no address at all (0.0.0.0), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[::]:3333",
+            "[::]:3333",
+            "that address is no address at all (::), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "224.0.0.1",
+            "224.0.0.1:28083",
+            "that address is one many machines listen on together (224.0.0.0/4), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[ff02::1]",
+            "[ff02::1]:28083",
+            "that address is one many machines listen on together (ff00::/8), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "255.255.255.255:3333",
+            "255.255.255.255:3333",
+            "that address is the one for every machine on the local network at once (255.255.255.255), where no pool can be. Nothing was started.".to_string(),
+        ),
+    ] {
+        for in_settings_file in [false, true] {
+            let (answer, screen, asked, log) = started_to_mine_at(given, in_settings_file);
+            let said = if in_settings_file {
+                format!("🚨 {target}, given as \"mine_at_pool\" in miner_config.json: {why}\n")
+            } else {
+                format!("🚨 --pool-mine {target}: {why}\n")
+            };
+            assert!(screen.contains(&said), "{given}: no {said:?} in:\n{screen}");
+            assert_eq!(
+                answer,
+                cvn_node::start::run::POOL_ADDRESS_REFUSED,
+                "{given}:\n{screen}"
+            );
+            // Nothing started: no mining, no page asked for, no fast miner.
+            assert!(!screen.contains(" MINING AT A POOL"), "{given}:\n{screen}");
+            assert!(asked.is_empty(), "{given}: {asked:?}");
+            assert!(!log.contains("fast miner"), "{given}:\n{log}");
+            assert!(!screen.contains("fast miner"), "{given}:\n{screen}");
+        }
+    }
+}
+
+// Not the Go program's, which says nothing of where a pool is. A pool on
+// this computer, or on the owner's own network, is mined at as before,
+// and the owner is told in one line where it is, in case that was not
+// meant (part R13, N-19). A pool on the internet is mined at as before,
+// with nothing more said.
+#[test]
+fn a_pool_on_this_computer_or_on_ones_own_network_is_mined_at_and_the_owner_is_told_so() {
+    let here = |target: &str| format!("📍 The pool is on this computer ({target}).\n");
+    let own = |target: &str| {
+        format!("📍 The pool is on your own network ({target}), not on the internet.\n")
+    };
+    for (given, in_settings_file, note) in [
+        ("127.0.0.1", false, here("127.0.0.1:28083")),
+        ("127.0.0.1:3333", true, here("127.0.0.1:3333")),
+        ("[::1]:3333", false, here("[::1]:3333")),
+        ("10.1.2.3", false, own("10.1.2.3:28083")),
+        ("172.20.0.9:3333", false, own("172.20.0.9:3333")),
+        ("192.168.1.5", true, own("192.168.1.5:28083")),
+        ("192.168.1.5", false, own("192.168.1.5:28083")),
+        ("100.64.7.7", false, own("100.64.7.7:28083")),
+        ("[fd00::5]", false, own("[fd00::5]:28083")),
+    ] {
+        let (answer, screen, asked, _) = started_to_mine_at(given, in_settings_file);
+        assert!(screen.contains(&note), "{given}: no {note:?} in:\n{screen}");
+        // Mined at as before: the page asked for, the fast miner started,
+        // and the program ends when it cannot be.
+        assert_eq!(answer, 1, "{given}:\n{screen}");
+        assert!(
+            screen.contains(" MINING AT A POOL ON DEVNET\n"),
+            "{given}:\n{screen}"
+        );
+        assert_eq!(asked.len(), 1, "{given}: {asked:?}");
+        assert!(
+            screen.contains("🚨 The fast miner stopped 3 times in a row"),
+            "{given}:\n{screen}"
+        );
+        assert!(
+            !screen.contains("Nothing was started"),
+            "{given}:\n{screen}"
+        );
+    }
+    // A pool on the internet: nothing more is said. The addresses kept for
+    // examples in writing are no different here from any other.
+    for given in ["203.0.113.5", "[2001:db8::5]:3333", "8.8.8.8"] {
+        let (answer, screen, asked, _) = started_to_mine_at(given, false);
+        assert_eq!(answer, 1, "{given}:\n{screen}");
+        assert!(!screen.contains("The pool is on"), "{given}:\n{screen}");
+        assert!(
+            screen.contains(" MINING AT A POOL ON DEVNET\n"),
+            "{given}:\n{screen}"
+        );
+        assert_eq!(asked.len(), 1, "{given}: {asked:?}");
+    }
+}
+
+// Not the Go program's. A pool's name is looked up once, when the program
+// starts, and is refused if it stands for an address where no pool can be,
+// with the name and the address it stands for. A name that cannot be
+// looked up is mined at as before: the fast miner looks it up itself, and
+// it is not looked at again (part R13, N-19).
+#[test]
+fn a_pools_name_that_stands_for_an_address_where_no_pool_can_be_is_refused() {
+    let asked_for = Arc::new(Mutex::new(Vec::<String>::new()));
+    let noted = Arc::clone(&asked_for);
+    let look_up: cvn_net::private::LookUp = Arc::new(move |name: &str| {
+        noted.lock().unwrap().push(name.to_string());
+        let numbers: &[&str] = match name {
+            "metadata.example" => &["169.254.169.254"],
+            "mixed.example" => &["203.0.113.5", "ff02::1"],
+            "pool.lan" => &["192.168.1.5"],
+            "localhost" => &["::1", "127.0.0.1"],
+            "pool.example.org" => &["203.0.113.5"],
+            _ => &[],
+        };
+        numbers.iter().map(|ip| ip.parse().unwrap()).collect()
+    });
+    for (given, in_settings_file, said) in [
+        (
+            "metadata.example",
+            false,
+            "🚨 --pool-mine metadata.example:28083: metadata.example stands for 169.254.169.254, which is on this machine's own link (169.254.0.0/16), where no pool can be. Nothing was started.\n",
+        ),
+        (
+            "metadata.example:3333",
+            true,
+            "🚨 metadata.example:3333, given as \"mine_at_pool\" in miner_config.json: metadata.example stands for 169.254.169.254, which is on this machine's own link (169.254.0.0/16), where no pool can be. Nothing was started.\n",
+        ),
+        (
+            "stratum+tcp://mixed.example:3333",
+            false,
+            "🚨 --pool-mine mixed.example:3333: mixed.example stands for ff02::1, which is one many machines listen on together (ff00::/8), where no pool can be. Nothing was started.\n",
+        ),
+    ] {
+        asked_for.lock().unwrap().clear();
+        let (answer, screen, asked, log) =
+            started_to_mine_at_looked_up(given, in_settings_file, Arc::clone(&look_up));
+        assert!(screen.contains(said), "{given}: no {said:?} in:\n{screen}");
+        assert_eq!(
+            answer,
+            cvn_node::start::run::POOL_ADDRESS_REFUSED,
+            "{given}:\n{screen}"
+        );
+        assert!(!screen.contains(" MINING AT A POOL"), "{given}:\n{screen}");
+        assert!(asked.is_empty(), "{given}: {asked:?}");
+        assert!(!log.contains("fast miner"), "{given}:\n{log}");
+        // Looked up once, by its name alone.
+        let host = given
+            .trim_start_matches("stratum+tcp://")
+            .split(':')
+            .next()
+            .unwrap();
+        assert_eq!(
+            *asked_for.lock().unwrap(),
+            vec![host.to_string()],
+            "{given}"
+        );
+    }
+    // A name on this computer or on the owner's own network is mined at,
+    // and the owner is told so; one on the internet, or one that cannot
+    // be looked up, is mined at as before.
+    for (given, note) in [
+        (
+            "pool.lan",
+            Some(
+                "📍 The pool is on your own network (pool.lan:28083, at 192.168.1.5), not on the internet.\n",
+            ),
+        ),
+        (
+            "localhost:3333",
+            Some("📍 The pool is on this computer (localhost:3333, at ::1).\n"),
+        ),
+        ("pool.example.org", None),
+        ("nobody-knows.example", None),
+    ] {
+        asked_for.lock().unwrap().clear();
+        let (answer, screen, asked, _) =
+            started_to_mine_at_looked_up(given, false, Arc::clone(&look_up));
+        assert_eq!(answer, 1, "{given}:\n{screen}");
+        assert!(
+            screen.contains(" MINING AT A POOL ON DEVNET\n"),
+            "{given}:\n{screen}"
+        );
+        assert_eq!(asked.len(), 1, "{given}: {asked:?}");
+        match note {
+            Some(note) => assert!(screen.contains(note), "{given}: no {note:?} in:\n{screen}"),
+            None => assert!(!screen.contains("The pool is on"), "{given}:\n{screen}"),
+        }
+        assert_eq!(
+            asked_for.lock().unwrap().len(),
+            1,
+            "{given}: looked up once"
+        );
+    }
+    // A number is not looked up.
+    asked_for.lock().unwrap().clear();
+    started_to_mine_at_looked_up("203.0.113.5", false, Arc::clone(&look_up));
+    assert!(asked_for.lock().unwrap().is_empty());
 }
 
 // Not the Go program's. A node that no other pushes blocks to, because
