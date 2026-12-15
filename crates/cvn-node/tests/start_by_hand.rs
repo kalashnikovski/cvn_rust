@@ -5244,9 +5244,12 @@ fn started_to_mine_at_looked_up(
 // Not the Go program's, which takes any address for a pool. Found by the
 // third round of outside review, part R13, N-19: the miner opened its
 // connection to an address where no pool can be, and asked for the pool's
-// page there, at the address many clouds answer questions about the machine
-// itself on, for one. Such an address is refused before anything starts,
-// with the answer the launcher forgets an address by.
+// page there: on this machine's own link, for one, where many clouds answer
+// questions about the machine itself (169.254.169.254, fe80::). Such an
+// address is refused before anything starts, with the answer the launcher
+// forgets an address by. Two clouds answer such questions elsewhere too,
+// at 100.100.100.200 and fd00:ec2::254, but those lie in ranges real pools
+// use, and are not refused (part R15, L-2).
 #[test]
 fn a_pool_at_an_address_where_no_pool_can_be_is_refused_before_anything_starts() {
     let link = "that address is on this machine's own link (169.254.0.0/16), where no pool can be. Nothing was started.";
@@ -5331,6 +5334,11 @@ fn a_pool_on_this_computer_or_on_ones_own_network_is_mined_at_and_the_owner_is_t
         ("192.168.1.5", false, own("192.168.1.5:28083")),
         ("100.64.7.7", false, own("100.64.7.7:28083")),
         ("[fd00::5]", false, own("[fd00::5]:28083")),
+        // Where two clouds answer questions about the machine, outside its
+        // own link: in ranges real pools use, so not refused (part R15,
+        // L-2).
+        ("100.100.100.200", false, own("100.100.100.200:28083")),
+        ("[fd00:ec2::254]", false, own("[fd00:ec2::254]:28083")),
     ] {
         let (answer, screen, asked, _) = started_to_mine_at(given, in_settings_file);
         assert!(screen.contains(&note), "{given}: no {note:?} in:\n{screen}");
