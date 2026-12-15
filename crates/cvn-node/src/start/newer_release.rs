@@ -27,7 +27,7 @@ use super::run::Program;
 /// `RELEASE_NOTES.md`: a test holds the two together, and the workflow
 /// that builds a release holds this name to the tag. Between two releases
 /// the program calls itself by the last one.
-pub const THIS_RELEASE: &str = "v5.0.0-rc17";
+pub const THIS_RELEASE: &str = "v5.0.0-rc18";
 
 /// Where GitHub lists this program's releases for a program to read: the
 /// ten newest, candidates among them.
