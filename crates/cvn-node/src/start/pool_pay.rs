@@ -498,7 +498,7 @@ pub const HANDED_PASSWORD_FILE: &str = "password";
 /// read them in root's folder. Here systemd may hand all three files to a
 /// passing user it makes for the service (the third round of outside
 /// review, part R11, decided by Nikola on 15 December 2026).
-fn handed_folder(talk: &PayCommand) -> Option<PathBuf> {
+fn handed_folder(talk: &PayCommand) -> Option<Handed> {
     let named = (talk.getenv)(CREDENTIALS_FOLDER_SETTING);
     if named.is_empty() {
         return None;
@@ -508,13 +508,130 @@ fn handed_folder(talk: &PayCommand) -> Option<PathBuf> {
         talk.voice.print(&format!(
             " Files not named on the command line are read from {named}, the folder systemd hands this command ({CREDENTIALS_FOLDER_SETTING})."
         ));
-        Some(folder)
+        let looked_at = looked_at(&folder);
+        Some(Handed {
+            named: folder,
+            looked_at,
+        })
     } else {
         talk.voice.print(&format!(
             "⚠️ {CREDENTIALS_FOLDER_SETTING} names {named}, which is not a folder. It is passed over."
         ));
         None
     }
+}
+
+/// Why a file in the folder systemd hands the paying command is not used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandedFileOpen {
+    /// Users of the machine outside its owner and its group may read it,
+    /// write to it or run it.
+    ToOthers,
+    /// Its group may write to it.
+    ToGroupWriting,
+    /// Its group may read it, and the folder is not one systemd made for
+    /// the command: there only its owner may.
+    NotSystemdsFolder,
+}
+
+/// Whether a file the paying command takes from the folder systemd hands
+/// it, by default, may be used: nothing if it may, why not otherwise.
+/// `folder` is the folder's path with every link in it followed,
+/// `folder_mode` and `file_mode` their permissions.
+///
+/// systemd gives the passing user its copies through an ACL where the
+/// folder allows one, and the permissions of a file with an ACL show the
+/// ACL's mask where its group's are written: such a file reads 0440 though
+/// nobody but the passing user may read it. So in a folder systemd made
+/// for the command (one under `/run/credentials/` that gives nothing to
+/// others) the group may read the file, and nothing more; any right for
+/// others, and a group that may write, are refused there too. In any other
+/// folder the file is its owner's alone, as a file named by a flag is
+/// (Nikola, 15 December 2026).
+pub fn handed_file_open_to(
+    folder: &Path,
+    folder_mode: u32,
+    file_mode: u32,
+) -> Option<HandedFileOpen> {
+    if file_mode & 0o007 != 0 {
+        return Some(HandedFileOpen::ToOthers);
+    }
+    if file_mode & 0o020 != 0 {
+        return Some(HandedFileOpen::ToGroupWriting);
+    }
+    if file_mode & 0o070 == 0 || made_by_systemd(folder, folder_mode) {
+        return None;
+    }
+    Some(HandedFileOpen::NotSystemdsFolder)
+}
+
+/// Where systemd makes the folders it hands services their files in.
+const SYSTEMDS_CREDENTIALS: &str = "/run/credentials";
+
+/// Whether a folder, its links followed, is one systemd made for a
+/// service: inside [`SYSTEMDS_CREDENTIALS`], with no step back up in its
+/// path, and giving nothing to others.
+fn made_by_systemd(folder: &Path, folder_mode: u32) -> bool {
+    let base = Path::new(SYSTEMDS_CREDENTIALS);
+    folder.starts_with(base)
+        && folder != base
+        && !folder
+            .components()
+            .any(|step| matches!(step, std::path::Component::ParentDir))
+        && folder_mode & 0o007 == 0
+}
+
+/// The folder systemd hands the command its files in: as named, and, where
+/// the machine says, its path with every link followed and its permissions.
+struct Handed {
+    named: PathBuf,
+    looked_at: Option<(PathBuf, u32)>,
+}
+
+impl Handed {
+    /// Why a file the command takes from here by default, with these
+    /// permissions, is not used. A folder whose path and permissions could
+    /// not be had is not taken for systemd's.
+    fn file_open_to(&self, file_mode: u32) -> Option<HandedFileOpen> {
+        match &self.looked_at {
+            Some((folder, folder_mode)) => handed_file_open_to(folder, *folder_mode, file_mode),
+            None => handed_file_open_to(Path::new(""), 0o777, file_mode),
+        }
+    }
+}
+
+/// The folder's path with every link followed, and its permissions.
+#[cfg(unix)]
+fn looked_at(folder: &Path) -> Option<(PathBuf, u32)> {
+    let followed = std::fs::canonicalize(folder).ok()?;
+    let facts = std::fs::symlink_metadata(&followed).ok()?;
+    if !facts.is_dir() {
+        return None;
+    }
+    Some((followed, permissions_of(&facts)?))
+}
+
+#[cfg(not(unix))]
+fn looked_at(_: &Path) -> Option<(PathBuf, u32)> {
+    None
+}
+
+/// What the command says of a file it took from the folder systemd hands
+/// it and did not use.
+fn handed_file_refused(voice: &Voice, shown: &str, folder: &Path, mode: u32, why: HandedFileOpen) {
+    let first = match why {
+        HandedFileOpen::ToOthers => format!(
+            "❌ {shown} may be read or written by users of this machine other than its owner and its group (its permissions are {mode:04o})."
+        ),
+        HandedFileOpen::ToGroupWriting => {
+            format!("❌ {shown} may be written by its group (its permissions are {mode:04o}).")
+        }
+        HandedFileOpen::NotSystemdsFolder => format!(
+            "❌ {shown} may be read by its group (its permissions are {mode:04o}), and {} is not a folder systemd made for this command: one under {SYSTEMDS_CREDENTIALS}/ that gives nothing to other users. There it must be its owner's alone.",
+            folder.display()
+        ),
+    };
+    voice.print(&format!("{first} Nothing was read from it."));
 }
 
 /// The most a password file may hold. A private key is 64 characters,
@@ -539,6 +656,9 @@ fn permissions_of(_: &std::fs::Metadata) -> Option<u32> {
 enum PasswordFileRefused {
     /// Others on this machine may read it: its permissions.
     TooOpen(u32),
+    /// Taken from the folder systemd hands the command, it is open to
+    /// more than that folder allows: its permissions, and why.
+    HandedOpen(u32, HandedFileOpen),
     NotAFile,
     TooLong,
     Fault(std::io::Error),
@@ -553,7 +673,10 @@ enum PasswordFileRefused {
 /// asked is asked of the open file, and no more is read from it than a
 /// key or a password can come to, into memory that is wiped (the third
 /// round of outside review, part R11, P-04).
-fn read_password_file(path: &Path) -> Result<(Zeroizing<Vec<u8>>, bool), PasswordFileRefused> {
+fn read_password_file(
+    path: &Path,
+    handed: Option<&Handed>,
+) -> Result<(Zeroizing<Vec<u8>>, bool), PasswordFileRefused> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(PasswordFileRefused::Fault)?;
     let facts = file.metadata().map_err(PasswordFileRefused::Fault)?;
@@ -561,10 +684,20 @@ fn read_password_file(path: &Path) -> Result<(Zeroizing<Vec<u8>>, bool), Passwor
         return Err(PasswordFileRefused::NotAFile);
     }
     let permissions = permissions_of(&facts);
-    if let Some(mode) = permissions
-        && password_file_too_open(mode)
-    {
-        return Err(PasswordFileRefused::TooOpen(mode));
+    // A file taken from the folder systemd hands the command is held as
+    // that folder allows; any other, its owner's alone.
+    if let Some(mode) = permissions {
+        match handed {
+            Some(handed) => {
+                if let Some(why) = handed.file_open_to(mode) {
+                    return Err(PasswordFileRefused::HandedOpen(mode, why));
+                }
+            }
+            None if password_file_too_open(mode) => {
+                return Err(PasswordFileRefused::TooOpen(mode));
+            }
+            None => {}
+        }
     }
     // Room for all of it from the first, so that nothing read is left
     // behind in memory when the room grows.
@@ -801,12 +934,17 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     // password read from there is a run by a timer, as one read from the
     // file --password-file names is.
     let handed = handed_folder(talk);
-    let folder = handed.as_deref().unwrap_or(talk.folder);
+    let folder = handed
+        .as_ref()
+        .map_or(talk.folder, |handed| handed.named.as_path());
     let named_password = password_file_requested(talk.args);
+    // A password file taken from the folder systemd hands the command is held
+    // as that folder allows; one named by a flag, its owner's alone.
+    let password_handed = handed.as_ref().filter(|_| named_password.is_empty());
     let password_path = if named_password.is_empty() {
         handed
             .as_ref()
-            .map(|handed| handed.join(HANDED_PASSWORD_FILE))
+            .map(|handed| handed.named.join(HANDED_PASSWORD_FILE))
     } else {
         Some(PathBuf::from(&named_password))
     };
@@ -818,7 +956,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     // The key first: nothing is prepared for a command that cannot sign.
     let by_hand = password_path.is_none();
     let typed = if let Some(password_path) = &password_path {
-        match read_password_file(password_path) {
+        match read_password_file(password_path, password_handed) {
             Ok((raw, readers_looked_at)) => {
                 // Go: on Windows nothing is asked and nothing is said.
                 // Windows does not write who may read a file as Linux
@@ -839,6 +977,12 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                 voice.print(&format!(
                     "   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {password_file}"
                 ));
+                return 1;
+            }
+            Err(PasswordFileRefused::HandedOpen(mode, why)) => {
+                if let Some(handed) = &handed {
+                    handed_file_refused(voice, &password_file, &handed.named, mode, why);
+                }
                 return 1;
             }
             Err(PasswordFileRefused::NotAFile) => {
@@ -898,13 +1042,23 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     } else {
         PathBuf::from(&named)
     };
+    // Taken from the folder systemd hands the command, the key file is held
+    // as that folder allows; any other, its owner's alone.
+    let key_handed = handed.as_ref().filter(|_| named.is_empty());
     let key_shown = if named.is_empty() {
         key_file.display().to_string()
     } else {
         named
     };
-    let key = match read_key_file(&key_file) {
-        Ok((_, Some(mode))) if password_file_too_open(mode) => {
+    let read = read_key_file(&key_file);
+    if let (Ok((_, Some(mode))), Some(handed)) = (&read, key_handed)
+        && let Some(why) = handed.file_open_to(*mode)
+    {
+        handed_file_refused(voice, &key_shown, &handed.named, *mode, why);
+        return 1;
+    }
+    let key = match read {
+        Ok((_, Some(mode))) if key_handed.is_none() && password_file_too_open(mode) => {
             voice.print(&format!(
                 "❌ {key_shown} can be read or written by other users of this machine (its permissions are {mode:04o})."
             ));
