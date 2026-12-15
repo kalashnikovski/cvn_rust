@@ -25,7 +25,7 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NOT_BY_ITS_ADDRESS, NOT_THIS_MACHINE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST,
+    NOT_BY_ITS_ADDRESS, NOT_THIS_MACHINE, PAY_KEY_FILE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST,
     called_by_its_address, error_reply, from_this_machine, password_file_too_open, pay_host,
     pay_port, pay_port_names, read_release_request, read_signed_reply, read_signed_request,
     release_reply, release_request, shown_plainly, signed_reply, signed_request,
@@ -58,6 +58,174 @@ fn joined(host: &str, port: i64) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// The key the two prove their messages with
+// ---------------------------------------------------------------------------
+
+/// The key the pool's node and its paying command prove their messages to
+/// each other with: 32 random bytes, kept in memory that is wiped.
+///
+/// Go: the paying command believes whatever answers on the port. When the
+/// node is stopped, any other program on the machine may take the port and
+/// answer with payments to addresses of its own, and a command run by a
+/// timer signs them. Any user of the machine may also ask the node to
+/// prepare payments and give them back. The node now makes this key beside
+/// its record, the command reads it, and each proves every message with it
+/// (the third round of outside review, part R11, P-01).
+pub type PayKey = Zeroizing<[u8; 32]>;
+
+/// The most a key file is read to: the key is 64 characters and a newline.
+const KEY_FILE_AT_MOST: u64 = 4096;
+
+/// Why a key file was not used.
+pub enum KeyFileRefused {
+    /// It is a link: it is not followed.
+    Link,
+    NotAFile,
+    /// It does not hold 64 hex digits.
+    NotAKey,
+    /// Others on this machine may read it or write to it: its permissions.
+    TooOpen(u32),
+    /// It could not be read; one that is not there is among these.
+    Fault(std::io::Error),
+}
+
+/// Whether two looks at a file are at the same file. Where the machine
+/// does not say which file a look was at, they are taken to be.
+#[cfg(unix)]
+fn same_file(named: &std::fs::Metadata, opened: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    named.dev() == opened.dev() && named.ino() == opened.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// Reads the 32 bytes a key file holds as 64 hex digits, with nothing but
+/// blank space after them.
+fn key_from_text(text: &[u8]) -> Option<PayKey> {
+    let digits = text.trim_ascii_end();
+    if digits.len() != 64 {
+        return None;
+    }
+    let value = |digit: u8| match digit {
+        b'0'..=b'9' => Some(digit - b'0'),
+        b'a'..=b'f' => Some(digit - b'a' + 10),
+        b'A'..=b'F' => Some(digit - b'A' + 10),
+        _ => None,
+    };
+    let mut key = Zeroizing::new([0u8; 32]);
+    for (byte, pair) in key.iter_mut().zip(digits.as_chunks::<2>().0) {
+        *byte = value(pair[0])? << 4 | value(pair[1])?;
+    }
+    Some(key)
+}
+
+/// Reads a key file: the key, and the file's permissions where the machine
+/// writes them as Linux does. A link is not followed, and the file that is
+/// read is the one that was looked at by its name.
+pub fn read_key_file(path: &Path) -> Result<(PayKey, Option<u32>), KeyFileRefused> {
+    use std::io::Read;
+    let named = std::fs::symlink_metadata(path).map_err(KeyFileRefused::Fault)?;
+    if named.file_type().is_symlink() {
+        return Err(KeyFileRefused::Link);
+    }
+    if !named.is_file() {
+        return Err(KeyFileRefused::NotAFile);
+    }
+    let file = std::fs::File::open(path).map_err(KeyFileRefused::Fault)?;
+    let opened = file.metadata().map_err(KeyFileRefused::Fault)?;
+    // Another file put under the name in the moment between.
+    if !opened.is_file() || !same_file(&named, &opened) {
+        return Err(KeyFileRefused::NotAFile);
+    }
+    let most = usize::try_from(KEY_FILE_AT_MOST).unwrap_or(usize::MAX);
+    let mut raw = Zeroizing::new(Vec::with_capacity(most.saturating_add(1)));
+    file.take(KEY_FILE_AT_MOST.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(KeyFileRefused::Fault)?;
+    if raw.len() > most {
+        return Err(KeyFileRefused::NotAKey);
+    }
+    let key = key_from_text(&raw).ok_or(KeyFileRefused::NotAKey)?;
+    Ok((key, permissions_of(&opened)))
+}
+
+/// Makes the key file new: never through a link or over a file that is
+/// there, and readable by its owner alone where the machine writes who may
+/// read a file as Linux does.
+fn make_key_file(path: &Path, key: &PayKey) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    // Written straight into memory that is wiped, and of its full length
+    // from the first, so that no copy of the key is left behind.
+    let mut text = Zeroizing::new(Vec::with_capacity(65));
+    for byte in key.iter() {
+        text.push(b"0123456789abcdef"[usize::from(byte >> 4)]);
+        text.push(b"0123456789abcdef"[usize::from(byte & 15)]);
+    }
+    text.push(b'\n');
+    let written = file.write_all(&text).and_then(|()| file.sync_all());
+    if written.is_err() {
+        // Half a key would be refused at the next start; none is made anew.
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
+/// The key of the pool's node, kept in `folder`, the folder that holds the
+/// pool's record. It is made there if it is not there yet, and is kept
+/// from then on: the key, and whether it was made now. Why not, if a key
+/// that is there cannot be used.
+pub fn pay_key_beside(
+    folder: &Path,
+    random_bytes: &dyn Fn() -> Option<[u8; 32]>,
+) -> Result<(PayKey, bool), String> {
+    let path = folder.join(PAY_KEY_FILE);
+    let shown = path.display();
+    let refused = |why: KeyFileRefused| match why {
+        KeyFileRefused::Link => format!(
+            "{shown} is a link. The key for the paying command must be a file of its own, and nothing was read through the link"
+        ),
+        KeyFileRefused::NotAFile => format!("{shown} is not a file"),
+        KeyFileRefused::NotAKey | KeyFileRefused::TooOpen(_) => format!(
+            "{shown} does not hold a key for the paying command, which is 64 characters of 0 to 9 and a to f"
+        ),
+        KeyFileRefused::Fault(error) => format!("{shown} could not be read: {error}"),
+    };
+    match read_key_file(&path) {
+        Ok((key, _)) => return Ok((key, false)),
+        Err(KeyFileRefused::Fault(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(why) => return Err(refused(why)),
+    }
+    let Some(drawn) = random_bytes() else {
+        return Err(format!(
+            "no key for the paying command could be made at {shown}: this machine gave no random numbers"
+        ));
+    };
+    let key = Zeroizing::new(drawn);
+    match make_key_file(&path, &key) {
+        Ok(()) => Ok((key, true)),
+        // Made by another in the moment between: that one is read.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => read_key_file(&path)
+            .map(|(key, _)| (key, false))
+            .map_err(refused),
+        Err(error) => Err(format!(
+            "no key for the paying command could be made at {shown}: {error}"
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The node's side
 // ---------------------------------------------------------------------------
 
@@ -73,6 +241,9 @@ pub struct PayPages {
     /// The names this port answers to ([`pay_port_names`]), set once the
     /// port is open and its number known. Until then it answers nobody.
     pub names: OnceLock<Vec<String>>,
+    /// The key the paying command proves its messages with, and this port
+    /// its answers ([`pay_key_beside`]).
+    pub key: PayKey,
 }
 
 fn json(status: u16, text: String) -> Response {
@@ -185,6 +356,7 @@ pub fn start_pay_listener(
     clock: &Arc<dyn Clock>,
     listen_host: &str,
     stratum_port: i64,
+    key: PayKey,
 ) -> Result<Serving, String> {
     let host = pay_host(listen_host);
     let address = joined(&host, pay_port(stratum_port));
@@ -196,6 +368,7 @@ pub fn start_pay_listener(
         clock: Arc::clone(clock),
         tell: Box::new(move |told| telling.tell(told)),
         names: OnceLock::new(),
+        key,
     });
     let serving = serve(
         &address,

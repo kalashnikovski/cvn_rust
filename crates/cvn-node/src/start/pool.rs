@@ -28,6 +28,7 @@ use cvn_pool::backup::{
 };
 use cvn_pool::chain::{read_chain, settle};
 use cvn_pool::check::check_record_file;
+use cvn_pool::local::PAY_KEY_FILE;
 use cvn_pool::pay::{Paying, Settings, Told};
 use cvn_pool::work::ShareSettings;
 use cvn_pool::{PoolRecord, SHARES_WRITTEN_WITHIN};
@@ -35,7 +36,7 @@ use cvn_store::backup::backup_directory;
 
 use super::backups::chain_file_of;
 use super::chosen::backup_settings;
-use super::pool_pay::start_pay_listener;
+use super::pool_pay::{pay_key_beside, start_pay_listener};
 use super::run::{Program, Running};
 use super::voice::Voice;
 use crate::anchor_wait::argument_value;
@@ -47,6 +48,7 @@ use crate::work_server::{PoolSide, WorkSaid, WorkServer, WorkSettings};
 const PICK: char = char::from_u32(0x26cf).unwrap();
 const WARNING: char = char::from_u32(0x26a0).unwrap();
 const AS_PICTURE: char = char::from_u32(0xfe0f).unwrap();
+const KEY: char = char::from_u32(0x1f511).unwrap();
 
 /// How often the pool looks at the blocks still waiting, at the chain and
 /// at its payments (Go: `poolSettleEvery`).
@@ -344,18 +346,37 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
         pay_port: OnceLock::new(),
         voice,
     });
-    match start_pay_listener(
-        &pool,
-        &program.clock,
-        &places.listen_host,
-        places.stratum_port,
-    ) {
-        Ok(serving) => {
-            let _ = pool.pay_port.set(serving);
-        }
-        Err(why) => {
-            pool.voice.print(&format!("🚨 {why}"));
-            return Err(1);
+    // The key the paying command proves its messages with, kept beside the
+    // record (the third round of outside review, part R11, P-01). Without
+    // a key that can be used the port is not opened: the pool mines on,
+    // and nothing is paid from it until the key is put right.
+    let key_folder = record_file.parent().unwrap_or_else(|| Path::new(""));
+    match pay_key_beside(key_folder, &*program.random_bytes) {
+        Err(why) => pool.voice.announce(&format!(
+            "{WARNING}{AS_PICTURE} [POOL] The port for the paying command was not opened: {why}. The pool mines on, and nothing can be paid out from it until that is put right and the pool is started again."
+        )),
+        Ok((key, made)) => {
+            if made {
+                pool.voice.announce(&format!(
+                    "{KEY} [POOL] A key for the paying command was made: {}. The paying command reads it to tell this node from any other program that answers on its port.",
+                    key_folder.join(PAY_KEY_FILE).display()
+                ));
+            }
+            match start_pay_listener(
+                &pool,
+                &program.clock,
+                &places.listen_host,
+                places.stratum_port,
+                key,
+            ) {
+                Ok(serving) => {
+                    let _ = pool.pay_port.set(serving);
+                }
+                Err(why) => {
+                    pool.voice.print(&format!("🚨 {why}"));
+                    return Err(1);
+                }
+            }
         }
     }
     // The shares that came in the last second, written together (the

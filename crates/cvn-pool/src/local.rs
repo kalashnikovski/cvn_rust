@@ -42,6 +42,12 @@ pub const SAYS_PASSED_ON: [&str; 5] = [
     "Via",
 ];
 
+/// The name of the file the pool's node keeps its key for the paying
+/// command in, in the folder that holds the pool's record. The node makes
+/// it when it is not there, and the paying command reads it (the third
+/// round of outside review, part R11, P-01).
+pub const PAY_KEY_FILE: &str = "pay_port.key";
+
 /// Where the paying command reaches the pool's node: the port for mining
 /// work plus one.
 pub fn pay_port(stratum_port: i64) -> i64 {

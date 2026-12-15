@@ -4574,6 +4574,18 @@ fn a_pool_opens_its_record_and_its_port_for_miners_and_does_not_mine_itself() {
         pool.pay_address().map(|address| address.to_string()),
         Some(format!("127.77.9.79:{}", STRATUM_PORT + 1))
     );
+    // With the key it proves its answers with beside the record, made at
+    // the start (the third round of outside review, part R11, P-01).
+    let key = std::fs::read_to_string(stage.folder.path().join("pay_port.key"))
+        .expect("the key for the paying command");
+    assert!(
+        cvn_core::hash::is_lower_hex(key.trim_end_matches('\n'), 64),
+        "{key:?}"
+    );
+    assert!(list_holds(
+        &stage,
+        "[POOL] A key for the paying command was made: "
+    ));
 
     // A miner that logs in is given work.
     let mut miner = TcpStream::connect(("127.77.9.79", u16::try_from(STRATUM_PORT).unwrap()))

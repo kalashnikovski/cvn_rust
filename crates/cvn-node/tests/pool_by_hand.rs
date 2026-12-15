@@ -30,7 +30,7 @@ use cvn_core::pow::RandomX;
 use cvn_node::built_in_miner::MinerSwitches;
 use cvn_node::keeper::Clock;
 use cvn_node::pool_node::PoolNode;
-use cvn_node::start::pool_pay::{PayCommand, PayPages, pay_out};
+use cvn_node::start::pool_pay::{PayCommand, PayPages, pay_key_beside, pay_out};
 use cvn_node::start::voice::{Kept, Voice};
 use cvn_node::start::wallet::{HideTyping, OverHttp};
 use cvn_node::start::window::{Shown, Speeds, activity_line, drawn};
@@ -1014,6 +1014,11 @@ impl PayingPool {
         };
         let told = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&told);
+        // The key the node keeps for the paying command, made in the
+        // folder the command is run in, where the command looks for it.
+        let folder = tempfile::tempdir().expect("a folder for the command");
+        let (key, made) = pay_key_beside(folder.path(), &|| Some([3; 32])).expect("a key");
+        assert!(made);
         let pages = Arc::new(PayPages {
             record: Arc::clone(&pool.record),
             paying: Arc::clone(&paying),
@@ -1021,6 +1026,7 @@ impl PayingPool {
             clock: Arc::clone(&pool.node.clock) as Arc<dyn Clock>,
             tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
             names: std::sync::OnceLock::new(),
+            key,
         });
         let serving = serve(
             "127.0.0.1:0",
@@ -1043,7 +1049,7 @@ impl PayingPool {
             serving,
             told,
             private_key,
-            folder: tempfile::tempdir().expect("a folder for the command"),
+            folder,
         }
     }
 
@@ -1848,6 +1854,127 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert_eq!(status, 200);
     assert!(body.contains("\"released\":\"0\""), "{body}");
     assert_eq!(world.ask("POST", "/release", AS_JSON, "{}").0, 400);
+}
+
+// ---------------------------------------------------------------------------
+// The key the pool's node keeps for the paying command
+// ---------------------------------------------------------------------------
+
+/// What the node makes its key of, in these tests.
+fn key_drawn_of(byte: u8) -> impl Fn() -> Option<[u8; 32]> {
+    move || Some([byte; 32])
+}
+
+/// Why no key was given; a test that is given one fails, without showing it.
+fn key_refused<T>(given: Result<T, String>) -> String {
+    match given {
+        Ok(_) => panic!("a key was given"),
+        Err(why) => why,
+    }
+}
+
+/// A link to a file of another's, where this machine lets a test make one
+/// (Windows asks for rights a test may not have, and says so with error
+/// 1314). Whether it was made.
+fn link_to_another_file(folder: &std::path::Path, name: &std::path::Path) -> bool {
+    let elsewhere = folder.join("somebody else's file");
+    std::fs::write(&elsewhere, format!("{}\n", "ab".repeat(32))).expect("a file");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&elsewhere, name);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&elsewhere, name);
+    #[cfg(not(any(unix, windows)))]
+    let made: std::io::Result<()> = Err(std::io::Error::other("no links"));
+    match made {
+        Ok(()) => true,
+        Err(error) => {
+            println!("no link could be made here ({error}): that case is not tried");
+            false
+        }
+    }
+}
+
+// The third round of outside review, part R11, P-01: the pool's node makes
+// its key for the paying command beside its record when there is none, of
+// 32 random bytes, written as 64 hex digits, readable by its owner alone,
+// and keeps it from then on.
+#[test]
+fn the_pools_node_makes_its_key_for_the_paying_command_once_and_keeps_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (key, made) = pay_key_beside(folder.path(), &key_drawn_of(0xa5)).expect("a key made");
+    assert!(made);
+    assert_eq!(*key, [0xa5; 32]);
+    let file = folder.path().join("pay_port.key");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the key file"),
+        format!("{}\n", "a5".repeat(32))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file)
+            .expect("the key file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // Started again, the node reads the key it made, and draws no other.
+    let (again, made) = pay_key_beside(folder.path(), &key_drawn_of(0x5a)).expect("the key read");
+    assert!(!made);
+    assert_eq!(*again, [0xa5; 32]);
+    // Where the machine gives no random numbers, no key is made.
+    let other = tempfile::tempdir().expect("a folder");
+    let refused = key_refused(pay_key_beside(other.path(), &|| None));
+    assert!(
+        refused.ends_with(": this machine gave no random numbers"),
+        "{refused}"
+    );
+    assert!(!other.path().join("pay_port.key").exists());
+}
+
+// The same: a key file that is a link, that is not a file, or that holds no
+// key is not used, and the node says which. Nothing is written over it.
+#[test]
+fn the_pools_node_uses_no_key_file_that_is_a_link_no_file_or_no_key() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("pay_port.key");
+    let shown = file.display().to_string();
+
+    if link_to_another_file(folder.path(), &file) {
+        let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+        assert_eq!(
+            refused,
+            format!(
+                "{shown} is a link. The key for the paying command must be a file of its own, and nothing was read through the link"
+            )
+        );
+        std::fs::remove_file(&file).expect("the link taken away");
+    }
+
+    std::fs::create_dir(&file).expect("a folder under the name");
+    let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+    assert_eq!(refused, format!("{shown} is not a file"));
+    std::fs::remove_dir(&file).expect("the folder taken away");
+
+    for held in [
+        String::new(),
+        "ab".repeat(31),
+        "ab".repeat(33),
+        format!("{}zz", "ab".repeat(31)),
+        format!("{} ", "ab".repeat(31)),
+        format!("{}\n{}", "ab".repeat(32), " ".repeat(5_000)),
+    ] {
+        std::fs::write(&file, &held).expect("a file");
+        let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+        assert_eq!(
+            refused,
+            format!(
+                "{shown} does not hold a key for the paying command, which is 64 characters of 0 to 9 and a to f"
+            ),
+            "{held:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), held);
+    }
 }
 
 // ---------------------------------------------------------------------------
