@@ -63,7 +63,10 @@
 #   CVN_POOL_PAY_HOURS=2 bash install_pool.sh cvn_testnet TAG CVN_POOL_ADDRESS
 #
 # A later run that names no number keeps the hours of the timer that is on
-# the server, and falls back on five only where there is no timer yet.
+# the server, and falls back on five only where there is no timer yet. A
+# timer whose schedule is not the one this script writes (OnCalendar=, say,
+# written by hand) is kept as it is, not written afresh, and the script
+# says so in capitals with the lines of its schedule.
 #
 # The pool runs as a user of its own, cvnpool. It keeps its chain and its
 # record in /var/lib/cvn_pool/devnet_HEIGHT (or
@@ -225,31 +228,60 @@ PAY_KEY="$DATA/pay_port.key"   # made by the pool's node; read by the paying com
 GO_UNIT="cvn-pool-$NETWORK"
 GO_PAY_UNIT="cvn-pool-pay-$NETWORK"
 
+# A timer file that is a link, or is there and is not a file, is not what
+# this script leaves, and nothing is read or written through it: the run
+# stops here, before anything is changed.
+if [ -z "$DRY" ]; then
+  if [ -L "$TIMER_FILE" ]; then
+    echo "$TIMER_FILE is a link. This script does not make it so. Look at it before running this again. Nothing was changed."; exit 1
+  fi
+  if [ -e "$TIMER_FILE" ] && [ ! -f "$TIMER_FILE" ]; then
+    echo "$TIMER_FILE is there and is not a file. Look at it before running this again. Nothing was changed."; exit 1
+  fi
+fi
 # The hours between payments, where CVN_POOL_PAY_HOURS names none: those of
 # the timer that is on the server, so that a run which only brings a newer
 # release does not quietly put a pool that pays every two hours back to
-# five. A timer whose hours cannot be read as this script writes them is not
-# guessed at: the run stops here, before anything is changed.
+# five. They are read only from a timer whose schedule is the one this
+# script writes, line for line: OnBootSec=15min and OnUnitActiveSec=Nh, N
+# from 1 to 24, and no other line that begins with On. Any other schedule
+# (OnCalendar=, two lines of hours, more than 24 hours, ...) was written or
+# changed by hand, and is not guessed at: that timer is kept as it is. It is
+# not written afresh, so no copy of it is kept, and it is stopped and
+# started again around the restart as any timer is. TIMER_KEPT says so, and
+# SCHEDULE holds its lines that begin with On, to be shown.
 HOURS_FROM="given in CVN_POOL_PAY_HOURS"
+TIMER_KEPT=""
+SCHEDULE=""
 if [ -z "$PAY_HOURS" ]; then
   PAY_HOURS=5
   HOURS_FROM="no timer is there yet and no number was given, so the usual five"
   if [ -n "$DRY" ]; then
     HOURS_FROM="a trial run does not look for a timer; a real run takes the hours of $TIMER_FILE if it is there"
   elif [ -f "$TIMER_FILE" ]; then
-    WAS=$(sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h[[:space:]]*$/\1/p' "$TIMER_FILE")
+    SCHEDULE=$(sed -n 's/^[[:space:]]*//; s/[[:space:]]*$//; /^On[A-Za-z]*[[:space:]]*=/p' "$TIMER_FILE")
+    WAS=$(printf '%s\n' "$SCHEDULE" | sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h$/\1/p')
     case "$WAS" in
       ''|*[!0-9]*|0*|???*) WAS="" ;;
     esac
-    if [ -z "$WAS" ] || [ "$WAS" -gt 24 ]; then
-      echo "The paying timer on this server, $TIMER_FILE, does not give its hours as this script"
-      echo "writes them: one line, OnUnitActiveSec=5h, with a whole number from 1 to 24. They are not guessed at."
-      echo "Read the file, say the hours yourself, and run this again:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
-      echo "Nothing was changed."; exit 1
+    if [ -n "$WAS" ] && [ "$WAS" -gt 24 ]; then
+      WAS=""
     fi
-    PAY_HOURS="$WAS"
-    HOURS_FROM="as the timer on this server had it"
+    if [ -n "$WAS" ] && [ "$SCHEDULE" = "$(printf 'OnBootSec=15min\nOnUnitActiveSec=%sh' "$WAS")" ]; then
+      PAY_HOURS="$WAS"
+      HOURS_FROM="as the timer on this server had it"
+    else
+      TIMER_KEPT=yes
+      PAY_HOURS=""
+      HOURS_FROM="the timer on this server was written or changed by hand, and is kept as it is"
+    fi
   fi
+fi
+# How often the timer pays, in the words of this script's last lines.
+if [ -n "$TIMER_KEPT" ]; then
+  PAY_EVERY="on the schedule of $TIMER_FILE, which was written by hand and which this script did not change"
+else
+  PAY_EVERY="every $PAY_HOURS hours"
 fi
 
 # The program the service runs until now, read from its file before anything
@@ -879,7 +911,27 @@ EOF
 copy_kept_or_dropped "$UNIT_FILE"
 
 echo "== Writing the paying service and its timer. This run does not enable the timer."
-echo "   Every $PAY_HOURS hours: $HOURS_FROM."
+if [ -n "$TIMER_KEPT" ]; then
+  echo "== THE PAYING TIMER ON THIS SERVER, $TIMER_FILE, WAS WRITTEN OR CHANGED BY HAND AND IS KEPT AS IT IS."
+  echo "   Its hours cannot be read as this script writes them (OnBootSec=15min and OnUnitActiveSec=5h, with a"
+  echo "   whole number from 1 to 24, and no other line that begins with On). Its schedule, as it stands:"
+  if [ -n "$SCHEDULE" ]; then
+    printf '%s\n' "$SCHEDULE" | sed 's/^/     /'
+  else
+    echo "     (no line that begins with On: OnUnitActiveSec, OnCalendar, OnBootSec, OnActiveSec or another)"
+  fi
+  echo "   This run does not write it afresh. It is stopped and started again around the restart, as any timer is."
+  echo "   To have this script write it afresh, name the hours:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
+else
+  echo "   Every $PAY_HOURS hours: $HOURS_FROM."
+fi
+if [ -n "$DRY" ] && [ -z "${CVN_POOL_PAY_HOURS:-}" ]; then
+  echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
+  echo "WOULD KEEP $TIMER_FILE as it is, write no timer and keep no copy of it, and SAY SO IN CAPITALS with its lines"
+  echo "   that begin with On, if its schedule is not OnBootSec=15min and OnUnitActiveSec=Nh (N from 1 to 24) and no other"
+elif [ -n "$DRY" ]; then
+  echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
+fi
 # Nothing is tried until the pool's key has been saved on this server and
 # its password put beside it: the two ConditionPathExists lines.
 # The paying command proves every request to the pool's node with the key the
@@ -952,7 +1004,9 @@ fi
 # Both files are copied aside first, as the pool's service file is: a paying
 # service or a timer changed by hand is not lost.
 keep_copy "$PAY_FILE"
-keep_copy "$TIMER_FILE"
+if [ -z "$TIMER_KEPT" ]; then
+  keep_copy "$TIMER_FILE"
+fi
 {
   cat <<EOF
 [Unit]
@@ -1003,7 +1057,8 @@ EOF
 copy_kept_or_dropped "$PAY_FILE"
 # The hours are counted from the last payment run, and from fifteen minutes
 # after the server starts: time for the pool to catch up with the network.
-write_file "$TIMER_FILE" <<EOF
+if [ -z "$TIMER_KEPT" ]; then
+  write_file "$TIMER_FILE" <<EOF
 [Unit]
 Description=Covenant Standard (CVN) pool, $NETWORK, Rust: pay what is owed, every $PAY_HOURS hours
 
@@ -1015,7 +1070,8 @@ AccuracySec=1min
 [Install]
 WantedBy=timers.target
 EOF
-copy_kept_or_dropped "$TIMER_FILE"
+  copy_kept_or_dropped "$TIMER_FILE"
+fi
 
 # Whether the service was enabled before this run: if the run has to back
 # out, a service it enabled is disabled again.
@@ -1180,10 +1236,14 @@ else
 fi
 if [ -n "$TIMER_ON" ]; then
   echo "THE PAYING TIMER IS ON: it was enabled before this run and is left so. Payments go out by"
-  echo "themselves, every $PAY_HOURS hours. The last run:"
+  echo "themselves, $PAY_EVERY. The last run:"
   echo "  journalctl -u $PAY_UNIT -n 30 --no-pager"
 else
-  echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+  if [ -n "$TIMER_KEPT" ]; then
+    echo "THE PAYING TIMER IS KEPT AS IT WAS, AND IS NOT ENABLED. Nothing is paid by itself yet."
+  else
+    echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+  fi
   echo "The paying command of this program has not paid on a server before. Leave the timer off until"
   echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
   echo "could pay, and nothing to judge a first run by."
@@ -1201,6 +1261,6 @@ else
   echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
   echo "and read what it says:"
   echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
-  echo "Only if that reads well, let it pay by itself every $PAY_HOURS hours:"
+  echo "Only if that reads well, let it pay by itself, $PAY_EVERY:"
   echo "  systemctl enable --now $PAY_UNIT.timer"
 fi
