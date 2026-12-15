@@ -100,7 +100,10 @@
 # program's and the Go pool's, are stopped first, and the run stops, with
 # the pool left running as it was, while either paying service is at work.
 # When the pool is up again the timer is started again, if it was enabled
-# before.
+# before; but not where the paying service ran as root before this run and
+# now runs as a passing user, a form that has never run on the server. Then
+# the timer is left stopped and the script says in capitals to run the
+# paying service once by hand first.
 #
 # To see what it would do without doing any of it, on any machine and without
 # being root:
@@ -321,6 +324,11 @@ TIMER_HELD=""
 TIMER_ENABLED=""
 GO_TIMER_HELD=""
 GO_TIMER_ENABLED=""
+# Set below where the paying service on the server was run as root before
+# this run (its file has no DynamicUser=yes) and this run writes it to run
+# as a passing user: the new form has never run here, and the timer is not
+# started again on it (pay_form_untried).
+PAY_FORM_NEW=""
 hold_timers() {
   if busy "$PAY_UNIT.timer"; then
     if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
@@ -357,10 +365,31 @@ release_timer() {
     echo "   systemctl start $1"
   fi
 }
+# Whether the paying service now on the server is the passing form, written
+# by this run over one that ran as root: a form that has never run here. A
+# run that put the earlier files back has the root form in place again.
+pay_form_untried() {
+  [ -n "$PAY_FORM_NEW" ] && grep -qx 'DynamicUser=yes' "$PAY_FILE" 2>/dev/null
+}
 # Every timer this run still holds. It is called when the pool is up again,
 # and again as the script ends, however it ends: a run that stops half-way
-# does not leave a pool without its timer.
+# does not leave a pool without its timer. This program's timer is not
+# started again on a paying service in a form that has never run here: a
+# passing user that systemd cannot set up (no mount rights, no ACLs, a
+# missing key) ends every run with an error and pays nothing, and nobody
+# would see it. It is left stopped, and its owner is told to run the
+# service once by hand first.
 release_timers() {
+  if [ -n "$TIMER_HELD" ] && [ -n "$TIMER_ENABLED" ] && pay_form_untried; then
+    echo "== THE PAYING TIMER $PAY_UNIT.timer IS LEFT STOPPED. THE PAYING SERVICE NOW RUNS AS A PASSING USER,"
+    echo "   AND HAS NEVER RUN THAT WAY ON THIS SERVER: $PAY_FILE ran as root before this run (it had no"
+    echo "   DynamicUser=yes). RUN THE PAYING SERVICE ONCE BY HAND AND READ ITS LOG BEFORE THE TIMER IS STARTED AGAIN:"
+    echo "     systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "   Only if that reads well:  systemctl start $PAY_UNIT.timer"
+    echo "   The timer is still enabled, so it starts by itself when the server next boots. To keep it off until"
+    echo "   then:  systemctl disable $PAY_UNIT.timer   (and afterwards:  systemctl enable --now $PAY_UNIT.timer)"
+    TIMER_HELD=""
+  fi
   release_timer "$PAY_UNIT.timer" "$TIMER_HELD" "$TIMER_ENABLED"
   TIMER_HELD=""
   release_timer "$GO_PAY_UNIT.timer" "$GO_TIMER_HELD" "$GO_TIMER_ENABLED"
@@ -1001,6 +1030,16 @@ else
     echo "   systemd $SYSTEMD_VERSION: the paying service runs as a passing user, and systemd hands it its files."
   fi
 fi
+# A paying service that ran as root before this run (its file has no line
+# DynamicUser=yes; any other way of writing it counts as none) and is now
+# written to run as a passing user has never run in that form here. Its
+# timer, if this run stops it, is not started again: see release_timers.
+if [ -n "$DRY" ]; then
+  echo "WOULD LEAVE $PAY_UNIT.timer STOPPED, and SAY SO IN CAPITALS with the command to run the paying service once by hand,"
+  echo "   if $PAY_FILE is there without the line DynamicUser=yes and the new one runs as a passing user"
+elif [ "$PAY_AS" = passing ] && [ -f "$PAY_FILE" ] && ! grep -qx 'DynamicUser=yes' "$PAY_FILE"; then
+  PAY_FORM_NEW=yes
+fi
 # Both files are copied aside first, as the pool's service file is: a paying
 # service or a timer changed by hand is not lost.
 keep_copy "$PAY_FILE"
@@ -1177,10 +1216,12 @@ else
   fi
 fi
 # The timer is as its owner left it: off after a first run, and on again
-# now if it was enabled and this run stopped it.
+# now if it was enabled and this run stopped it, unless the paying service
+# is now in a form that has never run here.
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if $PAY_UNIT.timer was enabled and this run stopped it: systemctl start $PAY_UNIT.timer"
-  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled."
+  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled,"
+  echo "   or if the paying service ran as root before this run and now runs as a passing user."
 else
   release_timers
 fi
