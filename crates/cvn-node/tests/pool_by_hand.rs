@@ -2872,9 +2872,14 @@ fn a_file_systemd_hands_the_paying_command_may_be_read_by_its_group_in_a_folder_
     }
     // A folder that gives anything to others, one elsewhere, /run/credentials
     // itself, and one whose name only begins the same, are not systemd's:
-    // the group may not read a file there.
+    // the group may not read a file there. Anything to others includes the
+    // right to read or write in the folder without the right to enter it
+    // (the fourth round of outside review, part R16, F-9).
     for (folder, folder_mode) in [
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o501),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o502),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o504),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o506),
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o555),
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o707),
         ("/tmp/cvn-pool-pay-devnet-rust.service", 0o500),
