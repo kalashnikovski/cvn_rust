@@ -329,6 +329,11 @@ GO_TIMER_ENABLED=""
 # as a passing user: the new form has never run here, and the timer is not
 # started again on it (pay_form_untried).
 PAY_FORM_NEW=""
+# Why this run left this program's timer stopped, where it did, for the
+# last lines: "nokey" (the pool's key for its paying command did not come),
+# "failed" (it could not be started again), "untried" (the paying service
+# is in a form that has never run here).
+TIMER_LEFT_STOPPED=""
 hold_timers() {
   if busy "$PAY_UNIT.timer"; then
     if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
@@ -363,6 +368,9 @@ release_timer() {
   else
     echo "== THE PAYING TIMER $1 COULD NOT BE STARTED AGAIN. Nothing is paid by itself until it is:"
     echo "   systemctl start $1"
+    if [ "$1" = "$PAY_UNIT.timer" ]; then
+      TIMER_LEFT_STOPPED=failed
+    fi
   fi
 }
 # Whether the paying service now on the server is the passing form, written
@@ -389,6 +397,7 @@ release_timers() {
     echo "   The timer is still enabled, so it starts by itself when the server next boots. To keep it off until"
     echo "   then:  systemctl disable $PAY_UNIT.timer   (and afterwards:  systemctl enable --now $PAY_UNIT.timer)"
     TIMER_HELD=""
+    TIMER_LEFT_STOPPED=untried
   fi
   release_timer "$PAY_UNIT.timer" "$TIMER_HELD" "$TIMER_ENABLED"
   TIMER_HELD=""
@@ -1212,6 +1221,7 @@ else
       echo "   The paying timer $PAY_UNIT.timer, which this run stopped, is LEFT STOPPED. Once the key is there:"
       echo "     systemctl start $PAY_UNIT.timer"
       TIMER_HELD=""
+      TIMER_LEFT_STOPPED=nokey
     fi
   fi
 fi
@@ -1262,13 +1272,21 @@ echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/pool"
 echo "  (For the first seconds, while the pool is catching up, its page may say this node is not a pool.)"
 echo
 if [ -n "$DRY" ]; then
-  echo "THE PAYING TIMER: a real run says here whether it is off or on, and whether the saved key is there."
+  echo "THE PAYING TIMER: a real run says here whether it is off, on, or enabled and not running, and whether the saved key is there."
   TIMER_ON=""
+  TIMER_ENABLED_NOW=""
   KEY_THERE=""
 else
+  # The timer is on only if it is enabled and running, and this run did
+  # not leave it stopped: an enabled timer that is not running pays nothing
+  # until it is started or the server boots.
   TIMER_ON=""
+  TIMER_ENABLED_NOW=""
   if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
-    TIMER_ON=yes
+    TIMER_ENABLED_NOW=yes
+    if [ -z "$TIMER_LEFT_STOPPED" ] && systemctl is-active --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+      TIMER_ON=yes
+    fi
   fi
   KEY_THERE=""
   if [ -f "$KEYS/wallet_key.json" ] && [ -f "$KEYS/password" ]; then
@@ -1276,18 +1294,32 @@ else
   fi
 fi
 if [ -n "$TIMER_ON" ]; then
-  echo "THE PAYING TIMER IS ON: it was enabled before this run and is left so. Payments go out by"
+  echo "THE PAYING TIMER IS ON: it was enabled before this run, is left so, and is running. Payments go out by"
   echo "themselves, $PAY_EVERY. The last run:"
   echo "  journalctl -u $PAY_UNIT -n 30 --no-pager"
 else
-  if [ -n "$TIMER_KEPT" ]; then
-    echo "THE PAYING TIMER IS KEPT AS IT WAS, AND IS NOT ENABLED. Nothing is paid by itself yet."
+  if [ -n "$TIMER_ENABLED_NOW" ]; then
+    echo "THE PAYING TIMER IS ENABLED AND IS NOT RUNNING. Nothing is paid by itself until it is started, or"
+    echo "until the server next boots, when it starts by itself."
+    case "$TIMER_LEFT_STOPPED" in
+      untried) echo "This run left it stopped: the paying service now runs as a passing user, and has never run that way here." ;;
+      nokey)   echo "This run left it stopped: the pool's key for its paying command, $PAY_KEY, did not come." ;;
+      failed)  echo "This run stopped it and could not start it again: the lines above say so." ;;
+      *)       echo "This run did not leave it so; systemctl status $PAY_UNIT.timer says more." ;;
+    esac
+    if pay_form_untried; then
+      echo "RUN THE PAYING SERVICE ONCE BY HAND AND READ ITS LOG BEFORE THE TIMER IS STARTED AGAIN."
+    fi
   else
-    echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+    if [ -n "$TIMER_KEPT" ]; then
+      echo "THE PAYING TIMER IS KEPT AS IT WAS, AND IS NOT ENABLED. Nothing is paid by itself yet."
+    else
+      echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+    fi
+    echo "The paying command of this program has not paid on a server before. Leave the timer off until"
+    echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
+    echo "could pay, and nothing to judge a first run by."
   fi
-  echo "The paying command of this program has not paid on a server before. Leave the timer off until"
-  echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
-  echo "could pay, and nothing to judge a first run by."
   if [ -z "$KEY_THERE" ]; then
     echo
     echo "The pool's key is not saved on this server yet (or the trial run did not look). The paying"
@@ -1299,9 +1331,16 @@ else
     echo "       ( umask 077; read -rsp 'Password: ' p; echo; printf '%s\n' \"\$p\" > $KEYS/password )"
   fi
   echo
-  echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
-  echo "and read what it says:"
-  echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
-  echo "Only if that reads well, let it pay by itself, $PAY_EVERY:"
-  echo "  systemctl enable --now $PAY_UNIT.timer"
+  if [ -n "$TIMER_ENABLED_NOW" ]; then
+    echo "Run the paying service once by hand and read what it says:"
+    echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "Only if that reads well, start the timer again; it pays $PAY_EVERY:"
+    echo "  systemctl start $PAY_UNIT.timer"
+  else
+    echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
+    echo "and read what it says:"
+    echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "Only if that reads well, let it pay by itself, $PAY_EVERY:"
+    echo "  systemctl enable --now $PAY_UNIT.timer"
+  fi
 fi
