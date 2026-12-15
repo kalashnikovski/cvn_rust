@@ -30,11 +30,13 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_PROVED, NOT_THIS_MACHINE, PAY_KEY_FILE, PREPARE_AT_MOST,
-    PROOF_HEADER, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, called_by_its_address, error_reply,
+    ANSWERED_BEFORE, NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_NOW, NOT_PROVED, NOT_THIS_MACHINE,
+    NonceRefused, NoncesTaken, PAY_KEY_FILE, PREPARE_AT_MOST, PROOF_HEADER, Prepared,
+    RELEASE_AT_MOST, SIGNED_AT_MOST, TIME_HEADER, TOO_MANY, called_by_its_address, error_reply,
     from_this_machine, is_nonce, password_file_too_open, pay_host, pay_port, pay_port_names,
-    proof_holds, read_release_request, read_signed_reply, read_signed_request, release_reply,
-    release_request, reply_proof, request_proof, shown_plainly, signed_reply, signed_request,
+    pay_time, proof_holds, read_release_request, read_signed_reply, read_signed_request,
+    release_reply, release_request, reply_proof, request_proof, sent_lately, shown_plainly,
+    signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -248,6 +250,10 @@ pub struct PayPages {
     /// The key the paying command proves its messages with, and this port
     /// its answers ([`pay_key_beside`]).
     pub key: PayKey,
+    /// The numbers used once of the requests taken in the last minute or
+    /// so: a request is taken once (the fourth round of outside review,
+    /// part R14-1).
+    pub taken: Mutex<NoncesTaken>,
 }
 
 fn json(status: u16, text: String) -> Response {
@@ -338,25 +344,44 @@ impl PayPages {
         // of this pool may now: it proves each request with the key kept
         // beside the pool's record, and nothing is prepared, taken or given
         // back for a request without that proof (the third round of
-        // outside review, part R11, P-01).
+        // outside review, part R11, P-01). The proof covers the time the
+        // request was sent, and a request is taken within a minute of it
+        // and once: the first proof covered no time, and a copy of a
+        // request was good for ever (the fourth round, part R14-1).
         let (record, paying, node) = (&self.record, &self.paying, &self.node);
         let network = &node.keeper.network().name;
         let nonce = header_named(request, NONCE_HEADER);
-        let proved = is_nonce(nonce)
-            && proof_holds(
+        let sent = pay_time(header_named(request, TIME_HEADER));
+        let proved = sent.filter(|_| is_nonce(nonce)).is_some_and(|sent| {
+            proof_holds(
                 &request_proof(
                     &self.key[..],
                     network,
                     &String::from_utf8_lossy(path),
                     nonce,
+                    sent,
                     &body,
                 ),
                 header_named(request, PROOF_HEADER),
-            );
-        if !proved {
+            )
+        });
+        let (true, Some(sent)) = (proved, sent) else {
             return json(403, error_reply(NOT_PROVED));
-        }
+        };
         let now = self.clock.unix();
+        if !sent_lately(sent, now) {
+            return json(403, error_reply(NOT_NOW));
+        }
+        let taken = self
+            .taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(nonce, sent, now);
+        match taken {
+            Ok(()) => {}
+            Err(NonceRefused::TakenBefore) => return json(403, error_reply(ANSWERED_BEFORE)),
+            Err(NonceRefused::TooMany) => return json(503, error_reply(TOO_MANY)),
+        }
         match path {
             b"/prepare" => {
                 let settings = &paying.settings;
@@ -433,6 +458,7 @@ pub fn start_pay_listener(
         tell: Box::new(move |told| telling.tell(told)),
         names: OnceLock::new(),
         key,
+        taken: Mutex::new(NoncesTaken::default()),
     });
     let serving = serve(
         &address,
@@ -754,7 +780,8 @@ impl PayCommand<'_> {
         let nonce = (self.random_bytes)()
             .map(|drawn| cvn_core::hash::hex_lower(&drawn))
             .ok_or(CallFault::NoRandomNumbers)?;
-        let proof = request_proof(&key[..], network, path, &nonce, message.as_bytes());
+        let sent = self.clock.unix();
+        let proof = request_proof(&key[..], network, path, &nonce, sent, message.as_bytes());
         // One byte more than the limit is asked for, so that a longer
         // answer shows (the third round of outside review, part R11, M-02;
         // Go: an answer cut off on its way is said to be too long, and one
@@ -764,7 +791,11 @@ impl PayCommand<'_> {
             .post_json_with_headers(
                 &format!("http://{}{path}", self.at),
                 message.as_bytes(),
-                &[(NONCE_HEADER, &nonce), (PROOF_HEADER, &proof)],
+                &[
+                    (NONCE_HEADER, &nonce),
+                    (TIME_HEADER, &sent.to_string()),
+                    (PROOF_HEADER, &proof),
+                ],
                 ANSWER_WITHIN,
                 COIN_LIST_LIMIT_BYTES + 1,
             )

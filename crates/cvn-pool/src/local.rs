@@ -57,6 +57,20 @@ pub const NONCE_HEADER: &str = "X-CVN-Pay-Nonce";
 /// the key of [`PAY_KEY_FILE`] ([`request_proof`], [`reply_proof`]), as 64
 /// hex digits.
 pub const PROOF_HEADER: &str = "X-CVN-Pay-Proof";
+/// The header a request carries the time it was sent in: the paying
+/// command's clock, in whole seconds since 1970, in decimal figures. The
+/// request's proof covers it (the fourth round of outside review, part
+/// R14-1).
+pub const TIME_HEADER: &str = "X-CVN-Pay-Time";
+
+/// How far, in seconds, the time a request was sent may be from the node's
+/// clock, either way. The two are on one machine and read one clock.
+pub const TIME_WITHIN: i64 = 60;
+
+/// The most numbers used once the node keeps in mind at a time. Only those
+/// of proved requests are kept, and only for as long as such a request
+/// could still be taken; a paying run makes a few.
+pub const NONCES_KEPT_AT_MOST: usize = 4096;
 
 /// The most a request to prepare payments may take. The paying command
 /// sends `{}`.
@@ -65,21 +79,108 @@ pub const PREPARE_AT_MOST: u64 = 1024;
 /// What a request without the proof made with the pool's key is told.
 pub const NOT_PROVED: &str = "this port answers only the paying command of this pool, which proves each request with the key kept beside the pool's record";
 
+/// What a proved request is told that was sent at a time too far from the
+/// node's clock.
+pub const NOT_NOW: &str = "this request was proved for a time more than 60 seconds from this machine's clock; the paying command proves each request for the time it sends it";
+
+/// What a proved request is told that was taken before.
+pub const ANSWERED_BEFORE: &str = "this request was answered before; the paying command proves each request afresh, with a number used once";
+
+/// What a proved request is told when the node has as many numbers in mind
+/// as it keeps.
+pub const TOO_MANY: &str =
+    "this port has taken as many requests as it keeps in mind for a minute; try again in a minute";
+
 /// Whether a text is a number used once as the paying command sends it.
 pub fn is_nonce(text: &str) -> bool {
     is_lower_hex(text, 64)
 }
 
+/// Whether a text is a proof as either end writes it.
+pub fn is_proof(text: &str) -> bool {
+    is_lower_hex(text, 64)
+}
+
+/// The time a request says it was sent, from its [`TIME_HEADER`]: one to
+/// nineteen decimal figures and nothing else. Nothing for any other text.
+pub fn pay_time(text: &str) -> Option<i64> {
+    if text.is_empty() || text.len() > 19 || !text.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Whether a request sent at `sent` may be taken at `now`.
+pub fn sent_lately(sent: i64, now: i64) -> bool {
+    sent.abs_diff(now) <= TIME_WITHIN.unsigned_abs()
+}
+
 /// The proof a request carries: SHA-256 with the pool's key of the
-/// network's name, the page asked for, the request's number used once and
-/// the SHA-256 of what the request holds. Only who holds the key can make
-/// it, and it is good for no other network, page, number or request.
-pub fn request_proof(key: &[u8], network: &str, path: &str, nonce: &str, body: &[u8]) -> String {
+/// network's name, the page asked for, the request's number used once, the
+/// time it was sent and the SHA-256 of what the request holds. Only who
+/// holds the key can make it, and it is good for no other network, page,
+/// number, time or request.
+///
+/// The first version did not cover a time, and the node kept no note of
+/// the numbers it had taken, so a request was good for ever (the fourth
+/// round of outside review, part R14-1). Both ends come from one release.
+pub fn request_proof(
+    key: &[u8],
+    network: &str,
+    path: &str,
+    nonce: &str,
+    sent: i64,
+    body: &[u8],
+) -> String {
     let said = format!(
-        "CVN pay request v1|{network}|{path}|{nonce}|{}",
+        "CVN pay request v2|{network}|{path}|{nonce}|{sent}|{}",
         sha256_hex(body)
     );
     hex_lower(&hmac_sha256(key, said.as_bytes()))
+}
+
+/// The numbers used once of the proved requests the node took lately,
+/// each with the time its request was sent, so that no request is taken
+/// twice (the fourth round of outside review, part R14-1). A number is
+/// forgotten once its request could no longer be taken in any case: when
+/// the time it was sent is more than [`TIME_WITHIN`] from the clock.
+#[derive(Debug, Default)]
+pub struct NoncesTaken {
+    taken: BTreeMap<String, i64>,
+}
+
+/// Why a request's number used once was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonceRefused {
+    /// A request with this number was taken before.
+    TakenBefore,
+    /// As many numbers as are kept are in mind.
+    TooMany,
+}
+
+impl NoncesTaken {
+    /// Takes the number of a request sent at `sent`, at `now`, if no
+    /// request with it was taken before and there is room for it.
+    pub fn take(&mut self, nonce: &str, sent: i64, now: i64) -> Result<(), NonceRefused> {
+        self.taken.retain(|_, at| sent_lately(*at, now));
+        if self.taken.contains_key(nonce) {
+            return Err(NonceRefused::TakenBefore);
+        }
+        if self.taken.len() >= NONCES_KEPT_AT_MOST {
+            return Err(NonceRefused::TooMany);
+        }
+        self.taken.insert(nonce.to_string(), sent);
+        Ok(())
+    }
+
+    /// How many numbers are in mind.
+    pub fn len(&self) -> usize {
+        self.taken.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.taken.is_empty()
+    }
 }
 
 /// The proof an answer carries: the same, of the answer's status and what

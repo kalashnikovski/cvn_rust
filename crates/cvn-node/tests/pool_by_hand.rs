@@ -979,22 +979,37 @@ fn key_of(seed: u8) -> (String, String) {
 /// The key the pool's node keeps for its paying command, in these tests.
 const POOL_PAY_KEY: [u8; 32] = [3; 32];
 
-/// Numbers used once, each other than the last.
+/// Numbers used once, each other than every one drawn before in these
+/// tests, as random numbers are: the pool's node takes a number once (the
+/// fourth round of outside review, part R14-1).
 fn fresh_numbers() -> impl Fn() -> Option<[u8; 32]> {
-    let drawn = std::sync::atomic::AtomicU64::new(0);
+    static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     move || {
         let mut bytes = [0x6e; 32];
-        bytes[..8].copy_from_slice(&drawn.fetch_add(1, Ordering::SeqCst).to_le_bytes());
+        bytes[..8].copy_from_slice(&DRAWN.fetch_add(1, Ordering::SeqCst).to_le_bytes());
         Some(bytes)
     }
 }
 
+/// A number used once, as the paying command writes it, other than every
+/// one drawn before in these tests.
+fn fresh_nonce() -> String {
+    cvn_core::hash::hex_lower(&fresh_numbers()().expect("a number"))
+}
+
 /// The headers that prove a request to the pool's port, made with `key`
-/// for `network`, the page and what the request holds.
-fn proof_headers(key: &[u8], network: &str, path: &str, nonce: &str, body: &str) -> String {
+/// for `network`, the page, the time it is sent and what it holds.
+fn proof_headers(
+    key: &[u8],
+    network: &str,
+    path: &str,
+    nonce: &str,
+    sent: i64,
+    body: &str,
+) -> String {
     format!(
-        "X-CVN-Pay-Nonce: {nonce}\r\nX-CVN-Pay-Proof: {}\r\n",
-        cvn_pool::local::request_proof(key, network, path, nonce, body.as_bytes())
+        "X-CVN-Pay-Nonce: {nonce}\r\nX-CVN-Pay-Time: {sent}\r\nX-CVN-Pay-Proof: {}\r\n",
+        cvn_pool::local::request_proof(key, network, path, nonce, sent, body.as_bytes())
     )
 }
 
@@ -1052,6 +1067,7 @@ impl PayingPool {
             tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
             names: std::sync::OnceLock::new(),
             key,
+            taken: Mutex::new(cvn_pool::local::NoncesTaken::default()),
         });
         let serving = serve(
             "127.0.0.1:0",
@@ -1232,6 +1248,14 @@ impl PayingPool {
         (answer, screen.text())
     }
 
+    /// The headers that prove a request to the pool's port as the paying
+    /// command proves it now, with the pool's key, for this pool's network.
+    fn proved_headers(&self, path: &str, nonce: &str, body: &str) -> String {
+        let network = &self.pool.node.keeper.network().name;
+        let now = self.pool.node.clock.unix();
+        proof_headers(&POOL_PAY_KEY, network, path, nonce, now, body)
+    }
+
     /// Asks the pool's port by hand, and gives the status and the answer.
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
         let host = self.serving.address().to_string();
@@ -1239,7 +1263,7 @@ impl PayingPool {
     }
 
     /// The same, with the proof the paying command gives, made with the
-    /// pool's key.
+    /// pool's key, for a number used once never used before.
     fn ask_proved(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
         let host = self.serving.address().to_string();
         self.ask_as_proved(&host, method, path, headers, body)
@@ -1254,8 +1278,7 @@ impl PayingPool {
         headers: &str,
         body: &str,
     ) -> (u16, String) {
-        let network = &self.pool.node.keeper.network().name;
-        let proof = proof_headers(&POOL_PAY_KEY, network, path, NONCE, body);
+        let proof = self.proved_headers(path, &fresh_nonce(), body);
         self.ask_as(host, method, path, &format!("{headers}{proof}"), body)
     }
 
@@ -2092,23 +2115,37 @@ fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proo
         );
     };
     let network = "devnet";
+    let now = world.pool.node.clock.unix();
+    // The fourth round, part R14-1: the proof covers the time the request
+    // was sent, as its header gives it.
+    let proof_of_now =
+        cvn_pool::local::request_proof(&POOL_PAY_KEY, network, "/prepare", NONCE, now, b"{}");
     for headers in [
         String::new(),
         format!("X-CVN-Pay-Nonce: {NONCE}\r\n"),
         format!(
-            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Proof: {}\r\n",
+            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: {now}\r\nX-CVN-Pay-Proof: {}\r\n",
             "ab".repeat(32)
         ),
-        proof_headers(&[4; 32], network, "/prepare", NONCE, "{}"),
-        proof_headers(&POOL_PAY_KEY, "testnet", "/prepare", NONCE, "{}"),
-        proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
-        proof_headers(&POOL_PAY_KEY, network, "/prepare", NONCE, "{ }"),
+        proof_headers(&[4; 32], network, "/prepare", NONCE, now, "{}"),
+        proof_headers(&POOL_PAY_KEY, "testnet", "/prepare", NONCE, now, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, now, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/prepare", NONCE, now, "{ }"),
         proof_headers(
             &POOL_PAY_KEY,
             network,
             "/prepare",
             &NONCE.to_uppercase(),
+            now,
             "{}",
+        ),
+        format!("X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Proof: {proof_of_now}\r\n"),
+        format!(
+            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: {}\r\nX-CVN-Pay-Proof: {proof_of_now}\r\n",
+            now + 1
+        ),
+        format!(
+            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: +{now}\r\nX-CVN-Pay-Proof: {proof_of_now}\r\n"
         ),
     ] {
         refused(&headers, "/prepare", "{}");
@@ -2127,19 +2164,19 @@ fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proo
     let signed = cvn_pool::local::signed_request(1, &transfer);
     refused("", "/signed", &signed);
     refused(
-        &proof_headers(&[4; 32], network, "/signed", NONCE, &signed),
+        &proof_headers(&[4; 32], network, "/signed", NONCE, now, &signed),
         "/signed",
         &signed,
     );
     let release = cvn_pool::local::release_request(&[1]);
     refused("", "/release", &release);
     refused(
-        &proof_headers(&[4; 32], network, "/release", NONCE, &release),
+        &proof_headers(&[4; 32], network, "/release", NONCE, now, &release),
         "/release",
         &release,
     );
     refused(
-        &proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
+        &proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, now, "{}"),
         "/release",
         &release,
     );
@@ -2425,6 +2462,144 @@ fn the_paying_command_signs_nothing_that_another_program_on_the_pools_port_prepa
     assert!(!screen.contains(&thief), "{screen}");
     // Asked for what was prepared, and for nothing more.
     assert_eq!(*stand_in.asked.lock().unwrap(), ["/prepare"]);
+}
+
+// The fourth round of outside review, part R14-1: a proved request was good
+// for ever. The node kept no note of the numbers used once it had taken, so
+// whoever had a copy of one request (`/prepare` is always `{}`) could hand it
+// in again and again, and each time the node prepared everything owed and
+// the paying command found nothing to pay. A request is now taken once.
+#[test]
+fn a_proved_request_is_answered_once_and_a_copy_of_it_is_refused() {
+    let world = PayingPool::serving();
+    let record = &world.pool.record;
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let prepare = format!("{AS_JSON}{}", world.proved_headers("/prepare", NONCE, "{}"));
+    let (status, body) = world.ask("POST", "/prepare", &prepare, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        record.payment(1).expect("the payment").state,
+        PaymentState::Prepared
+    );
+    // Given back, so that a copy taken again would prepare them anew.
+    let release_body = cvn_pool::local::release_request(&[1]);
+    let release = format!(
+        "{AS_JSON}{}",
+        world.proved_headers("/release", &"6f".repeat(32), &release_body)
+    );
+    let (status, body) = world.ask("POST", "/release", &release, &release_body);
+    assert_eq!((status, body.trim()), (200, "{\"released\":\"1\"}"));
+
+    // The same requests again, to the byte: refused, and nothing is
+    // prepared or given back.
+    let (status, body) = world.ask("POST", "/prepare", &prepare, "{}");
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("was answered before"), "{body}");
+    assert_eq!(record.payment(2), None);
+    let (status, body) = world.ask("POST", "/release", &release, &release_body);
+    assert_eq!(status, 403, "{body}");
+
+    // The paying command, which proves each request afresh, pays.
+    let (answer, screen) = world.pay_with(&world.private_key);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 2 sent: "), "{screen}");
+}
+
+/// A request as it came: its page, its headers and what it holds.
+type Caught = (String, Vec<(String, String)>, Vec<u8>);
+
+/// A program on the pool's port while the pool's node is stopped, which
+/// keeps every request as it came, headers and all, and answers each with
+/// nothing of the node's.
+struct Catcher {
+    caught: Mutex<Vec<Caught>>,
+}
+
+impl Site for Catcher {
+    fn answer(
+        &self,
+        request: &cvn_node::web::Request,
+        body: &mut dyn cvn_node::web::Body,
+    ) -> Response {
+        let path = String::from_utf8_lossy(&request.address.path).into_owned();
+        let body = body.read_all(1 << 20).unwrap_or_default();
+        self.caught
+            .lock()
+            .unwrap()
+            .push((path, request.headers.clone(), body));
+        let mut response = Response::new(200);
+        response.body = b"{}".to_vec();
+        response
+    }
+}
+
+// The same: a request another program on the port caught while the node
+// was stopped is taken by the node only within a minute of the time it was
+// proved for, and only once.
+#[test]
+fn a_request_caught_by_another_program_on_the_port_is_refused_once_a_minute_has_passed() {
+    let world = PayingPool::serving();
+    let record = &world.pool.record;
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+
+    let catcher = Arc::new(Catcher {
+        caught: Mutex::new(Vec::new()),
+    });
+    let serving = serve(
+        "127.0.0.1:0",
+        Arc::clone(&catcher) as Arc<dyn Site>,
+        Limits::default(),
+    )
+    .expect("a port for the catcher");
+    let at = serving.address().to_string();
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let (answer, screen) = world.command_at(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+    );
+    serving.stop();
+    assert_eq!(answer, 1, "{screen}");
+    let caught = catcher.caught.lock().unwrap().clone();
+    assert_eq!(caught.len(), 1);
+    let (path, headers, body) = &caught[0];
+    assert_eq!(path, "/prepare");
+    let proved: String = headers
+        .iter()
+        .filter(|(name, _)| name.to_ascii_lowercase().starts_with("x-cvn-pay-"))
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    let body = String::from_utf8(body.clone()).expect("a text");
+    let then = world.pool.node.clock.unix();
+
+    // A minute and a second later, or earlier, by the node's clock.
+    for moved in [61, -61] {
+        world.pool.node.clock.set_unix(then + moved);
+        let (status, answer) = world.ask("POST", "/prepare", &format!("{AS_JSON}{proved}"), &body);
+        assert_eq!(status, 403, "{moved}: {answer}");
+        assert_eq!(record.payment(1), None, "{moved}");
+    }
+    // Within the minute it is taken, once.
+    world.pool.node.clock.set_unix(then + 60);
+    let (status, answer) = world.ask("POST", "/prepare", &format!("{AS_JSON}{proved}"), &body);
+    assert_eq!(status, 200, "{answer}");
+    let (status, answer) = world.ask("POST", "/prepare", &format!("{AS_JSON}{proved}"), &body);
+    assert_eq!(status, 403, "{answer}");
 }
 
 // ---------------------------------------------------------------------------

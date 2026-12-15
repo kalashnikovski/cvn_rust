@@ -267,3 +267,63 @@ fn the_paying_commands_port_is_called_by_this_machines_own_address_and_the_port(
     assert_eq!(pay_port_names("203.0.113.9", 28084).len(), 3);
     assert_eq!(pay_port_names("pool.example", 28084).len(), 3);
 }
+
+// The fourth round of outside review, part R14-1: a request is taken within
+// a minute of the time it was sent, and once; the numbers kept in mind for
+// that are forgotten once their requests could not be taken anyway, and
+// there are never more of them than the node keeps.
+#[test]
+fn a_number_used_once_is_taken_once_and_forgotten_once_its_minute_is_past() {
+    use cvn_pool::local::{
+        NONCES_KEPT_AT_MOST, NonceRefused, NoncesTaken, TIME_WITHIN, pay_time, sent_lately,
+    };
+    let now = 3_000_000_000;
+    assert!(sent_lately(now - TIME_WITHIN, now));
+    assert!(sent_lately(now + TIME_WITHIN, now));
+    assert!(!sent_lately(now - TIME_WITHIN - 1, now));
+    assert!(!sent_lately(now + TIME_WITHIN + 1, now));
+    assert!(!sent_lately(i64::MIN, i64::MAX));
+
+    assert_eq!(pay_time("3000000000"), Some(now));
+    assert_eq!(pay_time("0"), Some(0));
+    for text in [
+        "",
+        "+3000000000",
+        "-1",
+        " 1",
+        "1e9",
+        "12345678901234567890",
+        "٣",
+    ] {
+        assert_eq!(pay_time(text), None, "{text}");
+    }
+
+    let mut taken = NoncesTaken::default();
+    let nonce = |n: usize| format!("{n:064x}");
+    assert_eq!(taken.take(&nonce(1), now, now), Ok(()));
+    assert_eq!(
+        taken.take(&nonce(1), now, now + TIME_WITHIN),
+        Err(NonceRefused::TakenBefore)
+    );
+    assert_eq!(taken.take(&nonce(2), now, now), Ok(()));
+    assert_eq!(taken.len(), 2);
+    // A minute and a second on, both are forgotten.
+    assert_eq!(taken.take(&nonce(3), now + 61, now + 61), Ok(()));
+    assert_eq!(taken.len(), 1);
+
+    // Full: no more is taken until the minute is past.
+    let mut taken = NoncesTaken::default();
+    for n in 0..NONCES_KEPT_AT_MOST {
+        assert_eq!(taken.take(&nonce(n), now, now), Ok(()));
+    }
+    assert_eq!(
+        taken.take(&nonce(NONCES_KEPT_AT_MOST), now, now),
+        Err(NonceRefused::TooMany)
+    );
+    assert_eq!(taken.len(), NONCES_KEPT_AT_MOST);
+    assert_eq!(
+        taken.take(&nonce(NONCES_KEPT_AT_MOST), now + 61, now + 61),
+        Ok(())
+    );
+    assert_eq!(taken.len(), 1);
+}
