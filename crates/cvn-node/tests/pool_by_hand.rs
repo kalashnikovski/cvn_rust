@@ -2351,6 +2351,92 @@ fn the_paying_command_signs_nothing_more_once_an_answer_is_not_the_pools() {
     assert_eq!(*web.asked.lock().unwrap(), 1);
 }
 
+/// A way to the pool on which two payments are prepared, as the pool's
+/// node proves them, and every signed transfer is met by a hang-up, as by
+/// another program that took the port after the node stopped.
+struct HangsUpOnSigned {
+    signed: Mutex<usize>,
+}
+
+impl Web for HangsUpOnSigned {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        if url.ends_with("/signed") {
+            *self.signed.lock().unwrap() += 1;
+            return Err("the connection was closed before an answer came".to_string());
+        }
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
+        if url.ends_with("/prepare") {
+            let mut prepared =
+                cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
+            let mut second = prepared.payments[0].clone();
+            second.serial += 1;
+            second.inputs[0].txid = "cd".repeat(32);
+            prepared.payments.push(second);
+            answer.body = prepared.to_json().into_bytes();
+            return Ok(as_the_pool(url, headers, answer));
+        }
+        Ok((answer, came_with))
+    }
+}
+
+// The fourth round of outside review, part R14-4: "nothing more is signed"
+// held only for an answer without the node's proof. A program on the port
+// that hung up on a signed transfer, answered half of it or let the wait
+// run out was counted one payment not sent, and was handed the next signed
+// transfer, and the next. The run now stops there too.
+#[test]
+fn the_paying_command_signs_nothing_more_once_a_signed_transfer_is_not_answered() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let web = HangsUpOnSigned {
+        signed: Mutex::new(0),
+    };
+    let (answer, screen) = world.command_through(&[], &typed, &web, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(screen.contains(" in 2 transfer(s).\n"), "{screen}");
+    assert!(
+        screen.contains(
+            " ❌ Payment 1 was not sent: the connection was closed before an answer came\n"
+        ),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!(
+            "   What holds {} gave no answer to it that could be read, so it is not known to be this pool's node. Nothing more was signed.\n",
+            world.serving.address()
+        )),
+        "{screen}"
+    );
+    assert!(!screen.contains("Payment 2 was not sent"), "{screen}");
+    assert_eq!(*web.signed.lock().unwrap(), 1);
+}
+
 /// A program that is not the pool's node, on the port the paying command
 /// calls: what is prepared is what it says, and it takes whatever is
 /// signed. It notes the pages it was asked for.

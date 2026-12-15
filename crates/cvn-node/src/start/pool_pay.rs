@@ -1373,7 +1373,27 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                 Err(CallFault::NoRandomNumbers) => {
                     Err("this machine gave no random numbers".to_string())
                 }
-                Err(CallFault::Unanswered(error)) => Err(error),
+                // No answer that could be read whole: whatever holds the
+                // port is not shown to be the pool's node, and is handed
+                // nothing more. The rest wait out their ten minutes. It
+                // was counted one payment not sent, and the next signed
+                // transfer went to the same program (the fourth round of
+                // outside review, part R14-4).
+                Err(CallFault::Unanswered(error)) => {
+                    voice.print(&format!(
+                        " ❌ Payment {} was not sent: {}",
+                        payment.serial,
+                        shown_plainly(&error, 500)
+                    ));
+                    voice.print(&format!(
+                        "   What holds {} gave no answer to it that could be read, so it is not known to be this pool's node. Nothing more was signed.",
+                        talk.at
+                    ));
+                    voice.print(
+                        " The payments not sent are owed again, or will be within ten minutes.",
+                    );
+                    return 1;
+                }
                 Ok((status, answer)) => taken(status, &answer, &signed.id),
             },
         };
