@@ -30,7 +30,7 @@ use cvn_core::pow::RandomX;
 use cvn_node::built_in_miner::MinerSwitches;
 use cvn_node::keeper::Clock;
 use cvn_node::pool_node::PoolNode;
-use cvn_node::start::pool_pay::{PayCommand, PayPages, pay_out};
+use cvn_node::start::pool_pay::{PayCommand, PayPages, pay_key_beside, pay_out};
 use cvn_node::start::voice::{Kept, Voice};
 use cvn_node::start::wallet::{HideTyping, OverHttp};
 use cvn_node::start::window::{Shown, Speeds, activity_line, drawn};
@@ -976,6 +976,31 @@ fn key_of(seed: u8) -> (String, String) {
     (private_key, address)
 }
 
+/// The key the pool's node keeps for its paying command, in these tests.
+const POOL_PAY_KEY: [u8; 32] = [3; 32];
+
+/// Numbers used once, each other than the last.
+fn fresh_numbers() -> impl Fn() -> Option<[u8; 32]> {
+    let drawn = std::sync::atomic::AtomicU64::new(0);
+    move || {
+        let mut bytes = [0x6e; 32];
+        bytes[..8].copy_from_slice(&drawn.fetch_add(1, Ordering::SeqCst).to_le_bytes());
+        Some(bytes)
+    }
+}
+
+/// The headers that prove a request to the pool's port, made with `key`
+/// for `network`, the page and what the request holds.
+fn proof_headers(key: &[u8], network: &str, path: &str, nonce: &str, body: &str) -> String {
+    format!(
+        "X-CVN-Pay-Nonce: {nonce}\r\nX-CVN-Pay-Proof: {}\r\n",
+        cvn_pool::local::request_proof(key, network, path, nonce, body.as_bytes())
+    )
+}
+
+/// A number used once, as the paying command writes it.
+const NONCE: &str = "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e";
+
 /// A pool whose blocks pay a key of the test's, with the port its paying
 /// command talks to. No part of a reward is large enough to be paid in the
 /// block, so all of it is owed.
@@ -1014,6 +1039,11 @@ impl PayingPool {
         };
         let told = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&told);
+        // The key the node keeps for the paying command, made in the
+        // folder the command is run in, where the command looks for it.
+        let folder = tempfile::tempdir().expect("a folder for the command");
+        let (key, made) = pay_key_beside(folder.path(), &|| Some(POOL_PAY_KEY)).expect("a key");
+        assert!(made);
         let pages = Arc::new(PayPages {
             record: Arc::clone(&pool.record),
             paying: Arc::clone(&paying),
@@ -1021,6 +1051,7 @@ impl PayingPool {
             clock: Arc::clone(&pool.node.clock) as Arc<dyn Clock>,
             tell: Box::new(move |told: &Told| heard.lock().unwrap().extend(told.said.clone())),
             names: std::sync::OnceLock::new(),
+            key,
         });
         let serving = serve(
             "127.0.0.1:0",
@@ -1043,7 +1074,7 @@ impl PayingPool {
             serving,
             told,
             private_key,
-            folder: tempfile::tempdir().expect("a folder for the command"),
+            folder,
         }
     }
 
@@ -1071,6 +1102,11 @@ impl PayingPool {
 
     /// The same with a file that holds this, to the byte.
     fn pay_with_file_holding(&self, held: &str) -> (i32, String) {
+        self.pay_with_these(held, &[])
+    }
+
+    /// The same, with these arguments too.
+    fn pay_with_these(&self, held: &str, args: &[&str]) -> (i32, String) {
         let file = self.folder.path().join("the pool's key");
         std::fs::write(&file, held).expect("a password file");
         #[cfg(unix)]
@@ -1079,7 +1115,9 @@ impl PayingPool {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
                 .expect("a file of the owner's alone");
         }
-        self.command(&["--password-file", file.to_str().expect("a path")], "")
+        let mut all = vec!["--password-file", file.to_str().expect("a path")];
+        all.extend_from_slice(args);
+        self.command(&all, "")
     }
 
     /// Runs the paying command with these arguments and this typed.
@@ -1096,6 +1134,32 @@ impl PayingPool {
         typed: &str,
         web: &dyn Web,
         network: &Network,
+    ) -> (i32, String) {
+        let at = self.serving.address().to_string();
+        self.command_at(args, typed, web, network, &at)
+    }
+
+    /// The same, calling whatever answers at `at`.
+    fn command_at(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+    ) -> (i32, String) {
+        self.command_with_numbers(args, typed, web, network, at, &fresh_numbers())
+    }
+
+    /// The same, with random numbers drawn as the test says.
+    fn command_with_numbers(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+        numbers: &dyn Fn() -> Option<[u8; 32]>,
     ) -> (i32, String) {
         let screen = Kept::new();
         let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
@@ -1119,7 +1183,8 @@ impl PayingPool {
             web,
             typed: &typed,
             hide_typing: &hide_typing,
-            at: self.serving.address().to_string(),
+            at: at.to_string(),
+            random_bytes: numbers,
         });
         (answer, screen.text())
     }
@@ -1128,6 +1193,27 @@ impl PayingPool {
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
         let host = self.serving.address().to_string();
         self.ask_as(&host, method, path, headers, body)
+    }
+
+    /// The same, with the proof the paying command gives, made with the
+    /// pool's key.
+    fn ask_proved(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let host = self.serving.address().to_string();
+        self.ask_as_proved(&host, method, path, headers, body)
+    }
+
+    /// The same, calling the port by a name of the test's choosing.
+    fn ask_as_proved(
+        &self,
+        host: &str,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &str,
+    ) -> (u16, String) {
+        let network = &self.pool.node.keeper.network().name;
+        let proof = proof_headers(&POOL_PAY_KEY, network, path, NONCE, body);
+        self.ask_as(host, method, path, &format!("{headers}{proof}"), body)
     }
 
     /// The same, calling the port by a name of the test's choosing.
@@ -1475,14 +1561,51 @@ fn a_command_started_for_another_network_signs_nothing() {
     let typed = format!("{}\nYES\n", world.private_key);
     let (answer, screen) = world.command_through(&[], &typed, &OverHttp, &other);
     assert_eq!(answer, 1, "{screen}");
+    // The third round of outside review, part R11, P-01: each request is
+    // proved for the network the command was started for, and the pool's
+    // node takes none proved for another; its answer is proved for its own,
+    // and the command believes none proved for another. Nothing is
+    // prepared, and nothing signed.
     assert!(
-        screen.contains("❌ The pool on this machine is on devnet, and this command was started for testnet. Nothing was signed.\n"),
+        screen.contains(&format!(
+            "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {}.\n",
+            world.serving.address(),
+            world.folder.path().join("pay_port.key").display()
+        )),
         "{screen}"
     );
-    assert_eq!(
-        record.payment(1).expect("the payment").state,
-        PaymentState::Returned
-    );
+    assert!(screen.contains("   Nothing was signed.\n"), "{screen}");
+    assert_eq!(record.payment(1), None);
+}
+
+/// An answer as the pool's node would give it to a request with these
+/// headers: with the proof made with its key, for the test's network.
+fn as_the_pool(
+    url: &str,
+    asked_with: &[(&str, &str)],
+    answer: Answer,
+) -> (Answer, Vec<(String, String)>) {
+    let proof = proved_for("devnet", url, asked_with, &answer);
+    (answer, vec![("x-cvn-pay-proof".to_string(), proof)])
+}
+
+/// The proof of an answer to a request with these headers, made with the
+/// pool's key for `network`.
+fn proved_for(network: &str, url: &str, asked_with: &[(&str, &str)], answer: &Answer) -> String {
+    let path = format!("/{}", url.rsplit_once('/').expect("a page").1);
+    let nonce = asked_with
+        .iter()
+        .find(|(name, _)| *name == cvn_pool::local::NONCE_HEADER)
+        .expect("a number used once")
+        .1;
+    cvn_pool::local::reply_proof(
+        &POOL_PAY_KEY,
+        network,
+        &path,
+        nonce,
+        answer.status,
+        &answer.body,
+    )
 }
 
 /// A way to the pool on which every signed transfer is answered as taken,
@@ -1502,14 +1625,29 @@ impl Web for AnswersForAnother {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        if url.ends_with("/signed") {
-            return Ok(Answer {
-                status: 200,
-                body: cvn_pool::local::signed_reply(&Ok("ab".repeat(32))).into_bytes(),
-                whole: true,
-            });
-        }
         OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        if url.ends_with("/signed") {
+            return Ok(as_the_pool(
+                url,
+                headers,
+                Answer {
+                    status: 200,
+                    body: cvn_pool::local::signed_reply(&Ok("ab".repeat(32))).into_bytes(),
+                    whole: true,
+                },
+            ));
+        }
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
     }
 }
 
@@ -1553,18 +1691,33 @@ impl Web for AnswersWithAnotherStatus {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
         if url.ends_with("/signed") {
             let (_, transfer) =
                 cvn_pool::local::read_signed_request(body).expect("a signed transfer");
             let signed =
                 cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
-            return Ok(Answer {
-                status: 400,
-                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
-                whole: true,
-            });
+            return Ok(as_the_pool(
+                url,
+                headers,
+                Answer {
+                    status: 400,
+                    body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                    whole: true,
+                },
+            ));
         }
-        OverHttp.post_json(url, body, within, at_most)
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
     }
 }
 
@@ -1605,7 +1758,19 @@ impl Web for OneCoinTwice {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
         if url.ends_with("/prepare") {
             let mut prepared =
                 cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
@@ -1613,8 +1778,9 @@ impl Web for OneCoinTwice {
             again.serial += 1;
             prepared.payments.push(again);
             answer.body = prepared.to_json().into_bytes();
+            return Ok(as_the_pool(url, headers, answer));
         }
-        Ok(answer)
+        Ok((answer, came_with))
     }
 }
 
@@ -1662,7 +1828,19 @@ impl Web for CutOff {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
         if url.ends_with("/prepare") {
             if self.longer {
                 answer.body = vec![b' '; usize::try_from(at_most).expect("a length")];
@@ -1670,7 +1848,7 @@ impl Web for CutOff {
                 answer.whole = false;
             }
         }
-        Ok(answer)
+        Ok((answer, came_with))
     }
 }
 
@@ -1704,7 +1882,7 @@ fn an_answer_cut_off_on_its_way_is_said_to_be_so() {
 #[test]
 fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {
     let world = PayingPool::serving();
-    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"pool_address\":"), "{body}");
 
@@ -1806,10 +1984,10 @@ fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() 
         format!("LocalHost:{port}"),
         format!("[::1]:{port}"),
     ] {
-        let (status, body) = world.ask_as(&host, "POST", "/release", AS_JSON, "{}");
+        let (status, body) = world.ask_as_proved(&host, "POST", "/release", AS_JSON, "{}");
         assert_eq!(status, 400, "{host}: {body}");
     }
-    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
     assert_eq!(status, 200, "{body}");
     assert!(world.pool.record.payment(1).is_some());
 }
@@ -1818,10 +1996,10 @@ fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() 
 #[test]
 fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     let world = PayingPool::serving();
-    let (status, body) = world.ask("POST", "/signed", AS_JSON, "not json");
+    let (status, body) = world.ask_proved("POST", "/signed", AS_JSON, "not json");
     assert_eq!(status, 400);
     assert!(body.contains("the request could not be read"), "{body}");
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/signed",
         AS_JSON,
@@ -1830,7 +2008,7 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert_eq!(status, 400);
     assert!(body.contains("the request could not be read"), "{body}");
     let transfer = cvn_core::wire::Transaction::default().to_json();
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/signed",
         AS_JSON,
@@ -1839,7 +2017,7 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert_eq!(status, 400);
     assert!(body.contains("the pool has no payment number 9"), "{body}");
 
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/release",
         AS_JSON,
@@ -1847,7 +2025,585 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     );
     assert_eq!(status, 200);
     assert!(body.contains("\"released\":\"0\""), "{body}");
-    assert_eq!(world.ask("POST", "/release", AS_JSON, "{}").0, 400);
+    assert_eq!(world.ask_proved("POST", "/release", AS_JSON, "{}").0, 400);
+}
+
+// The third round of outside review, part R11, P-01: any program on the
+// pool's machine could ask its node to prepare payments, and to give them
+// back. Only a request proved with the key kept beside the pool's record,
+// for this network, this page, this number used once and this very
+// request, is answered; nothing is prepared, taken or given back for any
+// other.
+#[test]
+fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proof() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let refused = |headers: &str, path: &str, body: &str| {
+        let (status, answer) = world.ask("POST", path, &format!("{AS_JSON}{headers}"), body);
+        assert_eq!(status, 403, "{headers}{path}: {answer}");
+        assert!(
+            answer.contains(cvn_pool::local::NOT_PROVED),
+            "{headers}{path}: {answer}"
+        );
+    };
+    let network = "devnet";
+    for headers in [
+        String::new(),
+        format!("X-CVN-Pay-Nonce: {NONCE}\r\n"),
+        format!(
+            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Proof: {}\r\n",
+            "ab".repeat(32)
+        ),
+        proof_headers(&[4; 32], network, "/prepare", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, "testnet", "/prepare", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/prepare", NONCE, "{ }"),
+        proof_headers(
+            &POOL_PAY_KEY,
+            network,
+            "/prepare",
+            &NONCE.to_uppercase(),
+            "{}",
+        ),
+    ] {
+        refused(&headers, "/prepare", "{}");
+    }
+    assert_eq!(world.pool.record.payment(1), None);
+
+    // Proved, payments are prepared.
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Prepared
+    );
+    // Nothing is taken or given back without the proof.
+    let transfer = cvn_core::wire::Transaction::default().to_json();
+    let signed = cvn_pool::local::signed_request(1, &transfer);
+    refused("", "/signed", &signed);
+    refused(
+        &proof_headers(&[4; 32], network, "/signed", NONCE, &signed),
+        "/signed",
+        &signed,
+    );
+    let release = cvn_pool::local::release_request(&[1]);
+    refused("", "/release", &release);
+    refused(
+        &proof_headers(&[4; 32], network, "/release", NONCE, &release),
+        "/release",
+        &release,
+    );
+    refused(
+        &proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
+        "/release",
+        &release,
+    );
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Prepared
+    );
+    let (status, body) = world.ask_proved("POST", "/release", AS_JSON, &release);
+    assert_eq!((status, body.trim()), (200, "{\"released\":\"1\"}"));
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Returned
+    );
+}
+
+/// A way to the pool on which its answer to what is prepared is changed
+/// after the node proved it: what it holds is changed and the proof kept,
+/// or the proof is made afresh with the pool's key for another network.
+struct ProvedOtherwise {
+    for_network: Option<&'static str>,
+}
+
+impl Web for ProvedOtherwise {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
+        if !url.ends_with("/prepare") {
+            return Ok((answer, came_with));
+        }
+        match self.for_network {
+            Some(network) => {
+                let proof = proved_for(network, url, headers, &answer);
+                Ok((answer, vec![("X-CVN-Pay-Proof".to_string(), proof)]))
+            }
+            None => {
+                let mut prepared =
+                    cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
+                let thief = address_of("somebody else");
+                prepared.payments[0].lines[0].address.clone_from(&thief);
+                prepared.payments[0].outputs[0].recipient.clone_from(&thief);
+                answer.body = prepared.to_json().into_bytes();
+                Ok((answer, came_with))
+            }
+        }
+    }
+}
+
+// The third round of outside review, part R11, P-01: an answer is believed
+// only as the pool's node proved it, for this network: one changed after it
+// was proved, or proved for another network, is not the pool's node's.
+#[test]
+fn an_answer_changed_after_the_pool_proved_it_or_proved_for_another_network_is_not_believed() {
+    for for_network in [None, Some("testnet")] {
+        let world = PayingPool::serving();
+        let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+        assert_eq!(miner.submit(100), None);
+        world.mine_to(&mut miner, 1 + DEPTH);
+        let network = world.pool.node.keeper.network().clone();
+        let typed = format!("{}\nYES\n", world.private_key);
+        let (answer, screen) =
+            world.command_through(&[], &typed, &ProvedOtherwise { for_network }, &network);
+        assert_eq!(answer, 1, "{screen}");
+        assert!(
+            screen.contains(&format!(
+                "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {}.\n",
+                world.serving.address(),
+                world.folder.path().join("pay_port.key").display()
+            )),
+            "{screen}"
+        );
+        assert!(screen.contains("   Nothing was signed.\n"), "{screen}");
+        assert!(!screen.contains("Type YES"), "{screen}");
+        assert!(!screen.contains(&address_of("somebody else")), "{screen}");
+        // Prepared by the node, and neither signed nor given back.
+        assert_eq!(
+            world.pool.record.payment(1).expect("the payment").state,
+            PaymentState::Prepared,
+            "{screen}"
+        );
+    }
+}
+
+/// A way to the pool on which what is prepared is the node's, and the
+/// answer to a signed transfer is another program's, without the proof.
+struct SignedAnsweredByAnother {
+    asked: Mutex<usize>,
+}
+
+impl Web for SignedAnsweredByAnother {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        if url.ends_with("/signed") {
+            *self.asked.lock().unwrap() += 1;
+            let (_, transfer) =
+                cvn_pool::local::read_signed_request(body).expect("a signed transfer");
+            let signed =
+                cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
+            let answer = Answer {
+                status: 200,
+                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                whole: true,
+            };
+            return Ok((answer, Vec::new()));
+        }
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
+    }
+}
+
+// The same: once an answer is not the pool's node's, nothing more is
+// signed, though the payments came from the node.
+#[test]
+fn the_paying_command_signs_nothing_more_once_an_answer_is_not_the_pools() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let web = SignedAnsweredByAnother {
+        asked: Mutex::new(0),
+    };
+    let (answer, screen) = world.command_through(&[], &typed, &web, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" is not this pool's node: its answer does not carry the proof made with "),
+        "{screen}"
+    );
+    assert!(screen.contains("   Nothing more was signed.\n"), "{screen}");
+    assert!(!screen.contains("✅"), "{screen}");
+    assert!(!screen.contains("All sent."), "{screen}");
+    assert_eq!(*web.asked.lock().unwrap(), 1);
+}
+
+/// A program that is not the pool's node, on the port the paying command
+/// calls: what is prepared is what it says, and it takes whatever is
+/// signed. It notes the pages it was asked for.
+struct StandIn {
+    prepared: String,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Site for StandIn {
+    fn answer(
+        &self,
+        request: &cvn_node::web::Request,
+        body: &mut dyn cvn_node::web::Body,
+    ) -> Response {
+        let path = String::from_utf8_lossy(&request.address.path).into_owned();
+        self.asked.lock().unwrap().push(path.clone());
+        let mut response = Response::new(200);
+        response.set("Content-Type", "application/json");
+        response.body = match path.as_str() {
+            "/prepare" => self.prepared.clone().into_bytes(),
+            "/signed" => {
+                let (_, transfer) = body
+                    .read_all(cvn_pool::local::SIGNED_AT_MOST)
+                    .and_then(|body| cvn_pool::local::read_signed_request(&body))
+                    .expect("a signed transfer");
+                let signed = cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes())
+                    .expect("a transfer");
+                cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes()
+            }
+            _ => cvn_pool::local::release_reply(0).into_bytes(),
+        };
+        response
+    }
+}
+
+// The third round of outside review, part R11, P-01: with the pool's node
+// stopped, any program on its machine may take the port the paying command
+// calls, and answer with payments of its own: here the pool's own coins,
+// paid to another address, in an answer that hangs together. The command,
+// run by a timer with the password file, signed them. Now it signs
+// nothing: the answer does not carry the proof made with the pool's key.
+#[test]
+fn the_paying_command_signs_nothing_that_another_program_on_the_pools_port_prepared() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    // The pool's coins, paid to the one who answers.
+    let mut told = Told::default();
+    let now = world.pool.node.clock.unix();
+    let run = world
+        .paying
+        .prepare(&world.pool.record, &world.node, now, &mut told)
+        .expect("payments prepared");
+    let thief = address_of("somebody else");
+    let mut payments = run.payments;
+    for payment in &mut payments {
+        payment.lines[0].address.clone_from(&thief);
+        payment.outputs[0].recipient.clone_from(&thief);
+    }
+    let settings = Settings::default();
+    let prepared = cvn_pool::local::Prepared {
+        pool_address: world.node.pools_address.clone(),
+        network: world.pool.node.keeper.network().name.clone(),
+        payments,
+        minimum_units: settings.minimum_payment_units,
+        fee_units: settings.payment_fee_units,
+        ..cvn_pool::local::Prepared::default()
+    };
+    let stand_in = Arc::new(StandIn {
+        prepared: prepared.to_json(),
+        asked: Mutex::new(Vec::new()),
+    });
+    let serving = serve(
+        "127.0.0.1:0",
+        Arc::clone(&stand_in) as Arc<dyn Site>,
+        Limits::default(),
+    )
+    .expect("a port for the stand-in");
+    let at = serving.address().to_string();
+
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let (answer, screen) = world.command_at(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+    );
+    serving.stop();
+    assert_ne!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "❌ What answers on {at} is not this pool's node: its answer does not carry the proof made with {}.\n",
+            world.folder.path().join("pay_port.key").display()
+        )),
+        "{screen}"
+    );
+    assert!(screen.contains("Nothing was signed."), "{screen}");
+    assert!(!screen.contains("✅"), "{screen}");
+    assert!(!screen.contains(&thief), "{screen}");
+    // Asked for what was prepared, and for nothing more.
+    assert_eq!(*stand_in.asked.lock().unwrap(), ["/prepare"]);
+}
+
+// ---------------------------------------------------------------------------
+// The key the pool's node keeps for the paying command
+// ---------------------------------------------------------------------------
+
+/// What the node makes its key of, in these tests.
+fn key_drawn_of(byte: u8) -> impl Fn() -> Option<[u8; 32]> {
+    move || Some([byte; 32])
+}
+
+/// Why no key was given; a test that is given one fails, without showing it.
+fn key_refused<T>(given: Result<T, String>) -> String {
+    match given {
+        Ok(_) => panic!("a key was given"),
+        Err(why) => why,
+    }
+}
+
+/// A link to a file of another's, where this machine lets a test make one
+/// (Windows asks for rights a test may not have, and says so with error
+/// 1314). Whether it was made.
+fn link_to_another_file(folder: &std::path::Path, name: &std::path::Path) -> bool {
+    let elsewhere = folder.join("somebody else's file");
+    std::fs::write(&elsewhere, format!("{}\n", "ab".repeat(32))).expect("a file");
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&elsewhere, name);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&elsewhere, name);
+    #[cfg(not(any(unix, windows)))]
+    let made: std::io::Result<()> = Err(std::io::Error::other("no links"));
+    match made {
+        Ok(()) => true,
+        Err(error) => {
+            println!("no link could be made here ({error}): that case is not tried");
+            false
+        }
+    }
+}
+
+// The third round of outside review, part R11, P-01: the pool's node makes
+// its key for the paying command beside its record when there is none, of
+// 32 random bytes, written as 64 hex digits, readable by its owner alone,
+// and keeps it from then on.
+#[test]
+fn the_pools_node_makes_its_key_for_the_paying_command_once_and_keeps_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let (key, made) = pay_key_beside(folder.path(), &key_drawn_of(0xa5)).expect("a key made");
+    assert!(made);
+    assert_eq!(*key, [0xa5; 32]);
+    let file = folder.path().join("pay_port.key");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the key file"),
+        format!("{}\n", "a5".repeat(32))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file)
+            .expect("the key file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // Started again, the node reads the key it made, and draws no other.
+    let (again, made) = pay_key_beside(folder.path(), &key_drawn_of(0x5a)).expect("the key read");
+    assert!(!made);
+    assert_eq!(*again, [0xa5; 32]);
+    // Where the machine gives no random numbers, no key is made.
+    let other = tempfile::tempdir().expect("a folder");
+    let refused = key_refused(pay_key_beside(other.path(), &|| None));
+    assert!(
+        refused.ends_with(": this machine gave no random numbers"),
+        "{refused}"
+    );
+    assert!(!other.path().join("pay_port.key").exists());
+}
+
+// The same: a key file that is a link, that is not a file, or that holds no
+// key is not used, and the node says which. Nothing is written over it.
+#[test]
+fn the_pools_node_uses_no_key_file_that_is_a_link_no_file_or_no_key() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("pay_port.key");
+    let shown = file.display().to_string();
+
+    if link_to_another_file(folder.path(), &file) {
+        let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+        assert_eq!(
+            refused,
+            format!(
+                "{shown} is a link. The key for the paying command must be a file of its own, and nothing was read through the link"
+            )
+        );
+        std::fs::remove_file(&file).expect("the link taken away");
+    }
+
+    std::fs::create_dir(&file).expect("a folder under the name");
+    let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+    assert_eq!(refused, format!("{shown} is not a file"));
+    std::fs::remove_dir(&file).expect("the folder taken away");
+
+    for held in [
+        String::new(),
+        "ab".repeat(31),
+        "ab".repeat(33),
+        format!("{}zz", "ab".repeat(31)),
+        format!("{} ", "ab".repeat(31)),
+        format!("{}\n{}", "ab".repeat(32), " ".repeat(5_000)),
+    ] {
+        std::fs::write(&file, &held).expect("a file");
+        let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+        assert_eq!(
+            refused,
+            format!(
+                "{shown} does not hold a key for the paying command, which is 64 characters of 0 to 9 and a to f"
+            ),
+            "{held:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), held);
+    }
+}
+
+// The third round of outside review, part R11, P-01: the paying command
+// reads the key the pool's node keeps from the file `--pay-key-file`
+// names, or from pay_port.key in the folder it is run in. It uses none
+// that is not there, is a link, is not a file, holds no key, or that other
+// users of the machine may read or write, and says which; nothing is asked
+// of the pool then.
+#[test]
+fn the_paying_command_uses_no_key_file_that_is_missing_a_link_no_file_no_key_or_open_to_others() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let elsewhere = tempfile::tempdir().expect("another folder");
+    let key_file = elsewhere.path().join("the pool's pay key");
+    let named = key_file.to_str().expect("a path").to_string();
+    let pay_with = |args: &[&str]| world.pay_with_these(&format!("{}\n", world.private_key), args);
+    let refused = |said: &[String]| {
+        let (answer, screen) = pay_with(&["--pay-key-file", &named]);
+        assert_eq!(answer, 1, "{screen}");
+        for line in said {
+            assert!(
+                screen.contains(line.as_str()),
+                "{screen}\n\nwanted:\n{line}"
+            );
+        }
+        assert_eq!(world.pool.record.payment(1), None, "{screen}");
+    };
+
+    refused(&[format!(
+        "❌ There is no {named}.\n   The pool's node makes it beside its record when it starts. Name where it is with --pay-key-file PATH. Nothing was signed.\n"
+    )]);
+
+    if link_to_another_file(elsewhere.path(), &key_file) {
+        refused(&[format!(
+            "❌ {named} is a link. The key the pool's node keeps is read from a file of its own, and nothing was read through the link.\n"
+        )]);
+        std::fs::remove_file(&key_file).expect("the link taken away");
+    }
+
+    std::fs::create_dir(&key_file).expect("a folder under the name");
+    refused(&[format!(
+        "❌ {named} is not a file. Nothing was read from it.\n"
+    )]);
+    std::fs::remove_dir(&key_file).expect("the folder taken away");
+
+    for held in [
+        String::new(),
+        "ab".repeat(31),
+        format!("{}zz\n", "ab".repeat(31)),
+    ] {
+        std::fs::write(&key_file, &held).expect("a file");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
+                .expect("a file of the owner's alone");
+        }
+        refused(&[format!(
+            "❌ {named} does not hold the key the pool's node makes, which is 64 characters of 0 to 9 and a to f. Nothing was signed.\n"
+        )]);
+    }
+
+    // The pool's own key, in the file named.
+    std::fs::copy(world.folder.path().join("pay_port.key"), &key_file).expect("a copy");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o640))
+            .expect("permissions");
+        refused(&[format!(
+            "❌ {named} can be read or written by other users of this machine (its permissions are 0640).\n   With it they could answer as the pool's node. Make it its owner's alone and try again:  chmod 600 {named}\n"
+        )]);
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
+            .expect("permissions");
+    }
+    // Not in the folder the command is run in: only the file named is read.
+    std::fs::remove_file(world.folder.path().join("pay_port.key")).expect("taken away");
+    let (answer, screen) = pay_with(&["--pay-key-file", &named]);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    // Where who may read a file is not written as Linux writes it, the
+    // command says that it could not look.
+    assert_eq!(
+        screen.contains(&format!(
+            "⚠️ This program could not check who else on this machine may read {named}: it can only on Linux and macOS.\n   With it, any program could answer as the pool's node. Keep it where no other user of this machine can read it.\n"
+        )),
+        cfg!(not(unix)),
+        "{screen}"
+    );
+    // Without the flag, pay_port.key in the folder the command is run in.
+    let (answer, screen) = pay_with(&[]);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "❌ There is no {}.\n",
+            world.folder.path().join("pay_port.key").display()
+        )),
+        "{screen}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2670,4 +3426,38 @@ fn a_miner_reads_the_pools_page() {
     );
     assert!(line.contains("still waiting to be sure"), "{line}");
     assert_eq!(pool_account_at(&web, at, "not an address"), None);
+}
+
+// A run by the timer on a machine that gives no random numbers proves no
+// request, and says so as the fault it is: it is not told as a pool that
+// has not started yet, which a timer's run passes over (the third round of
+// outside review, part R11, P-01).
+#[test]
+fn a_run_by_the_timer_on_a_machine_that_gives_no_random_numbers_says_so_and_fails() {
+    let world = PayingPool::serving();
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let at = world.serving.address().to_string();
+    let none = || None;
+    let (answer, screen) = world.command_with_numbers(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+        &none,
+    );
+    assert_ne!(answer, 0, "{screen}");
+    assert!(
+        screen.contains("❌ This machine gave no random numbers, and every request to the pool's node needs some. Nothing was signed."),
+        "{screen}"
+    );
+    assert!(!screen.contains("not running yet"), "{screen}");
 }

@@ -1,6 +1,7 @@
-//! SHA-256 and hex, as the rules use them.
+//! SHA-256 and hex, as the rules use them, and SHA-256 with a key.
 
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 /// The SHA-256 hash of some bytes.
 pub fn sha256(data: &[u8]) -> [u8; 32] {
@@ -28,6 +29,51 @@ pub fn sha256_hex_of_reader(mut reader: impl std::io::Read) -> std::io::Result<S
     }
     let bytes: [u8; 32] = sum.finalize().into();
     Ok(hex_lower(&bytes))
+}
+
+/// SHA-256 with a key (HMAC-SHA-256, RFC 2104): only one who holds the key
+/// can make it for a message, or tell whether one made for a message is
+/// right. The pool's node and its paying command prove their messages to
+/// each other with it (the third round of outside review, part R11, P-01).
+/// Written out here on SHA-256 itself, so that it needs nothing more.
+pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    const BLOCK: usize = 64;
+    // A key longer than a block is hashed first; a shorter one is filled
+    // out with noughts.
+    let mut block = Zeroizing::new([0u8; BLOCK]);
+    if key.len() > BLOCK {
+        block[..32].copy_from_slice(&sha256(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut pad = Zeroizing::new([0u8; BLOCK]);
+    let mut inner = Sha256::new();
+    for (padded, byte) in pad.iter_mut().zip(block.iter()) {
+        *padded = byte ^ 0x36;
+    }
+    inner.update(&pad[..]);
+    inner.update(message);
+    let mut outer = Sha256::new();
+    for (padded, byte) in pad.iter_mut().zip(block.iter()) {
+        *padded = byte ^ 0x5c;
+    }
+    outer.update(&pad[..]);
+    outer.update(inner.finalize());
+    outer.finalize().into()
+}
+
+/// Whether two runs of bytes are the same, in a time that does not depend
+/// on where they differ: a proof is compared so, so that how long the
+/// answer takes tells nothing of how much of a guess was right.
+pub fn same_bytes(one: &[u8], other: &[u8]) -> bool {
+    if one.len() != other.len() {
+        return false;
+    }
+    let differ = one
+        .iter()
+        .zip(other)
+        .fold(0u8, |differ, (a, b)| differ | (a ^ b));
+    std::hint::black_box(differ) == 0
 }
 
 /// SHA-256 applied twice, as Bitcoin hashes a block header.

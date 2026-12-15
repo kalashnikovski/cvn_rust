@@ -155,6 +155,32 @@ pub fn post_json(url: &str, body: &[u8], within: Duration, at_most: u64) -> Resu
     post_json_with(proxies(), url, body, within, at_most)
 }
 
+/// Hands a JSON text with these headers to the node on this machine, within
+/// the time given, and reads at most `at_most` bytes of the answer. It
+/// gives the answer and the headers it came with. The paying command of a
+/// pool asks its node so: straight, never through a proxy, and following
+/// no answer that sends it elsewhere.
+pub fn post_json_with_headers(
+    url: &str,
+    body: &[u8],
+    headers: &[(&str, &str)],
+    within: Duration,
+    at_most: u64,
+) -> Result<(Answer, Vec<(String, String)>), String> {
+    let client = client(None, within, 0).ok_or("no way to the node could be made")?;
+    let mut request = client.post(url).content_type("application/json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send(body).map_err(|why| why.to_string())?;
+    let came_with = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
+        .collect();
+    Ok((read(response, at_most), came_with))
+}
+
 /// [`post_json`], with what the environment says about proxies handed in.
 pub fn post_json_with(
     proxies: &ProxySettings,
