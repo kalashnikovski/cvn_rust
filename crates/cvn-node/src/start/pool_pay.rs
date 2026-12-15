@@ -253,12 +253,16 @@ pub fn pay_key_beside(
         Err(KeyFileRefused::Fault(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
         read => return taken(read),
     }
-    let Some(drawn) = random_bytes() else {
+    // Drawn into memory that is wiped, and copied from there into the key
+    // (the fourth round of outside review, part R14-5).
+    let drawn = Zeroizing::new(random_bytes());
+    let Some(drawn) = drawn.as_ref() else {
         return Err(format!(
             "no key for the paying command could be made at {shown}: this machine gave no random numbers"
         ));
     };
-    let key = Zeroizing::new(drawn);
+    let mut key: PayKey = Zeroizing::new([0; 32]);
+    key.copy_from_slice(drawn);
     match make_key_file(&path, &key) {
         Ok(()) => Ok((key, true)),
         // Made by another in the moment between: that one is read.
