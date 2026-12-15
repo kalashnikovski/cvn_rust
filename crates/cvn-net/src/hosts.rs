@@ -122,6 +122,26 @@ pub fn is_multicast(ip: IpAddr) -> bool {
     }
 }
 
+/// Whether an address is the one that reaches every machine on the local
+/// network at once: 255.255.255.255.
+pub fn is_broadcast(ip: IpAddr) -> bool {
+    unmapped(ip) == IpAddr::V4(Ipv4Addr::BROADCAST)
+}
+
+/// Whether an address is one a home or an office network gives its own
+/// machines, which the internet does not reach: 10.0.0.0/8, 172.16.0.0/12,
+/// 192.168.0.0/16, the addresses internet providers use for their own
+/// address translation (100.64.0.0/10), and fc00::/7.
+pub fn is_own_network(ip: IpAddr) -> bool {
+    match unmapped(ip) {
+        IpAddr::V4(ip) => {
+            let [first, second, ..] = ip.octets();
+            ip.is_private() || (first == 100 && second & 0xc0 == 64)
+        }
+        IpAddr::V6(ip) => ip.segments()[0] & 0xfe00 == 0xfc00,
+    }
+}
+
 /// The two parts of "host:port", or nothing if the text is not of that
 /// form. An IPv6 host is in square brackets, which are taken off. Nothing
 /// is asked of either part: the port may be empty or not a number.
@@ -558,6 +578,51 @@ mod tests {
         });
         assert_eq!(web_address("1a/b:c"), no_host);
         assert_eq!(web_address("a:b/c"), no_host);
+    }
+
+    #[test]
+    fn the_address_for_every_machine_on_the_network_is_told_apart() {
+        for every in ["255.255.255.255", "::ffff:255.255.255.255"] {
+            assert!(is_broadcast(parse_ip(every).unwrap()), "{every}");
+        }
+        for other in ["255.255.255.254", "192.168.1.255", "ff02::1", "::"] {
+            assert!(!is_broadcast(parse_ip(other).unwrap()), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_address_of_ones_own_network_is_told_apart() {
+        for own in [
+            "10.0.0.1",
+            "10.255.255.255",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.1.5",
+            "100.64.0.1",
+            "100.127.255.254",
+            "::ffff:192.168.1.5",
+            "fc00::1",
+            "fd12:3456::1",
+        ] {
+            assert!(is_own_network(parse_ip(own).unwrap()), "{own}");
+        }
+        for other in [
+            "11.0.0.1",
+            "172.15.255.255",
+            "172.32.0.1",
+            "192.169.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "203.0.113.5",
+            "fe80::1",
+            "fe00::1",
+            "2001:db8::5",
+            "::1",
+        ] {
+            assert!(!is_own_network(parse_ip(other).unwrap()), "{other}");
+        }
     }
 
     #[test]
