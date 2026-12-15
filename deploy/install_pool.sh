@@ -998,6 +998,16 @@ fi
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
 #
+# TimeoutStartSec=30min, in either form. A service that runs once and ends
+# is given no time limit by systemd unless it is told one, and a run that
+# never ends holds every later run of the timer back, and every later run
+# of this script ("at work"). pay_port.key is read as root (by systemd in
+# the passing form, by the command in the root form) in the pool's folder,
+# which the pool's user can write in: a pipe put there in its place would
+# have the reading wait for ever. A paying run talks to the pool's node on
+# this server; half an hour is far more than one needs, and a run that
+# hangs ends.
+#
 # The paying command holds the pool's key while it runs. From systemd 247 on
 # it runs as a passing user that systemd makes for each run and takes away
 # after it (DynamicUser=yes), never as root. The saved key and its password
@@ -1083,6 +1093,7 @@ ConditionPathExists=$KEYS/password
 
 [Service]
 Type=oneshot
+TimeoutStartSec=30min
 EOF
   if [ "$PAY_AS" = passing ]; then
     cat <<EOF
