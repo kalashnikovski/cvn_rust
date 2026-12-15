@@ -1544,20 +1544,49 @@ fn a_command_started_for_another_network_signs_nothing() {
     assert_eq!(answer, 1, "{screen}");
     // The third round of outside review, part R11, P-01: each request is
     // proved for the network the command was started for, and the pool's
-    // node takes none proved for another. Nothing is prepared.
-    assert!(screen.contains(cvn_pool::local::NOT_PROVED), "{screen}");
+    // node takes none proved for another; its answer is proved for its own,
+    // and the command believes none proved for another. Nothing is
+    // prepared, and nothing signed.
+    assert!(
+        screen.contains(&format!(
+            "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {}.\n",
+            world.serving.address(),
+            world.folder.path().join("pay_port.key").display()
+        )),
+        "{screen}"
+    );
+    assert!(screen.contains("   Nothing was signed.\n"), "{screen}");
     assert_eq!(record.payment(1), None);
 }
 
 /// An answer as the pool's node would give it to a request with these
-/// headers.
+/// headers: with the proof made with its key, for the test's network.
 fn as_the_pool(
     url: &str,
     asked_with: &[(&str, &str)],
     answer: Answer,
 ) -> (Answer, Vec<(String, String)>) {
-    let _ = (url, asked_with);
-    (answer, Vec::new())
+    let proof = proved_for("devnet", url, asked_with, &answer);
+    (answer, vec![("x-cvn-pay-proof".to_string(), proof)])
+}
+
+/// The proof of an answer to a request with these headers, made with the
+/// pool's key for `network`.
+fn proved_for(network: &str, url: &str, asked_with: &[(&str, &str)], answer: &Answer) -> String {
+    let path = format!("/{}", url.rsplit_once('/').expect("a page").1);
+    let nonce = asked_with
+        .iter()
+        .find(|(name, _)| *name == cvn_pool::local::NONCE_HEADER)
+        .expect("a number used once")
+        .1;
+    cvn_pool::local::reply_proof(
+        &POOL_PAY_KEY,
+        network,
+        &path,
+        nonce,
+        answer.status,
+        &answer.body,
+    )
 }
 
 /// A way to the pool on which every signed transfer is answered as taken,
@@ -2062,6 +2091,278 @@ fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proo
         world.pool.record.payment(1).expect("the payment").state,
         PaymentState::Returned
     );
+}
+
+/// A way to the pool on which its answer to what is prepared is changed
+/// after the node proved it: what it holds is changed and the proof kept,
+/// or the proof is made afresh with the pool's key for another network.
+struct ProvedOtherwise {
+    for_network: Option<&'static str>,
+}
+
+impl Web for ProvedOtherwise {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
+        if !url.ends_with("/prepare") {
+            return Ok((answer, came_with));
+        }
+        match self.for_network {
+            Some(network) => {
+                let proof = proved_for(network, url, headers, &answer);
+                Ok((answer, vec![("X-CVN-Pay-Proof".to_string(), proof)]))
+            }
+            None => {
+                let mut prepared =
+                    cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
+                let thief = address_of("somebody else");
+                prepared.payments[0].lines[0].address.clone_from(&thief);
+                prepared.payments[0].outputs[0].recipient.clone_from(&thief);
+                answer.body = prepared.to_json().into_bytes();
+                Ok((answer, came_with))
+            }
+        }
+    }
+}
+
+// The third round of outside review, part R11, P-01: an answer is believed
+// only as the pool's node proved it, for this network: one changed after it
+// was proved, or proved for another network, is not the pool's node's.
+#[test]
+fn an_answer_changed_after_the_pool_proved_it_or_proved_for_another_network_is_not_believed() {
+    for for_network in [None, Some("testnet")] {
+        let world = PayingPool::serving();
+        let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+        assert_eq!(miner.submit(100), None);
+        world.mine_to(&mut miner, 1 + DEPTH);
+        let network = world.pool.node.keeper.network().clone();
+        let typed = format!("{}\nYES\n", world.private_key);
+        let (answer, screen) =
+            world.command_through(&[], &typed, &ProvedOtherwise { for_network }, &network);
+        assert_eq!(answer, 1, "{screen}");
+        assert!(
+            screen.contains(&format!(
+                "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {}.\n",
+                world.serving.address(),
+                world.folder.path().join("pay_port.key").display()
+            )),
+            "{screen}"
+        );
+        assert!(screen.contains("   Nothing was signed.\n"), "{screen}");
+        assert!(!screen.contains("Type YES"), "{screen}");
+        assert!(!screen.contains(&address_of("somebody else")), "{screen}");
+        // Prepared by the node, and neither signed nor given back.
+        assert_eq!(
+            world.pool.record.payment(1).expect("the payment").state,
+            PaymentState::Prepared,
+            "{screen}"
+        );
+    }
+}
+
+/// A way to the pool on which what is prepared is the node's, and the
+/// answer to a signed transfer is another program's, without the proof.
+struct SignedAnsweredByAnother {
+    asked: Mutex<usize>,
+}
+
+impl Web for SignedAnsweredByAnother {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        if url.ends_with("/signed") {
+            *self.asked.lock().unwrap() += 1;
+            let (_, transfer) =
+                cvn_pool::local::read_signed_request(body).expect("a signed transfer");
+            let signed =
+                cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
+            let answer = Answer {
+                status: 200,
+                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                whole: true,
+            };
+            return Ok((answer, Vec::new()));
+        }
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
+    }
+}
+
+// The same: once an answer is not the pool's node's, nothing more is
+// signed, though the payments came from the node.
+#[test]
+fn the_paying_command_signs_nothing_more_once_an_answer_is_not_the_pools() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let network = world.pool.node.keeper.network().clone();
+    let typed = format!("{}\nYES\n", world.private_key);
+    let web = SignedAnsweredByAnother {
+        asked: Mutex::new(0),
+    };
+    let (answer, screen) = world.command_through(&[], &typed, &web, &network);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(
+        screen.contains(" is not this pool's node: its answer does not carry the proof made with "),
+        "{screen}"
+    );
+    assert!(screen.contains("   Nothing more was signed.\n"), "{screen}");
+    assert!(!screen.contains("✅"), "{screen}");
+    assert!(!screen.contains("All sent."), "{screen}");
+    assert_eq!(*web.asked.lock().unwrap(), 1);
+}
+
+/// A program that is not the pool's node, on the port the paying command
+/// calls: what is prepared is what it says, and it takes whatever is
+/// signed. It notes the pages it was asked for.
+struct StandIn {
+    prepared: String,
+    asked: Mutex<Vec<String>>,
+}
+
+impl Site for StandIn {
+    fn answer(
+        &self,
+        request: &cvn_node::web::Request,
+        body: &mut dyn cvn_node::web::Body,
+    ) -> Response {
+        let path = String::from_utf8_lossy(&request.address.path).into_owned();
+        self.asked.lock().unwrap().push(path.clone());
+        let mut response = Response::new(200);
+        response.set("Content-Type", "application/json");
+        response.body = match path.as_str() {
+            "/prepare" => self.prepared.clone().into_bytes(),
+            "/signed" => {
+                let (_, transfer) = body
+                    .read_all(cvn_pool::local::SIGNED_AT_MOST)
+                    .and_then(|body| cvn_pool::local::read_signed_request(&body))
+                    .expect("a signed transfer");
+                let signed = cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes())
+                    .expect("a transfer");
+                cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes()
+            }
+            _ => cvn_pool::local::release_reply(0).into_bytes(),
+        };
+        response
+    }
+}
+
+// The third round of outside review, part R11, P-01: with the pool's node
+// stopped, any program on its machine may take the port the paying command
+// calls, and answer with payments of its own: here the pool's own coins,
+// paid to another address, in an answer that hangs together. The command,
+// run by a timer with the password file, signed them. Now it signs
+// nothing: the answer does not carry the proof made with the pool's key.
+#[test]
+fn the_paying_command_signs_nothing_that_another_program_on_the_pools_port_prepared() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    // The pool's coins, paid to the one who answers.
+    let mut told = Told::default();
+    let now = world.pool.node.clock.unix();
+    let run = world
+        .paying
+        .prepare(&world.pool.record, &world.node, now, &mut told)
+        .expect("payments prepared");
+    let thief = address_of("somebody else");
+    let mut payments = run.payments;
+    for payment in &mut payments {
+        payment.lines[0].address.clone_from(&thief);
+        payment.outputs[0].recipient.clone_from(&thief);
+    }
+    let settings = Settings::default();
+    let prepared = cvn_pool::local::Prepared {
+        pool_address: world.node.pools_address.clone(),
+        network: world.pool.node.keeper.network().name.clone(),
+        payments,
+        minimum_units: settings.minimum_payment_units,
+        fee_units: settings.payment_fee_units,
+        ..cvn_pool::local::Prepared::default()
+    };
+    let stand_in = Arc::new(StandIn {
+        prepared: prepared.to_json(),
+        asked: Mutex::new(Vec::new()),
+    });
+    let serving = serve(
+        "127.0.0.1:0",
+        Arc::clone(&stand_in) as Arc<dyn Site>,
+        Limits::default(),
+    )
+    .expect("a port for the stand-in");
+    let at = serving.address().to_string();
+
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let (answer, screen) = world.command_at(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+    );
+    serving.stop();
+    assert_ne!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "❌ What answers on {at} is not this pool's node: its answer does not carry the proof made with {}.\n",
+            world.folder.path().join("pay_port.key").display()
+        )),
+        "{screen}"
+    );
+    assert!(screen.contains("Nothing was signed."), "{screen}");
+    assert!(!screen.contains("✅"), "{screen}");
+    assert!(!screen.contains(&thief), "{screen}");
+    // Asked for what was prepared, and for nothing more.
+    assert_eq!(*stand_in.asked.lock().unwrap(), ["/prepare"]);
 }
 
 // ---------------------------------------------------------------------------

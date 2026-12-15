@@ -34,7 +34,7 @@ use cvn_pool::local::{
     PROOF_HEADER, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, called_by_its_address, error_reply,
     from_this_machine, is_nonce, password_file_too_open, pay_host, pay_port, pay_port_names,
     proof_holds, read_release_request, read_signed_reply, read_signed_request, release_reply,
-    release_request, request_proof, shown_plainly, signed_reply, signed_request,
+    release_request, reply_proof, request_proof, shown_plainly, signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -278,7 +278,24 @@ impl Site for PayPages {
             response.body = b"404 page not found\n".to_vec();
             return response;
         }
-        self.answered(path, request, body)
+        let mut response = self.answered(path, request, body);
+        // Every answer to a request that gave a number used once carries
+        // the proof that it is this node's, for that request: the paying
+        // command believes no other (the third round of outside review,
+        // part R11, P-01).
+        let nonce = header_named(request, NONCE_HEADER);
+        if is_nonce(nonce) {
+            let proof = reply_proof(
+                &self.key[..],
+                &self.node.keeper.network().name,
+                &String::from_utf8_lossy(path),
+                nonce,
+                response.status,
+                &response.body,
+            );
+            response.set(PROOF_HEADER, proof);
+        }
+        response
     }
 }
 
@@ -531,33 +548,62 @@ pub struct PayCommand<'a> {
     pub random_bytes: &'a dyn Fn() -> Option<[u8; 32]>,
 }
 
+/// Why a request to the pool's node came to nothing.
+enum CallFault {
+    /// No answer, or none that could be read whole: why.
+    Unanswered(String),
+    /// An answer without the proof made with the pool's key: it is not the
+    /// pool's node that answered.
+    NotThePool,
+}
+
 impl PayCommand<'_> {
     /// Hands a message in, proved with the key, and gives the status and
-    /// the answer.
-    fn call(&self, key: &PayKey, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+    /// the answer, once the answer is shown to be the pool's node's.
+    fn call(&self, key: &PayKey, path: &str, message: &str) -> Result<(u16, Vec<u8>), CallFault> {
         let network = &self.network.name;
         let nonce = (self.random_bytes)()
             .map(|drawn| cvn_core::hash::hex_lower(&drawn))
-            .ok_or("this machine gave no random numbers")?;
+            .ok_or_else(|| {
+                CallFault::Unanswered("this machine gave no random numbers".to_string())
+            })?;
         let proof = request_proof(&key[..], network, path, &nonce, message.as_bytes());
         // One byte more than the limit is asked for, so that a longer
         // answer shows (the third round of outside review, part R11, M-02;
         // Go: an answer cut off on its way is said to be too long, and one
         // too long is read to the limit and taken for the whole).
-        let (answer, _) = self.web.post_json_with_headers(
-            &format!("http://{}{path}", self.at),
-            message.as_bytes(),
-            &[(NONCE_HEADER, &nonce), (PROOF_HEADER, &proof)],
-            ANSWER_WITHIN,
-            COIN_LIST_LIMIT_BYTES + 1,
-        )?;
+        let (answer, came_with) = self
+            .web
+            .post_json_with_headers(
+                &format!("http://{}{path}", self.at),
+                message.as_bytes(),
+                &[(NONCE_HEADER, &nonce), (PROOF_HEADER, &proof)],
+                ANSWER_WITHIN,
+                COIN_LIST_LIMIT_BYTES + 1,
+            )
+            .map_err(CallFault::Unanswered)?;
         // The pool answers on this machine only. Its answer is read to a
         // limit all the same, as every answer from a node is.
         if !answer.whole {
-            return Err("the pool's answer was cut off on its way".to_string());
+            return Err(CallFault::Unanswered(
+                "the pool's answer was cut off on its way".to_string(),
+            ));
         }
         if answer.body.len() as u64 > COIN_LIST_LIMIT_BYTES {
-            return Err("the pool's answer was longer than any it gives".to_string());
+            return Err(CallFault::Unanswered(
+                "the pool's answer was longer than any it gives".to_string(),
+            ));
+        }
+        // Go: whatever answers is believed. Nothing of an answer is looked
+        // at before it is shown to be the pool's node's, for this request
+        // (the third round of outside review, part R11, P-01).
+        let given = came_with
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(PROOF_HEADER))
+            .map_or("", |(_, value)| value.as_str());
+        let made = reply_proof(&key[..], network, path, &nonce, answer.status, &answer.body);
+        if !proof_holds(&made, given) {
+            return Err(CallFault::NotThePool);
         }
         Ok((answer.status, answer.body))
     }
@@ -669,6 +715,25 @@ fn show_payment(voice: &Voice, payment: &Payment) {
     }
 }
 
+/// Whether the pool's node took a signed transfer, by its answer: the
+/// transfer's identifier, or why not.
+fn taken(status: u16, answer: &[u8], id: &str) -> Result<String, String> {
+    // Go: the status is not looked at. An answer is an acceptance only with
+    // the status that says so (the third round of outside review, part R11,
+    // P-06).
+    if status != 200 {
+        return Err(read_signed_reply(answer)
+            .err()
+            .unwrap_or_else(|| format!("the pool answered with status {status}")));
+    }
+    // The node gives the identifier of what it took. Any other than this
+    // transfer's is no acceptance of it.
+    match read_signed_reply(answer)? {
+        taken if taken == id => Ok(taken),
+        _ => Err("the pool answered for another transfer".to_string()),
+    }
+}
+
 /// The paying command, with what it needs handed in.
 pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
@@ -761,9 +826,25 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         }
     };
 
+    let key_shown = key_file.display().to_string();
+    let not_the_pool = || {
+        voice.print(&format!(
+            "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {key_shown}.",
+            talk.at
+        ));
+        voice.print(&format!(
+            "   Either another program holds the pool's port, or {key_shown} is not the key the pool's node keeps beside its record."
+        ));
+    };
+
     let (status, answer) = match talk.call(&key, "/prepare", "{}") {
         Ok(answered) => answered,
-        Err(error) => {
+        Err(CallFault::NotThePool) => {
+            not_the_pool();
+            voice.print("   Nothing was signed.");
+            return 1;
+        }
+        Err(CallFault::Unanswered(error)) => {
             // Run by a timer, this is not a fault to be reported as one:
             // the pool has not started yet, or is being restarted. Nothing
             // was prepared, nothing is lost, and the next run tries again.
@@ -906,7 +987,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                 amount: Amount::from_units(pays.units),
             })
             .collect();
-        let sent = sign_transfer(
+        let signed = sign_transfer(
             network,
             &private_key,
             &public_key,
@@ -916,28 +997,25 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             payment.fee_units,
             talk.clock.unix(),
         )
-        .map_err(|error| error.to_string())
-        .and_then(|signed| {
-            let (status, answer) = talk.call(
+        .map_err(|error| error.to_string());
+        let sent = match signed {
+            Err(error) => Err(error),
+            Ok(signed) => match talk.call(
                 &key,
                 "/signed",
                 &signed_request(payment.serial, &signed.to_json()),
-            )?;
-            // Go: the status is not looked at. An answer is an acceptance
-            // only with the status that says so (the third round of outside
-            // review, part R11, P-06).
-            if status != 200 {
-                return Err(read_signed_reply(&answer)
-                    .err()
-                    .unwrap_or_else(|| format!("the pool answered with status {status}")));
-            }
-            // The node gives the identifier of what it took. Any other
-            // than this transfer's is no acceptance of it.
-            match read_signed_reply(&answer)? {
-                id if id == signed.id => Ok(id),
-                _ => Err("the pool answered for another transfer".to_string()),
-            }
-        });
+            ) {
+                // What answers is not the pool's node after all: nothing
+                // more is signed.
+                Err(CallFault::NotThePool) => {
+                    not_the_pool();
+                    voice.print("   Nothing more was signed.");
+                    return 1;
+                }
+                Err(CallFault::Unanswered(error)) => Err(error),
+                Ok((status, answer)) => taken(status, &answer, &signed.id),
+            },
+        };
         match sent {
             Err(error) => {
                 failed += 1;
