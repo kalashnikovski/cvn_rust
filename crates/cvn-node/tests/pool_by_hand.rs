@@ -2597,6 +2597,139 @@ fn a_proved_request_is_answered_once_and_a_copy_of_it_is_refused() {
 /// A request as it came: its page, its headers and what it holds.
 type Caught = (String, Vec<(String, String)>, Vec<u8>);
 
+// The fourth round of outside review, part R14-3: before the proof was
+// looked at, the node read what a request held, up to 512 KiB for a signed
+// transfer, from any program on the machine, for as long as it took to
+// come. A request without a number used once, a time and a proof as the
+// paying command writes them is now refused before anything it holds is
+// read.
+#[test]
+fn the_pools_port_refuses_a_request_without_the_proofs_headers_before_it_reads_what_it_holds() {
+    let world = PayingPool::serving();
+    let port = world.serving.address().port();
+    let now = world.pool.node.clock.unix();
+    let good = cvn_pool::local::request_proof(&POOL_PAY_KEY, "devnet", "/signed", NONCE, now, b"");
+    for (path, headers) in [
+        ("/prepare", String::new()),
+        ("/signed", String::new()),
+        ("/release", String::new()),
+        (
+            "/signed",
+            format!("X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Proof: {good}\r\n"),
+        ),
+        (
+            "/signed",
+            format!("X-CVN-Pay-Time: {now}\r\nX-CVN-Pay-Proof: {good}\r\n"),
+        ),
+        (
+            "/signed",
+            format!("X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: {now}\r\n"),
+        ),
+        (
+            "/signed",
+            format!(
+                "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: {now}\r\nX-CVN-Pay-Proof: {}\r\n",
+                good.to_uppercase()
+            ),
+        ),
+        (
+            "/signed",
+            format!(
+                "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: soon\r\nX-CVN-Pay-Proof: {good}\r\n"
+            ),
+        ),
+    ] {
+        let mut stream =
+            TcpStream::connect_timeout(&world.serving.address(), Duration::from_secs(3))
+                .expect("the pool's port is open");
+        // What the request holds is said to come, and never does.
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{AS_JSON}{headers}Content-Length: 100000\r\nConnection: close\r\n\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .expect("a request sent");
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        let answer = String::from_utf8_lossy(&answer);
+        assert!(
+            answer.starts_with("HTTP/1.1 403 "),
+            "{path} {headers}: {answer:?}"
+        );
+        assert!(
+            answer.contains(cvn_pool::local::NOT_PROVED),
+            "{path} {headers}: {answer:?}"
+        );
+    }
+}
+
+/// A program on the pool's port that takes each connection and hangs up on
+/// it at once, before a word of an answer.
+fn a_port_that_hangs_up() -> (SocketAddr, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = listener.local_addr().expect("its address");
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stop);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            if stopping.load(Ordering::SeqCst) {
+                break;
+            }
+            drop(stream);
+        }
+    });
+    (at, stop)
+}
+
+// The same: a run by the timer said only that the pool was not running, and
+// ended with 0, whatever kept it from an answer: so a program that held the
+// port, or every place on it, kept the pool from paying for ever without a
+// word in the log that was out of the ordinary. Now only a port that
+// nothing listens on is a pool that is not running; a port where something
+// takes the call and gives no answer is said to be held, and the run ends
+// with 1.
+#[test]
+fn a_run_by_the_timer_tells_a_pool_that_is_not_running_from_a_port_that_gives_no_answer() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let (at, stop) = a_port_that_hangs_up();
+    let at = at.to_string();
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let (answer, screen) = world.command_at(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+    );
+    stop.store(true, Ordering::SeqCst);
+    let _ = TcpStream::connect(&at);
+    assert_eq!(answer, 1, "{screen}");
+    assert!(!screen.contains("is not running yet"), "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "❌ Something holds {at}, the pool's port, and gave no answer that could be read ("
+        )),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("   Either the pool's node is stuck, or another program holds its port. A pool that is not running leaves the port free. Nothing was signed.\n"),
+        "{screen}"
+    );
+    assert_eq!(world.pool.record.payment(1), None);
+}
+
 /// A program on the pool's port while the pool's node is stopped, which
 /// keeps every request as it came, headers and all, and answers each with
 /// nothing of the node's.

@@ -33,10 +33,10 @@ use cvn_pool::local::{
     ANSWERED_BEFORE, NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_NOW, NOT_PROVED, NOT_THIS_MACHINE,
     NonceRefused, NoncesTaken, PAY_KEY_FILE, PREPARE_AT_MOST, PROOF_HEADER, Prepared,
     RELEASE_AT_MOST, SIGNED_AT_MOST, TIME_HEADER, TOO_MANY, called_by_its_address, error_reply,
-    from_this_machine, is_nonce, password_file_too_open, pay_host, pay_port, pay_port_names,
-    pay_time, proof_holds, read_release_request, read_signed_reply, read_signed_request,
-    release_reply, release_request, reply_proof, request_proof, sent_lately, shown_plainly,
-    signed_reply, signed_request,
+    from_this_machine, is_nonce, is_proof, password_file_too_open, pay_host, pay_port,
+    pay_port_names, pay_time, proof_holds, read_release_request, read_signed_reply,
+    read_signed_request, release_reply, release_request, reply_proof, request_proof, sent_lately,
+    shown_plainly, signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -368,6 +368,18 @@ impl PayPages {
         {
             return json(415, String::new());
         }
+        // Nothing the request holds is read for a request that does not
+        // carry a number used once, a time and a proof as the paying
+        // command writes them: the node read up to 512 KiB from any
+        // program on the machine before it looked (the fourth round of
+        // outside review, part R14-3).
+        let nonce = header_named(request, NONCE_HEADER);
+        let given = header_named(request, PROOF_HEADER);
+        let Some(sent) = pay_time(header_named(request, TIME_HEADER))
+            .filter(|_| is_nonce(nonce) && is_proof(given))
+        else {
+            return json(403, error_reply(NOT_PROVED));
+        };
         let at_most = match path {
             b"/prepare" => PREPARE_AT_MOST,
             b"/signed" => SIGNED_AT_MOST,
@@ -390,24 +402,17 @@ impl PayPages {
         // request was good for ever (the fourth round, part R14-1).
         let (record, paying, node) = (&self.record, &self.paying, &self.node);
         let network = &node.keeper.network().name;
-        let nonce = header_named(request, NONCE_HEADER);
-        let sent = pay_time(header_named(request, TIME_HEADER));
-        let proved = sent.filter(|_| is_nonce(nonce)).is_some_and(|sent| {
-            proof_holds(
-                &request_proof(
-                    &self.key[..],
-                    network,
-                    &String::from_utf8_lossy(path),
-                    nonce,
-                    sent,
-                    &body,
-                ),
-                header_named(request, PROOF_HEADER),
-            )
-        });
-        let (true, Some(sent)) = (proved, sent) else {
+        let made = request_proof(
+            &self.key[..],
+            network,
+            &String::from_utf8_lossy(path),
+            nonce,
+            sent,
+            &body,
+        );
+        if !proof_holds(&made, given) {
             return json(403, error_reply(NOT_PROVED));
-        };
+        }
         let now = self.clock.unix();
         if !sent_lately(sent, now) {
             return json(403, error_reply(NOT_NOW));
@@ -994,6 +999,19 @@ fn taken(status: u16, answer: &[u8], id: &str) -> Result<String, String> {
     }
 }
 
+/// Whether nothing listens at "host:port": a call there is refused. A
+/// call that is taken, or that is neither taken nor refused in ten seconds,
+/// is something that listens.
+fn nothing_listens_at(at: &str) -> bool {
+    let Ok(address) = at.parse::<std::net::SocketAddr>() else {
+        return true;
+    };
+    match std::net::TcpStream::connect_timeout(&address, Duration::from_secs(10)) {
+        Ok(_) => false,
+        Err(error) => error.kind() == std::io::ErrorKind::ConnectionRefused,
+    }
+}
+
 /// The paying command, with what it needs handed in.
 pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
@@ -1206,10 +1224,24 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             // Run by a timer, this is not a fault to be reported as one:
             // the pool has not started yet, or is being restarted. Nothing
             // was prepared, nothing is lost, and the next run tries again.
-            if !by_hand {
+            // But only where nothing listens on the port: something that
+            // takes the call and gives no answer, a program that holds the
+            // port or every place on it, would keep the pool from paying
+            // without a word out of the ordinary (the fourth round of
+            // outside review, part R14-3).
+            if !by_hand && nothing_listens_at(&talk.at) {
                 voice.print(" The pool on this machine is not running yet, so there is nothing to pay from. Nothing was signed.");
                 voice.print(" The next run will try again.");
                 return 0;
+            }
+            if !by_hand {
+                voice.print(&format!(
+                    "❌ Something holds {}, the pool's port, and gave no answer that could be read ({}).",
+                    talk.at,
+                    shown_plainly(&error, 500)
+                ));
+                voice.print("   Either the pool's node is stuck, or another program holds its port. A pool that is not running leaves the port free. Nothing was signed.");
+                return 1;
             }
             voice.print(&format!(
                 "❌ The pool's node on this machine did not answer ({error})."
