@@ -43,6 +43,13 @@
 #                                         the CVN Testnet, which has its seeds
 #                                         and its first block in the program
 #
+# The pool's node makes a key for the paying command beside its record,
+# pay_port.key in its folder, readable by the pool's user alone. The paying
+# service is given it (--pay-key-file), proves every request with it, and
+# believes no answer without the proof made with it. A key file that is there
+# and is a link, is not a file, is not the pool user's, or may be read by
+# others stops this script before anything is changed.
+#
 # The timer, once enabled, pays every five hours unless another number of
 # hours is named, from 1 to 24:
 #
@@ -207,6 +214,7 @@ UNIT_FILE="/etc/systemd/system/$UNIT.service"
 PAY_UNIT="cvn-pool-pay-$NETWORK-rust"
 PAY_FILE="/etc/systemd/system/$PAY_UNIT.service"
 TIMER_FILE="/etc/systemd/system/$PAY_UNIT.timer"
+PAY_KEY="$DATA/pay_port.key"   # made by the pool's node; read by the paying command
 GO_UNIT="cvn-pool-$NETWORK"
 GO_PAY_UNIT="cvn-pool-pay-$NETWORK"
 
@@ -660,8 +668,13 @@ fi
 # An existing folder is never emptied. A chain and a record already in it
 # are kept, and the pool goes on from them. The folder is not the Go pool's,
 # so a record in it is this program's own.
+# The pool's node keeps the key its paying command proves every message with
+# in $PAY_KEY, and makes it when it starts if it is not there. Whoever can read
+# it can answer the paying command as the pool's node, so one that is there
+# must be a file of the pool's user's own, which nobody else may read or write.
 if [ -n "$DRY" ]; then
   echo "WOULD STOP if /var/lib/cvn_pool, $DATA, /root/cvn_pool_keys or $KEYS is a link to somewhere else, or is there and is not a folder"
+  echo "WOULD STOP if $PAY_KEY is there and is a link, is not a file, is not $POOL_USER's, or may be read or written by anyone but its owner"
   echo "WOULD SAY, if $DATA holds a chain ($DBFILE) or a pool's record (pool_$NETWORK.db) already: it is left as it is."
 else
   for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
@@ -672,6 +685,26 @@ else
       echo "$path is there and is not a folder. Look at it before running this again."; exit 1
     fi
   done
+  if [ -L "$PAY_KEY" ]; then
+    echo "$PAY_KEY is a link. The pool's key for its paying command must be a file of its own."
+    echo "Look at it before running this again; taken away, the pool makes a new key when it starts."; exit 1
+  fi
+  if [ -e "$PAY_KEY" ]; then
+    if [ ! -f "$PAY_KEY" ]; then
+      echo "$PAY_KEY is there and is not a file. Look at it before running this again."; exit 1
+    fi
+    KEY_OWNER=$(stat -c '%U' "$PAY_KEY")
+    KEY_MODE=$(stat -c '%a' "$PAY_KEY")
+    if [ "$KEY_OWNER" != "$POOL_USER" ]; then
+      echo "$PAY_KEY is $KEY_OWNER's, not the pool user's ($POOL_USER). This script does not make it so."
+      echo "Look at it before running this again; taken away, the pool makes a new key when it starts."; exit 1
+    fi
+    if [ $(( 8#$KEY_MODE & 8#077 )) -ne 0 ]; then
+      echo "$PAY_KEY may be read or written by others than $POOL_USER (its permissions are $KEY_MODE)."
+      echo "Whoever can read it can answer the paying command as the pool's node. Make it its owner's alone"
+      echo "and run this again:  chmod 600 $PAY_KEY"; exit 1
+    fi
+  fi
   if [ -f "$DATA/$DBFILE" ]; then
     echo "   $DATA already holds a chain ($DBFILE). It is left as it is and the pool goes on from it."
   fi
@@ -770,6 +803,9 @@ keep_copy "$UNIT_FILE"
 # The node listens to strangers. It may write in its own folder and nowhere
 # else, and can never become another user.
 #
+# UMask=0077: what the node makes is its own user's alone, the key it keeps
+# for the paying command ($PAY_KEY) among it.
+#
 # MemoryMax stops a fault from taking the whole server down. What a pool
 # uses has not been measured. A seed is held to 800M and stood at about
 # 276 MB; a pool is that node with miners' work to check and a record to
@@ -805,6 +841,7 @@ Wants=network-online.target
 User=$POOL_USER
 Group=$POOL_USER
 WorkingDirectory=$DATA
+UMask=0077
 ExecStart=$PROG $ARGS
 EOF
   if [ "$NETWORK" = devnet ]; then
@@ -838,6 +875,11 @@ echo "== Writing the paying service and its timer. This run does not enable the 
 echo "   Every $PAY_HOURS hours: $HOURS_FROM."
 # Nothing is tried until the pool's key has been saved on this server and
 # its password put beside it: the two ConditionPathExists lines.
+# The paying command proves every request to the pool's node with the key the
+# node keeps beside its record, and believes no answer without the proof made
+# with it: --pay-key-file names it. No ConditionPathExists is written for it.
+# Without it the command signs nothing and says why in its log, where a run
+# skipped by a condition would say nothing.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
 #
@@ -874,7 +916,7 @@ ConditionPathExists=$KEYS/password
 [Service]
 Type=oneshot
 WorkingDirectory=$KEYS
-ExecStart=$PROG --network $NETWORK --pool-pay --password-file $KEYS/password
+ExecStart=$PROG --network $NETWORK --pool-pay --password-file $KEYS/password --pay-key-file $PAY_KEY
 EOF
   if [ "$NETWORK" = devnet ]; then
     echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
@@ -987,6 +1029,31 @@ else
     exit 1
   fi
 fi
+# The pool makes its key for the paying command as it starts, if it was not
+# there. The paying timer is started again only once the key is there: a run
+# without it would sign nothing.
+if [ -n "$DRY" ]; then
+  echo "WOULD WAIT up to 30 seconds for $PAY_KEY, which the pool makes as it starts if it is not there"
+  echo "WOULD SAY SO IN CAPITALS, and leave $PAY_UNIT.timer stopped, if it is not there then"
+else
+  KEY_WAITED=0
+  while { [ ! -f "$PAY_KEY" ] || [ -L "$PAY_KEY" ]; } && [ "$KEY_WAITED" -lt 30 ]; do
+    sleep 1
+    KEY_WAITED=$((KEY_WAITED + 1))
+  done
+  if [ -f "$PAY_KEY" ] && [ ! -L "$PAY_KEY" ]; then
+    echo "   The pool's key for its paying command is there: $PAY_KEY"
+  else
+    echo "== THE POOL HAS NOT MADE ITS KEY FOR THE PAYING COMMAND, $PAY_KEY, WITHIN 30 SECONDS."
+    echo "   The paying command signs nothing without it. The pool's log says why:"
+    echo "     journalctl -u $UNIT -n 50 --no-pager"
+    if [ -n "$TIMER_HELD" ]; then
+      echo "   The paying timer $PAY_UNIT.timer, which this run stopped, is LEFT STOPPED. Once the key is there:"
+      echo "     systemctl start $PAY_UNIT.timer"
+      TIMER_HELD=""
+    fi
+  fi
+fi
 # The timer is as its owner left it: off after a first run, and on again
 # now if it was enabled and this run stopped it.
 if [ -n "$DRY" ]; then
@@ -1011,6 +1078,16 @@ echo "  Its chain and record:   $DATA (it runs as the user $POOL_USER, not as ro
 echo "  Copies of its record:   $DATA/backups, one an hour. Fetch them to another machine:"
 echo "                          they do not outlive this server."
 echo "  The program:            $PROG"
+if [ -n "$DRY" ]; then
+  echo "  Its key for paying:     $PAY_KEY (a real run says here whether it is there)"
+elif [ -f "$PAY_KEY" ] && [ ! -L "$PAY_KEY" ]; then
+  echo "  Its key for paying:     $PAY_KEY, there, $POOL_USER's alone"
+else
+  echo "  ITS KEY FOR PAYING IS NOT THERE: $PAY_KEY. The paying command signs nothing until the pool has made it."
+fi
+echo "                          The paying service, by the timer or by hand, proves every request with it,"
+echo "                          and refuses any answer that is not the pool's own node's: a program that"
+echo "                          took the pool's port while the pool was down is given nothing signed."
 if [ -n "$RAN_BEFORE" ] && [ "$RAN_BEFORE" != "$PROG" ]; then
   echo "  It replaced:            $RAN_BEFORE (left where it is)"
 fi
