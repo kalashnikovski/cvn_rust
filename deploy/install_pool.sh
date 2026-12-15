@@ -247,12 +247,15 @@ fi
 # release does not quietly put a pool that pays every two hours back to
 # five. They are read only from a timer whose schedule is the one this
 # script writes, line for line: OnBootSec=15min and OnUnitActiveSec=Nh, N
-# from 1 to 24, and no other line that begins with On. Any other schedule
+# from 1 to 24, and no other line of schedule. The lines of schedule are the
+# six that tell a timer when to run (OnActiveSec, OnBootSec, OnStartupSec,
+# OnUnitActiveSec, OnUnitInactiveSec, OnCalendar), and only in its [Timer]
+# section: an OnFailure= in [Unit], say, is no schedule. Any other schedule
 # (OnCalendar=, two lines of hours, more than 24 hours, ...) was written or
 # changed by hand, and is not guessed at: that timer is kept as it is. It is
 # not written afresh, so no copy of it is kept, and it is stopped and
 # started again around the restart as any timer is. TIMER_KEPT says so, and
-# SCHEDULE holds its lines that begin with On, to be shown.
+# SCHEDULE holds its lines of schedule, to be shown.
 HOURS_FROM="given in CVN_POOL_PAY_HOURS"
 TIMER_KEPT=""
 SCHEDULE=""
@@ -262,7 +265,13 @@ if [ -z "$PAY_HOURS" ]; then
   if [ -n "$DRY" ]; then
     HOURS_FROM="a trial run does not look for a timer; a real run takes the hours of $TIMER_FILE if it is there"
   elif [ -f "$TIMER_FILE" ]; then
-    SCHEDULE=$(sed -n 's/^[[:space:]]*//; s/[[:space:]]*$//; /^On[A-Za-z]*[[:space:]]*=/p' "$TIMER_FILE")
+    # Spaces and tabs are spelt out: the awk of older Debian (mawk 1.3.3)
+    # knows no [[:space:]].
+    SCHEDULE=$(awk '
+      { sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") }
+      /^\[/ { in_timer = ($0 == "[Timer]"); next }
+      in_timer && /^(OnActiveSec|OnBootSec|OnStartupSec|OnUnitActiveSec|OnUnitInactiveSec|OnCalendar)[ \t]*=/ { print }
+    ' "$TIMER_FILE")
     WAS=$(printf '%s\n' "$SCHEDULE" | sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h$/\1/p')
     case "$WAS" in
       ''|*[!0-9]*|0*|???*) WAS="" ;;
@@ -304,6 +313,13 @@ busy() {
     *) return 1 ;;
   esac
 }
+# Whether a unit is enabled: systemctl is-enabled prints exactly "enabled".
+# Its --quiet form also succeeds for "static" (a unit with no [Install]
+# section, which no enable or disable reaches), "enabled-runtime", "alias"
+# and others, none of which is an owner's word that the unit is to be on.
+is_enabled() {
+  [ "$(systemctl is-enabled "$1" 2>/dev/null || true)" = enabled ]
+}
 # Whether a paying service is at work, the Go pool's or this program's.
 # PAYING names it.
 PAYING=""
@@ -336,7 +352,7 @@ PAY_FORM_NEW=""
 TIMER_LEFT_STOPPED=""
 hold_timers() {
   if busy "$PAY_UNIT.timer"; then
-    if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+    if is_enabled "$PAY_UNIT.timer"; then
       TIMER_ENABLED=yes
     fi
     systemctl stop "$PAY_UNIT.timer"
@@ -344,7 +360,7 @@ hold_timers() {
     echo "   Stopped the paying timer $PAY_UNIT.timer until the pool has been restarted."
   fi
   if busy "$GO_PAY_UNIT.timer"; then
-    if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+    if is_enabled "$GO_PAY_UNIT.timer"; then
       GO_TIMER_ENABLED=yes
     fi
     systemctl stop "$GO_PAY_UNIT.timer"
@@ -406,7 +422,7 @@ release_timers() {
 }
 # Whether a unit is enabled or running.
 unit_on() {
-  systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null
+  is_enabled "$1" || systemctl is-active --quiet "$1" 2>/dev/null
 }
 # Runs a command. In a trial run it is printed and not run.
 run() {
@@ -952,11 +968,12 @@ echo "== Writing the paying service and its timer. This run does not enable the 
 if [ -n "$TIMER_KEPT" ]; then
   echo "== THE PAYING TIMER ON THIS SERVER, $TIMER_FILE, WAS WRITTEN OR CHANGED BY HAND AND IS KEPT AS IT IS."
   echo "   Its hours cannot be read as this script writes them (OnBootSec=15min and OnUnitActiveSec=5h, with a"
-  echo "   whole number from 1 to 24, and no other line that begins with On). Its schedule, as it stands:"
+  echo "   whole number from 1 to 24, and no other line of schedule in [Timer]). Its schedule, as it stands:"
   if [ -n "$SCHEDULE" ]; then
     printf '%s\n' "$SCHEDULE" | sed 's/^/     /'
   else
-    echo "     (no line that begins with On: OnUnitActiveSec, OnCalendar, OnBootSec, OnActiveSec or another)"
+    echo "     (no line of schedule in its [Timer] section: OnActiveSec, OnBootSec, OnStartupSec, OnUnitActiveSec,"
+    echo "     OnUnitInactiveSec or OnCalendar)"
   fi
   echo "   This run does not write it afresh. It is stopped and started again around the restart, as any timer is."
   echo "   To have this script write it afresh, name the hours:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
@@ -966,7 +983,8 @@ fi
 if [ -n "$DRY" ] && [ -z "${CVN_POOL_PAY_HOURS:-}" ]; then
   echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
   echo "WOULD KEEP $TIMER_FILE as it is, write no timer and keep no copy of it, and SAY SO IN CAPITALS with its lines"
-  echo "   that begin with On, if its schedule is not OnBootSec=15min and OnUnitActiveSec=Nh (N from 1 to 24) and no other"
+  echo "   of schedule, if the schedule in its [Timer] section is not OnBootSec=15min and OnUnitActiveSec=Nh (N from 1 to 24)"
+  echo "   and no other (the lines of schedule: OnActiveSec, OnBootSec, OnStartupSec, OnUnitActiveSec, OnUnitInactiveSec, OnCalendar)"
 elif [ -n "$DRY" ]; then
   echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
 fi
@@ -1282,7 +1300,7 @@ else
   # until it is started or the server boots.
   TIMER_ON=""
   TIMER_ENABLED_NOW=""
-  if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+  if is_enabled "$PAY_UNIT.timer"; then
     TIMER_ENABLED_NOW=yes
     if [ -z "$TIMER_LEFT_STOPPED" ] && systemctl is-active --quiet "$PAY_UNIT.timer" 2>/dev/null; then
       TIMER_ON=yes
