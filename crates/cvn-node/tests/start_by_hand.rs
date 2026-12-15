@@ -5379,6 +5379,8 @@ fn a_pools_name_that_stands_for_an_address_where_no_pool_can_be_is_refused() {
         let numbers: &[&str] = match name {
             "metadata.example" => &["169.254.169.254"],
             "mixed.example" => &["203.0.113.5", "ff02::1"],
+            "linkonly.example" => &["fe80::1"],
+            "poolbox" => &["fe80::1", "192.168.1.5"],
             "pool.lan" => &["192.168.1.5"],
             "localhost" => &["::1", "127.0.0.1"],
             "pool.example.org" => &["203.0.113.5"],
@@ -5401,6 +5403,14 @@ fn a_pools_name_that_stands_for_an_address_where_no_pool_can_be_is_refused() {
             "stratum+tcp://mixed.example:3333",
             false,
             "🚨 --pool-mine mixed.example:3333: mixed.example stands for ff02::1, which is one many machines listen on together (ff00::/8), where no pool can be. Nothing was started.\n",
+        ),
+        // A name that stands for nothing but a link-local address is
+        // refused, as one that stands for any other address where no pool
+        // can be.
+        (
+            "linkonly.example",
+            false,
+            "🚨 --pool-mine linkonly.example:28083: linkonly.example stands for fe80::1, which is on this machine's own link (fe80::/10), where no pool can be. Nothing was started.\n",
         ),
     ] {
         asked_for.lock().unwrap().clear();
@@ -5429,8 +5439,18 @@ fn a_pools_name_that_stands_for_an_address_where_no_pool_can_be_is_refused() {
     }
     // A name on this computer or on the owner's own network is mined at,
     // and the owner is told so; one on the internet, or one that cannot
-    // be looked up, is mined at as before.
+    // be looked up, is mined at as before. A machine on the owner's own
+    // network, given by its name, may answer for it with its IPv6
+    // link-local address too (LLMNR, mDNS): that answer is left out, as
+    // the name has another, and the pool is mined at (the fourth round of
+    // outside review, part R15, L-1).
     for (given, note) in [
+        (
+            "poolbox",
+            Some(
+                "📍 The pool is on your own network (poolbox:28083, at 192.168.1.5), not on the internet.\n",
+            ),
+        ),
         (
             "pool.lan",
             Some(

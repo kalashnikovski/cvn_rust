@@ -779,8 +779,10 @@ fn pool_address_named(target: &str, asked_by: &str) -> String {
 /// that line is given. A pool anywhere else is mined at with nothing said.
 ///
 /// A name is looked up once, with `look_up`, and judged by every number it
-/// stands for. One that cannot be looked up is taken as it always was: the
-/// fast miner looks it up itself, and it is not looked at again.
+/// stands for, save an IPv6 link-local one (fe80::/10) when it stands for
+/// another a pool can be at (the fourth round of outside review, part R15,
+/// L-1). One that cannot be looked up is taken as it always was: the fast
+/// miner looks it up itself, and it is not looked at again.
 ///
 /// Go: any address is taken, and nothing is said of it (the third round of
 /// outside review, part R13, N-19).
@@ -800,7 +802,16 @@ pub fn pool_mine_place(
         return Ok(pool_place_said(ip, target));
     }
     let numbers = look_up(host);
+    // A machine on the owner's own network, given by its name, may answer
+    // for it with its IPv6 link-local address beside another (LLMNR,
+    // mDNS). Such an answer is left out when the name has an address a pool
+    // can be at; any other refused address still refuses the name.
+    let has_a_place = numbers.iter().any(|&ip| no_pool_can_be_at(ip).is_none());
     for &ip in &numbers {
+        let v6_link_local = matches!(unmapped(ip), IpAddr::V6(_)) && is_link_local(ip);
+        if has_a_place && v6_link_local {
+            continue;
+        }
         if let Some(why) = no_pool_can_be_at(ip) {
             return Err(format!(
                 "{}: {host} stands for {}, which is {why}, where no pool can be. Nothing was started.",
