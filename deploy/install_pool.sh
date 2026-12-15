@@ -1020,9 +1020,13 @@ fi
 # its password put beside it: the two ConditionPathExists lines.
 # The paying command proves every request to the pool's node with the key the
 # node keeps beside its record ($PAY_KEY), and believes no answer without the
-# proof made with it. No ConditionPathExists is written for it. Without it
-# the command signs nothing and says why in its log, where a run skipped by a
-# condition would say nothing.
+# proof made with it. No ConditionPathExists is written for it: a run
+# skipped by a condition says nothing in the log, and a missing key must be
+# seen. What is seen differs by form. In the root form the command runs,
+# signs nothing, and says why in its log. In the passing form systemd
+# itself cannot hand the run a file that is not there (LoadCredential=), and
+# fails the unit before the command starts: the log shows the unit failed
+# with status=243/CREDENTIALS, and nothing from the command.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
 #
