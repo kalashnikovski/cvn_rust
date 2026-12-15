@@ -2640,10 +2640,57 @@ fn link_to_another_file(folder: &std::path::Path, name: &std::path::Path) -> boo
     }
 }
 
+/// Who may open a file, as Windows writes it down.
+#[cfg(windows)]
+fn who_may_open(path: &std::path::Path) -> String {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+        SDDL_REVISION_1, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut descriptor = std::ptr::null_mut();
+    let mut written: *mut u16 = std::ptr::null_mut();
+    let mut length = 0u32;
+    // SAFETY: the name ends in a nought, the places written to are this
+    // function's own, and what the system hands out is given back to it.
+    unsafe {
+        let asked = GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut descriptor,
+        );
+        assert_eq!(asked, 0, "the system would not say who may open the file");
+        let told = ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            descriptor,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &mut written,
+            &mut length,
+        );
+        assert_ne!(told, 0);
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(written, length as usize));
+        LocalFree(written.cast());
+        LocalFree(descriptor);
+        text.trim_end_matches(char::from(0)).to_string()
+    }
+}
+
 // The third round of outside review, part R11, P-01: the pool's node makes
 // its key for the paying command beside its record when there is none, of
 // 32 random bytes, written as 64 hex digits, readable by its owner alone,
-// and keeps it from then on.
+// and keeps it from then on. On Windows it took what its folder handed
+// down, which outside a user's own folders lets every user of the machine
+// read and change it (the fourth round, part R14-2): it now takes nothing
+// from its folder (`D:P`) and its owner alone may open it (`OW`, `FA`).
 #[test]
 fn the_pools_node_makes_its_key_for_the_paying_command_once_and_keeps_it() {
     let folder = tempfile::tempdir().expect("a folder");
@@ -2664,6 +2711,8 @@ fn the_pools_node_makes_its_key_for_the_paying_command_once_and_keeps_it() {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+    #[cfg(windows)]
+    assert_eq!(who_may_open(&file), "D:P(A;;FA;;;OW)");
     // Started again, the node reads the key it made, and draws no other.
     let (again, made) = pay_key_beside(folder.path(), &key_drawn_of(0x5a)).expect("the key read");
     assert!(!made);
@@ -2720,6 +2769,43 @@ fn the_pools_node_uses_no_key_file_that_is_a_link_no_file_or_no_key() {
             "{held:?}"
         );
         assert_eq!(std::fs::read_to_string(&file).expect("the file"), held);
+    }
+}
+
+// The fourth round of outside review, part R14-2: the node took a key file
+// that was there whoever owned it and whoever else might read or write it.
+// Whoever may read it can answer as the node while it is stopped, and
+// whoever may write it can put a key of their own in it. It now uses one
+// that is its user's alone, as the paying command does, and says why not.
+// (That the file is another user's cannot be made in a test that is not
+// run as root.)
+#[cfg(unix)]
+#[test]
+fn the_pools_node_uses_no_key_file_that_others_may_read_or_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("pay_port.key");
+    let shown = file.display().to_string();
+    std::fs::write(&file, format!("{}\n", "ab".repeat(32))).expect("a file");
+    for mode in [0o604, 0o640, 0o620, 0o602, 0o666, 0o610] {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("a mode");
+        let refused = key_refused(pay_key_beside(folder.path(), &key_drawn_of(1)));
+        assert_eq!(
+            refused,
+            format!(
+                "{shown} may be read or written by users of this machine other than its owner (its permissions are {mode:04o}). Whoever may read it can answer as this node, and whoever may write it can put a key of their own in it. Make it its owner's alone:  chmod 600 {shown}"
+            )
+        );
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("the file"),
+            format!("{}\n", "ab".repeat(32))
+        );
+    }
+    for mode in [0o600, 0o400] {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).expect("a mode");
+        let (key, made) = pay_key_beside(folder.path(), &key_drawn_of(1)).expect("the key");
+        assert!(!made);
+        assert_eq!(*key, [0xab; 32]);
     }
 }
 

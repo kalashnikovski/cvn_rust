@@ -132,6 +132,11 @@ fn key_from_text(text: &[u8]) -> Option<PayKey> {
 /// writes them as Linux does. A link is not followed, and the file that is
 /// read is the one that was looked at by its name.
 pub fn read_key_file(path: &Path) -> Result<(PayKey, Option<u32>), KeyFileRefused> {
+    read_key_file_as_it_is(path).map(|(key, opened)| (key, permissions_of(&opened)))
+}
+
+/// The same: the key, and what the machine says of the file that was read.
+fn read_key_file_as_it_is(path: &Path) -> Result<(PayKey, std::fs::Metadata), KeyFileRefused> {
     use std::io::Read;
     let named = std::fs::symlink_metadata(path).map_err(KeyFileRefused::Fault)?;
     if named.file_type().is_symlink() {
@@ -155,22 +160,51 @@ pub fn read_key_file(path: &Path) -> Result<(PayKey, Option<u32>), KeyFileRefuse
         return Err(KeyFileRefused::NotAKey);
     }
     let key = key_from_text(&raw).ok_or(KeyFileRefused::NotAKey)?;
-    Ok((key, permissions_of(&opened)))
+    Ok((key, opened))
+}
+
+/// Why the node does not use a key file that is there, as the machine
+/// says who owns it and who may read and write it: nothing if it is the
+/// node's user's alone. Where the machine does not write that as Linux
+/// does, nothing is said; the node made its own file its owner's alone
+/// ([`make_key_file`]).
+///
+/// The node used whatever file was there, and only the paying command
+/// looked at who may read it (the fourth round of outside review, part
+/// R14-2).
+#[cfg(unix)]
+fn key_file_not_its_own(shown: &str, facts: &std::fs::Metadata) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let mode = facts.mode() & 0o777;
+    if password_file_too_open(mode) {
+        return Some(format!(
+            "{shown} may be read or written by users of this machine other than its owner (its permissions are {mode:04o}). Whoever may read it can answer as this node, and whoever may write it can put a key of their own in it. Make it its owner's alone:  chmod 600 {shown}"
+        ));
+    }
+    // SAFETY: `geteuid` reads no memory of this program's and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    let owner = facts.uid();
+    if owner != user {
+        return Some(format!(
+            "{shown} belongs to another user of this machine (number {owner}), not to the one this node runs as (number {user}). Whoever owns it can put a key of their own in it. Make it this node's user's:  chown {user} {shown}"
+        ));
+    }
+    None
+}
+
+#[cfg(not(unix))]
+fn key_file_not_its_own(_: &str, _: &std::fs::Metadata) -> Option<String> {
+    None
 }
 
 /// Makes the key file new: never through a link or over a file that is
-/// there, and readable by its owner alone where the machine writes who may
-/// read a file as Linux does.
+/// there, and its owner's alone. On Windows it takes nothing from its
+/// folder, and its owner alone may open it; it took what the folder handed
+/// down, which outside a user's own folders lets every user of the machine
+/// read and change it (the fourth round of outside review, part R14-2).
 fn make_key_file(path: &Path, key: &PayKey) -> std::io::Result<()> {
     use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
+    let mut file = cvn_wallet::record::new_private_file(path)?;
     // Written straight into memory that is wiped, and of its full length
     // from the first, so that no copy of the key is left behind.
     let mut text = Zeroizing::new(Vec::with_capacity(65));
@@ -208,10 +242,16 @@ pub fn pay_key_beside(
         ),
         KeyFileRefused::Fault(error) => format!("{shown} could not be read: {error}"),
     };
-    match read_key_file(&path) {
-        Ok((key, _)) => return Ok((key, false)),
+    let taken = |read: Result<(PayKey, std::fs::Metadata), KeyFileRefused>| {
+        let (key, facts) = read.map_err(refused)?;
+        match key_file_not_its_own(&shown.to_string(), &facts) {
+            Some(why) => Err(why),
+            None => Ok((key, false)),
+        }
+    };
+    match read_key_file_as_it_is(&path) {
         Err(KeyFileRefused::Fault(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(why) => return Err(refused(why)),
+        read => return taken(read),
     }
     let Some(drawn) = random_bytes() else {
         return Err(format!(
@@ -222,9 +262,9 @@ pub fn pay_key_beside(
     match make_key_file(&path, &key) {
         Ok(()) => Ok((key, true)),
         // Made by another in the moment between: that one is read.
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => read_key_file(&path)
-            .map(|(key, _)| (key, false))
-            .map_err(refused),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            taken(read_key_file_as_it_is(&path))
+        }
         Err(error) => Err(format!(
             "no key for the paying command could be made at {shown}: {error}"
         )),

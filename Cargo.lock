@@ -641,9 +641,11 @@ dependencies = [
  "cvn-randomx",
  "cvn-store",
  "cvn-wallet",
+ "libc",
  "num-bigint",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
