@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use cvn_core::hash::{hex_lower, hmac_sha256, is_lower_hex, same_bytes, sha256_hex};
 use cvn_core::json::{quoted, read_text_map};
 
 use crate::coding::{payment_bytes, payment_from, payment_key};
@@ -47,6 +48,63 @@ pub const SAYS_PASSED_ON: [&str; 5] = [
 /// it when it is not there, and the paying command reads it (the third
 /// round of outside review, part R11, P-01).
 pub const PAY_KEY_FILE: &str = "pay_port.key";
+
+/// The header a request to the pool's port carries its number used once
+/// in: 32 random bytes the paying command draws for each request, as 64 hex
+/// digits.
+pub const NONCE_HEADER: &str = "X-CVN-Pay-Nonce";
+/// The header a request and an answer carry their proof in: SHA-256 with
+/// the key of [`PAY_KEY_FILE`] ([`request_proof`], [`reply_proof`]), as 64
+/// hex digits.
+pub const PROOF_HEADER: &str = "X-CVN-Pay-Proof";
+
+/// The most a request to prepare payments may take. The paying command
+/// sends `{}`.
+pub const PREPARE_AT_MOST: u64 = 1024;
+
+/// What a request without the proof made with the pool's key is told.
+pub const NOT_PROVED: &str = "this port answers only the paying command of this pool, which proves each request with the key kept beside the pool's record";
+
+/// Whether a text is a number used once as the paying command sends it.
+pub fn is_nonce(text: &str) -> bool {
+    is_lower_hex(text, 64)
+}
+
+/// The proof a request carries: SHA-256 with the pool's key of the
+/// network's name, the page asked for, the request's number used once and
+/// the SHA-256 of what the request holds. Only who holds the key can make
+/// it, and it is good for no other network, page, number or request.
+pub fn request_proof(key: &[u8], network: &str, path: &str, nonce: &str, body: &[u8]) -> String {
+    let said = format!(
+        "CVN pay request v1|{network}|{path}|{nonce}|{}",
+        sha256_hex(body)
+    );
+    hex_lower(&hmac_sha256(key, said.as_bytes()))
+}
+
+/// The proof an answer carries: the same, of the answer's status and what
+/// it holds, and for the number used once of the request it answers. An
+/// answer made for one request is no answer to another.
+pub fn reply_proof(
+    key: &[u8],
+    network: &str,
+    path: &str,
+    nonce: &str,
+    status: u16,
+    body: &[u8],
+) -> String {
+    let said = format!(
+        "CVN pay reply v1|{network}|{path}|{nonce}|{status}|{}",
+        sha256_hex(body)
+    );
+    hex_lower(&hmac_sha256(key, said.as_bytes()))
+}
+
+/// Whether a proof that was given is the one that was made, compared in a
+/// time that tells nothing of how much of it was right.
+pub fn proof_holds(made: &str, given: &str) -> bool {
+    same_bytes(made.as_bytes(), given.as_bytes())
+}
 
 /// Where the paying command reaches the pool's node: the port for mining
 /// work plus one.

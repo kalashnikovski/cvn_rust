@@ -976,6 +976,31 @@ fn key_of(seed: u8) -> (String, String) {
     (private_key, address)
 }
 
+/// The key the pool's node keeps for its paying command, in these tests.
+const POOL_PAY_KEY: [u8; 32] = [3; 32];
+
+/// Numbers used once, each other than the last.
+fn fresh_numbers() -> impl Fn() -> Option<[u8; 32]> {
+    let drawn = std::sync::atomic::AtomicU64::new(0);
+    move || {
+        let mut bytes = [0x6e; 32];
+        bytes[..8].copy_from_slice(&drawn.fetch_add(1, Ordering::SeqCst).to_le_bytes());
+        Some(bytes)
+    }
+}
+
+/// The headers that prove a request to the pool's port, made with `key`
+/// for `network`, the page and what the request holds.
+fn proof_headers(key: &[u8], network: &str, path: &str, nonce: &str, body: &str) -> String {
+    format!(
+        "X-CVN-Pay-Nonce: {nonce}\r\nX-CVN-Pay-Proof: {}\r\n",
+        cvn_pool::local::request_proof(key, network, path, nonce, body.as_bytes())
+    )
+}
+
+/// A number used once, as the paying command writes it.
+const NONCE: &str = "6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e";
+
 /// A pool whose blocks pay a key of the test's, with the port its paying
 /// command talks to. No part of a reward is large enough to be paid in the
 /// block, so all of it is owed.
@@ -1017,7 +1042,7 @@ impl PayingPool {
         // The key the node keeps for the paying command, made in the
         // folder the command is run in, where the command looks for it.
         let folder = tempfile::tempdir().expect("a folder for the command");
-        let (key, made) = pay_key_beside(folder.path(), &|| Some([3; 32])).expect("a key");
+        let (key, made) = pay_key_beside(folder.path(), &|| Some(POOL_PAY_KEY)).expect("a key");
         assert!(made);
         let pages = Arc::new(PayPages {
             record: Arc::clone(&pool.record),
@@ -1103,6 +1128,19 @@ impl PayingPool {
         web: &dyn Web,
         network: &Network,
     ) -> (i32, String) {
+        let at = self.serving.address().to_string();
+        self.command_at(args, typed, web, network, &at)
+    }
+
+    /// The same, calling whatever answers at `at`.
+    fn command_at(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+    ) -> (i32, String) {
         let screen = Kept::new();
         let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
         let voice = Voice::new(
@@ -1116,6 +1154,7 @@ impl PayingPool {
         let typed: Mutex<Box<dyn std::io::BufRead + Send>> =
             Mutex::new(Box::new(std::io::Cursor::new(typed.as_bytes().to_vec())));
         let hide_typing: HideTyping = Arc::new(|| (Box::new(|| {}), false));
+        let numbers = fresh_numbers();
         let answer = pay_out(&PayCommand {
             voice: &voice,
             args: &command_line,
@@ -1125,7 +1164,8 @@ impl PayingPool {
             web,
             typed: &typed,
             hide_typing: &hide_typing,
-            at: self.serving.address().to_string(),
+            at: at.to_string(),
+            random_bytes: &numbers,
         });
         (answer, screen.text())
     }
@@ -1134,6 +1174,27 @@ impl PayingPool {
     fn ask(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
         let host = self.serving.address().to_string();
         self.ask_as(&host, method, path, headers, body)
+    }
+
+    /// The same, with the proof the paying command gives, made with the
+    /// pool's key.
+    fn ask_proved(&self, method: &str, path: &str, headers: &str, body: &str) -> (u16, String) {
+        let host = self.serving.address().to_string();
+        self.ask_as_proved(&host, method, path, headers, body)
+    }
+
+    /// The same, calling the port by a name of the test's choosing.
+    fn ask_as_proved(
+        &self,
+        host: &str,
+        method: &str,
+        path: &str,
+        headers: &str,
+        body: &str,
+    ) -> (u16, String) {
+        let network = &self.pool.node.keeper.network().name;
+        let proof = proof_headers(&POOL_PAY_KEY, network, path, NONCE, body);
+        self.ask_as(host, method, path, &format!("{headers}{proof}"), body)
     }
 
     /// The same, calling the port by a name of the test's choosing.
@@ -1481,14 +1542,22 @@ fn a_command_started_for_another_network_signs_nothing() {
     let typed = format!("{}\nYES\n", world.private_key);
     let (answer, screen) = world.command_through(&[], &typed, &OverHttp, &other);
     assert_eq!(answer, 1, "{screen}");
-    assert!(
-        screen.contains("❌ The pool on this machine is on devnet, and this command was started for testnet. Nothing was signed.\n"),
-        "{screen}"
-    );
-    assert_eq!(
-        record.payment(1).expect("the payment").state,
-        PaymentState::Returned
-    );
+    // The third round of outside review, part R11, P-01: each request is
+    // proved for the network the command was started for, and the pool's
+    // node takes none proved for another. Nothing is prepared.
+    assert!(screen.contains(cvn_pool::local::NOT_PROVED), "{screen}");
+    assert_eq!(record.payment(1), None);
+}
+
+/// An answer as the pool's node would give it to a request with these
+/// headers.
+fn as_the_pool(
+    url: &str,
+    asked_with: &[(&str, &str)],
+    answer: Answer,
+) -> (Answer, Vec<(String, String)>) {
+    let _ = (url, asked_with);
+    (answer, Vec::new())
 }
 
 /// A way to the pool on which every signed transfer is answered as taken,
@@ -1508,14 +1577,29 @@ impl Web for AnswersForAnother {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        if url.ends_with("/signed") {
-            return Ok(Answer {
-                status: 200,
-                body: cvn_pool::local::signed_reply(&Ok("ab".repeat(32))).into_bytes(),
-                whole: true,
-            });
-        }
         OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        if url.ends_with("/signed") {
+            return Ok(as_the_pool(
+                url,
+                headers,
+                Answer {
+                    status: 200,
+                    body: cvn_pool::local::signed_reply(&Ok("ab".repeat(32))).into_bytes(),
+                    whole: true,
+                },
+            ));
+        }
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
     }
 }
 
@@ -1559,18 +1643,33 @@ impl Web for AnswersWithAnotherStatus {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
         if url.ends_with("/signed") {
             let (_, transfer) =
                 cvn_pool::local::read_signed_request(body).expect("a signed transfer");
             let signed =
                 cvn_core::wire::decode_transfer_from_peer(transfer.as_bytes()).expect("a transfer");
-            return Ok(Answer {
-                status: 400,
-                body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
-                whole: true,
-            });
+            return Ok(as_the_pool(
+                url,
+                headers,
+                Answer {
+                    status: 400,
+                    body: cvn_pool::local::signed_reply(&Ok(signed.id)).into_bytes(),
+                    whole: true,
+                },
+            ));
         }
-        OverHttp.post_json(url, body, within, at_most)
+        OverHttp.post_json_with_headers(url, body, headers, within, at_most)
     }
 }
 
@@ -1611,7 +1710,19 @@ impl Web for OneCoinTwice {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
         if url.ends_with("/prepare") {
             let mut prepared =
                 cvn_pool::local::Prepared::from_json(&answer.body).expect("payments");
@@ -1619,8 +1730,9 @@ impl Web for OneCoinTwice {
             again.serial += 1;
             prepared.payments.push(again);
             answer.body = prepared.to_json().into_bytes();
+            return Ok(as_the_pool(url, headers, answer));
         }
-        Ok(answer)
+        Ok((answer, came_with))
     }
 }
 
@@ -1668,7 +1780,19 @@ impl Web for CutOff {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String> {
-        let mut answer = OverHttp.post_json(url, body, within, at_most)?;
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
         if url.ends_with("/prepare") {
             if self.longer {
                 answer.body = vec![b' '; usize::try_from(at_most).expect("a length")];
@@ -1676,7 +1800,7 @@ impl Web for CutOff {
                 answer.whole = false;
             }
         }
-        Ok(answer)
+        Ok((answer, came_with))
     }
 }
 
@@ -1710,7 +1834,7 @@ fn an_answer_cut_off_on_its_way_is_said_to_be_so() {
 #[test]
 fn the_pools_port_answers_only_a_command_on_this_machine_that_came_straight_here() {
     let world = PayingPool::serving();
-    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"pool_address\":"), "{body}");
 
@@ -1812,10 +1936,10 @@ fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() 
         format!("LocalHost:{port}"),
         format!("[::1]:{port}"),
     ] {
-        let (status, body) = world.ask_as(&host, "POST", "/release", AS_JSON, "{}");
+        let (status, body) = world.ask_as_proved(&host, "POST", "/release", AS_JSON, "{}");
         assert_eq!(status, 400, "{host}: {body}");
     }
-    let (status, body) = world.ask("POST", "/prepare", AS_JSON, "{}");
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
     assert_eq!(status, 200, "{body}");
     assert!(world.pool.record.payment(1).is_some());
 }
@@ -1824,10 +1948,10 @@ fn the_pools_port_answers_only_when_called_by_its_own_address_on_this_machine() 
 #[test]
 fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     let world = PayingPool::serving();
-    let (status, body) = world.ask("POST", "/signed", AS_JSON, "not json");
+    let (status, body) = world.ask_proved("POST", "/signed", AS_JSON, "not json");
     assert_eq!(status, 400);
     assert!(body.contains("the request could not be read"), "{body}");
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/signed",
         AS_JSON,
@@ -1836,7 +1960,7 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert_eq!(status, 400);
     assert!(body.contains("the request could not be read"), "{body}");
     let transfer = cvn_core::wire::Transaction::default().to_json();
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/signed",
         AS_JSON,
@@ -1845,7 +1969,7 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     assert_eq!(status, 400);
     assert!(body.contains("the pool has no payment number 9"), "{body}");
 
-    let (status, body) = world.ask(
+    let (status, body) = world.ask_proved(
         "POST",
         "/release",
         AS_JSON,
@@ -1853,7 +1977,91 @@ fn the_pools_port_refuses_what_it_cannot_read_and_what_it_did_not_prepare() {
     );
     assert_eq!(status, 200);
     assert!(body.contains("\"released\":\"0\""), "{body}");
-    assert_eq!(world.ask("POST", "/release", AS_JSON, "{}").0, 400);
+    assert_eq!(world.ask_proved("POST", "/release", AS_JSON, "{}").0, 400);
+}
+
+// The third round of outside review, part R11, P-01: any program on the
+// pool's machine could ask its node to prepare payments, and to give them
+// back. Only a request proved with the key kept beside the pool's record,
+// for this network, this page, this number used once and this very
+// request, is answered; nothing is prepared, taken or given back for any
+// other.
+#[test]
+fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proof() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let refused = |headers: &str, path: &str, body: &str| {
+        let (status, answer) = world.ask("POST", path, &format!("{AS_JSON}{headers}"), body);
+        assert_eq!(status, 403, "{headers}{path}: {answer}");
+        assert!(
+            answer.contains(cvn_pool::local::NOT_PROVED),
+            "{headers}{path}: {answer}"
+        );
+    };
+    let network = "devnet";
+    for headers in [
+        String::new(),
+        format!("X-CVN-Pay-Nonce: {NONCE}\r\n"),
+        format!(
+            "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Proof: {}\r\n",
+            "ab".repeat(32)
+        ),
+        proof_headers(&[4; 32], network, "/prepare", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, "testnet", "/prepare", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
+        proof_headers(&POOL_PAY_KEY, network, "/prepare", NONCE, "{ }"),
+        proof_headers(
+            &POOL_PAY_KEY,
+            network,
+            "/prepare",
+            &NONCE.to_uppercase(),
+            "{}",
+        ),
+    ] {
+        refused(&headers, "/prepare", "{}");
+    }
+    assert_eq!(world.pool.record.payment(1), None);
+
+    // Proved, payments are prepared.
+    let (status, body) = world.ask_proved("POST", "/prepare", AS_JSON, "{}");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Prepared
+    );
+    // Nothing is taken or given back without the proof.
+    let transfer = cvn_core::wire::Transaction::default().to_json();
+    let signed = cvn_pool::local::signed_request(1, &transfer);
+    refused("", "/signed", &signed);
+    refused(
+        &proof_headers(&[4; 32], network, "/signed", NONCE, &signed),
+        "/signed",
+        &signed,
+    );
+    let release = cvn_pool::local::release_request(&[1]);
+    refused("", "/release", &release);
+    refused(
+        &proof_headers(&[4; 32], network, "/release", NONCE, &release),
+        "/release",
+        &release,
+    );
+    refused(
+        &proof_headers(&POOL_PAY_KEY, network, "/release", NONCE, "{}"),
+        "/release",
+        &release,
+    );
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Prepared
+    );
+    let (status, body) = world.ask_proved("POST", "/release", AS_JSON, &release);
+    assert_eq!((status, body.trim()), (200, "{\"released\":\"1\"}"));
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Returned
+    );
 }
 
 // ---------------------------------------------------------------------------

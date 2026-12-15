@@ -63,6 +63,18 @@ impl Web for OverHttp {
     ) -> Result<Answer, String> {
         cvn_net::wallet_web::post_json(url, body, within, at_most).map(answer)
     }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        cvn_net::wallet_web::post_json_with_headers(url, body, headers, within, at_most)
+            .map(|(answered, came_with)| (answer(answered), came_with))
+    }
 }
 
 impl WalletWorld {

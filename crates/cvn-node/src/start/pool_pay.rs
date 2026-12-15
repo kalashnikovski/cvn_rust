@@ -11,6 +11,11 @@
 //! The two talk over a port that listens on this machine only (the port
 //! for mining work plus one). A request that came through another program
 //! on the way, such as a web server put in front of the node, is refused.
+//!
+//! Go: the command believes whatever answers on that port, and the node
+//! answers any program on the machine. Here the node keeps a key beside its
+//! record, the command reads it, and each proves every message it sends
+//! with it (the third round of outside review, part R11, P-01).
 
 use std::io::BufRead;
 use std::path::Path;
@@ -25,10 +30,11 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NOT_BY_ITS_ADDRESS, NOT_THIS_MACHINE, PAY_KEY_FILE, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST,
-    called_by_its_address, error_reply, from_this_machine, password_file_too_open, pay_host,
-    pay_port, pay_port_names, read_release_request, read_signed_reply, read_signed_request,
-    release_reply, release_request, shown_plainly, signed_reply, signed_request,
+    NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_PROVED, NOT_THIS_MACHINE, PAY_KEY_FILE, PREPARE_AT_MOST,
+    PROOF_HEADER, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, called_by_its_address, error_reply,
+    from_this_machine, is_nonce, password_file_too_open, pay_host, pay_port, pay_port_names,
+    proof_holds, read_release_request, read_signed_reply, read_signed_request, release_reply,
+    release_request, request_proof, shown_plainly, signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -254,6 +260,15 @@ fn json(status: u16, text: String) -> Response {
     response
 }
 
+/// The first value of a header, whatever capitals its name came in.
+fn header_named<'a>(request: &'a Request, name: &str) -> &'a str {
+    request
+        .headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map_or("", |(_, value)| value.as_str())
+}
+
 impl Site for PayPages {
     fn answer(&self, request: &Request, body: &mut dyn Body) -> Response {
         let path = request.address.path.as_slice();
@@ -263,6 +278,13 @@ impl Site for PayPages {
             response.body = b"404 page not found\n".to_vec();
             return response;
         }
+        self.answered(path, request, body)
+    }
+}
+
+impl PayPages {
+    /// The answer to a request for one of the three pages.
+    fn answered(&self, path: &[u8], request: &Request, body: &mut dyn Body) -> Response {
         if !from_this_machine(&request.remote, |name| request.has_header(name)) {
             return json(403, error_reply(NOT_THIS_MACHINE));
         }
@@ -285,14 +307,47 @@ impl Site for PayPages {
         {
             return json(415, String::new());
         }
+        let at_most = match path {
+            b"/prepare" => PREPARE_AT_MOST,
+            b"/signed" => SIGNED_AT_MOST,
+            _ => RELEASE_AT_MOST,
+        };
+        let Some(body) = body.read_all(at_most) else {
+            return if path == b"/release" {
+                json(400, String::new())
+            } else {
+                json(400, error_reply("the request could not be read"))
+            };
+        };
+        // Go: any program on this machine may ask. Only the paying command
+        // of this pool may now: it proves each request with the key kept
+        // beside the pool's record, and nothing is prepared, taken or given
+        // back for a request without that proof (the third round of
+        // outside review, part R11, P-01).
         let (record, paying, node) = (&self.record, &self.paying, &self.node);
+        let network = &node.keeper.network().name;
+        let nonce = header_named(request, NONCE_HEADER);
+        let proved = is_nonce(nonce)
+            && proof_holds(
+                &request_proof(
+                    &self.key[..],
+                    network,
+                    &String::from_utf8_lossy(path),
+                    nonce,
+                    &body,
+                ),
+                header_named(request, PROOF_HEADER),
+            );
+        if !proved {
+            return json(403, error_reply(NOT_PROVED));
+        }
         let now = self.clock.unix();
         match path {
             b"/prepare" => {
                 let settings = &paying.settings;
                 let mut reply = Prepared {
                     pool_address: paying.pools_address.clone(),
-                    network: node.keeper.network().name.clone(),
+                    network: network.clone(),
                     minimum_units: settings.minimum_payment_units,
                     fee_units: settings.payment_fee_units,
                     ..Prepared::default()
@@ -314,13 +369,10 @@ impl Site for PayPages {
                 json(status, reply.to_json())
             }
             b"/signed" => {
-                let asked = body
-                    .read_all(SIGNED_AT_MOST)
-                    .and_then(|body| read_signed_request(&body))
-                    .and_then(|(serial, transfer)| {
-                        let signed = decode_transfer_from_peer(transfer.as_bytes()).ok()?;
-                        Some((serial, signed))
-                    });
+                let asked = read_signed_request(&body).and_then(|(serial, transfer)| {
+                    let signed = decode_transfer_from_peer(transfer.as_bytes()).ok()?;
+                    Some((serial, signed))
+                });
                 let Some((serial, signed)) = asked else {
                     return json(400, error_reply("the request could not be read"));
                 };
@@ -336,10 +388,7 @@ impl Site for PayPages {
             // so that their amounts and coins need not wait out the ten
             // minutes.
             _ => {
-                let Some(serials) = body
-                    .read_all(RELEASE_AT_MOST)
-                    .and_then(|body| read_release_request(&body))
-                else {
+                let Some(serials) = read_release_request(&body) else {
                     return json(400, String::new());
                 };
                 let released = paying.release(record, node, &serials);
@@ -478,18 +527,27 @@ pub struct PayCommand<'a> {
     pub hide_typing: &'a HideTyping,
     /// Where the pool's node listens for this command, as "host:port".
     pub at: String,
+    /// Random bytes: a number used once for each request.
+    pub random_bytes: &'a dyn Fn() -> Option<[u8; 32]>,
 }
 
 impl PayCommand<'_> {
-    /// Hands a message in and gives the status and the answer.
-    fn call(&self, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+    /// Hands a message in, proved with the key, and gives the status and
+    /// the answer.
+    fn call(&self, key: &PayKey, path: &str, message: &str) -> Result<(u16, Vec<u8>), String> {
+        let network = &self.network.name;
+        let nonce = (self.random_bytes)()
+            .map(|drawn| cvn_core::hash::hex_lower(&drawn))
+            .ok_or("this machine gave no random numbers")?;
+        let proof = request_proof(&key[..], network, path, &nonce, message.as_bytes());
         // One byte more than the limit is asked for, so that a longer
         // answer shows (the third round of outside review, part R11, M-02;
         // Go: an answer cut off on its way is said to be too long, and one
         // too long is read to the limit and taken for the whole).
-        let answer = self.web.post_json(
+        let (answer, _) = self.web.post_json_with_headers(
             &format!("http://{}{path}", self.at),
             message.as_bytes(),
+            &[(NONCE_HEADER, &nonce), (PROOF_HEADER, &proof)],
             ANSWER_WITHIN,
             COIN_LIST_LIMIT_BYTES + 1,
         )?;
@@ -505,10 +563,10 @@ impl PayCommand<'_> {
     }
 
     /// Gives back payments that will not be signed after all.
-    fn release(&self, payments: &[Payment]) {
+    fn release(&self, key: &PayKey, payments: &[Payment]) {
         let serials: Vec<u64> = payments.iter().map(|payment| payment.serial).collect();
         if !serials.is_empty() {
-            let _ = self.call("/release", &release_request(&serials));
+            let _ = self.call(key, "/release", &release_request(&serials));
         }
     }
 
@@ -543,6 +601,7 @@ pub fn run_pool_pay(program: &Program, chosen: &Chosen) -> i32 {
             &pay_host(&chosen.places.listen_host),
             pay_port(chosen.places.stratum_port),
         ),
+        random_bytes: &*program.random_bytes,
     };
     if chosen.places.stratum_port <= 0 {
         heading(&command);
@@ -688,8 +747,21 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             return 1;
         }
     };
+    // The key the pool's node keeps beside its record: every request is
+    // proved with it (the third round of outside review, part R11, P-01).
+    let key_file = talk.folder.join(PAY_KEY_FILE);
+    let key = match read_key_file(&key_file) {
+        Ok((key, _)) => key,
+        Err(_) => {
+            voice.print(&format!(
+                "❌ {} could not be read. Nothing was signed.",
+                key_file.display()
+            ));
+            return 1;
+        }
+    };
 
-    let (status, answer) = match talk.call("/prepare", "{}") {
+    let (status, answer) = match talk.call(&key, "/prepare", "{}") {
         Ok(answered) => answered,
         Err(error) => {
             // Run by a timer, this is not a fault to be reported as one:
@@ -712,7 +784,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         return 1;
     };
     if status != 200 || !prepared.error.is_empty() {
-        talk.release(&prepared.payments);
+        talk.release(&key, &prepared.payments);
         let error = shown_plainly(&prepared.error, 500);
         // The same for a pool that is still catching up with the network.
         if !by_hand
@@ -732,7 +804,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     }
     // A pool on another network at this port pays in another coin.
     if prepared.network != network.name {
-        talk.release(&prepared.payments);
+        talk.release(&key, &prepared.payments);
         voice.print(&format!(
             "❌ The pool on this machine is on {}, and this command was started for {}. Nothing was signed.",
             shown_plainly(&prepared.network, 100),
@@ -741,7 +813,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         return 1;
     }
     if prepared.pool_address != own_address {
-        talk.release(&prepared.payments);
+        talk.release(&key, &prepared.payments);
         voice.print(&format!("❌ This key belongs to {own_address}."));
         voice.print(&format!(
             "   The pool on this machine pays from {}. Nothing was signed.",
@@ -766,7 +838,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             own_fee,
             network.minimum_output_units(),
         ) {
-            talk.release(&prepared.payments);
+            talk.release(&key, &prepared.payments);
             voice.print(&format!(
                 "❌ Payment {} from the pool's node does not hang together ({error}). Nothing was signed.",
                 payment.serial
@@ -777,7 +849,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         addresses += payment.lines.len();
     }
     if let Err(error) = no_coin_in_two_payments(&prepared.payments) {
-        talk.release(&prepared.payments);
+        talk.release(&key, &prepared.payments);
         voice.print(&format!(
             "❌ The payments from the pool's node do not hang together ({error}). Nothing was signed."
         ));
@@ -808,7 +880,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     if by_hand {
         voice.write_on_screen(b" Type YES to sign and send them: ");
         if talk.line_typed().as_slice() != b"YES" {
-            talk.release(&prepared.payments);
+            talk.release(&key, &prepared.payments);
             voice.print(" Nothing was signed. The amounts are still owed.");
             return 0;
         }
@@ -847,6 +919,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
         .map_err(|error| error.to_string())
         .and_then(|signed| {
             let (status, answer) = talk.call(
+                &key,
                 "/signed",
                 &signed_request(payment.serial, &signed.to_json()),
             )?;

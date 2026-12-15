@@ -60,6 +60,22 @@ pub trait Web {
         within: Duration,
         at_most: u64,
     ) -> Result<Answer, String>;
+
+    /// [`Web::post_json`] with headers of the caller's, giving the answer
+    /// and the headers it came with. Only the paying command of a pool asks
+    /// so, of the pool's node on this machine, and only straight: never
+    /// through a proxy. A way that cannot carry headers says so.
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let _ = (url, body, headers, within, at_most);
+        Err("this way to a node carries no headers".to_string())
+    }
 }
 
 /// Whether a list of one address's coins is one a chain could hold: the
