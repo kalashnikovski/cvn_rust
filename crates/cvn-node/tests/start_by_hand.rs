@@ -5194,6 +5194,99 @@ fn a_port_the_network_keeps_for_something_else_is_no_mining_port() {
     assert_eq!(cvn_node::start::run::POOL_ADDRESS_REFUSED, 3);
 }
 
+/// Starts a machine to mine at the pool `given`, on the command line or in
+/// the settings file, and gives the program's answer, what it printed, and
+/// what was asked of the pool's page and of the fast miner.
+fn started_to_mine_at(given: &str, in_settings_file: bool) -> (i32, String, Vec<String>, String) {
+    let address = test_address("a miner at a pool");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let settings = format!(r#"{{"mine_at_pool": "{given}"}}"#);
+    let mut args = vec!["--network", "devnet", "--miner-address", &address];
+    if !in_settings_file {
+        args.extend(["--pool-mine", given]);
+    }
+    let stage = stage_at_a_pool_that_says(
+        &args,
+        in_settings_file.then_some(settings.as_str()),
+        true,
+        Some(("{}", Arc::clone(&asked))),
+    );
+    let Decided::Ends(answer) = decide(&stage.program) else {
+        panic!("a node would be started");
+    };
+    let asked = asked.lock().unwrap().clone();
+    (answer, stage.screen.text(), asked, stage.log.text())
+}
+
+// Not the Go program's, which takes any address for a pool. Found by the
+// third round of outside review, part R13, N-19: the miner opened its
+// connection to an address where no pool can be, and asked for the pool's
+// page there, at the address many clouds answer questions about the machine
+// itself on, for one. Such an address is refused before anything starts,
+// with the answer the launcher forgets an address by.
+#[test]
+fn a_pool_at_an_address_where_no_pool_can_be_is_refused_before_anything_starts() {
+    let link = "that address is on this machine's own link (169.254.0.0/16), where no pool can be. Nothing was started.";
+    for (given, target, why) in [
+        ("169.254.169.254", "169.254.169.254:28083", link.to_string()),
+        (
+            "[fe80::1]",
+            "[fe80::1]:28083",
+            "that address is on this machine's own link (fe80::/10), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[::ffff:169.254.1.1]:3333",
+            "[::ffff:169.254.1.1]:3333",
+            link.to_string(),
+        ),
+        (
+            "0.0.0.0",
+            "0.0.0.0:28083",
+            "that address is no address at all (0.0.0.0), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[::]:3333",
+            "[::]:3333",
+            "that address is no address at all (::), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "224.0.0.1",
+            "224.0.0.1:28083",
+            "that address is one many machines listen on together (224.0.0.0/4), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "[ff02::1]",
+            "[ff02::1]:28083",
+            "that address is one many machines listen on together (ff00::/8), where no pool can be. Nothing was started.".to_string(),
+        ),
+        (
+            "255.255.255.255:3333",
+            "255.255.255.255:3333",
+            "that address is the one for every machine on the local network at once (255.255.255.255), where no pool can be. Nothing was started.".to_string(),
+        ),
+    ] {
+        for in_settings_file in [false, true] {
+            let (answer, screen, asked, log) = started_to_mine_at(given, in_settings_file);
+            let said = if in_settings_file {
+                format!("🚨 {target}, given as \"mine_at_pool\" in miner_config.json: {why}\n")
+            } else {
+                format!("🚨 --pool-mine {target}: {why}\n")
+            };
+            assert!(screen.contains(&said), "{given}: no {said:?} in:\n{screen}");
+            assert_eq!(
+                answer,
+                cvn_node::start::run::POOL_ADDRESS_REFUSED,
+                "{given}:\n{screen}"
+            );
+            // Nothing started: no mining, no page asked for, no fast miner.
+            assert!(!screen.contains(" MINING AT A POOL"), "{given}:\n{screen}");
+            assert!(asked.is_empty(), "{given}: {asked:?}");
+            assert!(!log.contains("fast miner"), "{given}:\n{log}");
+            assert!(!screen.contains("fast miner"), "{given}:\n{screen}");
+        }
+    }
+}
+
 // Not the Go program's. A node that no other pushes blocks to, because
 // the ones it is connected to said they have no place left, would learn
 // of a new block only by its look at the others' chains, once a minute,

@@ -34,7 +34,7 @@ use super::backups::{BackupSchedule, run_backup_command};
 use super::chosen::{
     self, Getenv, Miner, SettingsFile, chosen_miner, fast_miner_unpacked, has_argument,
     mining_switched_off, names_with_other_capitals, network_named_twice, pool_address_requested,
-    pool_mine_requested, pool_mine_target, pool_pay_requested, read_settings,
+    pool_mine_place, pool_mine_requested, pool_mine_target, pool_pay_requested, read_settings,
     requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
     settings_problem, unreadable_seeds_lines,
 };
@@ -433,6 +433,11 @@ pub fn decide(program: &Program) -> Decided {
         // most likely (number 168 in `PARITY.md`).
         if let Some(no_mining_port) = chosen.no_mining_port(&target) {
             voice.print(&format!("🚨 {no_mining_port}"));
+            return Decided::Ends(POOL_ADDRESS_REFUSED);
+        }
+        // An address where no pool can be (number 189 in `PARITY.md`).
+        if let Err(no_pool) = pool_mine_place(&target, by) {
+            voice.print(&format!("🚨 {no_pool}"));
             return Decided::Ends(POOL_ADDRESS_REFUSED);
         }
         // A machine that mines at a pool starts no node: all of its work
