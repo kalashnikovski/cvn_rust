@@ -34,7 +34,7 @@ use super::backups::{BackupSchedule, run_backup_command};
 use super::chosen::{
     self, Getenv, Miner, SettingsFile, chosen_miner, fast_miner_unpacked, has_argument,
     mining_switched_off, names_with_other_capitals, network_named_twice, pool_address_requested,
-    pool_mine_requested, pool_mine_target, pool_pay_requested, read_settings,
+    pool_mine_place, pool_mine_requested, pool_mine_target, pool_pay_requested, read_settings,
     requested_network_name, resolve_miner_address, seeds_given, seeds_not_used_line,
     settings_problem, unreadable_seeds_lines,
 };
@@ -140,8 +140,8 @@ pub const ROUTER_ASKED_AFTER: Duration = Duration::from_millis(500);
 pub type MakeReady = Arc<dyn Fn(&[u8], bool) -> bool + Send + Sync>;
 
 /// The program's answer when the pool's address it was given is refused:
-/// what is no address, or names a port the network keeps for something
-/// else. It is an answer of its own so that the launcher that kept the
+/// what is no address, names a port the network keeps for something else,
+/// or is an address where no pool can be (number 189). It is an answer of its own so that the launcher that kept the
 /// address can forget it (`LaunchMinerPool.bat`). The Go program answers 1,
 /// as for any refusal (number 170 in `PARITY.md`). 2 is a fault's.
 pub const POOL_ADDRESS_REFUSED: i32 = 3;
@@ -434,6 +434,17 @@ pub fn decide(program: &Program) -> Decided {
         if let Some(no_mining_port) = chosen.no_mining_port(&target) {
             voice.print(&format!("🚨 {no_mining_port}"));
             return Decided::Ends(POOL_ADDRESS_REFUSED);
+        }
+        // An address where no pool can be (number 189 in `PARITY.md`).
+        // A pool on this computer or on the owner's own network is named
+        // as such. A name is looked up once, here.
+        match pool_mine_place(&target, by, &*program.look_up) {
+            Ok(Some(where_it_is)) => voice.print(&where_it_is),
+            Ok(None) => {}
+            Err(no_pool) => {
+                voice.print(&format!("🚨 {no_pool}"));
+                return Decided::Ends(POOL_ADDRESS_REFUSED);
+            }
         }
         // A machine that mines at a pool starts no node: all of its work
         // is the pool's (see `pool_mine.rs`).
