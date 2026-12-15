@@ -14,8 +14,8 @@ use cvn_core::amount::quoted;
 use cvn_core::hash::lowercase_as_go;
 use cvn_core::network::Network;
 use cvn_net::hosts::{
-    is_broadcast, is_link_local, is_multicast, is_unspecified, join_host_port, parse_ip,
-    split_host_port, unmapped,
+    is_broadcast, is_link_local, is_loopback, is_multicast, is_own_network, is_unspecified,
+    join_host_port, parse_ip, split_host_port, unmapped,
 };
 
 use super::go_json::{self, Value};
@@ -774,19 +774,37 @@ fn pool_address_named(target: &str, asked_by: &str) -> String {
 /// machine on the local network. No pool can be at any of them, and the
 /// miner would open its connection, and ask for the pool's page, there.
 ///
-/// Go: any address is taken (the third round of outside review, part R13,
-/// N-19).
-pub fn pool_mine_place(target: &str, asked_by: &str) -> Result<(), String> {
+/// A pool on this computer or on the owner's own network is mined at, and
+/// the owner is told in one line where it is, in case that was not meant:
+/// that line is given. A pool anywhere else is mined at with nothing said.
+///
+/// Go: any address is taken, and nothing is said of it (the third round of
+/// outside review, part R13, N-19).
+pub fn pool_mine_place(target: &str, asked_by: &str) -> Result<Option<String>, String> {
     let host = split_host_port(target).map_or(target, |(host, _)| host);
     let Some(ip) = parse_ip(host) else {
-        return Ok(());
+        return Ok(None);
     };
-    match no_pool_can_be_at(ip) {
-        Some(why) => Err(format!(
+    if let Some(why) = no_pool_can_be_at(ip) {
+        return Err(format!(
             "{}: that address is {why}, where no pool can be. Nothing was started.",
             pool_address_named(target, asked_by)
-        )),
-        None => Ok(()),
+        ));
+    }
+    Ok(pool_place_said(ip, target))
+}
+
+/// The line that tells the owner the pool at `ip` is on this computer or
+/// on their own network, or nothing if it is neither.
+fn pool_place_said(ip: IpAddr, target: &str) -> Option<String> {
+    if is_loopback(ip) {
+        Some(format!("📍 The pool is on this computer ({target})."))
+    } else if is_own_network(ip) {
+        Some(format!(
+            "📍 The pool is on your own network ({target}), not on the internet."
+        ))
+    } else {
+        None
     }
 }
 

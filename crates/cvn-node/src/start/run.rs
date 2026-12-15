@@ -436,9 +436,15 @@ pub fn decide(program: &Program) -> Decided {
             return Decided::Ends(POOL_ADDRESS_REFUSED);
         }
         // An address where no pool can be (number 189 in `PARITY.md`).
-        if let Err(no_pool) = pool_mine_place(&target, by) {
-            voice.print(&format!("🚨 {no_pool}"));
-            return Decided::Ends(POOL_ADDRESS_REFUSED);
+        // A pool on this computer or on the owner's own network is named
+        // as such.
+        match pool_mine_place(&target, by) {
+            Ok(Some(where_it_is)) => voice.print(&where_it_is),
+            Ok(None) => {}
+            Err(no_pool) => {
+                voice.print(&format!("🚨 {no_pool}"));
+                return Decided::Ends(POOL_ADDRESS_REFUSED);
+            }
         }
         // A machine that mines at a pool starts no node: all of its work
         // is the pool's (see `pool_mine.rs`).

@@ -5209,7 +5209,7 @@ fn started_to_mine_at(given: &str, in_settings_file: bool) -> (i32, String, Vec<
         &args,
         in_settings_file.then_some(settings.as_str()),
         true,
-        Some(("{}", Arc::clone(&asked))),
+        Some((r#"{"network":"devnet"}"#, Arc::clone(&asked))),
     );
     let Decided::Ends(answer) = decide(&stage.program) else {
         panic!("a node would be started");
@@ -5284,6 +5284,61 @@ fn a_pool_at_an_address_where_no_pool_can_be_is_refused_before_anything_starts()
             assert!(!log.contains("fast miner"), "{given}:\n{log}");
             assert!(!screen.contains("fast miner"), "{given}:\n{screen}");
         }
+    }
+}
+
+// Not the Go program's, which says nothing of where a pool is. A pool on
+// this computer, or on the owner's own network, is mined at as before,
+// and the owner is told in one line where it is, in case that was not
+// meant (part R13, N-19). A pool on the internet is mined at as before,
+// with nothing more said.
+#[test]
+fn a_pool_on_this_computer_or_on_ones_own_network_is_mined_at_and_the_owner_is_told_so() {
+    let here = |target: &str| format!("📍 The pool is on this computer ({target}).\n");
+    let own = |target: &str| {
+        format!("📍 The pool is on your own network ({target}), not on the internet.\n")
+    };
+    for (given, in_settings_file, note) in [
+        ("127.0.0.1", false, here("127.0.0.1:28083")),
+        ("127.0.0.1:3333", true, here("127.0.0.1:3333")),
+        ("[::1]:3333", false, here("[::1]:3333")),
+        ("10.1.2.3", false, own("10.1.2.3:28083")),
+        ("172.20.0.9:3333", false, own("172.20.0.9:3333")),
+        ("192.168.1.5", true, own("192.168.1.5:28083")),
+        ("192.168.1.5", false, own("192.168.1.5:28083")),
+        ("100.64.7.7", false, own("100.64.7.7:28083")),
+        ("[fd00::5]", false, own("[fd00::5]:28083")),
+    ] {
+        let (answer, screen, asked, _) = started_to_mine_at(given, in_settings_file);
+        assert!(screen.contains(&note), "{given}: no {note:?} in:\n{screen}");
+        // Mined at as before: the page asked for, the fast miner started,
+        // and the program ends when it cannot be.
+        assert_eq!(answer, 1, "{given}:\n{screen}");
+        assert!(
+            screen.contains(" MINING AT A POOL ON DEVNET\n"),
+            "{given}:\n{screen}"
+        );
+        assert_eq!(asked.len(), 1, "{given}: {asked:?}");
+        assert!(
+            screen.contains("🚨 The fast miner stopped 3 times in a row"),
+            "{given}:\n{screen}"
+        );
+        assert!(
+            !screen.contains("Nothing was started"),
+            "{given}:\n{screen}"
+        );
+    }
+    // A pool on the internet: nothing more is said. The addresses kept for
+    // examples in writing are no different here from any other.
+    for given in ["203.0.113.5", "[2001:db8::5]:3333", "8.8.8.8"] {
+        let (answer, screen, asked, _) = started_to_mine_at(given, false);
+        assert_eq!(answer, 1, "{given}:\n{screen}");
+        assert!(!screen.contains("The pool is on"), "{given}:\n{screen}");
+        assert!(
+            screen.contains(" MINING AT A POOL ON DEVNET\n"),
+            "{given}:\n{screen}"
+        );
+        assert_eq!(asked.len(), 1, "{given}: {asked:?}");
     }
 }
 
