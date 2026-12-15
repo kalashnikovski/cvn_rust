@@ -83,7 +83,8 @@ fn a_size_once_noted_stays_noted_however_often_the_field_is_given() {
 
 // The development network was begun afresh in December 2026 with Rust nodes
 // alone, and names height 1 for every rule a network switches on at a
-// height: each block it ever has follows them.
+// height but shared addresses, which it takes from block 4,000: each block
+// it ever has follows them.
 #[test]
 fn the_development_network_names_height_one_for_both_rules() {
     let network = Network::devnet();
@@ -103,6 +104,7 @@ fn the_development_network_names_height_one_for_both_rules() {
             plain_sizes_from: None,
             published_randomx_from: None,
             transactions_root_from: None,
+            shared_addresses_from: None,
             ..network
         },
         as_go

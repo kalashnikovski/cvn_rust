@@ -3301,8 +3301,8 @@ fn keys_saved_by_several_at_once_are_all_kept() {
 }
 
 /// The window's answers for a shared address, from the keys to a transfer
-/// sent. The development network names no height for such addresses; the
-/// one here is given one.
+/// sent. The development network takes such addresses from block 4,000;
+/// the one here is given them from its first block.
 #[test]
 fn the_window_takes_three_holders_from_their_keys_to_a_transfer_sent() {
     use cvn_core::address::{address_of_shared_keys, shared_keys_text};

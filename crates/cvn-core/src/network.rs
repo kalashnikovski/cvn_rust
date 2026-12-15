@@ -166,6 +166,8 @@ impl Network {
     /// it, and it names height 1 for the three rules the Go program does
     /// not have, so every block it ever has follows them. A Go node, or a
     /// release of this program from before that, takes none of its blocks.
+    /// It takes shared addresses from block 4,000, a release from before
+    /// v5.0.0-rc18 refuses the first block with such a transfer.
     pub fn devnet() -> Self {
         Network {
             name: "devnet".to_string(),
@@ -190,12 +192,17 @@ impl Network {
             plain_sizes_from: Some(1),
             published_randomx_from: Some(1),
             transactions_root_from: Some(1),
-            shared_addresses_from: None,
+            // Decided 16 December 2026, with the network at block 3,815:
+            // transfers from an address three keys share are taken from
+            // block 4,000, so the rule is rehearsed here before the CVN
+            // Testnet without beginning the network afresh. Every machine
+            // on it must run a release that names this height before then.
+            shared_addresses_from: Some(4000),
         }
     }
 
     /// The development network as the Go program ran it, until it was begun
-    /// afresh in December 2026: the same network with none of the three
+    /// afresh in December 2026: the same network with none of the four
     /// heights named. The Go program's answer files and the blocks copied
     /// from that chain are held to this, and no node is started on it.
     pub fn devnet_as_go() -> Self {
@@ -203,6 +210,7 @@ impl Network {
             plain_sizes_from: None,
             published_randomx_from: None,
             transactions_root_from: None,
+            shared_addresses_from: None,
             ..Network::devnet()
         }
     }

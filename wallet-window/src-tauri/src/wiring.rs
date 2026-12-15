@@ -1136,7 +1136,9 @@ fn the_seven_calls_for_a_shared_address_go_through_the_real_commands() {
         .expect("an answer")
     };
 
-    // The development network as it stands has no shared addresses.
+    // A network without shared addresses, as the Go program has the
+    // development network: the window is told so.
+    chosen.network.shared_addresses_from = None;
     assert_eq!(
         call_on(machine_on(&chosen), "SharedAddressesHere", &[]),
         Value::Bool(false)

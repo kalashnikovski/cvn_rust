@@ -7648,7 +7648,17 @@ In the order they are meant to be done.
     approved"). It is a rule of the chain that the Go program does not
     have and will not get, the Go program being about to be frozen. It
     is on the branch `two-of-three`, cut from `eee8b84`, and is in no
-    release: release candidate 18 is to be cut without it.
+    release: release candidate 18 is to be cut without it. *Since then:*
+    it is on `main` and goes into release candidate 18 after all, and on
+    16 December 2026 Nikola chose that the development network take it
+    from block 4,000 ("Yes, at 4,000"), the network then standing at block
+    3,815 with no block for some thirty hours. A node built from
+    `round4-mends` was first run against that network from its Bitcoin
+    block, 979,721, and took all 3,815 blocks and ended on the seeds'
+    newest, so nothing else in the release changes which of its blocks
+    are valid. Every machine on it must run release candidate 18 before
+    block 4,000: one of an earlier release refuses the first block that
+    holds such a transfer, and is left behind from there.
 
     *What it is.* Only two of three; no other numbers. The address
     (`address.rs`): `CVN_`, the first 20 bytes of the SHA-256 hash of
