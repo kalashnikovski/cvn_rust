@@ -2147,6 +2147,12 @@ fn the_pools_port_prepares_and_gives_back_nothing_for_a_request_without_its_proo
         format!(
             "X-CVN-Pay-Nonce: {NONCE}\r\nX-CVN-Pay-Time: +{now}\r\nX-CVN-Pay-Proof: {proof_of_now}\r\n"
         ),
+        // The fourth round, part R14-6: a proof made for another number
+        // used once.
+        format!(
+            "X-CVN-Pay-Nonce: {}\r\nX-CVN-Pay-Time: {now}\r\nX-CVN-Pay-Proof: {proof_of_now}\r\n",
+            "0f".repeat(32)
+        ),
     ] {
         refused(&headers, "/prepare", "{}");
     }
@@ -2662,6 +2668,201 @@ fn the_pools_port_refuses_a_request_without_the_proofs_headers_before_it_reads_w
             "{path} {headers}: {answer:?}"
         );
     }
+}
+
+/// What an answer of the pool's node is proved for, that is not what was
+/// asked: another number used once, another page, or another status.
+#[derive(Clone, Copy, Debug)]
+enum Another {
+    Nonce,
+    Page,
+    Status,
+}
+
+/// A way to the pool on which the node's answer to what is prepared comes
+/// with a proof made with the pool's key, as the node makes one, for
+/// something other than this request: as an answer the node gave earlier,
+/// to another request, handed in by another program.
+struct ProvedForAnother(Another);
+
+impl Web for ProvedForAnother {
+    fn get(&self, url: &str, within: Duration, at_most: u64) -> Option<Answer> {
+        OverHttp.get(url, within, at_most)
+    }
+
+    fn post_json(
+        &self,
+        url: &str,
+        body: &[u8],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<Answer, String> {
+        OverHttp.post_json(url, body, within, at_most)
+    }
+
+    fn post_json_with_headers(
+        &self,
+        url: &str,
+        body: &[u8],
+        headers: &[(&str, &str)],
+        within: Duration,
+        at_most: u64,
+    ) -> Result<(Answer, Vec<(String, String)>), String> {
+        let (mut answer, came_with) =
+            OverHttp.post_json_with_headers(url, body, headers, within, at_most)?;
+        if !url.ends_with("/prepare") {
+            return Ok((answer, came_with));
+        }
+        let nonce = headers
+            .iter()
+            .find(|(name, _)| *name == cvn_pool::local::NONCE_HEADER)
+            .expect("a number used once")
+            .1;
+        let other_nonce = "0f".repeat(32);
+        let (nonce, path, status) = match self.0 {
+            Another::Nonce => (other_nonce.as_str(), "/prepare", answer.status),
+            Another::Page => (nonce, "/release", answer.status),
+            Another::Status => {
+                // The same answer, proved as the node proves it, given
+                // with a status it was not proved for.
+                let proved = answer.status;
+                answer.status = 503;
+                (nonce, "/prepare", proved)
+            }
+        };
+        let proof = cvn_pool::local::reply_proof(
+            &POOL_PAY_KEY,
+            "devnet",
+            path,
+            nonce,
+            status,
+            &answer.body,
+        );
+        Ok((answer, vec![("X-CVN-Pay-Proof".to_string(), proof)]))
+    }
+}
+
+// The fourth round of outside review, part R14-6: no test failed if the
+// proof of an answer left out the number used once, the page or the
+// status. An answer proved with the pool's key for another request, another
+// page or another status is not the node's answer to this one.
+#[test]
+fn an_answer_proved_for_another_request_page_or_status_is_not_believed() {
+    for proved_for in [Another::Nonce, Another::Page, Another::Status] {
+        let world = PayingPool::serving();
+        let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+        assert_eq!(miner.submit(100), None);
+        world.mine_to(&mut miner, 1 + DEPTH);
+        let network = world.pool.node.keeper.network().clone();
+        let typed = format!("{}\nYES\n", world.private_key);
+        let (answer, screen) =
+            world.command_through(&[], &typed, &ProvedForAnother(proved_for), &network);
+        assert_eq!(answer, 1, "{proved_for:?}: {screen}");
+        assert!(
+            screen.contains(&format!(
+                "❌ What answers on {} is not this pool's node: its answer does not carry the proof made with {}.\n",
+                world.serving.address(),
+                world.folder.path().join("pay_port.key").display()
+            )),
+            "{proved_for:?}: {screen}"
+        );
+        assert!(screen.contains("   Nothing was signed.\n"), "{screen}");
+        assert!(!screen.contains("Type YES"), "{screen}");
+    }
+}
+
+/// Asks the pool's port by hand, and gives the status, the headers and
+/// what the answer holds.
+fn asked_whole(
+    world: &PayingPool,
+    path: &str,
+    headers: &str,
+    body: &str,
+) -> (u16, Vec<(String, String)>, String) {
+    let mut stream = TcpStream::connect_timeout(&world.serving.address(), Duration::from_secs(3))
+        .expect("the pool's port is open");
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {}\r\n{AS_JSON}{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        world.serving.address(),
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .expect("a request sent");
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    let answer = String::from_utf8_lossy(&answer).into_owned();
+    let (head, held) = answer.split_once("\r\n\r\n").expect("a whole answer");
+    let mut lines = head.split("\r\n");
+    let status = lines
+        .next()
+        .and_then(|line| line.split(' ').nth(1))
+        .and_then(|status| status.parse().ok())
+        .expect("a status");
+    let headers = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.to_string(), value.trim().to_string()))
+        .collect();
+    (status, headers, held.to_string())
+}
+
+// The same: no test failed if the node proved only its answers of 200. A
+// refusal to a request that gave a number used once is proved too, so that
+// the paying command can tell the node's refusal from another program's.
+#[test]
+fn the_pools_port_proves_its_refusals_too() {
+    let world = PayingPool::serving();
+    let now = world.pool.node.clock.unix();
+    let proof_of = |path: &str, nonce: &str, status: u16, body: &str| {
+        cvn_pool::local::reply_proof(
+            &POOL_PAY_KEY,
+            "devnet",
+            path,
+            nonce,
+            status,
+            body.as_bytes(),
+        )
+    };
+    let given = |headers: &[(String, String)]| {
+        headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("X-CVN-Pay-Proof"))
+            .map(|(_, value)| value.clone())
+            .expect("a proof")
+    };
+    // A proof that is not the pool's key's.
+    let nonce = fresh_nonce();
+    let wrong = proof_headers(&[4; 32], "devnet", "/prepare", &nonce, now, "{}");
+    let (status, headers, body) = asked_whole(&world, "/prepare", &wrong, "{}");
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains(cvn_pool::local::NOT_PROVED), "{body}");
+    assert_eq!(given(&headers), proof_of("/prepare", &nonce, 403, &body));
+    // A request taken before.
+    let nonce = fresh_nonce();
+    let release = cvn_pool::local::release_request(&[9]);
+    let proved = world.proved_headers("/release", &nonce, &release);
+    let (status, headers, body) = asked_whole(&world, "/release", &proved, &release);
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(given(&headers), proof_of("/release", &nonce, 200, &body));
+    let (status, headers, body) = asked_whole(&world, "/release", &proved, &release);
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains(cvn_pool::local::ANSWERED_BEFORE), "{body}");
+    assert_eq!(given(&headers), proof_of("/release", &nonce, 403, &body));
+    // A request proved for a time more than a minute away.
+    let nonce = fresh_nonce();
+    let stale = proof_headers(
+        &POOL_PAY_KEY,
+        "devnet",
+        "/release",
+        &nonce,
+        now - 61,
+        &release,
+    );
+    let (status, headers, body) = asked_whole(&world, "/release", &stale, &release);
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains(cvn_pool::local::NOT_NOW), "{body}");
+    assert_eq!(given(&headers), proof_of("/release", &nonce, 403, &body));
 }
 
 /// A program on the pool's port that takes each connection and hangs up on
