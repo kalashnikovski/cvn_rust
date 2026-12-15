@@ -1034,26 +1034,43 @@ fi
 # powers are not taken from it (without them root reads only files that are
 # root's own, and whose the key files are on a server set up by hand cannot
 # be seen from here).
-# Which systemd this is, is read from the first line of systemctl --version
-# ("systemd 252 (252.22-1~deb12u1)"). One whose number cannot be read is
-# taken for an older one.
+# Which systemd this is, is asked of the systemd that is running, which is
+# the one that will run the paying service: systemctl show --property=Version
+# --value ("252.22-1~deb12u1"). The systemctl program on disk may be newer,
+# after an upgrade that has not been followed by a reboot. Where the running
+# one does not answer with a number first (no systemd running here, say), it
+# is read from the first line of systemctl --version ("systemd 252
+# (252.22-1~deb12u1)"). One whose number cannot be read either way is taken
+# for an older one.
 PAY_AS=passing
 if [ -n "$DRY" ]; then
-  echo "WOULD LOOK: systemctl --version, the number on its first line"
+  echo "WOULD LOOK: systemctl show --property=Version --value, the number it begins with; where there is none, systemctl --version, the number on its first line"
   echo "WOULD WRITE, with systemd 247 or later: the paying service below, run as a passing user and handed its files by systemd"
   echo "WOULD WRITE, with an older systemd or one whose number cannot be read: the paying service run as root, as before"
   echo "   (--password-file $KEYS/password --pay-key-file $PAY_KEY, WorkingDirectory=$KEYS, ReadWritePaths=$KEYS,"
   echo "   ProtectHome=read-only), and SAY SO IN CAPITALS"
 else
-  SYSTEMD_SAYS=$(systemctl --version 2>/dev/null | sed -n '1p' || true)
-  SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_SAYS" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')
+  SYSTEMD_SAYS=$(systemctl show --property=Version --value 2>/dev/null | sed -n '1p' || true)
+  SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_SAYS" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')
   case "$SYSTEMD_VERSION" in
     ''|*[!0-9]*|0*|??????*) SYSTEMD_VERSION="" ;;
   esac
+  SYSTEMD_ASKED="the running systemd (systemctl show --property=Version --value: '$SYSTEMD_SAYS')"
+  if [ -z "$SYSTEMD_VERSION" ]; then
+    SYSTEMD_ALSO=$(systemctl --version 2>/dev/null | sed -n '1p' || true)
+    SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_ALSO" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')
+    case "$SYSTEMD_VERSION" in
+      ''|*[!0-9]*|0*|??????*) SYSTEMD_VERSION="" ;;
+    esac
+    SYSTEMD_ASKED="$SYSTEMD_ASKED, nor from the first line of systemctl --version ('$SYSTEMD_ALSO')"
+    if [ -n "$SYSTEMD_VERSION" ]; then
+      echo "   The running systemd did not give its number ('$SYSTEMD_SAYS'); it is read from systemctl --version instead."
+    fi
+  fi
   if [ -z "$SYSTEMD_VERSION" ]; then
     PAY_AS=root
     echo "== THE PAYING SERVICE RUNS AS ROOT ON THIS SERVER: the number of this systemd could not be read from"
-    echo "   the first line of systemctl --version ('$SYSTEMD_SAYS'). systemd hands a service the files it"
+    echo "   $SYSTEMD_ASKED. systemd hands a service the files it"
     echo "   may read (LoadCredential=) from version 247 on; an older one would not start the paying service"
     echo "   written that way. The paying command holds the pool's key as root, as it did before this script"
     echo "   knew another way. deploy/README.md, \"The paying service\", says what that means."
