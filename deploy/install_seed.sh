@@ -41,8 +41,13 @@
 # /opt/cvn_rust/TAG, for example /opt/cvn_rust/v5.0.0-rc16.
 #
 # A seed of the Go program (cvn-seed-NETWORK) uses the same ports. If one is
-# enabled or running it is stopped and disabled first, and this script says
-# so. Its folders, its chain and its service file are left as they are.
+# enabled or running, this script says so in its first lines, before the
+# download and before anything is changed, and stops and disables it just
+# before the new seed is started. Its folders, its chain and its service
+# file are left as they are. To keep a Go seed running, and have the run
+# stop with nothing changed if there is one:
+#
+#   CVN_KEEP_GO_SEED=1 bash install_seed.sh ...
 #
 # Running it again with the same words is safe: the package is checked again,
 # what is already in place is kept, and the seed is restarted. Nothing is
@@ -66,6 +71,7 @@ HEIGHT="${3:-}"
 SEEDS="${4:-}"
 DRY="${CVN_INSTALL_DRY_RUN:-}"
 PINNED="${CVN_PACKAGE_SHA256:-}"    # the package's sum, had from somewhere else
+KEEP_GO="${CVN_KEEP_GO_SEED:-}"     # 1: stop, with nothing changed, if a Go seed is there
 REPO=https://github.com/kalashnikovski/cvn_rust
 SEED_USER=cvn-seed                 # the user the seed's node runs as
 GO_DIR=/opt/cvn_node               # the Go program's folder: read, never changed
@@ -89,6 +95,12 @@ if [ -n "$PINNED" ] && [ "${#PINNED}" -ne 64 ]; then
   echo "CVN_PACKAGE_SHA256 is the package's SHA-256: 64 characters. This has ${#PINNED}. Got: '$PINNED'"; exit 1
 fi
 PINNED=$(printf '%s' "$PINNED" | tr 'A-F' 'a-f')
+# A word that is not 1 is not taken for 1, nor passed over: either would
+# do what its owner did not mean to a Go seed.
+case "$KEEP_GO" in
+  ''|1) ;;
+  *) echo "CVN_KEEP_GO_SEED is 1, to keep a seed of the Go program running and stop with nothing changed if there is one, or not set. Got: '$KEEP_GO'"; exit 1 ;;
+esac
 # The seeds end up in a service file written by root: nothing but addresses
 # and the commas between them is let through. No port numbers, and no IPv6
 # address written with colons: the program does not read an address that has
@@ -279,6 +291,31 @@ if [ -z "$DRY" ] && command -v flock >/dev/null 2>&1; then
   exec 9>/run/cvn_rust_install.lock
   if ! flock -n 9; then
     echo "Another install is running on this server. Not changing anything."; exit 1
+  fi
+fi
+
+# A seed of the Go program uses the same ports, and is stopped and disabled
+# just before the new seed is started. That is said here, before the
+# download and before anything is changed, so that its owner hears it while
+# he can still stop the run. What is found is remembered for that later
+# step and not looked at again. CVN_KEEP_GO_SEED=1 stops the run here
+# instead, with nothing changed.
+GO_SEED_ON=""
+if [ -n "$DRY" ]; then
+  echo "WOULD LOOK whether the Go program's seed $GO_UNIT is enabled or running, and if it is, SAY HERE, before anything is changed:"
+  echo "   == A SEED OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT. This run will stop and disable it (it uses the same ports); its folder and chain are kept."
+  echo "      To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
+  if [ -n "$KEEP_GO" ]; then
+    echo "WOULD STOP there, with nothing changed: CVN_KEEP_GO_SEED=1 was given."
+  fi
+elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+  GO_SEED_ON=yes
+  echo "== A SEED OF THE GO PROGRAM IS ON THIS SERVER: $GO_UNIT. This run will stop and disable it (it uses the same ports); its folder and chain are kept."
+  echo "   To go back afterwards:  systemctl disable --now $UNIT; systemctl enable --now $GO_UNIT"
+  if [ -n "$KEEP_GO" ]; then
+    echo "CVN_KEEP_GO_SEED=1 was given: the Go seed is left as it is, and this run stops here. Nothing was changed."
+    echo "The two cannot run side by side. To go on, run this again without CVN_KEEP_GO_SEED, or stop the Go seed"
+    echo "yourself first:  systemctl disable --now $GO_UNIT"; exit 1
   fi
 fi
 
@@ -562,12 +599,13 @@ EOF
 copy_kept_or_dropped "$UNIT_FILE"
 
 # The Go program's seed uses the same ports, so it goes first. It is stopped
-# and disabled, and nothing of it is deleted.
+# and disabled, and nothing of it is deleted. Whether it is there was looked
+# at, and said, as this run began.
 GO_SEED_STOPPED=""
 if [ -n "$DRY" ]; then
-  echo "WOULD RUN, if the Go program's seed $GO_UNIT is enabled or running: systemctl disable --now $GO_UNIT"
+  echo "WOULD RUN, if the Go program's seed $GO_UNIT was enabled or running when this run began: systemctl disable --now $GO_UNIT"
   echo "WOULD SAY SO if it did."
-elif systemctl is-enabled --quiet "$GO_UNIT" 2>/dev/null || systemctl is-active --quiet "$GO_UNIT" 2>/dev/null; then
+elif [ -n "$GO_SEED_ON" ]; then
   systemctl disable --now "$GO_UNIT"
   GO_SEED_STOPPED=yes
   echo "== STOPPED AND DISABLED THE GO PROGRAM'S SEED, $GO_UNIT: it uses the same ports."
