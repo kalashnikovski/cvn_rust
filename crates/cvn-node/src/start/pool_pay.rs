@@ -505,10 +505,13 @@ fn handed_folder(talk: &PayCommand) -> Option<Handed> {
     }
     let folder = PathBuf::from(&named);
     if folder.is_dir() {
+        // Looked at first, and then read from as looked at: the files are
+        // read through the path judged, not through the name (the fourth
+        // round of outside review, part R16, F-5).
+        let looked_at = looked_at(&folder);
         talk.voice.print(&format!(
             " Files not named on the command line are read from {named}, the folder systemd hands this command ({CREDENTIALS_FOLDER_SETTING})."
         ));
-        let looked_at = looked_at(&folder);
         Some(Handed {
             named: folder,
             looked_at,
@@ -589,6 +592,17 @@ struct Handed {
 }
 
 impl Handed {
+    /// The folder the files are read from: the path that was judged, every
+    /// link in it followed, where the machine gave one; else the folder as
+    /// named. A name that came to stand for another folder after the
+    /// judging is not read through (the fourth round of outside review,
+    /// part R16, F-5). What the command says names the folder as given.
+    fn read_from(&self) -> &Path {
+        self.looked_at
+            .as_ref()
+            .map_or(self.named.as_path(), |(followed, _)| followed.as_path())
+    }
+
     /// Why a file the command takes from here by default, with these
     /// permissions, is not used. A folder whose path and permissions could
     /// not be had is not taken for systemd's.
@@ -930,13 +944,11 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
 
     // The folder systemd hands the paying service its files in, if it is
     // given one: the saved key, its password and the key the pool's node
-    // keeps are read from there, where no flag names another file. A
-    // password read from there is a run by a timer, as one read from the
-    // file --password-file names is.
+    // keeps are read from there, where no flag names another file, through
+    // the path that was judged. A password read from there is a run by a
+    // timer, as one read from the file --password-file names is.
     let handed = handed_folder(talk);
-    let folder = handed
-        .as_ref()
-        .map_or(talk.folder, |handed| handed.named.as_path());
+    let folder = handed.as_ref().map_or(talk.folder, Handed::read_from);
     let named_password = password_file_requested(talk.args);
     // A password file taken from the folder systemd hands the command is held
     // as that folder allows; one named by a flag, its owner's alone.
@@ -944,12 +956,16 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     let password_path = if named_password.is_empty() {
         handed
             .as_ref()
-            .map(|handed| handed.named.join(HANDED_PASSWORD_FILE))
+            .map(|handed| handed.read_from().join(HANDED_PASSWORD_FILE))
     } else {
         Some(PathBuf::from(&named_password))
     };
-    let password_file = match &password_path {
-        Some(path) if named_password.is_empty() => path.display().to_string(),
+    let password_file = match &handed {
+        Some(handed) if named_password.is_empty() => handed
+            .named
+            .join(HANDED_PASSWORD_FILE)
+            .display()
+            .to_string(),
         _ => named_password,
     };
 
@@ -1045,10 +1061,10 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     // Taken from the folder systemd hands the command, the key file is held
     // as that folder allows; any other, its owner's alone.
     let key_handed = handed.as_ref().filter(|_| named.is_empty());
-    let key_shown = if named.is_empty() {
-        key_file.display().to_string()
-    } else {
-        named
+    let key_shown = match &handed {
+        Some(handed) if named.is_empty() => handed.named.join(PAY_KEY_FILE).display().to_string(),
+        _ if named.is_empty() => key_file.display().to_string(),
+        _ => named,
     };
     let read = read_key_file(&key_file);
     if let (Ok((_, Some(mode))), Some(handed)) = (&read, key_handed)
