@@ -48,7 +48,10 @@
 # service is given it, proves every request with it, and believes no answer
 # without the proof made with it. A key file that is there and is a link, is
 # not a file, is not the pool user's, or may be read by others stops this
-# script before anything is changed.
+# script before anything is changed. So does a password file of the saved
+# key, /root/cvn_pool_keys/NETWORK/password, that is there and is a link,
+# is not a file, is not root's, or may be read or written by anyone but
+# root.
 #
 # The paying service runs as a passing user that systemd makes for each run
 # (DynamicUser=yes), not as root. systemd reads the saved key, its password
@@ -100,7 +103,10 @@
 # program's and the Go pool's, are stopped first, and the run stops, with
 # the pool left running as it was, while either paying service is at work.
 # When the pool is up again the timer is started again, if it was enabled
-# before.
+# before; but not where the paying service ran as root before this run and
+# now runs as a passing user, a form that has never run on the server. Then
+# the timer is left stopped and the script says in capitals to run the
+# paying service once by hand first.
 #
 # To see what it would do without doing any of it, on any machine and without
 # being root:
@@ -244,12 +250,15 @@ fi
 # release does not quietly put a pool that pays every two hours back to
 # five. They are read only from a timer whose schedule is the one this
 # script writes, line for line: OnBootSec=15min and OnUnitActiveSec=Nh, N
-# from 1 to 24, and no other line that begins with On. Any other schedule
+# from 1 to 24, and no other line of schedule. The lines of schedule are the
+# six that tell a timer when to run (OnActiveSec, OnBootSec, OnStartupSec,
+# OnUnitActiveSec, OnUnitInactiveSec, OnCalendar), and only in its [Timer]
+# section: an OnFailure= in [Unit], say, is no schedule. Any other schedule
 # (OnCalendar=, two lines of hours, more than 24 hours, ...) was written or
 # changed by hand, and is not guessed at: that timer is kept as it is. It is
 # not written afresh, so no copy of it is kept, and it is stopped and
 # started again around the restart as any timer is. TIMER_KEPT says so, and
-# SCHEDULE holds its lines that begin with On, to be shown.
+# SCHEDULE holds its lines of schedule, to be shown.
 HOURS_FROM="given in CVN_POOL_PAY_HOURS"
 TIMER_KEPT=""
 SCHEDULE=""
@@ -259,7 +268,13 @@ if [ -z "$PAY_HOURS" ]; then
   if [ -n "$DRY" ]; then
     HOURS_FROM="a trial run does not look for a timer; a real run takes the hours of $TIMER_FILE if it is there"
   elif [ -f "$TIMER_FILE" ]; then
-    SCHEDULE=$(sed -n 's/^[[:space:]]*//; s/[[:space:]]*$//; /^On[A-Za-z]*[[:space:]]*=/p' "$TIMER_FILE")
+    # Spaces and tabs are spelt out: the awk of older Debian (mawk 1.3.3)
+    # knows no [[:space:]].
+    SCHEDULE=$(awk '
+      { sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "") }
+      /^\[/ { in_timer = ($0 == "[Timer]"); next }
+      in_timer && /^(OnActiveSec|OnBootSec|OnStartupSec|OnUnitActiveSec|OnUnitInactiveSec|OnCalendar)[ \t]*=/ { print }
+    ' "$TIMER_FILE")
     WAS=$(printf '%s\n' "$SCHEDULE" | sed -n 's/^OnUnitActiveSec=\([0-9][0-9]*\)h$/\1/p')
     case "$WAS" in
       ''|*[!0-9]*|0*|???*) WAS="" ;;
@@ -301,6 +316,13 @@ busy() {
     *) return 1 ;;
   esac
 }
+# Whether a unit is enabled: systemctl is-enabled prints exactly "enabled".
+# Its --quiet form also succeeds for "static" (a unit with no [Install]
+# section, which no enable or disable reaches), "enabled-runtime", "alias"
+# and others, none of which is an owner's word that the unit is to be on.
+is_enabled() {
+  [ "$(systemctl is-enabled "$1" 2>/dev/null || true)" = enabled ]
+}
 # Whether a paying service is at work, the Go pool's or this program's.
 # PAYING names it.
 PAYING=""
@@ -321,9 +343,19 @@ TIMER_HELD=""
 TIMER_ENABLED=""
 GO_TIMER_HELD=""
 GO_TIMER_ENABLED=""
+# Set below where the paying service on the server was run as root before
+# this run (its file has no DynamicUser=yes) and this run writes it to run
+# as a passing user: the new form has never run here, and the timer is not
+# started again on it (pay_form_untried).
+PAY_FORM_NEW=""
+# Why this run left this program's timer stopped, where it did, for the
+# last lines: "nokey" (the pool's key for its paying command did not come),
+# "failed" (it could not be started again), "untried" (the paying service
+# is in a form that has never run here).
+TIMER_LEFT_STOPPED=""
 hold_timers() {
   if busy "$PAY_UNIT.timer"; then
-    if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+    if is_enabled "$PAY_UNIT.timer"; then
       TIMER_ENABLED=yes
     fi
     systemctl stop "$PAY_UNIT.timer"
@@ -331,7 +363,7 @@ hold_timers() {
     echo "   Stopped the paying timer $PAY_UNIT.timer until the pool has been restarted."
   fi
   if busy "$GO_PAY_UNIT.timer"; then
-    if systemctl is-enabled --quiet "$GO_PAY_UNIT.timer" 2>/dev/null; then
+    if is_enabled "$GO_PAY_UNIT.timer"; then
       GO_TIMER_ENABLED=yes
     fi
     systemctl stop "$GO_PAY_UNIT.timer"
@@ -355,12 +387,37 @@ release_timer() {
   else
     echo "== THE PAYING TIMER $1 COULD NOT BE STARTED AGAIN. Nothing is paid by itself until it is:"
     echo "   systemctl start $1"
+    if [ "$1" = "$PAY_UNIT.timer" ]; then
+      TIMER_LEFT_STOPPED=failed
+    fi
   fi
+}
+# Whether the paying service now on the server is the passing form, written
+# by this run over one that ran as root: a form that has never run here. A
+# run that put the earlier files back has the root form in place again.
+pay_form_untried() {
+  [ -n "$PAY_FORM_NEW" ] && grep -qx 'DynamicUser=yes' "$PAY_FILE" 2>/dev/null
 }
 # Every timer this run still holds. It is called when the pool is up again,
 # and again as the script ends, however it ends: a run that stops half-way
-# does not leave a pool without its timer.
+# does not leave a pool without its timer. This program's timer is not
+# started again on a paying service in a form that has never run here: a
+# passing user that systemd cannot set up (no mount rights, no ACLs, a
+# missing key) ends every run with an error and pays nothing, and nobody
+# would see it. It is left stopped, and its owner is told to run the
+# service once by hand first.
 release_timers() {
+  if [ -n "$TIMER_HELD" ] && [ -n "$TIMER_ENABLED" ] && pay_form_untried; then
+    echo "== THE PAYING TIMER $PAY_UNIT.timer IS LEFT STOPPED. THE PAYING SERVICE NOW RUNS AS A PASSING USER,"
+    echo "   AND HAS NEVER RUN THAT WAY ON THIS SERVER: $PAY_FILE ran as root before this run (it had no"
+    echo "   DynamicUser=yes). RUN THE PAYING SERVICE ONCE BY HAND AND READ ITS LOG BEFORE THE TIMER IS STARTED AGAIN:"
+    echo "     systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "   Only if that reads well:  systemctl start $PAY_UNIT.timer"
+    echo "   The timer is still enabled, so it starts by itself when the server next boots. To keep it off until"
+    echo "   then:  systemctl disable $PAY_UNIT.timer   (and afterwards:  systemctl enable --now $PAY_UNIT.timer)"
+    TIMER_HELD=""
+    TIMER_LEFT_STOPPED=untried
+  fi
   release_timer "$PAY_UNIT.timer" "$TIMER_HELD" "$TIMER_ENABLED"
   TIMER_HELD=""
   release_timer "$GO_PAY_UNIT.timer" "$GO_TIMER_HELD" "$GO_TIMER_ENABLED"
@@ -368,7 +425,7 @@ release_timers() {
 }
 # Whether a unit is enabled or running.
 unit_on() {
-  systemctl is-enabled --quiet "$1" 2>/dev/null || systemctl is-active --quiet "$1" 2>/dev/null
+  is_enabled "$1" || systemctl is-active --quiet "$1" 2>/dev/null
 }
 # Runs a command. In a trial run it is printed and not run.
 run() {
@@ -714,6 +771,7 @@ fi
 if [ -n "$DRY" ]; then
   echo "WOULD STOP if /var/lib/cvn_pool, $DATA, /root/cvn_pool_keys or $KEYS is a link to somewhere else, or is there and is not a folder"
   echo "WOULD STOP if $PAY_KEY is there and is a link, is not a file, is not $POOL_USER's, or may be read or written by anyone but its owner"
+  echo "WOULD STOP if $KEYS/password is there and is a link, is not a file, is not root's, or may be read or written by anyone but root"
   echo "WOULD SAY, if $DATA holds a chain ($DBFILE) or a pool's record (pool_$NETWORK.db) already: it is left as it is."
 else
   for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
@@ -742,6 +800,30 @@ else
       echo "$PAY_KEY may be read or written by others than $POOL_USER (its permissions are $KEY_MODE)."
       echo "Whoever can read it can answer the paying command as the pool's node. Make it its owner's alone"
       echo "and run this again:  chmod 600 $PAY_KEY"; exit 1
+    fi
+  fi
+  # The password of the saved key, where it is saved already, is held the
+  # same way: a file of root's own that nobody else may read or write.
+  # systemd hands the paying service a copy of it, and the paying command
+  # sees only the copy's permissions, never those of the file it was made
+  # from; so they are looked at here.
+  if [ -L "$KEYS/password" ]; then
+    echo "$KEYS/password is a link. The password of the pool's saved key must be a file of its own."
+    echo "Look at it before running this again."; exit 1
+  fi
+  if [ -e "$KEYS/password" ]; then
+    if [ ! -f "$KEYS/password" ]; then
+      echo "$KEYS/password is there and is not a file. Look at it before running this again."; exit 1
+    fi
+    PASSWORD_OWNER=$(stat -c '%U' "$KEYS/password")
+    PASSWORD_MODE=$(stat -c '%a' "$KEYS/password")
+    if [ "$PASSWORD_OWNER" != root ]; then
+      echo "$KEYS/password is $PASSWORD_OWNER's, not root's. It opens the pool's saved key. This script does not make it so."
+      echo "Look at it, and make it root's, before running this again:  chown root:root $KEYS/password"; exit 1
+    fi
+    if [ $(( 8#$PASSWORD_MODE & 8#077 )) -ne 0 ]; then
+      echo "$KEYS/password may be read or written by others than root (its permissions are $PASSWORD_MODE)."
+      echo "It opens the pool's saved key. Make it root's alone and run this again:  chmod 600 $KEYS/password"; exit 1
     fi
   fi
   if [ -f "$DATA/$DBFILE" ]; then
@@ -914,11 +996,12 @@ echo "== Writing the paying service and its timer. This run does not enable the 
 if [ -n "$TIMER_KEPT" ]; then
   echo "== THE PAYING TIMER ON THIS SERVER, $TIMER_FILE, WAS WRITTEN OR CHANGED BY HAND AND IS KEPT AS IT IS."
   echo "   Its hours cannot be read as this script writes them (OnBootSec=15min and OnUnitActiveSec=5h, with a"
-  echo "   whole number from 1 to 24, and no other line that begins with On). Its schedule, as it stands:"
+  echo "   whole number from 1 to 24, and no other line of schedule in [Timer]). Its schedule, as it stands:"
   if [ -n "$SCHEDULE" ]; then
     printf '%s\n' "$SCHEDULE" | sed 's/^/     /'
   else
-    echo "     (no line that begins with On: OnUnitActiveSec, OnCalendar, OnBootSec, OnActiveSec or another)"
+    echo "     (no line of schedule in its [Timer] section: OnActiveSec, OnBootSec, OnStartupSec, OnUnitActiveSec,"
+    echo "     OnUnitInactiveSec or OnCalendar)"
   fi
   echo "   This run does not write it afresh. It is stopped and started again around the restart, as any timer is."
   echo "   To have this script write it afresh, name the hours:  CVN_POOL_PAY_HOURS=N bash install_pool.sh ..."
@@ -928,7 +1011,8 @@ fi
 if [ -n "$DRY" ] && [ -z "${CVN_POOL_PAY_HOURS:-}" ]; then
   echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
   echo "WOULD KEEP $TIMER_FILE as it is, write no timer and keep no copy of it, and SAY SO IN CAPITALS with its lines"
-  echo "   that begin with On, if its schedule is not OnBootSec=15min and OnUnitActiveSec=Nh (N from 1 to 24) and no other"
+  echo "   of schedule, if the schedule in its [Timer] section is not OnBootSec=15min and OnUnitActiveSec=Nh (N from 1 to 24)"
+  echo "   and no other (the lines of schedule: OnActiveSec, OnBootSec, OnStartupSec, OnUnitActiveSec, OnUnitInactiveSec, OnCalendar)"
 elif [ -n "$DRY" ]; then
   echo "WOULD STOP, before anything is changed, if $TIMER_FILE is a link, or is there and is not a file"
 fi
@@ -936,11 +1020,25 @@ fi
 # its password put beside it: the two ConditionPathExists lines.
 # The paying command proves every request to the pool's node with the key the
 # node keeps beside its record ($PAY_KEY), and believes no answer without the
-# proof made with it. No ConditionPathExists is written for it. Without it
-# the command signs nothing and says why in its log, where a run skipped by a
-# condition would say nothing.
+# proof made with it. No ConditionPathExists is written for it: a run
+# skipped by a condition says nothing in the log, and a missing key must be
+# seen. What is seen differs by form. In the root form the command runs,
+# signs nothing, and says why in its log. In the passing form systemd
+# itself cannot hand the run a file that is not there (LoadCredential=), and
+# fails the unit before the command starts: the log shows the unit failed
+# with status=243/CREDENTIALS, and nothing from the command.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
+#
+# TimeoutStartSec=30min, in either form. A service that runs once and ends
+# is given no time limit by systemd unless it is told one, and a run that
+# never ends holds every later run of the timer back, and every later run
+# of this script ("at work"). pay_port.key is read as root (by systemd in
+# the passing form, by the command in the root form) in the pool's folder,
+# which the pool's user can write in: a pipe put there in its place would
+# have the reading wait for ever. A paying run talks to the pool's node on
+# this server; half an hour is far more than one needs, and a run that
+# hangs ends.
 #
 # The paying command holds the pool's key while it runs. From systemd 247 on
 # it runs as a passing user that systemd makes for each run and takes away
@@ -968,26 +1066,43 @@ fi
 # powers are not taken from it (without them root reads only files that are
 # root's own, and whose the key files are on a server set up by hand cannot
 # be seen from here).
-# Which systemd this is, is read from the first line of systemctl --version
-# ("systemd 252 (252.22-1~deb12u1)"). One whose number cannot be read is
-# taken for an older one.
+# Which systemd this is, is asked of the systemd that is running, which is
+# the one that will run the paying service: systemctl show --property=Version
+# --value ("252.22-1~deb12u1"). The systemctl program on disk may be newer,
+# after an upgrade that has not been followed by a reboot. Where the running
+# one does not answer with a number first (no systemd running here, say), it
+# is read from the first line of systemctl --version ("systemd 252
+# (252.22-1~deb12u1)"). One whose number cannot be read either way is taken
+# for an older one.
 PAY_AS=passing
 if [ -n "$DRY" ]; then
-  echo "WOULD LOOK: systemctl --version, the number on its first line"
+  echo "WOULD LOOK: systemctl show --property=Version --value, the number it begins with; where there is none, systemctl --version, the number on its first line"
   echo "WOULD WRITE, with systemd 247 or later: the paying service below, run as a passing user and handed its files by systemd"
   echo "WOULD WRITE, with an older systemd or one whose number cannot be read: the paying service run as root, as before"
   echo "   (--password-file $KEYS/password --pay-key-file $PAY_KEY, WorkingDirectory=$KEYS, ReadWritePaths=$KEYS,"
   echo "   ProtectHome=read-only), and SAY SO IN CAPITALS"
 else
-  SYSTEMD_SAYS=$(systemctl --version 2>/dev/null | sed -n '1p' || true)
-  SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_SAYS" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')
+  SYSTEMD_SAYS=$(systemctl show --property=Version --value 2>/dev/null | sed -n '1p' || true)
+  SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_SAYS" | sed -n 's/^\([0-9][0-9]*\).*/\1/p')
   case "$SYSTEMD_VERSION" in
     ''|*[!0-9]*|0*|??????*) SYSTEMD_VERSION="" ;;
   esac
+  SYSTEMD_ASKED="the running systemd (systemctl show --property=Version --value: '$SYSTEMD_SAYS')"
+  if [ -z "$SYSTEMD_VERSION" ]; then
+    SYSTEMD_ALSO=$(systemctl --version 2>/dev/null | sed -n '1p' || true)
+    SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_ALSO" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')
+    case "$SYSTEMD_VERSION" in
+      ''|*[!0-9]*|0*|??????*) SYSTEMD_VERSION="" ;;
+    esac
+    SYSTEMD_ASKED="$SYSTEMD_ASKED, nor from the first line of systemctl --version ('$SYSTEMD_ALSO')"
+    if [ -n "$SYSTEMD_VERSION" ]; then
+      echo "   The running systemd did not give its number ('$SYSTEMD_SAYS'); it is read from systemctl --version instead."
+    fi
+  fi
   if [ -z "$SYSTEMD_VERSION" ]; then
     PAY_AS=root
     echo "== THE PAYING SERVICE RUNS AS ROOT ON THIS SERVER: the number of this systemd could not be read from"
-    echo "   the first line of systemctl --version ('$SYSTEMD_SAYS'). systemd hands a service the files it"
+    echo "   $SYSTEMD_ASKED. systemd hands a service the files it"
     echo "   may read (LoadCredential=) from version 247 on; an older one would not start the paying service"
     echo "   written that way. The paying command holds the pool's key as root, as it did before this script"
     echo "   knew another way. deploy/README.md, \"The paying service\", says what that means."
@@ -1000,6 +1115,16 @@ else
   else
     echo "   systemd $SYSTEMD_VERSION: the paying service runs as a passing user, and systemd hands it its files."
   fi
+fi
+# A paying service that ran as root before this run (its file has no line
+# DynamicUser=yes; any other way of writing it counts as none) and is now
+# written to run as a passing user has never run in that form here. Its
+# timer, if this run stops it, is not started again: see release_timers.
+if [ -n "$DRY" ]; then
+  echo "WOULD LEAVE $PAY_UNIT.timer STOPPED, and SAY SO IN CAPITALS with the command to run the paying service once by hand,"
+  echo "   if $PAY_FILE is there without the line DynamicUser=yes and the new one runs as a passing user"
+elif [ "$PAY_AS" = passing ] && [ -f "$PAY_FILE" ] && ! grep -qx 'DynamicUser=yes' "$PAY_FILE"; then
+  PAY_FORM_NEW=yes
 fi
 # Both files are copied aside first, as the pool's service file is: a paying
 # service or a timer changed by hand is not lost.
@@ -1017,6 +1142,7 @@ ConditionPathExists=$KEYS/password
 
 [Service]
 Type=oneshot
+TimeoutStartSec=30min
 EOF
   if [ "$PAY_AS" = passing ]; then
     cat <<EOF
@@ -1173,14 +1299,17 @@ else
       echo "   The paying timer $PAY_UNIT.timer, which this run stopped, is LEFT STOPPED. Once the key is there:"
       echo "     systemctl start $PAY_UNIT.timer"
       TIMER_HELD=""
+      TIMER_LEFT_STOPPED=nokey
     fi
   fi
 fi
 # The timer is as its owner left it: off after a first run, and on again
-# now if it was enabled and this run stopped it.
+# now if it was enabled and this run stopped it, unless the paying service
+# is now in a form that has never run here.
 if [ -n "$DRY" ]; then
   echo "WOULD RUN, if $PAY_UNIT.timer was enabled and this run stopped it: systemctl start $PAY_UNIT.timer"
-  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled."
+  echo "WOULD SAY SO IN CAPITALS, and start nothing, if it was running without being enabled,"
+  echo "   or if the paying service ran as root before this run and now runs as a passing user."
 else
   release_timers
 fi
@@ -1221,13 +1350,21 @@ echo "  curl -m 10 http://127.0.0.1:$PAGE_PORT/pool"
 echo "  (For the first seconds, while the pool is catching up, its page may say this node is not a pool.)"
 echo
 if [ -n "$DRY" ]; then
-  echo "THE PAYING TIMER: a real run says here whether it is off or on, and whether the saved key is there."
+  echo "THE PAYING TIMER: a real run says here whether it is off, on, or enabled and not running, and whether the saved key is there."
   TIMER_ON=""
+  TIMER_ENABLED_NOW=""
   KEY_THERE=""
 else
+  # The timer is on only if it is enabled and running, and this run did
+  # not leave it stopped: an enabled timer that is not running pays nothing
+  # until it is started or the server boots.
   TIMER_ON=""
-  if systemctl is-enabled --quiet "$PAY_UNIT.timer" 2>/dev/null; then
-    TIMER_ON=yes
+  TIMER_ENABLED_NOW=""
+  if is_enabled "$PAY_UNIT.timer"; then
+    TIMER_ENABLED_NOW=yes
+    if [ -z "$TIMER_LEFT_STOPPED" ] && systemctl is-active --quiet "$PAY_UNIT.timer" 2>/dev/null; then
+      TIMER_ON=yes
+    fi
   fi
   KEY_THERE=""
   if [ -f "$KEYS/wallet_key.json" ] && [ -f "$KEYS/password" ]; then
@@ -1235,18 +1372,32 @@ else
   fi
 fi
 if [ -n "$TIMER_ON" ]; then
-  echo "THE PAYING TIMER IS ON: it was enabled before this run and is left so. Payments go out by"
+  echo "THE PAYING TIMER IS ON: it was enabled before this run, is left so, and is running. Payments go out by"
   echo "themselves, $PAY_EVERY. The last run:"
   echo "  journalctl -u $PAY_UNIT -n 30 --no-pager"
 else
-  if [ -n "$TIMER_KEPT" ]; then
-    echo "THE PAYING TIMER IS KEPT AS IT WAS, AND IS NOT ENABLED. Nothing is paid by itself yet."
+  if [ -n "$TIMER_ENABLED_NOW" ]; then
+    echo "THE PAYING TIMER IS ENABLED AND IS NOT RUNNING. Nothing is paid by itself until it is started, or"
+    echo "until the server next boots, when it starts by itself."
+    case "$TIMER_LEFT_STOPPED" in
+      untried) echo "This run left it stopped: the paying service now runs as a passing user, and has never run that way here." ;;
+      nokey)   echo "This run left it stopped: the pool's key for its paying command, $PAY_KEY, did not come." ;;
+      failed)  echo "This run stopped it and could not start it again: the lines above say so." ;;
+      *)       echo "This run did not leave it so; systemctl status $PAY_UNIT.timer says more." ;;
+    esac
+    if pay_form_untried; then
+      echo "RUN THE PAYING SERVICE ONCE BY HAND AND READ ITS LOG BEFORE THE TIMER IS STARTED AGAIN."
+    fi
   else
-    echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+    if [ -n "$TIMER_KEPT" ]; then
+      echo "THE PAYING TIMER IS KEPT AS IT WAS, AND IS NOT ENABLED. Nothing is paid by itself yet."
+    else
+      echo "THE PAYING TIMER IS WRITTEN AND NOT ENABLED. Nothing is paid by itself yet."
+    fi
+    echo "The paying command of this program has not paid on a server before. Leave the timer off until"
+    echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
+    echo "could pay, and nothing to judge a first run by."
   fi
-  echo "The paying command of this program has not paid on a server before. Leave the timer off until"
-  echo "the pool has found a block and that block is a hundred deep: until then there is nothing it"
-  echo "could pay, and nothing to judge a first run by."
   if [ -z "$KEY_THERE" ]; then
     echo
     echo "The pool's key is not saved on this server yet (or the trial run did not look). The paying"
@@ -1258,9 +1409,16 @@ else
     echo "       ( umask 077; read -rsp 'Password: ' p; echo; printf '%s\n' \"\$p\" > $KEYS/password )"
   fi
   echo
-  echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
-  echo "and read what it says:"
-  echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
-  echo "Only if that reads well, let it pay by itself, $PAY_EVERY:"
-  echo "  systemctl enable --now $PAY_UNIT.timer"
+  if [ -n "$TIMER_ENABLED_NOW" ]; then
+    echo "Run the paying service once by hand and read what it says:"
+    echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "Only if that reads well, start the timer again; it pays $PAY_EVERY:"
+    echo "  systemctl start $PAY_UNIT.timer"
+  else
+    echo "Then, when a block of the pool's own is a hundred deep, run the paying service once by hand"
+    echo "and read what it says:"
+    echo "  systemctl start $PAY_UNIT; journalctl -u $PAY_UNIT -n 30 --no-pager"
+    echo "Only if that reads well, let it pay by itself, $PAY_EVERY:"
+    echo "  systemctl enable --now $PAY_UNIT.timer"
+  fi
 fi

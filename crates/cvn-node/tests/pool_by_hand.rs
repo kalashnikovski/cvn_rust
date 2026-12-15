@@ -1220,19 +1220,40 @@ impl PayingPool {
         getenv: &dyn Fn(&str) -> String,
     ) -> (i32, String) {
         let screen = Kept::new();
-        let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
-        let voice = Voice::new(
-            Arc::clone(&clock),
-            0,
+        let answer = self.command_speaking_to(
+            args,
+            typed,
+            web,
+            network,
+            at,
+            numbers,
+            getenv,
             Box::new(screen.clone()),
-            Box::new(Kept::new()),
         );
+        (answer, screen.text())
+    }
+
+    /// The same, saying what it says on `screen`.
+    #[allow(clippy::too_many_arguments)]
+    fn command_speaking_to(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+        numbers: &dyn Fn() -> Option<[u8; 32]>,
+        getenv: &dyn Fn(&str) -> String,
+        screen: Box<dyn std::io::Write + Send>,
+    ) -> i32 {
+        let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
+        let voice = Voice::new(Arc::clone(&clock), 0, screen, Box::new(Kept::new()));
         let mut command_line = vec!["cvn_miner".to_string(), "--pool-pay".to_string()];
         command_line.extend(args.iter().map(|arg| arg.to_string()));
         let typed: Mutex<Box<dyn std::io::BufRead + Send>> =
             Mutex::new(Box::new(std::io::Cursor::new(typed.as_bytes().to_vec())));
         let hide_typing: HideTyping = Arc::new(|| (Box::new(|| {}), false));
-        let answer = pay_out(&PayCommand {
+        pay_out(&PayCommand {
             voice: &voice,
             args: &command_line,
             folder: self.folder.path(),
@@ -1244,8 +1265,7 @@ impl PayingPool {
             at: at.to_string(),
             random_bytes: numbers,
             getenv,
-        });
-        (answer, screen.text())
+        })
     }
 
     /// The headers that prove a request to the pool's port as the paying
@@ -3533,9 +3553,14 @@ fn a_file_systemd_hands_the_paying_command_may_be_read_by_its_group_in_a_folder_
     }
     // A folder that gives anything to others, one elsewhere, /run/credentials
     // itself, and one whose name only begins the same, are not systemd's:
-    // the group may not read a file there.
+    // the group may not read a file there. Anything to others includes the
+    // right to read or write in the folder without the right to enter it
+    // (the fourth round of outside review, part R16, F-9).
     for (folder, folder_mode) in [
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o501),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o502),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o504),
+        ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o506),
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o555),
         ("/run/credentials/cvn-pool-pay-devnet-rust.service", 0o707),
         ("/tmp/cvn-pool-pay-devnet-rust.service", 0o500),
@@ -3651,6 +3676,94 @@ fn a_file_handed_by_systemd_that_others_may_read_is_not_used_and_the_rule_is_sai
     let (answer, screen) = world.command_handed(&[], "", handed.path());
     assert_eq!(answer, 0, "{screen}");
     assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+}
+
+// The fourth round of outside review, part R16, F-5. The folder systemd
+// hands the command is judged by its path with every link in it followed,
+// and the files are read through that same path, not through the name
+// CREDENTIALS_DIRECTORY gives: a name that comes to stand for another
+// folder after the judging does not have the command read from a folder
+// nobody judged. Here the name is a link, turned to another folder the
+// moment the command has said which folder it reads from, after it has
+// looked at it. That other folder holds a password that does not open the
+// saved key, and neither the saved key nor the pool's key for the port.
+#[cfg(unix)]
+#[test]
+fn the_files_systemd_hands_the_paying_command_are_read_from_the_folder_it_judged() {
+    /// What the command says, kept; and once it has said which folder it
+    /// reads from, the name is turned to stand for the other folder.
+    struct Turning {
+        kept: Kept,
+        name: std::path::PathBuf,
+        to: std::path::PathBuf,
+        turned: bool,
+    }
+    impl std::io::Write for Turning {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let written = std::io::Write::write(&mut self.kept, bytes)?;
+            if !self.turned
+                && self
+                    .kept
+                    .text()
+                    .contains(" Files not named on the command line are read from ")
+            {
+                std::fs::remove_file(&self.name).expect("the link taken away");
+                std::os::unix::fs::symlink(&self.to, &self.name).expect("the link turned");
+                self.turned = true;
+            }
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let judged = handed_folder(&world);
+    let other = tempfile::tempdir().expect("another folder");
+    private_file(&other.path().join("password"), "not the password\n");
+    let links = tempfile::tempdir().expect("a folder for the name");
+    let name = links.path().join("credentials");
+    std::os::unix::fs::symlink(judged.path(), &name).expect("a link to the folder handed");
+
+    let screen = Kept::new();
+    let named = name.to_str().expect("a path").to_string();
+    let getenv = move |setting: &str| match setting {
+        "CREDENTIALS_DIRECTORY" => named.clone(),
+        _ => String::new(),
+    };
+    let network = world.pool.node.keeper.network().clone();
+    let answer = world.command_speaking_to(
+        &[],
+        "",
+        &OverHttp,
+        &network,
+        &world.serving.address().to_string(),
+        &fresh_numbers(),
+        &getenv,
+        Box::new(Turning {
+            kept: screen.clone(),
+            name: name.clone(),
+            to: other.path().to_path_buf(),
+            turned: false,
+        }),
+    );
+    let screen = screen.text();
+    assert_eq!(
+        std::fs::read_link(&name).expect("the link"),
+        other.path(),
+        "{screen}"
+    );
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Sent
+    );
 }
 
 // ---------------------------------------------------------------------------
