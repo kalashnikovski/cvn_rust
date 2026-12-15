@@ -140,8 +140,8 @@ pub const ROUTER_ASKED_AFTER: Duration = Duration::from_millis(500);
 pub type MakeReady = Arc<dyn Fn(&[u8], bool) -> bool + Send + Sync>;
 
 /// The program's answer when the pool's address it was given is refused:
-/// what is no address, or names a port the network keeps for something
-/// else. It is an answer of its own so that the launcher that kept the
+/// what is no address, names a port the network keeps for something else,
+/// or is an address where no pool can be (number 189). It is an answer of its own so that the launcher that kept the
 /// address can forget it (`LaunchMinerPool.bat`). The Go program answers 1,
 /// as for any refusal (number 170 in `PARITY.md`). 2 is a fault's.
 pub const POOL_ADDRESS_REFUSED: i32 = 3;
