@@ -154,7 +154,8 @@ pub struct Network {
     /// (`transfer.rs`, "Two of three"). Below it, and on a network that
     /// names none, such a transfer is of a version nobody knows, as it is
     /// to the Go program. Every node of a network must have the rule from
-    /// the same height. No network names one yet.
+    /// the same height. The CVN Testnet names height 1; the development
+    /// network names none.
     pub shared_addresses_from: Option<i64>,
 }
 
