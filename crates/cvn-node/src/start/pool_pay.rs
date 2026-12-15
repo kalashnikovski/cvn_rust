@@ -466,7 +466,8 @@ pub fn password_file_requested(args: &[String]) -> String {
 }
 
 /// `--pay-key-file PATH`: where the key the pool's node keeps is read from.
-/// Without it, [`PAY_KEY_FILE`] in the folder the command is run in.
+/// Without it, [`PAY_KEY_FILE`] in the folder systemd hands the command
+/// ([`CREDENTIALS_FOLDER_SETTING`]), or else in the folder it is run in.
 pub fn pay_key_file_requested(args: &[String]) -> String {
     let mut file = String::new();
     for (place, arg) in args.iter().enumerate() {
@@ -477,6 +478,43 @@ pub fn pay_key_file_requested(args: &[String]) -> String {
         }
     }
     file
+}
+
+/// The setting systemd names the folder in that holds the files it hands a
+/// service (`LoadCredential=`).
+pub const CREDENTIALS_FOLDER_SETTING: &str = "CREDENTIALS_DIRECTORY";
+
+/// The password file's name in that folder. The saved key is
+/// `wallet_key.json` there, and the key the pool's node keeps is
+/// [`PAY_KEY_FILE`], as in the folder the command is run in.
+pub const HANDED_PASSWORD_FILE: &str = "password";
+
+/// The folder systemd hands the paying service its files in, where
+/// [`CREDENTIALS_FOLDER_SETTING`] names one. A name that is not a folder is
+/// said and passed over.
+///
+/// Go: the command reads the saved key from the folder it is run in, and
+/// the password from the file named; the paying service runs as root to
+/// read them in root's folder. Here systemd may hand all three files to a
+/// passing user it makes for the service (the third round of outside
+/// review, part R11, decided by Nikola on 15 December 2026).
+fn handed_folder(talk: &PayCommand) -> Option<PathBuf> {
+    let named = (talk.getenv)(CREDENTIALS_FOLDER_SETTING);
+    if named.is_empty() {
+        return None;
+    }
+    let folder = PathBuf::from(&named);
+    if folder.is_dir() {
+        talk.voice.print(&format!(
+            " Files not named on the command line are read from {named}, the folder systemd hands this command ({CREDENTIALS_FOLDER_SETTING})."
+        ));
+        Some(folder)
+    } else {
+        talk.voice.print(&format!(
+            "⚠️ {CREDENTIALS_FOLDER_SETTING} names {named}, which is not a folder. It is passed over."
+        ));
+        None
+    }
 }
 
 /// The most a password file may hold. A private key is 64 characters,
@@ -545,7 +583,8 @@ fn read_password_file(path: &Path) -> Result<(Zeroizing<Vec<u8>>, bool), Passwor
 pub struct PayCommand<'a> {
     pub voice: &'a Voice,
     pub args: &'a [String],
-    /// The folder a saved key is looked for in.
+    /// The folder a saved key is looked for in, where systemd hands the
+    /// command no folder of its own ([`CREDENTIALS_FOLDER_SETTING`]).
     pub folder: &'a Path,
     pub clock: &'a dyn Clock,
     pub network: &'a Network,
@@ -558,6 +597,8 @@ pub struct PayCommand<'a> {
     pub at: String,
     /// Random bytes: a number used once for each request.
     pub random_bytes: &'a dyn Fn() -> Option<[u8; 32]>,
+    /// The environment: what a name is set to, or an empty text.
+    pub getenv: &'a dyn Fn(&str) -> String,
 }
 
 /// Why a request to the pool's node came to nothing.
@@ -647,6 +688,7 @@ impl PayCommand<'_> {
 /// with (Go: `RunPoolPay`).
 pub fn run_pool_pay(program: &Program, chosen: &Chosen) -> i32 {
     let world = &program.wallet_world;
+    let getenv = |name: &str| program.env(name);
     let command = PayCommand {
         voice: &program.voice,
         args: &program.args,
@@ -661,6 +703,7 @@ pub fn run_pool_pay(program: &Program, chosen: &Chosen) -> i32 {
             pay_port(chosen.places.stratum_port),
         ),
         random_bytes: &*program.random_bytes,
+        getenv: &getenv,
     };
     if chosen.places.stratum_port <= 0 {
         heading(&command);
@@ -752,23 +795,30 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
     heading(talk);
 
-    // The key first: nothing is prepared for a command that cannot sign.
-    let password_file = password_file_requested(talk.args);
-    let by_hand = password_file.is_empty();
-    let typed = if by_hand {
-        voice.write_on_screen(
-            " The pool's private key, its 24 recovery words, or the saved key's password (not shown while typing): "
-                .as_bytes(),
-        );
-        let (restore, hidden) = (talk.hide_typing)();
-        let typed = talk.line_typed();
-        restore();
-        if hidden {
-            voice.print("");
-        }
-        typed
+    // The folder systemd hands the paying service its files in, if it is
+    // given one: the saved key, its password and the key the pool's node
+    // keeps are read from there, where no flag names another file. A
+    // password read from there is a run by a timer, as one read from the
+    // file --password-file names is.
+    let handed = handed_folder(talk);
+    let folder = handed.as_deref().unwrap_or(talk.folder);
+    let named_password = password_file_requested(talk.args);
+    let password_path = if named_password.is_empty() {
+        handed
+            .as_ref()
+            .map(|handed| handed.join(HANDED_PASSWORD_FILE))
     } else {
-        match read_password_file(Path::new(&password_file)) {
+        Some(PathBuf::from(&named_password))
+    };
+    let password_file = match &password_path {
+        Some(path) if named_password.is_empty() => path.display().to_string(),
+        _ => named_password,
+    };
+
+    // The key first: nothing is prepared for a command that cannot sign.
+    let by_hand = password_path.is_none();
+    let typed = if let Some(password_path) = &password_path {
+        match read_password_file(password_path) {
             Ok((raw, readers_looked_at)) => {
                 // Go: on Windows nothing is asked and nothing is said.
                 // Windows does not write who may read a file as Linux
@@ -808,8 +858,20 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                 return 1;
             }
         }
+    } else {
+        voice.write_on_screen(
+            " The pool's private key, its 24 recovery words, or the saved key's password (not shown while typing): "
+                .as_bytes(),
+        );
+        let (restore, hidden) = (talk.hide_typing)();
+        let typed = talk.line_typed();
+        restore();
+        if hidden {
+            voice.print("");
+        }
+        typed
     };
-    let keys = KeyFile::in_folder(talk.folder, &PasswordLock);
+    let keys = KeyFile::in_folder(folder, &PasswordLock);
     let (private_key, public_key) = match keys.signing_key_from(&typed) {
         Ok((private_key, public_key)) => (Zeroizing::new(private_key), public_key),
         Err(error) => {
@@ -832,7 +894,7 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     // is (part R11, P-04).
     let named = pay_key_file_requested(talk.args);
     let key_file = if named.is_empty() {
-        talk.folder.join(PAY_KEY_FILE)
+        folder.join(PAY_KEY_FILE)
     } else {
         PathBuf::from(&named)
     };

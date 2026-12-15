@@ -1161,6 +1161,48 @@ impl PayingPool {
         at: &str,
         numbers: &dyn Fn() -> Option<[u8; 32]>,
     ) -> (i32, String) {
+        self.command_in(args, typed, web, network, at, numbers, &|_| String::new())
+    }
+
+    /// Runs the paying command with these arguments and this typed, with
+    /// `CREDENTIALS_DIRECTORY` set to `handed`, as systemd sets it for a
+    /// service it hands files to.
+    fn command_handed(
+        &self,
+        args: &[&str],
+        typed: &str,
+        handed: &std::path::Path,
+    ) -> (i32, String) {
+        let network = self.pool.node.keeper.network().clone();
+        let at = self.serving.address().to_string();
+        let handed = handed.to_str().expect("a path").to_string();
+        let getenv = move |name: &str| match name {
+            "CREDENTIALS_DIRECTORY" => handed.clone(),
+            _ => String::new(),
+        };
+        self.command_in(
+            args,
+            typed,
+            &OverHttp,
+            &network,
+            &at,
+            &fresh_numbers(),
+            &getenv,
+        )
+    }
+
+    /// The same, with the environment as the test says.
+    #[allow(clippy::too_many_arguments)]
+    fn command_in(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+        numbers: &dyn Fn() -> Option<[u8; 32]>,
+        getenv: &dyn Fn(&str) -> String,
+    ) -> (i32, String) {
         let screen = Kept::new();
         let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
         let voice = Voice::new(
@@ -1185,6 +1227,7 @@ impl PayingPool {
             hide_typing: &hide_typing,
             at: at.to_string(),
             random_bytes: numbers,
+            getenv,
         });
         (answer, screen.text())
     }
@@ -2604,6 +2647,198 @@ fn the_paying_command_uses_no_key_file_that_is_missing_a_link_no_file_no_key_or_
         )),
         "{screen}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The files systemd hands the paying service
+// ---------------------------------------------------------------------------
+
+/// The password the pool's saved key is locked with, in these tests.
+const SAVED_KEY_PASSWORD: &str = "the pool's own password";
+
+/// Makes the file at `path`, holding `held`, its owner's alone where the
+/// machine writes who may read a file as Linux does.
+fn private_file(path: &std::path::Path, held: &str) {
+    std::fs::write(path, held).expect("a file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+}
+
+/// A folder as systemd hands it to the paying service with
+/// `LoadCredential=`: the pool's saved key (`wallet_key.json`, locked with
+/// [`SAVED_KEY_PASSWORD`]), its password (`password`) and the key the
+/// pool's node keeps (`pay_port.key`). The key file is taken out of the
+/// folder the command is run in, so that it can be read from nowhere else.
+fn handed_folder(world: &PayingPool) -> tempfile::TempDir {
+    let handed = tempfile::tempdir().expect("a folder of credentials");
+    let keys = cvn_wallet::keys::KeyFile {
+        rounds: 2,
+        ..cvn_wallet::keys::KeyFile::in_folder(handed.path(), &cvn_core::recovery::PasswordLock)
+    };
+    keys.save(&world.private_key, SAVED_KEY_PASSWORD.as_bytes(), &|| {
+        Some([9; 32])
+    })
+    .expect("the pool's key saved");
+    private_file(
+        &handed.path().join("password"),
+        &format!("{SAVED_KEY_PASSWORD}\n"),
+    );
+    let pay_key = world.folder.path().join("pay_port.key");
+    std::fs::copy(&pay_key, handed.path().join("pay_port.key")).expect("a copy of the key");
+    std::fs::remove_file(&pay_key).expect("the key taken out of the command's folder");
+    assert!(!world.folder.path().join("wallet_key.json").exists());
+    handed
+}
+
+// The third round of outside review, part R11, decided by Nikola on
+// 15 December 2026: the paying service runs as a passing user systemd makes
+// for it (DynamicUser=yes), and systemd hands it the pool's saved key, its
+// password and the pool's key for the port in a folder of their own
+// (LoadCredential=), named in CREDENTIALS_DIRECTORY. With no flag, the
+// command reads all three from there, and a password read from a file
+// there is a run by a timer: nothing is typed, and no YES is asked for.
+// The Go program reads none of them from there.
+#[test]
+fn the_paying_command_reads_its_files_from_the_folder_systemd_hands_it() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let handed = handed_folder(&world);
+
+    let (answer, screen) = world.command_handed(&[], "", handed.path());
+    assert_eq!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            " Files not named on the command line are read from {}, the folder systemd hands this command (CREDENTIALS_DIRECTORY).\n",
+            handed.path().display()
+        )),
+        "{screen}"
+    );
+    assert!(!screen.contains("Type YES"), "{screen}");
+    assert!(!screen.contains("not shown while typing"), "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    assert!(screen.contains(" All sent. "), "{screen}");
+    assert_eq!(
+        world.pool.record.payment(1).expect("the payment").state,
+        PaymentState::Sent
+    );
+}
+
+// The same: a flag names a file all the same, and the file it names is read
+// in place of the one in the folder systemd hands the command.
+#[test]
+fn a_flag_names_a_file_in_place_of_the_one_systemd_hands_the_paying_command() {
+    let owing = || {
+        let world = PayingPool::serving();
+        let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+        assert_eq!(miner.submit(100), None);
+        world.mine_to(&mut miner, 1 + DEPTH);
+        let handed = handed_folder(&world);
+        (world, handed, tempfile::tempdir().expect("another folder"))
+    };
+
+    // The pool's key for the port, named by --pay-key-file: the one in the
+    // folder handed is not the pool's, and is not read.
+    let (world, handed, elsewhere) = owing();
+    let named_key = elsewhere.path().join("the pool's pay key");
+    std::fs::copy(handed.path().join("pay_port.key"), &named_key).expect("a copy");
+    private_file(
+        &handed.path().join("pay_port.key"),
+        &format!("{}\n", "ab".repeat(32)),
+    );
+    let (answer, screen) = world.command_handed(
+        &["--pay-key-file", named_key.to_str().expect("a path")],
+        "",
+        handed.path(),
+    );
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    assert!(!screen.contains("Type YES"), "{screen}");
+
+    // The password, named by --password-file: the one in the folder handed
+    // does not open the saved key, and is not read.
+    let (world, handed, elsewhere) = owing();
+    let named_password = elsewhere.path().join("the pool's password");
+    private_file(&named_password, &format!("{SAVED_KEY_PASSWORD}\n"));
+    private_file(&handed.path().join("password"), "not the password\n");
+    let (answer, screen) = world.command_handed(
+        &["--password-file", named_password.to_str().expect("a path")],
+        "",
+        handed.path(),
+    );
+    assert_eq!(answer, 0, "{screen}");
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+    assert!(!screen.contains("Type YES"), "{screen}");
+
+    // Without the flag, the password in the folder handed is read: it does
+    // not open the key, and nothing is signed.
+    let (world, handed, _) = owing();
+    private_file(&handed.path().join("password"), "not the password\n");
+    let (answer, screen) = world.command_handed(&[], "", handed.path());
+    assert_eq!(answer, 1, "{screen}");
+    assert!(!screen.contains("✅"), "{screen}");
+    assert_eq!(world.pool.record.payment(1), None, "{screen}");
+}
+
+// The same: what CREDENTIALS_DIRECTORY names is used only if it is a folder.
+// Anything else is said and passed over, and the command does as it does
+// without it.
+#[test]
+fn a_credentials_directory_that_is_no_folder_is_passed_over_and_said() {
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let nothing = world.folder.path().join("no such folder");
+
+    let (answer, screen) =
+        world.command_handed(&[], &format!("{}\nYES\n", world.private_key), &nothing);
+    assert_eq!(answer, 0, "{screen}");
+    assert!(
+        screen.contains(&format!(
+            "⚠️ CREDENTIALS_DIRECTORY names {}, which is not a folder. It is passed over.\n",
+            nothing.display()
+        )),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(" Type YES to sign and send them: "),
+        "{screen}"
+    );
+    assert!(screen.contains(" ✅ Payment 1 sent: "), "{screen}");
+}
+
+// The third round of outside review, part R11, P-04, for the password file
+// systemd hands the command: it is held as one named by --password-file
+// is, and one that other users of the machine may read is not used.
+#[cfg(unix)]
+#[test]
+fn a_password_file_handed_by_systemd_that_others_may_read_is_not_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = PayingPool::serving();
+    let mut miner = Miner::logged_in(&world.pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    world.mine_to(&mut miner, 1 + DEPTH);
+    let handed = handed_folder(&world);
+    let password = handed.path().join("password");
+    std::fs::set_permissions(&password, std::fs::Permissions::from_mode(0o640))
+        .expect("permissions");
+
+    let (answer, screen) = world.command_handed(&[], "", handed.path());
+    assert_eq!(answer, 1, "{screen}");
+    let shown = password.display();
+    assert!(
+        screen.contains(&format!(
+            "❌ {shown} can be read by other users of this machine (its permissions are 0640).\n   It opens the pool's key. Make it readable by its owner alone and try again:  chmod 600 {shown}\n"
+        )),
+        "{screen}"
+    );
+    assert_eq!(world.pool.record.payment(1), None, "{screen}");
 }
 
 // ---------------------------------------------------------------------------

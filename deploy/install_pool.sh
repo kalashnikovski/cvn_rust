@@ -45,10 +45,17 @@
 #
 # The pool's node makes a key for the paying command beside its record,
 # pay_port.key in its folder, readable by the pool's user alone. The paying
-# service is given it (--pay-key-file), proves every request with it, and
-# believes no answer without the proof made with it. A key file that is there
-# and is a link, is not a file, is not the pool user's, or may be read by
-# others stops this script before anything is changed.
+# service is given it, proves every request with it, and believes no answer
+# without the proof made with it. A key file that is there and is a link, is
+# not a file, is not the pool user's, or may be read by others stops this
+# script before anything is changed.
+#
+# The paying service runs as a passing user that systemd makes for each run
+# (DynamicUser=yes), not as root. systemd reads the saved key, its password
+# and pay_port.key where they lie and hands the run copies of them that it
+# alone may read (LoadCredential=). That takes systemd 247 or later. On an
+# older systemd the paying service runs as root, as before, and the script
+# says so in capitals.
 #
 # The timer, once enabled, pays every five hours unless another number of
 # hours is named, from 1 to 24:
@@ -876,31 +883,72 @@ echo "   Every $PAY_HOURS hours: $HOURS_FROM."
 # Nothing is tried until the pool's key has been saved on this server and
 # its password put beside it: the two ConditionPathExists lines.
 # The paying command proves every request to the pool's node with the key the
-# node keeps beside its record, and believes no answer without the proof made
-# with it: --pay-key-file names it. No ConditionPathExists is written for it.
-# Without it the command signs nothing and says why in its log, where a run
-# skipped by a condition would say nothing.
+# node keeps beside its record ($PAY_KEY), and believes no answer without the
+# proof made with it. No ConditionPathExists is written for it. Without it
+# the command signs nothing and says why in its log, where a run skipped by a
+# condition would say nothing.
 # On the development network the paying command is told the Bitcoin height
 # too, so that the network it reckons with is the pool's own in every part.
 #
-# The paying command holds the pool's key while it runs. It still runs as
-# root, because the key is root's and lies in /root, where the Go installer
-# put it: moving a live pool's key to a user of its own is its owner's to
-# do, not this script's (deploy/README.md says what it takes). What can be
-# taken from it without touching that is taken:
-#   - It may write in the key's folder, which is where it is started, and
-#     nowhere else on the server (ProtectSystem=strict, ReadWritePaths).
-#   - /root and /home are read-only to it but for that folder. They cannot
-#     be hidden from it altogether (ProtectHome=true) while the key is there.
+# The paying command holds the pool's key while it runs. From systemd 247 on
+# it runs as a passing user that systemd makes for each run and takes away
+# after it (DynamicUser=yes), never as root. The saved key and its password
+# stay in $KEYS, root's alone, and the pool's key for its port stays in the
+# pool's folder, the pool user's alone. systemd, which is root, reads the
+# three as the run begins and hands copies to the passing user, readable by
+# it alone, in a folder of their own that is gone when the run ends
+# (LoadCredential=; the command finds it in CREDENTIALS_DIRECTORY and reads
+# wallet_key.json, password and pay_port.key there). The passing user can
+# then be held to far less than root could:
+#   - It may write nowhere on the server (ProtectSystem=strict), and /root
+#     and /home are hidden from it (ProtectHome=true). It starts in /.
+#   - It has none of root's powers (CapabilityBoundingSet= , empty).
 #   - It has a /tmp of its own, sees no device but /dev/null and its like,
 #     cannot change the kernel's settings, load a module or read the
 #     kernel's log, and nothing it starts can gain a power it has not.
 #   - MemoryMax=1G. It reads an answer of at most 32 MiB from the pool,
 #     unlocks one key and signs; a gigabyte is far more than that, so the
 #     limit cannot stop a paying run half-way, and a fault still ends.
-# Root's own powers are not taken from it (CapabilityBoundingSet): without
-# them root reads only files that are root's own, and whose the key file is
-# on a server set up by hand cannot be seen from here.
+# A systemd older than 247 knows no LoadCredential=. There the paying
+# command runs as root, as it did before, and this run says so in capitals:
+# it may write in the key's folder, where it is started, and nowhere else
+# (ReadWritePaths), /root and /home are read-only to it, and root's own
+# powers are not taken from it (without them root reads only files that are
+# root's own, and whose the key files are on a server set up by hand cannot
+# be seen from here).
+# Which systemd this is, is read from the first line of systemctl --version
+# ("systemd 252 (252.22-1~deb12u1)"). One whose number cannot be read is
+# taken for an older one.
+PAY_AS=passing
+if [ -n "$DRY" ]; then
+  echo "WOULD LOOK: systemctl --version, the number on its first line"
+  echo "WOULD WRITE, with systemd 247 or later: the paying service below, run as a passing user and handed its files by systemd"
+  echo "WOULD WRITE, with an older systemd or one whose number cannot be read: the paying service run as root, as before"
+  echo "   (--password-file $KEYS/password --pay-key-file $PAY_KEY, WorkingDirectory=$KEYS, ReadWritePaths=$KEYS,"
+  echo "   ProtectHome=read-only), and SAY SO IN CAPITALS"
+else
+  SYSTEMD_SAYS=$(systemctl --version 2>/dev/null | sed -n '1p' || true)
+  SYSTEMD_VERSION=$(printf '%s\n' "$SYSTEMD_SAYS" | sed -n 's/^systemd \([0-9][0-9]*\).*/\1/p')
+  case "$SYSTEMD_VERSION" in
+    ''|*[!0-9]*|0*|??????*) SYSTEMD_VERSION="" ;;
+  esac
+  if [ -z "$SYSTEMD_VERSION" ]; then
+    PAY_AS=root
+    echo "== THE PAYING SERVICE RUNS AS ROOT ON THIS SERVER: the number of this systemd could not be read from"
+    echo "   the first line of systemctl --version ('$SYSTEMD_SAYS'). systemd hands a service the files it"
+    echo "   may read (LoadCredential=) from version 247 on; an older one would not start the paying service"
+    echo "   written that way. The paying command holds the pool's key as root, as it did before this script"
+    echo "   knew another way. deploy/README.md, \"The paying service\", says what that means."
+  elif [ "$SYSTEMD_VERSION" -lt 247 ]; then
+    PAY_AS=root
+    echo "== THE PAYING SERVICE RUNS AS ROOT ON THIS SERVER: its systemd is version $SYSTEMD_VERSION, and only"
+    echo "   version 247 and later hands a service the files it may read (LoadCredential=). The paying command"
+    echo "   holds the pool's key as root, as it did before this script knew another way. deploy/README.md,"
+    echo "   \"The paying service\", says what that means."
+  else
+    echo "   systemd $SYSTEMD_VERSION: the paying service runs as a passing user, and systemd hands it its files."
+  fi
+fi
 # Both files are copied aside first, as the pool's service file is: a paying
 # service or a timer changed by hand is not lost.
 keep_copy "$PAY_FILE"
@@ -915,18 +963,36 @@ ConditionPathExists=$KEYS/password
 
 [Service]
 Type=oneshot
+EOF
+  if [ "$PAY_AS" = passing ]; then
+    cat <<EOF
+DynamicUser=yes
+LoadCredential=wallet_key.json:$KEYS/wallet_key.json
+LoadCredential=password:$KEYS/password
+LoadCredential=pay_port.key:$PAY_KEY
+WorkingDirectory=/
+ExecStart=$PROG --network $NETWORK --pool-pay
+EOF
+  else
+    cat <<EOF
 WorkingDirectory=$KEYS
 ExecStart=$PROG --network $NETWORK --pool-pay --password-file $KEYS/password --pay-key-file $PAY_KEY
 EOF
+  fi
   if [ "$NETWORK" = devnet ]; then
     echo "Environment=CVN_DEVNET_ANCHOR_HEIGHT=$HEIGHT"
   fi
+  echo "MemoryMax=1G"
+  echo "NoNewPrivileges=true"
+  echo "ProtectSystem=strict"
+  if [ "$PAY_AS" = passing ]; then
+    echo "ProtectHome=true"
+    echo "CapabilityBoundingSet="
+  else
+    echo "ReadWritePaths=$KEYS"
+    echo "ProtectHome=read-only"
+  fi
   cat <<EOF
-MemoryMax=1G
-NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=$KEYS
-ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
