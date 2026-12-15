@@ -1148,6 +1148,19 @@ impl PayingPool {
         network: &Network,
         at: &str,
     ) -> (i32, String) {
+        self.command_with_numbers(args, typed, web, network, at, &fresh_numbers())
+    }
+
+    /// The same, with random numbers drawn as the test says.
+    fn command_with_numbers(
+        &self,
+        args: &[&str],
+        typed: &str,
+        web: &dyn Web,
+        network: &Network,
+        at: &str,
+        numbers: &dyn Fn() -> Option<[u8; 32]>,
+    ) -> (i32, String) {
         let screen = Kept::new();
         let clock = Arc::clone(&self.pool.node.clock) as Arc<dyn Clock>;
         let voice = Voice::new(
@@ -1161,7 +1174,6 @@ impl PayingPool {
         let typed: Mutex<Box<dyn std::io::BufRead + Send>> =
             Mutex::new(Box::new(std::io::Cursor::new(typed.as_bytes().to_vec())));
         let hide_typing: HideTyping = Arc::new(|| (Box::new(|| {}), false));
-        let numbers = fresh_numbers();
         let answer = pay_out(&PayCommand {
             voice: &voice,
             args: &command_line,
@@ -1172,7 +1184,7 @@ impl PayingPool {
             typed: &typed,
             hide_typing: &hide_typing,
             at: at.to_string(),
-            random_bytes: &numbers,
+            random_bytes: numbers,
         });
         (answer, screen.text())
     }
@@ -3414,4 +3426,38 @@ fn a_miner_reads_the_pools_page() {
     );
     assert!(line.contains("still waiting to be sure"), "{line}");
     assert_eq!(pool_account_at(&web, at, "not an address"), None);
+}
+
+// A run by the timer on a machine that gives no random numbers proves no
+// request, and says so as the fault it is: it is not told as a pool that
+// has not started yet, which a timer's run passes over (the third round of
+// outside review, part R11, P-01).
+#[test]
+fn a_run_by_the_timer_on_a_machine_that_gives_no_random_numbers_says_so_and_fails() {
+    let world = PayingPool::serving();
+    let file = world.folder.path().join("the pool's key");
+    std::fs::write(&file, format!("{}\n", world.private_key)).expect("a password file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
+            .expect("a file of the owner's alone");
+    }
+    let network = world.pool.node.keeper.network().clone();
+    let at = world.serving.address().to_string();
+    let none = || None;
+    let (answer, screen) = world.command_with_numbers(
+        &["--password-file", file.to_str().expect("a path")],
+        "",
+        &OverHttp,
+        &network,
+        &at,
+        &none,
+    );
+    assert_ne!(answer, 0, "{screen}");
+    assert!(
+        screen.contains("❌ This machine gave no random numbers, and every request to the pool's node needs some. Nothing was signed."),
+        "{screen}"
+    );
+    assert!(!screen.contains("not running yet"), "{screen}");
 }

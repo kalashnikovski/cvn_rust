@@ -567,6 +567,9 @@ enum CallFault {
     /// An answer without the proof made with the pool's key: it is not the
     /// pool's node that answered.
     NotThePool,
+    /// This machine gave no random numbers, so no request could be proved
+    /// and none was made.
+    NoRandomNumbers,
 }
 
 impl PayCommand<'_> {
@@ -576,9 +579,7 @@ impl PayCommand<'_> {
         let network = &self.network.name;
         let nonce = (self.random_bytes)()
             .map(|drawn| cvn_core::hash::hex_lower(&drawn))
-            .ok_or_else(|| {
-                CallFault::Unanswered("this machine gave no random numbers".to_string())
-            })?;
+            .ok_or(CallFault::NoRandomNumbers)?;
         let proof = request_proof(&key[..], network, path, &nonce, message.as_bytes());
         // One byte more than the limit is asked for, so that a longer
         // answer shows (the third round of outside review, part R11, M-02;
@@ -907,6 +908,13 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             voice.print("   Nothing was signed.");
             return 1;
         }
+        // A fault of this machine, not a pool that has not started: a run
+        // by the timer says so too (the third round of outside review,
+        // part R11, P-01).
+        Err(CallFault::NoRandomNumbers) => {
+            voice.print("❌ This machine gave no random numbers, and every request to the pool's node needs some. Nothing was signed.");
+            return 1;
+        }
         Err(CallFault::Unanswered(error)) => {
             // Run by a timer, this is not a fault to be reported as one:
             // the pool has not started yet, or is being restarted. Nothing
@@ -1074,6 +1082,9 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                     not_the_pool();
                     voice.print("   Nothing more was signed.");
                     return 1;
+                }
+                Err(CallFault::NoRandomNumbers) => {
+                    Err("this machine gave no random numbers".to_string())
                 }
                 Err(CallFault::Unanswered(error)) => Err(error),
                 Ok((status, answer)) => taken(status, &answer, &signed.id),
