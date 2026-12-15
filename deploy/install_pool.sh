@@ -48,7 +48,10 @@
 # service is given it, proves every request with it, and believes no answer
 # without the proof made with it. A key file that is there and is a link, is
 # not a file, is not the pool user's, or may be read by others stops this
-# script before anything is changed.
+# script before anything is changed. So does a password file of the saved
+# key, /root/cvn_pool_keys/NETWORK/password, that is there and is a link,
+# is not a file, is not root's, or may be read or written by anyone but
+# root.
 #
 # The paying service runs as a passing user that systemd makes for each run
 # (DynamicUser=yes), not as root. systemd reads the saved key, its password
@@ -768,6 +771,7 @@ fi
 if [ -n "$DRY" ]; then
   echo "WOULD STOP if /var/lib/cvn_pool, $DATA, /root/cvn_pool_keys or $KEYS is a link to somewhere else, or is there and is not a folder"
   echo "WOULD STOP if $PAY_KEY is there and is a link, is not a file, is not $POOL_USER's, or may be read or written by anyone but its owner"
+  echo "WOULD STOP if $KEYS/password is there and is a link, is not a file, is not root's, or may be read or written by anyone but root"
   echo "WOULD SAY, if $DATA holds a chain ($DBFILE) or a pool's record (pool_$NETWORK.db) already: it is left as it is."
 else
   for path in /var/lib/cvn_pool "$DATA" /root/cvn_pool_keys "$KEYS"; do
@@ -796,6 +800,30 @@ else
       echo "$PAY_KEY may be read or written by others than $POOL_USER (its permissions are $KEY_MODE)."
       echo "Whoever can read it can answer the paying command as the pool's node. Make it its owner's alone"
       echo "and run this again:  chmod 600 $PAY_KEY"; exit 1
+    fi
+  fi
+  # The password of the saved key, where it is saved already, is held the
+  # same way: a file of root's own that nobody else may read or write.
+  # systemd hands the paying service a copy of it, and the paying command
+  # sees only the copy's permissions, never those of the file it was made
+  # from; so they are looked at here.
+  if [ -L "$KEYS/password" ]; then
+    echo "$KEYS/password is a link. The password of the pool's saved key must be a file of its own."
+    echo "Look at it before running this again."; exit 1
+  fi
+  if [ -e "$KEYS/password" ]; then
+    if [ ! -f "$KEYS/password" ]; then
+      echo "$KEYS/password is there and is not a file. Look at it before running this again."; exit 1
+    fi
+    PASSWORD_OWNER=$(stat -c '%U' "$KEYS/password")
+    PASSWORD_MODE=$(stat -c '%a' "$KEYS/password")
+    if [ "$PASSWORD_OWNER" != root ]; then
+      echo "$KEYS/password is $PASSWORD_OWNER's, not root's. It opens the pool's saved key. This script does not make it so."
+      echo "Look at it, and make it root's, before running this again:  chown root:root $KEYS/password"; exit 1
+    fi
+    if [ $(( 8#$PASSWORD_MODE & 8#077 )) -ne 0 ]; then
+      echo "$KEYS/password may be read or written by others than root (its permissions are $PASSWORD_MODE)."
+      echo "It opens the pool's saved key. Make it root's alone and run this again:  chmod 600 $KEYS/password"; exit 1
     fi
   fi
   if [ -f "$DATA/$DBFILE" ]; then
