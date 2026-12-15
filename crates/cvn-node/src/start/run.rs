@@ -437,8 +437,8 @@ pub fn decide(program: &Program) -> Decided {
         }
         // An address where no pool can be (number 189 in `PARITY.md`).
         // A pool on this computer or on the owner's own network is named
-        // as such.
-        match pool_mine_place(&target, by) {
+        // as such. A name is looked up once, here.
+        match pool_mine_place(&target, by, &*program.look_up) {
             Ok(Some(where_it_is)) => voice.print(&where_it_is),
             Ok(None) => {}
             Err(no_pool) => {

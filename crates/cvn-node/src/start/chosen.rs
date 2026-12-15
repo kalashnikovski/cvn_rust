@@ -14,8 +14,8 @@ use cvn_core::amount::quoted;
 use cvn_core::hash::lowercase_as_go;
 use cvn_core::network::Network;
 use cvn_net::hosts::{
-    is_broadcast, is_link_local, is_loopback, is_multicast, is_own_network, is_unspecified,
-    join_host_port, parse_ip, split_host_port, unmapped,
+    ip_text, is_broadcast, is_link_local, is_loopback, is_multicast, is_own_network,
+    is_unspecified, join_host_port, parse_ip, split_host_port, unmapped,
 };
 
 use super::go_json::{self, Value};
@@ -778,30 +778,51 @@ fn pool_address_named(target: &str, asked_by: &str) -> String {
 /// the owner is told in one line where it is, in case that was not meant:
 /// that line is given. A pool anywhere else is mined at with nothing said.
 ///
+/// A name is looked up once, with `look_up`, and judged by every number it
+/// stands for. One that cannot be looked up is taken as it always was: the
+/// fast miner looks it up itself, and it is not looked at again.
+///
 /// Go: any address is taken, and nothing is said of it (the third round of
 /// outside review, part R13, N-19).
-pub fn pool_mine_place(target: &str, asked_by: &str) -> Result<Option<String>, String> {
+pub fn pool_mine_place(
+    target: &str,
+    asked_by: &str,
+    look_up: &dyn Fn(&str) -> Vec<IpAddr>,
+) -> Result<Option<String>, String> {
     let host = split_host_port(target).map_or(target, |(host, _)| host);
-    let Some(ip) = parse_ip(host) else {
-        return Ok(None);
-    };
-    if let Some(why) = no_pool_can_be_at(ip) {
-        return Err(format!(
-            "{}: that address is {why}, where no pool can be. Nothing was started.",
-            pool_address_named(target, asked_by)
-        ));
+    if let Some(ip) = parse_ip(host) {
+        if let Some(why) = no_pool_can_be_at(ip) {
+            return Err(format!(
+                "{}: that address is {why}, where no pool can be. Nothing was started.",
+                pool_address_named(target, asked_by)
+            ));
+        }
+        return Ok(pool_place_said(ip, target));
     }
-    Ok(pool_place_said(ip, target))
+    let numbers = look_up(host);
+    for &ip in &numbers {
+        if let Some(why) = no_pool_can_be_at(ip) {
+            return Err(format!(
+                "{}: {host} stands for {}, which is {why}, where no pool can be. Nothing was started.",
+                pool_address_named(target, asked_by),
+                ip_text(ip)
+            ));
+        }
+    }
+    Ok(numbers
+        .iter()
+        .find_map(|&ip| pool_place_said(ip, &format!("{target}, at {}", ip_text(ip)))))
 }
 
 /// The line that tells the owner the pool at `ip` is on this computer or
-/// on their own network, or nothing if it is neither.
-fn pool_place_said(ip: IpAddr, target: &str) -> Option<String> {
+/// on their own network, or nothing if it is neither. `named` is how the
+/// pool's address is written in it.
+fn pool_place_said(ip: IpAddr, named: &str) -> Option<String> {
     if is_loopback(ip) {
-        Some(format!("📍 The pool is on this computer ({target})."))
+        Some(format!("📍 The pool is on this computer ({named})."))
     } else if is_own_network(ip) {
         Some(format!(
-            "📍 The pool is on your own network ({target}), not on the internet."
+            "📍 The pool is on your own network ({named}), not on the internet."
         ))
     } else {
         None
