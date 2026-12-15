@@ -56,9 +56,12 @@ pub fn write_new_private(path: &Path, text: &[u8]) -> std::io::Result<()> {
 }
 
 /// Makes a file that only its owner may open. There must be none of its
-/// name.
+/// name: a file of this name, or a link, is left as it is and the making
+/// fails (`std::io::ErrorKind::AlreadyExists`). The pool's node makes its
+/// key for the paying command so (the fourth round of outside review,
+/// part R14-2).
 #[cfg(not(windows))]
-fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -77,7 +80,7 @@ fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
 /// hands down and has no way to ask otherwise, so the system is asked
 /// here.
 #[cfg(windows)]
-fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree};

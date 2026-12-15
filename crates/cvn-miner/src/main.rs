@@ -250,10 +250,12 @@ fn main() {
         clear_screen: Arc::new(move || clear_screen(how_to_clear)),
         bitcoin: Arc::new(TheInternet::default()) as Arc<dyn BitcoinSources>,
         bitcoin_setting: BitcoinSetting::default(),
+        // Drawn into memory that is wiped once they are handed on: they
+        // may be a key (the fourth round of outside review, part R14-5).
         random_bytes: Arc::new(|| {
-            let mut bytes = [0u8; 32];
-            getrandom::fill(&mut bytes).ok()?;
-            Some(bytes)
+            let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+            getrandom::fill(&mut bytes[..]).ok()?;
+            Some(*bytes)
         }),
         join_retry_every: JOIN_RETRY_EVERY,
         look_up: Arc::new(cvn_net::private::numbers_of_a_name),
