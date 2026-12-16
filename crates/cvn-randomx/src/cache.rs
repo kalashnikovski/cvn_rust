@@ -246,6 +246,16 @@ impl Cache {
         crate::vm::Vm::new(self).hash(input)
     }
 
+    /// The same hash worked out with the programs as the processor's own
+    /// code, or nothing, and no work done, where that cannot be had
+    /// ([`Cache::item_code`]). Making the code anew for each hash is a
+    /// thousandth part of the hash.
+    pub fn hash_quick(&self, input: &[u8]) -> Option<[u8; 32]> {
+        let code = self.item_code()?;
+        let mut machine = crate::vm::Vm::new(self).with_made_items(Some(code));
+        Some(machine.hash(input))
+    }
+
     /// The RandomX hash of each of several inputs under this cache's key,
     /// in their order: what [`Cache::hash`] gives for each alone. Worked
     /// out together, a few at a time, they take well under half the time.

@@ -630,6 +630,10 @@ impl RandomX for SharedEngine {
         self.0.hash_each(published, key, inputs)
     }
 
+    fn hash_quick(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_quick(published, key, input)
+    }
+
     fn mine(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         self.0.mine(published, key, input)
     }
@@ -1875,6 +1879,19 @@ mod tests {
         ) -> Option<Vec<[u8; 32]>> {
             Some(vec![[if published { 3 } else { 2 }; 32]; inputs.len()])
         }
+
+        fn hash_quick(&self, published: bool, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+            Some([if published { 5 } else { 4 }; 32])
+        }
+    }
+
+    // Nor may the quick way be lost on the way: a pool would check every
+    // share the plain way, and nothing would say so.
+    #[test]
+    fn the_shared_engine_hands_the_quick_way_on() {
+        let shared = SharedEngine(Arc::new(Together));
+        assert_eq!(shared.hash_quick(false, b"a key", b"one"), Some([4; 32]));
+        assert_eq!(shared.hash_quick(true, b"a key", b"one"), Some([5; 32]));
     }
 
     // The engine the keeper of proofs is handed must hand several proofs on

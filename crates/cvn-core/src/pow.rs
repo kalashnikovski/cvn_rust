@@ -94,6 +94,19 @@ pub trait RandomX {
             .collect()
     }
 
+    /// The hash of one input by a quicker way than [`RandomX::hash`], or
+    /// [`RandomX::hash_published`] when `published` is set, works it out:
+    /// the same answer sooner, with more that could go wrong in it. Nothing
+    /// where the engine has no quicker way, or none now; it then does no
+    /// work, and the plain way is there to be asked. Nobody refuses
+    /// anything on this answer, nor places a block on it.
+    ///
+    /// An engine that hands the work to another must hand this on too, or
+    /// the time is not saved.
+    fn hash_quick(&self, _published: bool, _key: &[u8], _input: &[u8]) -> Option<[u8; 32]> {
+        None
+    }
+
     /// The hash a miner tries a nonce with: what [`RandomX::hash`] gives,
     /// or [`RandomX::hash_published`] when `published` is set. An engine
     /// may keep more ready for the key a miner is on than for a key a

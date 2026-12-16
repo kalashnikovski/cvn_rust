@@ -265,6 +265,12 @@ impl Verifier {
         Some(cache.hash(input))
     }
 
+    /// The same hash as [`Verifier::hash_as`] by the quicker way, where
+    /// there is one ([`Cache::hash_quick`]).
+    pub fn hash_quick_as(&self, maker: Maker, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.cache_for(maker, key)?.hash_quick(input)
+    }
+
     /// The hashes of several inputs under one key, in their order, with the
     /// key's programs made the way of one maker: what [`Verifier::hash_as`]
     /// gives for each. They are worked out side by side, which takes far

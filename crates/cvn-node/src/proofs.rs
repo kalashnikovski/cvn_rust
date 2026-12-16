@@ -438,25 +438,18 @@ impl Proofs {
     }
 
     /// The hash of a miner's share, worked out the quick way: with the
-    /// key's programs made into the processor's own code where the engine
-    /// can ([`RandomX::hash_each`]), or from what is kept. On the project's
-    /// pool, of one core, the plain way took 1.4 seconds a share (17
-    /// December 2026). Nothing worked out here is kept: an answer kept is
-    /// one a block may be judged by, and this one may only let a share in.
-    /// Whoever asks refuses nothing on it, and asks [`RandomX::hash`]
-    /// before refusing.
+    /// key's programs made into the processor's own code
+    /// ([`RandomX::hash_quick`]). On the project's pool, of one core, the
+    /// plain way took 1.4 seconds a share (17 December 2026). Nothing where
+    /// the engine has no quick way; no work is then done. The answer is not
+    /// kept: an answer kept is one a block may be judged by, and this one
+    /// may only let a share in. Whoever asks refuses nothing on it, and
+    /// asks [`RandomX::hash`] before refusing.
     pub fn hash_quickly(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         if key.is_empty() || input.is_empty() {
             return None;
         }
-        {
-            let kept = self.kept();
-            let name = name_as(published, key, input);
-            if let Some(hash) = kept.results.get(&name) {
-                return Some(*hash);
-            }
-        }
-        self.engine.hash_each(published, key, &[input])?.pop()
+        self.engine.hash_quick(published, key, input)
     }
 
     /// Gives back what a download used: the answers kept for its last

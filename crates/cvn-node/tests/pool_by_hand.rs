@@ -66,9 +66,11 @@ fn pick() -> String {
 /// all, as an engine that could not be made.
 ///
 /// It counts the hashes asked for the plain way (`hash`) and the quick way
-/// (`hash_each`, which a real engine works out with the programs made into
+/// (`hash_quick`, which a real engine works out with the programs made into
 /// the processor's own code). While `quick_says` holds a number, the quick
 /// way gives every nonce the hash of that one, as code with a fault might.
+/// While `no_quick_way` is set it has only the plain one, as with
+/// `CVN_NO_JIT` or on a processor no code is made for.
 /// The plain way waits for as long as a test holds `plain_waits`.
 #[derive(Default)]
 struct ByNonce {
@@ -76,6 +78,7 @@ struct ByNonce {
     plain: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
+    no_quick_way: Arc<AtomicBool>,
     plain_waits: Arc<Mutex<()>>,
 }
 
@@ -106,12 +109,15 @@ impl RandomX for ByNonce {
         self.worked_out(input)
     }
 
-    fn hash_each(&self, _published: bool, _key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
-        self.quick.fetch_add(inputs.len(), Ordering::SeqCst);
-        if let Some(nonce) = *self.quick_says.lock().unwrap() {
-            return inputs.iter().map(|_| self.hash_of(nonce)).collect();
+    fn hash_quick(&self, _published: bool, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        if self.no_quick_way.load(Ordering::SeqCst) {
+            return None;
         }
-        inputs.iter().map(|input| self.worked_out(input)).collect()
+        self.quick.fetch_add(1, Ordering::SeqCst);
+        match *self.quick_says.lock().unwrap() {
+            Some(nonce) => self.hash_of(nonce),
+            None => self.worked_out(input),
+        }
     }
 }
 
@@ -170,6 +176,7 @@ struct Pool {
     plain: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
+    no_quick_way: Arc<AtomicBool>,
     plain_waits: Arc<Mutex<()>>,
     _folder: tempfile::TempDir,
 }
@@ -193,8 +200,9 @@ impl Pool {
         let engine = ByNonce::default();
         let failing = Arc::clone(&engine.failing);
         let (plain, quick) = (Arc::clone(&engine.plain), Arc::clone(&engine.quick));
-        let (quick_says, plain_waits) = (
+        let (quick_says, no_quick_way, plain_waits) = (
             Arc::clone(&engine.quick_says),
+            Arc::clone(&engine.no_quick_way),
             Arc::clone(&engine.plain_waits),
         );
         let node = start_node_with(network, "cvn_devnet.db", Box::new(engine), 1);
@@ -236,6 +244,7 @@ impl Pool {
             plain,
             quick,
             quick_says,
+            no_quick_way,
             plain_waits,
             _folder: folder,
         }
@@ -608,6 +617,25 @@ fn a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refus
     assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
     assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 2);
     assert_eq!(pool.record.shares_held(), 1);
+}
+
+// The fifth round of outside review, part R17, F-4: where the engine has
+// no quick way, the plain way stood in for it, and an answer without the
+// work was worked out twice.
+#[test]
+fn without_a_quick_way_every_share_is_worked_out_once() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    pool.no_quick_way.store(true, Ordering::SeqCst);
+    let plain = pool.plain.load(Ordering::SeqCst);
+    assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 1);
+    assert_eq!(miner.submit(150), None);
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 2);
+    // A block is placed on the hash its share was taken on.
+    assert_eq!(miner.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 3);
 }
 
 // The fifth round of outside review, part R17, F-3: the quick answer was

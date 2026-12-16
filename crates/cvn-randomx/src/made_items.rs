@@ -580,6 +580,17 @@ mod tests {
             with.hash_each_as(Maker::Published, key, &inputs),
             plain.hash_each_as(Maker::Published, key, &inputs)
         );
+        // One by the quick way has the code too, and where no memory is
+        // given there is no quick way.
+        for maker in [Maker::AsGo, Maker::Published] {
+            let before = asked(&count);
+            assert_eq!(
+                with.hash_quick_as(maker, key, b"a block"),
+                plain.hash_as(maker, key, b"a block")
+            );
+            assert!(asked(&count) > before, "the quick way made no code");
+            assert_eq!(plain.hash_quick_as(maker, key, b"a block"), None);
+        }
         let after_one_key = asked(&count);
         assert!(after_one_key >= 1, "no code for a key made at a hash");
         assert!(with.make_ready(next));

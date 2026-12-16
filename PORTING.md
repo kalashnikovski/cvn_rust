@@ -8156,6 +8156,22 @@ In the order they are meant to be done.
     `what_a_miner_claims_is_not_believed`). `PARITY.md` numbers 197 and
     198.
 
+69. **Without the code, a share without the work was worked out twice.**
+    Found by the fifth round of outside review on 17 December 2026 (part
+    R17, F-4). With `CVN_NO_JIT`, on a processor no code is made for, or
+    for a key whose programs cannot be made into code, the quick check
+    fell back to the plain way without saying so, and a share it found
+    short was worked out the plain way again: twice the cost for an
+    answer that costs its sender nothing. An engine now says when it has
+    no quick way (`RandomX::hash_quick`), and the share is worked out
+    once; one that finds a block has its block placed on that hash. A test
+    seen to fail first (`without_a_quick_way_every_share_is_worked_out_once`).
+    It also answers two points of F-5: the quick way gives one hash or
+    none, so no list is taken apart unlooked at. The third, that the code
+    is made anew for each share, is left: making it takes some tens of
+    millionths of a second, against some tens of thousandths for the hash.
+    No `PARITY.md` row: no answer is changed.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

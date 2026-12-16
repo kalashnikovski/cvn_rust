@@ -66,6 +66,10 @@ impl RandomX for Engine {
     fn hash_each(&self, published: bool, key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
         self.0.hash_each_as(maker_of(published), key, inputs)
     }
+
+    fn hash_quick(&self, published: bool, key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.0.hash_quick_as(maker_of(published), key, input)
+    }
 }
 
 /// A setting of the environment by its name, empty when it is not set.
@@ -387,6 +391,20 @@ mod tests {
             engine.hash_each(true, key, &two),
             Some(vec![published, another])
         );
+        // This checking engine was given no memory to run code in, so it
+        // has no quick way; one that was hands it on, each way to its own.
+        assert_eq!(engine.hash_quick(false, key, b"a block"), None);
+        let quick = Engine(
+            Arc::new(checking_engine(&|_| String::new())),
+            miner_with_little_memory(),
+        );
+        let given = machine::runnable_memory(4096).is_some();
+        for (way, hash) in [(false, as_go), (true, published)] {
+            assert_eq!(
+                quick.hash_quick(way, key, b"a block"),
+                given.then_some(hash)
+            );
+        }
         // A miner's hash goes the same two ways, and is the checking
         // engine's hash.
         assert_eq!(engine.mining_mode(), None);
