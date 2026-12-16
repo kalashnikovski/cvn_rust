@@ -2,9 +2,9 @@
 
 This page is for someone adding Covenant Standard (CVN) to a mining program or a pool. It says exactly how CVN's proof of work differs from standard RandomX, what a miner is sent and what it sends back, and gives values to test against.
 
-Every value on this page is worked out again by the project's automatic tests on each change (`node/mining_software_page_test.go` and `internal/randomx/mining_software_page_test.go`). If the program and this page disagreed, those tests would fail.
+Every value on this page is worked out again by the project's automatic tests on each change (`crates/cvn-core/tests/mining_software_page.rs` and `crates/cvn-randomx/tests/mining_software_page.rs`, translated from the Go program's tests of the same page). If the program and this page disagreed, those tests would fail.
 
-**Status.** CVN has not launched. Its rules run today on a development network. A public test network, the CVN Testnet, comes next, and its coins will have no value. The proof of work is the same on every CVN network, so support written for one serves the others.
+**Status.** CVN has not launched. Its rules run today on a development network. Since 11 December 2026 that network is run by this program, the Rust writing of CVN, which took the place of the first program, written in Go (https://github.com/kalashnikovski/cvn_node, archived). On the development network, and on the CVN Testnet from its first block, a key's programs are made as published RandomX makes them; the Go program's engine differed from published RandomX for a few rare keys, and this program works out a block's proof that way only on a network that names no height for the change (`published_randomx_from`, [UPGRADES.md](UPGRADES.md)). A public test network, the CVN Testnet, comes next, and its coins will have no value. The proof of work is the same on every CVN network, so support written for one serves the others.
 
 ## 1. In short
 
@@ -45,7 +45,7 @@ Everything else is RandomX as published, version 1:
 | `RANDOMX_JUMP_BITS`, `RANDOMX_JUMP_OFFSET` | 8, 8 |
 | Instruction frequencies | as published |
 
-In the project's own engine the two settings are the whole of one file, `internal/randomx/config_cvn.go`.
+In the project's own engine the two settings are the whole of one function, `Settings::cvn` in `crates/cvn-randomx/src/lib.rs`.
 
 ## 3. The key
 
@@ -341,20 +341,20 @@ good        no
 
 The work for each hash is the same as in standard RandomX, and the dataset is 129,664 bytes smaller. A processor's speed on CVN should therefore match its speed on `rx/0`. The project has not measured the two side by side.
 
-Mining at full speed needs about 2.3 GB of free memory, as for any RandomX coin. On one 16-core desktop processor with large pages on, the CVN edition of XMRig ran at about 17,900 hashes a second ([MINING_GUIDE.md](MINING_GUIDE.md)).
+Mining at full speed needs about 2.3 GB of free memory, as for any RandomX coin. On one 16-core desktop processor with large pages on, the CVN edition of XMRig ran at about 17,900 hashes a second; [MINING_GUIDE.md](MINING_GUIDE.md) gives what this program's own miner makes.
 
 ## 9. Where to look
 
 - The reference miner, with Windows and Linux builds: https://github.com/kalashnikovski/cvn-xmrig/releases
-- The project's engine: [internal/randomx](internal/randomx), and its two settings in [internal/randomx/config_cvn.go](internal/randomx/config_cvn.go)
-- The key, the blob and the check of a block's work: [node/pow.go](node/pow.go)
-- The work server: [node/stratum.go](node/stratum.go)
+- The project's engine: [crates/cvn-randomx](crates/cvn-randomx), and its two settings in `Settings::cvn`, [crates/cvn-randomx/src/lib.rs](crates/cvn-randomx/src/lib.rs)
+- The key, the blob and the check of a block's work: [crates/cvn-core/src/pow.rs](crates/cvn-core/src/pow.rs)
+- The work server: [crates/cvn-node/src/work_server.rs](crates/cvn-node/src/work_server.rs)
 - The rules in words: [WHITEPAPER.md](WHITEPAPER.md), section 9
-- Mining at a pool, and running one: [MINING_GUIDE.md](MINING_GUIDE.md), section 5, and [POOL_GUIDE.md](POOL_GUIDE.md)
-- Questions: the project's [Discord server](https://discord.gg/7YZwyjnAvF), or an issue at https://github.com/kalashnikovski/cvn_node/issues
+- Mining at a pool, and running one: [MINING_GUIDE.md](MINING_GUIDE.md), section 1, and [POOL_GUIDE.md](POOL_GUIDE.md)
+- Questions: the project's [Discord server](https://discord.gg/7YZwyjnAvF), or an issue at https://github.com/kalashnikovski/cvn_rust/issues
 
 ## Not checked
 
-- The values on this page come from the project's own engine, which is written in Go. The CVN edition of XMRig is a different engine, and the blocks it finds are accepted by nodes that check them with the Go one. The values on this page were not themselves run through XMRig.
+- The values on this page come from the project's own engine: first the Go program's, and since then this program's, which gives the same values (the tests named at the top). The CVN edition of XMRig is a different engine, and the blocks it finds are accepted by nodes that check them with the project's own: by Go nodes until 11 December 2026, and by Rust nodes since, on the development network's pool among others. The values on this page were not themselves run through XMRig.
 - No mining program other than the two the project publishes has mined CVN.
 - Speed against `rx/0` on the same machine was not measured.

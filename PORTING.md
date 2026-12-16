@@ -1296,10 +1296,11 @@ are listed under "Follow-ups".
 
 The Go project holds two of its public pages to the program by tests, so
 that a page cannot say one thing while the program does another. The same
-tests now hold the same pages to the Rust program. The pages are copies,
+tests now hold the same pages to the Rust program. The pages were copies,
 kept in `vectors\pages`, taken from the Go repository at commit `d8f13c2`.
 They were taken first at `4c47f2e` and again when both pages were mended
-the same night; the tests passed against both.
+the same night; the tests passed against both. Since 16 December 2026 they
+are this repository's own pages, at its top, and the tests read them there.
 
 | Rust test file | Go test file | Tests |
 |---|---|---|

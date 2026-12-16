@@ -1846,10 +1846,13 @@ have before any network names its height.
 The Go project publishes pages that state, as fact, what the program does.
 People outside write programs from them. The Rust program must do what the
 pages say, or the pages must change with it. A copy of each page that is
-held by a test is kept in `vectors\pages`, as it stood in the Go repository
-at commit `d8f13c2` (3 December 2026); when a page changes there, it is
-copied again. They were first copied at `4c47f2e`, and copied again the
-same night when both pages were mended after two reviewers had read them.
+held by a test was kept in `vectors\pages`, as it stood in the Go repository
+at commit `d8f13c2` (3 December 2026), and copied again when a page changed
+there. They were first copied at `4c47f2e`, and copied again the same night
+when both pages were mended after two reviewers had read them. On 16
+December 2026, the Go repository being archived, both pages were brought
+to the top of this repository from its last commit and are this
+repository's own; the tests read them there.
 
 No program code changed in the Go repository between the commit the answer
 files were made at (`beae5f9`) and that one: only tests, pages and scripts

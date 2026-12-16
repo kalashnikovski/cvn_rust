@@ -3,8 +3,9 @@
 //! the page must name exactly the seeds the program has.
 //!
 //! Translated from `node/seed_hosts_page_test.go` of the Go program, which
-//! holds the same page to the Go program's list. The copy of the page read
-//! here is in `vectors/pages/`.
+//! holds the same page to the Go program's list. The page read here
+//! is this repository's own (until 16 December 2026, a copy of the Go
+//! repository's in `vectors/pages/`).
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use cvn_net::params::{NetParams, PUBLIC_SEED_HOSTS};
 /// Go: `TestTheSeedHostsPageListsExactlyTheSeedsInTheProgram`.
 #[test]
 fn the_seed_hosts_page_lists_exactly_the_seeds_in_the_program() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/pages/SEED_HOSTS.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../SEED_HOSTS.md");
     let page = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         .replace('\r', "");

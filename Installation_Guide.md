@@ -52,7 +52,7 @@ If you were asked and chose **Allow on device** only after one of these, close t
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 4, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows six launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
+**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 1, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows six launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 

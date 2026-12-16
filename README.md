@@ -52,25 +52,30 @@ checks do not show. Read those two before relying on anything here.
 | [Installation_Guide.md](Installation_Guide.md) | Getting the program, from a package or from source, and starting a node, the text wallet and the wallet window |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What the newest release holds, and what is known and not done |
 | [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program: the built-in miner, the fast miner, and the work server |
-| [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) | What a node answers over HTTP, for exchanges and other programs |
+| [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) | Adding CVN to an exchange: addresses, deposits, when a deposit is final, withdrawals, and every page a node answers |
 | [ROADMAP.md](ROADMAP.md) | What is ported, what is not, what stands before this program takes the Go program's place, and the plan for the chain to the launch and after |
 | [WHITEPAPER.md](WHITEPAPER.md) | The rules of the chain, kept in step with each change |
 | [deploy/README.md](deploy/README.md) | The scripts that set up a seed or a pool on a Linux server |
-| [UPGRADES.md](UPGRADES.md) | How a change to the rules reaches this program |
+| [UPGRADES.md](UPGRADES.md) | How a change to the rules is announced, and how a height is written into this program |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | The work of others this program is built with |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | The licence texts of that work, in full |
 
-The whitepaper and the roadmap are kept here. The other pages about the chain itself are the same whichever program a node
-runs, and are in the Go repository, archived as they stood at the change-over:
-[the fair launch](https://github.com/kalashnikovski/cvn_node/blob/main/FAIR_LAUNCH.md),
-[the hard questions](https://github.com/kalashnikovski/cvn_node/blob/main/HARD_QUESTIONS.md),
-[the facts for writers](https://github.com/kalashnikovski/cvn_node/blob/main/FOR_WRITERS.md),
-[what mining software must do](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_SOFTWARE.md),
-[hosting a seed](https://github.com/kalashnikovski/cvn_node/blob/main/SEED_HOSTS.md)
-and [running a pool](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md).
-This program runs a pool with the same options; that guide's script
-for setting one up on a server is the Go program's, and this program's
-is `deploy/install_pool.sh`.
+The pages about the chain itself are kept here too. Until 16 December
+2026 they were the Go repository's; it is archived, so they were brought
+over and brought up to date for this program:
+
+| Page | What it is for |
+|---|---|
+| [FAIR_LAUNCH.md](FAIR_LAUNCH.md) | How anyone can check that the start is fair, with the script [check_launch.py](check_launch.py) |
+| [HARD_QUESTIONS.md](HARD_QUESTIONS.md) | The questions a sceptic would ask, with straight answers |
+| [FOR_WRITERS.md](FOR_WRITERS.md) | The facts in one place, for people who write or make videos about CVN |
+| [MINING_SOFTWARE.md](MINING_SOFTWARE.md) | What mining software must do, with values to test against (tests hold the page to the program) |
+| [SEED_HOSTS.md](SEED_HOSTS.md) | Who runs the seeds, what they are trusted with, and how to host one (a test holds its list to the program's) |
+| [POOL_GUIDE.md](POOL_GUIDE.md) | Running a pool with this program and `deploy/install_pool.sh` |
+
+[EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) and [UPGRADES.md](UPGRADES.md), above, are the Go
+repository's pages of the same names joined with what this repository
+said of them.
 
 ## What is here
 
@@ -86,7 +91,7 @@ is `deploy/install_pool.sh`.
 | `crates/cvn-sign` | A program of its own, `cvn_sign`: builds and signs transfers with no connection, for an exchange or anyone who pays out from a program of their own ([EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md), section 4) |
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
 | `wallet-window` | The wallet in a window, built with Tauri. It is a member of the same workspace, with one lock file for both, and is built only when it is named |
-| `vectors/` | The Go program's answers, 9,231 blocks of the development network, and copies of two public pages that tests hold the program to |
+| `vectors/` | The Go program's answers, 9,231 blocks of the development network, and the Go program's recorded answers for its pages |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, the one that writes the notices, and the one that builds a release (`build_release.py`) |
 
 ## Running the tests

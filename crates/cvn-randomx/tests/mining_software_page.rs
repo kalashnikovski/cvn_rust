@@ -7,8 +7,9 @@
 //! Translated from `internal/randomx/mining_software_page_test.go` of the Go
 //! program. The Go engine is built with one pair of settings or the other,
 //! so its test checks one of the two hashes in each build. This engine takes
-//! its settings as a value, so both are checked in one run. The copy of the
-//! page read here is in `vectors/pages/`.
+//! its settings as a value, so both are checked in one run. The page read
+//! here is this repository's own (until 16 December 2026, a copy of the Go
+//! repository's in `vectors/pages/`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,8 +17,7 @@ use std::path::PathBuf;
 use cvn_randomx::{DATASET_BASE_SIZE, Settings, Verifier, argon2, cache, superscalar, vm};
 
 fn mining_page() -> String {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/pages/MINING_SOFTWARE.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../MINING_SOFTWARE.md");
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 

@@ -5,10 +5,10 @@
 //! would build a miner whose every answer the network refuses.
 //!
 //! Translated from `node/mining_software_page_test.go` of the Go program,
-//! which holds the same page to the Go program. The page is the Go
-//! project's; the copy read here is in `vectors/pages/`, and is copied again
-//! whenever the page changes (`PARITY.md` says from which commit it was
-//! taken).
+//! which holds the same page to the Go program. Until 16 December 2026 the
+//! page was the Go repository's and a copy of it was read from
+//! `vectors/pages/`; since then the page is this repository's own, at its
+//! top, and it is the page itself that is read.
 //!
 //! Five of that file's seven tests are here. The other two are about the
 //! work server (the job a miner is sent, and the server's ports and limits),
@@ -43,8 +43,7 @@ fn own_random_x() -> OwnRandomX {
 }
 
 fn mining_page() -> String {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/pages/MINING_SOFTWARE.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../MINING_SOFTWARE.md");
     std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         .replace('\r', "")
