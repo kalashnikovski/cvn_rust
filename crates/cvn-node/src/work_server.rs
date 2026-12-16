@@ -765,6 +765,7 @@ impl WorkServer {
         client: &Client,
         job_id: &str,
         nonce_hex: &str,
+        result_hex: &str,
         found: &mut Option<BlockShare>,
     ) -> &'static str {
         let keeper = &self.keeper;
@@ -811,17 +812,37 @@ impl WorkServer {
         };
         let network = keeper.network();
         let asked = job.asked_difficulty();
+        // What the miner is asked for now, where that is more: see below.
+        let asked_now = locked(&client.pace)
+            .share_difficulty_for(&pool.settings, job.template.difficulty)
+            .max(asked);
         // Not in the Go program, which checks every share the plain way: a
         // share is checked first the quick way, and taken on that answer
         // where it carries the work. Only the plain way refuses work, as
         // for a block (`made_items.rs` in `cvn-randomx`), so a share that
-        // the quick way finds short is checked again the plain way.
+        // the quick way finds short is checked again the plain way. Short
+        // means short of everything a share is held against below, or one
+        // would be refused there on the quick answer (the fifth round of
+        // outside review, part R17, F-3).
         let published = network.randomx_is_published_at(job.template.height);
         let quick = keeper
             .proofs
             .hash_quickly(published, &job.key, &blob)
             .map(|hash| work_value(&hash))
-            .filter(|work| *work <= target_hex(asked));
+            .filter(|work| *work <= target_hex(asked_now))
+            // Mining software sends the hash it found with the nonce. Where
+            // that carries a block's work and the quick answer does not,
+            // one of them is wrong, and the plain way says which: the block
+            // was lost without a word (the same review, F-1).
+            .filter(|work| {
+                let block = target_hex(job.template.difficulty);
+                let claims_a_block = || {
+                    decode_hex(result_hex)
+                        .and_then(|hash| <[u8; 32]>::try_from(hash).ok())
+                        .is_some_and(|hash| work_value(&hash) <= block)
+                };
+                *work <= block || !claims_a_block()
+            });
         let Some(work) = quick.or_else(|| {
             checked_work_value_at(
                 network,
@@ -852,9 +873,7 @@ impl WorkServer {
         // miner is asked for now, and weighs that. So a block found on it
         // is still a block; anything less is out of date (the third round
         // of outside review, part R11, W-02).
-        let asked = locked(&client.pace)
-            .share_difficulty_for(&pool.settings, job.template.difficulty)
-            .max(asked);
+        let asked = asked_now;
         if work > target_hex(asked) {
             return "stale job: this miner is asked for more now";
         }
@@ -1255,12 +1274,12 @@ impl WorkServer {
                         return logged_in;
                     }
                     let params = request.params.as_deref().unwrap_or(b"");
-                    let given = read_texts_leniently(params, &["job_id", "nonce"]);
+                    let given = read_texts_leniently(params, &["job_id", "nonce", "result"]);
                     let mut found = None;
                     let refused = match &self.pool {
-                        Some(pool) => {
-                            self.submit_share(pool, client, &given[0], &given[1], &mut found)
-                        }
+                        Some(pool) => self.submit_share(
+                            pool, client, &given[0], &given[1], &given[2], &mut found,
+                        ),
                         None => self.submit(client, &given[0], &given[1]),
                     };
                     if refused.is_empty()

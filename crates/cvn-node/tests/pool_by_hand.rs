@@ -397,6 +397,12 @@ impl Miner {
     /// Hands in a nonce for the work it holds. Nothing is an answer that
     /// was counted; otherwise what the pool said against it.
     fn submit(&mut self, nonce: u32) -> Option<String> {
+        self.submit_saying(nonce, "")
+    }
+
+    /// The same, with more said in the request: mining software sends the
+    /// hash it found as `result`.
+    fn submit_saying(&mut self, nonce: u32, more: &str) -> Option<String> {
         let job_id = self.job["job_id"]
             .as_str()
             .expect("work to answer")
@@ -410,7 +416,7 @@ impl Miner {
             .call(
                 "submit",
                 &format!(
-                    r#"{{"id":"{}","job_id":"{job_id}","nonce":"{nonce_hex}"}}"#,
+                    r#"{{"id":"{}","job_id":"{job_id}","nonce":"{nonce_hex}"{more}}}"#,
                     self.session
                 ),
             )
@@ -602,6 +608,79 @@ fn a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refus
     assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
     assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 2);
     assert_eq!(pool.record.shares_held(), 1);
+}
+
+// The fifth round of outside review, part R17, F-3: the quick answer was
+// held against what the work asked, and a share then refused on it for
+// falling short of what the miner is asked for now. That refusal too is
+// the plain way's to make, or a block found on such work is lost.
+#[test]
+fn a_quick_answer_short_of_what_the_miner_is_asked_for_now_refuses_nothing() {
+    let shares = ShareSettings {
+        retarget_shares: 2,
+        ..share_settings()
+    };
+    let pool = Pool::serving_with(shares, work_settings());
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    assert_eq!(miner.submit(100), None);
+    assert_eq!(miner.submit(101), None);
+    let pushed = miner
+        .next_push(Duration::from_secs(3))
+        .expect("work at the new difficulty is pushed");
+    assert_eq!(asked_by(&pushed), 400);
+    *pool.quick_says.lock().unwrap() = Some(150);
+    assert_eq!(miner.submit(1_000), None, "the plain way finds the work");
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+}
+
+/// What mining software sends beside a nonce: the hash it found, here one
+/// that meets a difficulty.
+fn claiming(difficulty: u32) -> String {
+    let hash: String = ByNonce::default()
+        .hash_of(difficulty)
+        .expect("a hash")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!(r#","result":"{hash}""#)
+}
+
+// The fifth round of outside review, part R17, F-1: a quick answer good
+// enough for a share, and wrongly short of the block's difficulty, let the
+// block go without a word. The miner sends the hash it found; where that
+// carries a block's work and the quick answer does not, the plain way
+// says which is right.
+#[test]
+fn a_block_the_miner_claims_and_the_quick_way_misses_is_checked_the_plain_way() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    *pool.quick_says.lock().unwrap() = Some(150);
+    assert_eq!(miner.submit_saying(1_000, &claiming(1_000)), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    assert_eq!(pool.record.waiting_blocks().len(), 1);
+}
+
+// A claim is only a reason to look: it makes no block and no share, and
+// one that claims no block, or is no hash, costs no plain check.
+#[test]
+fn what_a_miner_claims_is_not_believed() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let plain = pool.plain.load(Ordering::SeqCst);
+    assert_eq!(miner.submit_saying(150, &claiming(150)), None);
+    for (nonce, odd) in [(151, r#","result":"00""#), (152, r#","result":7"#)] {
+        assert_eq!(miner.submit_saying(nonce, odd), None);
+    }
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain);
+    assert_eq!(miner.submit_saying(160, &claiming(1_000)), None);
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 1);
+    assert_eq!(
+        miner.submit_saying(50, &claiming(1_000)).as_deref(),
+        Some("low difficulty share")
+    );
+    assert_eq!(pool.record.shares_held(), 4);
+    assert_eq!(pool.height(), 0);
+    assert!(pool.record.waiting_blocks().is_empty());
 }
 
 // Go: `submitShare`, the hold: "A pool that has fallen behind the network

@@ -8136,6 +8136,26 @@ In the order they are meant to be done.
     back. The price is that the block goes out later by one plain check,
     about 1.4 seconds on the project's pool. `PARITY.md` number 196.
 
+68. **A quick answer could refuse a share, or lose a block without a
+    word.** Found by the fifth round of outside review on 17 December 2026
+    (part R17, F-3 and F-1). Both need the code made of a key's programs
+    to give a wrong answer, which has not been seen; both broke the rule
+    that only the plain way refuses. F-3: the quick answer was held
+    against what the work asked, and the share then refused on it for
+    falling short of what the miner is asked for now. It is held against
+    the greater of the two. F-1: a quick answer good enough for a share
+    and wrongly short of the block's difficulty let the block go. Checking
+    every share the plain way would undo follow-up 63, so the pool now
+    reads the hash the miner sends with its nonce, and checks the plain
+    way where the two disagree about a block. What is left: a miner that
+    sends no hash, or whose own hash is wrong in the same way, can still
+    lose a block to a wrong quick answer; it is paid for the share. Tests
+    seen to fail first
+    (`a_quick_answer_short_of_what_the_miner_is_asked_for_now_refuses_nothing`,
+    `a_block_the_miner_claims_and_the_quick_way_misses_is_checked_the_plain_way`,
+    `what_a_miner_claims_is_not_believed`). `PARITY.md` numbers 197 and
+    198.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
