@@ -13,7 +13,7 @@ A seed keeps the chain, checks every block and passes blocks on. It does not min
 Copy the script to the server and run it as root:
 
 ```sh
-bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+bash install_seed.sh devnet v5.0.0-rc18 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
 The words are: the network, the release's tag, the Bitcoin height the development network starts from, and the machines' addresses with commas between them (no spaces, no port numbers, no IPv6 address written with colons: the program reads none of these; and none that begins with a dash). Every machine must be given the same height. For the CVN Testnet, which has its first block and its seeds in the program, the network and the tag are enough:
@@ -43,7 +43,7 @@ A pool is a node that takes miners in, counts their work and records what each i
 Copy the script to the server and run it as root:
 
 ```sh
-bash install_pool.sh devnet v5.0.0-rc16 CVN_POOL_ADDRESS 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+bash install_pool.sh devnet v5.0.0-rc18 CVN_POOL_ADDRESS 979721 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
 ```
 
 ```sh
@@ -177,7 +177,7 @@ Running a script again with the same words is safe. To move to a newer release, 
 To see every command a script would run and every file it would write, without doing any of it, on any machine with `bash` and without being root:
 
 ```sh
-CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet v5.0.0-rc16 979721 207.148.67.11,64.177.44.185
+CVN_INSTALL_DRY_RUN=1 bash install_seed.sh devnet v5.0.0-rc18 979721 207.148.67.11,64.177.44.185
 ```
 
 A trial run does not look at the server, but for the kind of processor, which names the package. Where the real run decides by what it finds (is there a Go seed, is the user there, is the page there, does the data folder hold a chain), the trial says what it would look at.

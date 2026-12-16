@@ -3,16 +3,16 @@
 <img src="wallet-window/src-tauri/icons/icon.png" alt="Covenant Standard" width="96">
 
 This is a second writing of [Covenant Standard](https://github.com/kalashnikovski/cvn_node),
-a proof-of-work chain, in Rust. It was made to do exactly what the Go
-program in that repository does, part by part, and every part of that
+a proof-of-work chain, in Rust. That repository, the Go program, is archived since December 2026. This one was made to do exactly what the Go
+program does, part by part, and every part of that
 program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
 says what stands before it takes the Go program's place.
 
-**Release candidate 16 is its newest package**, a test release and its
-third: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
+**Release candidate 18 is its newest package**, of 16 December 2026, a test release and its
+fifth: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
 December 2026 the development network is run by this program alone: it
 was begun afresh that day, and its six seeds and its pool run release
-candidate 16. Nobody outside the project has yet reported running it.
+candidate 18. Nobody outside the project has yet reported running it.
 The CVN Testnet has not started. What is here builds and runs on
 the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
@@ -53,23 +53,24 @@ checks do not show. Read those two before relying on anything here.
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What the newest release holds, and what is known and not done |
 | [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program: the built-in miner, the fast miner, and the work server |
 | [EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md) | What a node answers over HTTP, for exchanges and other programs |
-| [ROADMAP.md](ROADMAP.md) | What is ported, what is not, and what stands before this program takes the Go program's place |
+| [ROADMAP.md](ROADMAP.md) | What is ported, what is not, what stands before this program takes the Go program's place, and the plan for the chain to the launch and after |
+| [WHITEPAPER.md](WHITEPAPER.md) | The rules of the chain, kept in step with each change |
+| [deploy/README.md](deploy/README.md) | The scripts that set up a seed or a pool on a Linux server |
 | [UPGRADES.md](UPGRADES.md) | How a change to the rules reaches this program |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | The work of others this program is built with |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | The licence texts of that work, in full |
 
-The pages about the chain itself are the same whichever program a node
-runs, and are kept once, in the Go repository: the
-[whitepaper](https://github.com/kalashnikovski/cvn_node/blob/main/WHITEPAPER.md),
+The whitepaper and the roadmap are kept here. The other pages about the chain itself are the same whichever program a node
+runs, and are in the Go repository, archived as they stood at the change-over:
 [the fair launch](https://github.com/kalashnikovski/cvn_node/blob/main/FAIR_LAUNCH.md),
 [the hard questions](https://github.com/kalashnikovski/cvn_node/blob/main/HARD_QUESTIONS.md),
 [the facts for writers](https://github.com/kalashnikovski/cvn_node/blob/main/FOR_WRITERS.md),
 [what mining software must do](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_SOFTWARE.md),
 [hosting a seed](https://github.com/kalashnikovski/cvn_node/blob/main/SEED_HOSTS.md)
 and [running a pool](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md).
-This program runs a pool with the same options, but that guide's script
-for setting one up on a server is the Go program's, and there is none
-here.
+This program runs a pool with the same options; that guide's script
+for setting one up on a server is the Go program's, and this program's
+is `deploy/install_pool.sh`.
 
 ## What is here
 
@@ -142,22 +143,24 @@ or nothing, leaves it on. A node started `--private` never asks, since
 GitHub would see its address, and says so when it starts. The Go program
 never asks.
 
-Three rules are written that the Go program does not have, each behind a
-block height a network names: two mend odd things the Go program does, and
+Four rules are written that the Go program does not have, each behind a
+block height a network names: two mend odd things the Go program does,
 the third gives a block the root of a tree of its transactions, the first
-piece of a wallet that keeps no chain. The development network names
-height 1 for all three since it was begun afresh in December 2026 with
-this program alone, so no Go node can follow it. The CVN Testnet, which
-has not started, names none. Where no height is named this program gives
+piece of a wallet that keeps no chain, and the fourth lets three keys share an
+address that any two of them spend. The development network names
+height 1 for the first three since it was begun afresh in December 2026 with
+this program alone, so no Go node can follow it, and block 4,000 for the
+fourth. The CVN Testnet, which has not started, names its first block for
+all four. Where no height is named this program gives
 every block the verdict and the identifier the Go program gives it.
 `UPGRADES.md` says what must happen before one is switched on.
 
 ## How it was written
 
 Like the Go program, this code was designed by the maintainer and written
-with AI. It has been read twice from outside by AI reviewers that wrote
+with AI. It has been read in four rounds from outside by AI reviewers that wrote
 none of it (`PORTING.md` says what they found and what was done). The
-three rules above have had no review round of their own. No independent
+third round read the size rule and shared addresses among the rest. No independent
 person or firm has audited it.
 
 ## Licence

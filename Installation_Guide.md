@@ -2,7 +2,7 @@
 
 How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
 
-> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, and since release candidate 16 the development network is run by this program alone. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers and no install scripts: a package is unpacked, and that is all. [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 18, of 16 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
 Coins on a test network have no value and carry over to nothing.
 
@@ -60,12 +60,12 @@ If you were asked and chose **Allow on device** only after one of these, close t
 
 This joins the development network and mines on it with the fast miner, from a release package, with nothing built. It is for a machine with an Intel or AMD processor (x86-64). The package for ARM, `cvn_rust_linux_arm64.tar.gz`, holds no fast miner: there the built-in miner runs, about ten times slower, and steps 2 and 3 fall away.
 
-1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 16's; for a newer release, put its tag in place of `v5.0.0-rc16`.
+1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 18's; for a newer release, put its tag in place of `v5.0.0-rc18`.
 
    ```sh
    mkdir -p ~/cvn && cd ~/cvn
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc16/cvn_rust_linux_amd64.tar.gz
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc16/SHA256SUMS_linux_amd64.txt
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc18/cvn_rust_linux_amd64.tar.gz
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc18/SHA256SUMS_linux_amd64.txt
    sha256sum -c --ignore-missing SHA256SUMS_linux_amd64.txt
    ```
 
@@ -173,7 +173,7 @@ To run the project's tests as well, `cargo test` in the source folder. They take
 Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same programs byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
 
 ```
-git clone --branch v5.0.0-rc15 https://github.com/kalashnikovski/cvn_rust
+git clone --branch v5.0.0-rc18 https://github.com/kalashnikovski/cvn_rust
 cd cvn_rust
 python tools/build_release.py
 ```
@@ -506,4 +506,4 @@ export CVN_DEVNET_ANCHOR_HEIGHT=HEIGHT
 | "Mining with the built-in miner." after a line about the fast miner | The fast miner was not found, was removed by an antivirus program, or is not the CVN edition. Unpack the package again into an excluded folder |
 | The wallet window shows no balance | Check that a node is running and that both were started on the same network |
 
-To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, do not describe it in a public issue: report it privately on the Security tab of the Go repository, https://github.com/kalashnikovski/cvn_node.
+To report a problem, open an issue at https://github.com/kalashnikovski/cvn_rust. If it could let someone take or create coins, do not describe it in a public issue: report it privately on this repository's Security tab (https://github.com/kalashnikovski/cvn_rust/security). The Go repository is archived and takes no reports.
