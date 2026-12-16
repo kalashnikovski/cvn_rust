@@ -1,22 +1,27 @@
-Release candidate 19. A test release: the CVN Testnet has not started, and coins on any CVN test network have no value and carry over to nothing.
+Release candidate 20. A test release: the CVN Testnet has not started, and coins on any CVN test network have no value and carry over to nothing.
 
-**This release changes no rule of the chain.** It mends what the first days of mining at the pool showed, and makes the package ready for testers invited to the development network. A node of this release and one of release candidate 18 agree on every block. Release candidate 17 and earlier are left behind at block 4,000, which the development network passed on 16 December 2026: a machine still on one of them must move to this release.
+**This release changes no rule of the chain.** It makes a pool check its miners' shares about six times sooner, and is the release testers invited to the development network are asked to mine at the pool with. A node of this release and one of release candidate 18 or 19 agree on every block. Release candidate 17 and earlier are left behind at block 4,000, which the development network passed on 16 December 2026: a machine still on one of them must move to this release.
 
-**This is the sixth package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000.
+**This is the seventh package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000; 19 added none.
 
 All of it was written with AI and read by AI reviewers and by nobody else. "What is known and not done", at the end, is the part to read before relying on any of it.
 
-## What to do if you run release candidate 16, 17 or 18
+## What to do if you run release candidate 16, 17, 18 or 19
 
 1. Stop the program.
 2. Unpack this package over the old one, or beside it and move your folder's files across: the chain file (`cvn_devnet.db`), `genesis_anchor_devnet.txt`, `miner_config.json`, `wallet_key.json` and `pool_mine_at.txt` are read as they are.
 3. Start it as before. Nothing is downloaded again.
 
-A machine of release candidate 16 or 17 on the development network stopped at block 4,000; once it runs this release it takes the blocks it missed. A pool's server on release candidate 18 needs nothing more than the new programs: run the pool's install script of this release again (`deploy/install_pool.sh`) to put them in place.
+A machine of release candidate 16 or 17 on the development network stopped at block 4,000; once it runs this release it takes the blocks it missed. A pool's server on release candidate 18 or 19 needs nothing more than the new programs: run the pool's install script of this release again (`deploy/install_pool.sh`) to put them in place.
 
 If you ran release candidate 15 or earlier, or the Go program, on the development network, your old chain is not this network's: the notes of release candidate 16 say how to start afresh, and `LaunchMinerDevnet.bat` still offers to set an old chain aside.
 
-## What is new since release candidate 18
+## What is new since release candidate 19
+
+- **A pool checks a share about six times sooner.** On the project's pool, a server of one core, a share took about 1.4 seconds to check, and a miner waited about 1.6 seconds for the answer: the time went on the one RandomX hash that checks it, made the plain way. A share is now checked first with the key's programs made into the processor's own code, which the program already used for the proofs of a download: on the project's machine 60 ms a share against 372 ms, with the same hash. A share is taken on that answer where it carries the work. Only the plain way refuses one: a share the quick answer finds short is checked again the plain way. A block, whether a miner of the pool found it or it came from the network, is judged the plain way as before. `CVN_NO_JIT` gives the plain way throughout.
+- **The guides say to keep the private key as well as the 24 words**: they are one key written two ways, and either opens the wallet.
+
+## What release candidate 19 brought
 
 - **A machine mining at a pool on Windows counts its shares.** In release candidate 18 its line said `Accepted Shares 0` for hours while the pool took every share: on Windows the fast miner ends each line it writes into a pipe with two carriage returns, and the program took off only one, so no share's line was read as one. Only what the line showed was wrong. The pool's own record, its page and what it paid never depended on it.
 - **A machine mining at a pool is not told the network has no seeds.** It starts no node, so the advice to start every machine with `--seeds` could only mislead.
@@ -114,8 +119,8 @@ Apart from the rules of the development network (three from its first block, sha
 - **The new network is the project's own machines so far**: six seeds and a pool's server on Linux, and one miner on Windows, whose wallet in a window showed its balance there. It has passed one change of the mining key.
 - **One miner has mined at the pool, the project's own.** By block 4,280 of the development network, on 16 December 2026, the pool had found 2,020 blocks with that miner's work: 1,920 were a hundred blocks deep and counted, 100 were still waiting, and none was lost. A pool of this program pays each miner in the block itself, so the miner's address held its 96,000 CVN without the pool sending anything. **What has not been seen:** a block's reward divided among two miners or more, the command that pays what a block could not (`--pool-pay`), which has had nothing to pay, and a pool with hundreds of miners.
 - **Several things in this release are new and little tried.** The proofs on the pay port have answered no payment on a server, there having been nothing to pay. The proofs worked out by the processor's own code have not run on Linux. Giving the ports back has not been tried against a real router. `LaunchMinerPool.bat` has been started against the pool on the project's machine alone. The asking for a newer release has been tried once against GitHub, and not for a day or through a proxy. `CVN_NO_JIT` switches the first off, `CVN_NO_RELEASE_CHECK` the last, and `CVN_DISABLE_UPNP` keeps a node from asking a router anything. Each is set to anything.
-- **The six seeds and the pool's server run release candidate 18 on Linux**, put there on 16 December 2026 with the install scripts, their first runs on a server; none runs this release yet. The pool's paying service ran there once by hand, as a user made for each run, and ended well with nothing to pay; its timer was then turned on. The mend of release candidate 16 for a seed of one processor, which did not answer its pages while it downloaded, has not been measured on a seed.
-- **A node checks a proof of work slowly**: about a quarter of a second each on the project's machine, eight side by side about 74 ms each, and in a download, on Intel and AMD, about 54. A first download of a long chain was about three times slower than the Go program's when it was last measured, early in December 2026. The new network begins short.
+- **The six seeds and the pool's server run release candidate 19 on Linux**, put there on 16 December 2026 with the install scripts (release candidate 18 the same day, their first runs on a server); none runs this release yet. The pool's paying service ran there once by hand, as a user made for each run, and ended well with nothing to pay; its timer was then turned on. The mend of release candidate 16 for a seed of one processor, which did not answer its pages while it downloaded, has not been measured on a seed.
+- **A node checks a proof of work slowly**, except a pool checking a share (above): about a quarter of a second each on the project's machine, eight side by side about 74 ms each, and in a download, on Intel and AMD, about 54. A first download of a long chain was about three times slower than the Go program's when it was last measured, early in December 2026. The new network begins short.
 - **The wallet in a window has been run on Windows 11 alone.**
 - **On ARM the built-in miner is about ten times slower** than on Intel and AMD, and there is no fast miner for ARM.
 - **A Linux build made on another machine has not been compared with a published one**, nor the wallet in a window between two machines, and Visual Studio's linker is not pinned (see "Checking a download").
