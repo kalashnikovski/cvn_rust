@@ -8092,6 +8092,22 @@ In the order they are meant to be done.
     A share that finds a block should now take about 0.2 seconds on the
     pool. Not yet measured there. `PARITY.md` number 194.
 
+65. **The window's shared-address panel did not say where a key goes.**
+    Found on 17 December 2026, the first time the panel was used against
+    the development network (Melbourne, release candidate 21): steps 3
+    and 4 sign with the key typed in the one field at the top of the
+    panel, far above them, and an empty field was refused with "Enter
+    the private key you are signing with.", which named no field. Nikola
+    had to ask where. Mended the same day, with a test seen to fail first
+    (`the_shared_panel_says_where_its_key_goes` in `wiring.rs`): the
+    refusal says the key goes in the field at the top of the panel and
+    puts the cursor there; the field says it is for steps 1, 3 and 4 and
+    is cleared after each use; steps 3 and 4 each say whose key they sign
+    with and where it goes. Wording only: nothing is signed or sent
+    otherwise. The trial itself went well: keys two and three sent
+    `TX_0378010c…` and keys three and one combined the address's coins in
+    `TX_362de50e…`. `PARITY.md` number 195.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

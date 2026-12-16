@@ -276,6 +276,66 @@ fn the_screen_reads_a_success_by_its_first_word_and_keeps_no_key_it_has_used() {
     );
 }
 
+/// The shared-address panel has one field for a holder's key, at its top,
+/// and steps 3 and 4 sign with it from far below. Tried against the
+/// development network on 17 December 2026, the refusal "Enter the private
+/// key you are signing with." left Nikola asking where: it named no field.
+/// Each step that signs now says, when the field is empty, that the key
+/// goes in the field at the top of the panel, and puts the cursor there;
+/// the field says which steps use it, and steps 3 and 4 say whose key.
+#[test]
+fn the_shared_panel_says_where_its_key_goes() {
+    let screen = read_beside("../src/App.svelte");
+    assert_eq!(
+        screen
+            .matches("\"❌ ERROR: Enter the private key you are signing with.\"")
+            .count(),
+        0,
+        "a refusal that does not say where the key goes"
+    );
+    // One way of asking, used by the three steps that sign.
+    let (_, asking) = screen
+        .split_once("function askForTheSharedKey() {")
+        .expect("one way of asking for the key");
+    let asking = &asking[..asking.find("\n\t}").expect("its end")];
+    assert!(
+        asking.contains("in the field at the top of this panel"),
+        "the refusal names the field: {asking}"
+    );
+    assert!(
+        asking.contains("document.getElementById(\"sharedKeyInput\")")
+            && asking.contains(".focus()"),
+        "the cursor is put in the field: {asking}"
+    );
+    assert_eq!(
+        screen.matches("askForTheSharedKey();").count(),
+        3,
+        "a transfer begun, one that pays the address itself begun, and one signed"
+    );
+    // The field says which steps use it.
+    let label = screen
+        .split("<label for=\"sharedKeyInput\"")
+        .nth(1)
+        .and_then(|rest| rest.split("</label>").next())
+        .expect("the key field's label");
+    assert!(
+        label.contains("STEPS 1, 3 AND 4"),
+        "the field says which steps use it: {label}"
+    );
+    // Steps 3 and 4 say whose key, and where it goes.
+    for step in [
+        "3. BEGIN A TRANSFER FROM THE SHARED ADDRESS",
+        "4. SIGN A TRANSFER ANOTHER HOLDER BEGAN",
+    ] {
+        let (_, after) = screen.split_once(step).expect(step);
+        let next = &after[..after.find("<button").expect("the step's first button")];
+        assert!(
+            next.contains("KEY IN THE FIELD AT THE TOP OF THIS PANEL"),
+            "{step}: says where the key goes"
+        );
+    }
+}
+
 /// Every file under a folder of the screen (`wallet-window`), as
 /// `folder/name` with `/` between, whatever the system writes.
 fn files_under(folder: &str) -> Vec<String> {

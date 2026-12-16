@@ -73,6 +73,14 @@
 	let sharedPreview = $state("");
 	let sharedStatus = $state("");
 
+	// Steps 3 and 4 sign with the key typed in the field at the top of the
+	// panel, far above them. Say so, and put the cursor there (tried on 17
+	// December 2026: a refusal that named no field left a holder asking where).
+	function askForTheSharedKey() {
+		sharedStatus = "❌ ERROR: Enter the private key you are signing with in the field at the top of this panel (YOUR PRIVATE KEY, 24 RECOVERY WORDS, OR SAVED-KEY PASSWORD), then press the button again. It is cleared after each use.";
+		document.getElementById("sharedKeyInput")?.focus();
+	}
+
 	// What follows the word and the colon in an answer.
 	function afterTheWord(resultMessage) {
 		return resultMessage.slice(resultMessage.indexOf(":") + 1).trim();
@@ -120,7 +128,7 @@
 			return;
 		}
 		if (!sharedKey) {
-			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			askForTheSharedKey();
 			return;
 		}
 		// A gift needs both its address and its amount, and its figures
@@ -187,7 +195,7 @@
 			return;
 		}
 		if (!sharedKey) {
-			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			askForTheSharedKey();
 			return;
 		}
 		const doing = what === "again" ? "renews again, with the fee below, the coins of a renewal this wallet sent that no miner has taken in three days" : what === "combine" ? "combines the smallest coins of the shared address (200 at most) into one" : what === "all" ? "renews every coin of the shared address" : "renews the coins of the shared address that are within a year of their date";
@@ -240,7 +248,7 @@
 			return;
 		}
 		if (!sharedKey) {
-			sharedStatus = "❌ ERROR: Enter the private key you are signing with.";
+			askForTheSharedKey();
 			return;
 		}
 		if (!window.confirm(`Sign and send this transfer? It cannot be undone.\n\n${sharedPreview}`)) {
@@ -590,7 +598,7 @@
 			</div>
 
 			<div style="display: flex; flex-direction: column; gap: 0.3rem; border-top: 1px solid #222; padding-top: 1rem;">
-				<label for="sharedKeyInput" style="color: #8a8a9e; font-size: 0.8rem;">YOUR PRIVATE KEY, 24 RECOVERY WORDS, OR SAVED-KEY PASSWORD (used on this computer for the step you press, never sent, and cleared after each use)</label>
+				<label for="sharedKeyInput" style="color: #8a8a9e; font-size: 0.8rem;">YOUR PRIVATE KEY, 24 RECOVERY WORDS, OR SAVED-KEY PASSWORD (for STEPS 1, 3 AND 4: used on this computer for the step you press, never sent, and cleared after each use, so type it again before each step)</label>
 				<input id="sharedKeyInput" type="password" autocomplete="off" bind:value={sharedKey} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; color: #e6c229;" />
 			</div>
 
@@ -614,6 +622,7 @@
 
 			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
 				<span style="color: #e6c229;">3. BEGIN A TRANSFER FROM THE SHARED ADDRESS (FIRST SIGNATURE)</span>
+				<span style="color: #8a8a9e; font-size: 0.8rem;">SIGNS WITH THE FIRST HOLDER'S KEY IN THE FIELD AT THE TOP OF THIS PANEL. TYPE OR PASTE IT THERE JUST BEFORE YOU PRESS THE BUTTON.</span>
 				<label for="sharedKeysLineInput" style="color: #8a8a9e; font-size: 0.8rem;">THE KEYS LINE OF THE SHARED ADDRESS (made in step 2; every holder keeps a copy; it is not secret)</label>
 				<textarea id="sharedKeysLineInput" rows="3" bind:value={sharedKeysLine} style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.75rem;"></textarea>
 				<input type="text" autocomplete="off" bind:value={sharedRecipient} placeholder="The recipient's CVN address..." style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px;" />
@@ -642,6 +651,7 @@
 
 			<div style="display: flex; flex-direction: column; gap: 0.5rem; border-top: 1px solid #222; padding-top: 1rem;">
 				<span style="color: #e6c229;">4. SIGN A TRANSFER ANOTHER HOLDER BEGAN, AND SEND IT (SECOND SIGNATURE)</span>
+				<span style="color: #8a8a9e; font-size: 0.8rem;">SIGNS WITH THE SECOND HOLDER'S KEY IN THE FIELD AT THE TOP OF THIS PANEL. TYPE OR PASTE IT THERE JUST BEFORE YOU PRESS THE BUTTON.</span>
 				<textarea rows="5" bind:value={sharedReceived} placeholder="Paste the transfer the other holder gave you..." style="background: #06060a; border: 1px solid #333; color: #fff; padding: 0.6rem; font-family: monospace; border-radius: 3px; font-size: 0.7rem;"></textarea>
 				<button type="button" onclick={handleSharedPreview} style="background: #161624; color: #e6c229; border: 1px solid #e6c229; padding: 0.6rem; font-weight: bold; font-family: monospace; cursor: pointer; border-radius: 3px; text-transform: uppercase; letter-spacing: 1px;">Show what it pays</button>
 				{#if sharedPreview}
