@@ -319,7 +319,11 @@ impl Miner {
             self.next_id
         );
         let _ = self.stream.write_all(line.as_bytes());
-        let end = Instant::now() + Duration::from_secs(6);
+        // A share is checked with RandomX before it is answered. On a
+        // slow machine, in a build for testing, that has taken more than
+        // six seconds (GitHub's Windows runner, 16 December 2026). A pool
+        // that has closed the connection is heard at once all the same.
+        let end = Instant::now() + Duration::from_secs(30);
         loop {
             let value = self.hear(end.saturating_duration_since(Instant::now()))?;
             if value.get("method").and_then(Value::as_str) == Some("job") {
