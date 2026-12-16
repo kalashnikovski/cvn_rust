@@ -8108,6 +8108,18 @@ In the order they are meant to be done.
     `TX_0378010c…` and keys three and one combined the address's coins in
     `TX_362de50e…`. `PARITY.md` number 195.
 
+66. **`proofs.rs` was a binary file to git.** Found on 17 December 2026
+    while the fifth round of outside review was written: a raw NUL byte
+    stood inside a character literal (`name.replace('<NUL>', "")` in
+    `with_workers_named`). It compiled the same as `'\0'`, but git and
+    GitHub took the file for binary and showed no difference in it, so
+    the commits of release candidates 20 and 21 showed nothing of the
+    file that held most of their change. Written as `'\0'`; the program
+    is unchanged. A test seen to fail first
+    (`crates/cvn-node/tests/source_text.rs`) holds every Rust file of the
+    workspace to plain text: no control byte but tab and line ends.
+    No `PARITY.md` row: nothing the program does changed.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
