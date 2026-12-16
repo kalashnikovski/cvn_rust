@@ -529,6 +529,25 @@ fn a_share_with_the_work_is_taken_on_the_quick_answer_alone() {
     );
 }
 
+// A share that also finds a block is placed on the quick answer it was
+// taken on: the block's proof is not worked out again the plain way. In
+// release candidate 20 it was, and a share that found a block took longer
+// to answer than before (1.4 seconds more on the project's pool, of one
+// core), and every share the miner sent meanwhile came too late.
+#[test]
+fn a_block_found_on_a_quick_answer_is_placed_without_working_it_out_again() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let plain = pool.plain.load(Ordering::SeqCst);
+    assert_eq!(miner.submit(1_000), None);
+    assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
+    assert_eq!(
+        pool.plain.load(Ordering::SeqCst),
+        plain,
+        "no hash worked out the plain way"
+    );
+}
+
 // Only the plain way refuses work, as for a block (`made_items.rs` in
 // `cvn-randomx`): a share the quick way finds short is checked again the
 // plain way before it is refused, and taken if that finds the work.

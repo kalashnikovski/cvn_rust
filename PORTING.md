@@ -8073,6 +8073,25 @@ In the order they are meant to be done.
     pool's miners finds is still judged by the chain the plain way, as is
     every block that comes from the network. `PARITY.md` number 193.
 
+64. **Release candidate 20 worked a pool's block out twice.** Found on
+    17 December 2026, after it was tagged, from Melbourne's figures on
+    release candidate 19: 366 shares taken and 25 too late in about two
+    and a half hours, 6.4%, with a block every 36 seconds or so, all of
+    them Melbourne's. That many too late means about 2.3 seconds after
+    each block in which a share sent comes too late, most of it the pool
+    checking the share that found the block while the miner's next shares
+    wait behind it on the same connection. In release candidate 19 the
+    block's proof was then found among the answers kept from the share's
+    check. Follow-up 63 keeps no answer worked out the quick way, so in
+    release candidate 20 the block's proof was worked out again the plain
+    way: a share that found a block took 0.2 seconds and then 1.4 more,
+    longer than before. Mended the same day, with a test seen to fail
+    first (`a_block_found_on_a_quick_answer_is_placed_without_working_it_out_again`):
+    a quick answer that meets the block's difficulty is kept, as the
+    answers worked out ahead for a download are, and only such an answer.
+    A share that finds a block should now take about 0.2 seconds on the
+    pool. Not yet measured there. `PARITY.md` number 194.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

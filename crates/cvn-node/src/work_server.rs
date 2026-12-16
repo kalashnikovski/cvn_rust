@@ -803,15 +803,25 @@ impl WorkServer {
         // where it carries the work. Only the plain way refuses work, as
         // for a block (`made_items.rs` in `cvn-randomx`), so a share that
         // the quick way finds short is checked again the plain way.
+        let published = network.randomx_is_published_at(job.template.height);
         let quick = keeper
             .proofs
-            .hash_quickly(
-                network.randomx_is_published_at(job.template.height),
-                &job.key,
-                &blob,
-            )
-            .map(|hash| work_value(&hash))
-            .filter(|work| *work <= target_hex(asked));
+            .hash_quickly(published, &job.key, &blob)
+            .map(|hash| (hash, work_value(&hash)))
+            .filter(|(_, work)| *work <= target_hex(asked))
+            .map(|(hash, work)| {
+                // An answer that carries a block's work is kept, so that the
+                // block is placed on it and not worked out again the plain
+                // way (release candidate 20 did, and a share that found a
+                // block took 1.4 seconds longer on the project's pool). It
+                // can only let the block in.
+                if work <= target_hex(job.template.difficulty) {
+                    keeper
+                        .proofs
+                        .keep_for_a_block(published, &job.key, &blob, hash);
+                }
+                work
+            });
         let Some(work) = quick.or_else(|| {
             checked_work_value_at(
                 network,
