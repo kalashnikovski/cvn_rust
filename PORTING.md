@@ -8172,6 +8172,25 @@ In the order they are meant to be done.
     millionths of a second, against some tens of thousandths for the hash.
     No `PARITY.md` row: no answer is changed.
 
+70. **A few addresses could have a pool check proofs without end.** Found
+    by the fifth round of outside review on 17 December 2026 (part R17,
+    F-4); the Go program has the same shape. An address may hold 32
+    connections, each with a thread of its own, and an answer without the
+    work costs its sender nothing and the pool a quick check and a plain
+    one, about 1.8 seconds of the one core of the project's pool. Nothing
+    held how many were checked at once, and an address refused for a
+    while went on being served on the connections it had. Now as many are
+    checked at once as the node may use cores, the addresses take turns,
+    and a refusal ends the connections an address holds. One miner that
+    sends bad answers so ends the mining of every miner behind the same
+    address, for ten minutes, where before it only kept them from coming
+    back. Still true: somebody with very many addresses can keep a pool
+    of one core busy, each address having 100 such answers before it is
+    refused. Tests seen to fail first
+    (`an_address_refused_for_a_while_is_refused_on_the_connections_it_holds`,
+    `no_more_shares_are_checked_at_once_than_the_node_may_use_cores`).
+    `PARITY.md` numbers 199 and 200.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

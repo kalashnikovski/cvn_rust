@@ -56,6 +56,7 @@ use cvn_pool::{Found, Part, PoolRecord, window_work};
 use crate::built_in_miner::MinerSwitches;
 use crate::keeper::Keeper;
 use crate::miner::{build_block_contents, miner_block_date, must_wait_for_clock};
+use crate::turns::Turns;
 
 const PICK: char = char::from_u32(0x26cf).unwrap();
 const WARNING: char = char::from_u32(0x26a0).unwrap();
@@ -84,6 +85,9 @@ pub const BAD_WORK: &str = "low difficulty share";
 pub const BAD_WORK_LIMIT: usize = 30;
 /// The answer to a share handed in twice.
 pub const DUPLICATE_SHARE: &str = "duplicate share";
+/// The answer to an address that is refused for a while, on a connection it
+/// holds already.
+pub const REFUSED_FOR_NOW: &str = "refused for a while: too many answers without the work";
 /// One address on the internet may hold this many connections.
 pub const CONNECTIONS_PER_HOST: usize = 32;
 /// And all of them together this many.
@@ -446,6 +450,9 @@ pub struct WorkServer {
     transfers_last: Mutex<Option<Arc<[Transaction]>>>,
     /// What makes this node a pool, if it is one.
     pool: Option<PoolSide>,
+    /// On a pool: the turns at checking shares, as many at once as the node
+    /// may use cores. A block is checked without one.
+    checks: Turns,
 }
 
 /// What makes a node's work server a pool's: the record its shares and
@@ -488,6 +495,7 @@ impl WorkServer {
         say: Box<dyn Fn(WorkSaid) + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(WorkServer {
+            checks: Turns::new(keeper.proofs.threads()),
             keeper,
             switches,
             limits: MinerLimits::default(),
@@ -514,6 +522,7 @@ impl WorkServer {
         say: Box<dyn Fn(WorkSaid) + Send + Sync>,
     ) -> Arc<Self> {
         Arc::new(WorkServer {
+            checks: Turns::new(keeper.proofs.threads()),
             keeper,
             switches,
             limits: MinerLimits::default(),
@@ -816,6 +825,15 @@ impl WorkServer {
         let asked_now = locked(&client.pace)
             .share_difficulty_for(&pool.settings, job.template.difficulty)
             .max(asked);
+        // What was true before the wait for a turn may not be now, and
+        // saying so costs no proof check.
+        let turn = self.checks.wait(&client.host);
+        if self.limits.struck_out(&client.host, keeper.clock.instant()) {
+            return REFUSED_FOR_NOW;
+        }
+        if keeper.tip_while_still().hash != job.tip_hash {
+            return "stale job: the chain has moved on";
+        }
         // Not in the Go program, which checks every share the plain way: a
         // share is checked first the quick way, and taken on that answer
         // where it carries the work. Only the plain way refuses work, as
@@ -861,6 +879,7 @@ impl WorkServer {
             locked(&of_pool.seen).remove(&nonce);
             return "the pool could not check this share";
         };
+        drop(turn);
         if work > target_hex(asked) {
             return BAD_WORK;
         }
@@ -1276,7 +1295,14 @@ impl WorkServer {
                     let params = request.params.as_deref().unwrap_or(b"");
                     let given = read_texts_leniently(params, &["job_id", "nonce", "result"]);
                     let mut found = None;
+                    // Go: an address refused for a while is refused new
+                    // connections, and goes on being served on those it
+                    // holds. Here they end too (the fifth round of outside
+                    // review, part R17, F-4).
                     let refused = match &self.pool {
+                        _ if limited && self.limits.struck_out(&client.host, clock.instant()) => {
+                            REFUSED_FOR_NOW
+                        }
                         Some(pool) => self.submit_share(
                             pool, client, &given[0], &given[1], &given[2], &mut found,
                         ),
@@ -1301,7 +1327,7 @@ impl WorkServer {
                         }
                         continue;
                     }
-                    if !client.reply_error(id, refused) {
+                    if !client.reply_error(id, refused) || refused == REFUSED_FOR_NOW {
                         return logged_in;
                     }
                     // Every answer that does not carry the work costs this

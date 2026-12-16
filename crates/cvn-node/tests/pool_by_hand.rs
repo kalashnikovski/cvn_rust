@@ -76,6 +76,8 @@ fn pick() -> String {
 struct ByNonce {
     failing: Arc<AtomicBool>,
     plain: Arc<AtomicUsize>,
+    /// Hashes begun the plain way, those that wait among them.
+    plain_begun: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
     no_quick_way: Arc<AtomicBool>,
@@ -104,6 +106,7 @@ impl ByNonce {
 
 impl RandomX for ByNonce {
     fn hash(&self, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.plain_begun.fetch_add(1, Ordering::SeqCst);
         drop(self.plain_waits.lock().unwrap());
         self.plain.fetch_add(1, Ordering::SeqCst);
         self.worked_out(input)
@@ -174,6 +177,7 @@ struct Pool {
     failing: Arc<AtomicBool>,
     /// Hashes the engine was asked for the plain way, and the quick way.
     plain: Arc<AtomicUsize>,
+    plain_begun: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
     no_quick_way: Arc<AtomicBool>,
@@ -199,7 +203,11 @@ impl Pool {
     ) -> Pool {
         let engine = ByNonce::default();
         let failing = Arc::clone(&engine.failing);
-        let (plain, quick) = (Arc::clone(&engine.plain), Arc::clone(&engine.quick));
+        let (plain, plain_begun, quick) = (
+            Arc::clone(&engine.plain),
+            Arc::clone(&engine.plain_begun),
+            Arc::clone(&engine.quick),
+        );
         let (quick_says, no_quick_way, plain_waits) = (
             Arc::clone(&engine.quick_says),
             Arc::clone(&engine.no_quick_way),
@@ -242,6 +250,7 @@ impl Pool {
             address,
             failing,
             plain,
+            plain_begun,
             quick,
             quick_says,
             no_quick_way,
@@ -1031,6 +1040,75 @@ fn a_pool_holds_a_miner_on_this_machine_to_the_limits_too() {
     let _ = again.write_all(b"{\"id\":1,\"method\":\"keepalived\",\"params\":{}}\n");
     let mut piece = [0u8; 64];
     assert!(matches!(again.read(&mut piece), Ok(0) | Err(_)));
+}
+
+// The fifth round of outside review, part R17, F-4 (the Go program has the
+// same shape): an address refused for a while was refused only new
+// connections. The 31 others it might hold open went on being served, each
+// answer on them costing a proof check.
+#[test]
+fn an_address_refused_for_a_while_is_refused_on_the_connections_it_holds() {
+    let work = WorkSettings {
+        strikes_allowed: 3,
+        ..work_settings()
+    };
+    let pool = Pool::serving_with(share_settings(), work);
+    let mut first = Miner::logged_in(&pool, &address_of("anna"));
+    let mut second = Miner::logged_in(&pool, &address_of("anna"));
+    for nonce in [1, 2, 3] {
+        assert_eq!(first.submit(nonce).as_deref(), Some("low difficulty share"));
+    }
+    assert!(until(
+        || pool.has_said("Refusing 127.0.0.1 for a while"),
+        Duration::from_secs(3)
+    ));
+    let checked = pool.quick.load(Ordering::SeqCst);
+    assert_eq!(
+        second.submit(150).as_deref(),
+        Some("refused for a while: too many answers without the work")
+    );
+    assert_eq!(second.call("keepalived", "{}"), None, "it is hung up on");
+    assert_eq!(pool.quick.load(Ordering::SeqCst), checked);
+    assert_eq!(pool.record.shares_held(), 0);
+}
+
+// The same review: nothing held how many answers were checked at once, so
+// a few addresses with 32 connections each could have a machine of one
+// core work on a hundred proofs together. No more are checked at once than
+// the node may use cores (one, in these tests), and one that waited until
+// its work was out of date is not checked at all.
+#[test]
+fn no_more_shares_are_checked_at_once_than_the_node_may_use_cores() {
+    let pool = Pool::serving();
+    let mut miners: Vec<Miner> = (0..4)
+        .map(|_| Miner::logged_in(&pool, &address_of("anna")))
+        .collect();
+    let mut finder = Miner::logged_in(&pool, &address_of("anna"));
+    let waits = pool.plain_waits.lock().unwrap();
+    // The block is checked beside the shares, and waits for no turn.
+    assert_eq!(finder.submit(1_000), None);
+    assert!(until(
+        || pool.plain_begun.load(Ordering::SeqCst) == 1,
+        Duration::from_secs(5)
+    ));
+    let answers: Vec<_> = miners
+        .drain(..)
+        .map(|mut miner| std::thread::spawn(move || miner.submit(99)))
+        .collect();
+    assert!(until(
+        || pool.plain_begun.load(Ordering::SeqCst) == 2,
+        Duration::from_secs(5)
+    ));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(pool.plain_begun.load(Ordering::SeqCst), 2);
+    drop(waits);
+    for answer in answers {
+        let said = answer.join().expect("an answer").expect("a refusal");
+        assert!(
+            said == "low difficulty share" || said == "stale job: the chain has moved on",
+            "{said}"
+        );
+    }
 }
 
 // The third round of outside review, part R11, W-04: a caller for whom
