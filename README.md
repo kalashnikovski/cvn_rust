@@ -8,8 +8,8 @@ program does, part by part, and every part of that
 program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
 says what stands before it takes the Go program's place.
 
-**Release candidate 20 is its newest package**, of 17 December 2026, a test release and its
-seventh: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
+**Release candidate 21 is its newest package**, of 17 December 2026, a test release and its
+eighth: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
 December 2026 the development network is run by this program alone: it
 was begun afresh that day, and its six seeds and its pool run release
 candidate 19. Nobody outside the project has yet reported running it.

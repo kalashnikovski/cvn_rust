@@ -1,22 +1,28 @@
-Release candidate 20. A test release: the CVN Testnet has not started, and coins on any CVN test network have no value and carry over to nothing.
+Release candidate 21. A test release: the CVN Testnet has not started, and coins on any CVN test network have no value and carry over to nothing.
 
-**This release changes no rule of the chain.** It makes a pool check its miners' shares about six times sooner, and is the release testers invited to the development network are asked to mine at the pool with. A node of this release and one of release candidate 18 or 19 agree on every block. Release candidate 17 and earlier are left behind at block 4,000, which the development network passed on 16 December 2026: a machine still on one of them must move to this release.
+**This release changes no rule of the chain.** It makes a pool check its miners' shares about six times sooner, the shares that find a block too, and is the release testers invited to the development network are asked to mine at the pool with. A node of this release and one of release candidate 18, 19 or 20 agree on every block. Release candidate 17 and earlier are left behind at block 4,000, which the development network passed on 16 December 2026: a machine still on one of them must move to this release.
 
-**This is the seventh package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000; 19 added none.
+**A pool's server should skip release candidate 20.** It checked an ordinary share sooner, but worked out the proof of a block it found twice, so a share that found a block was answered later than in release candidate 19 (below). Every other machine may run either.
+
+**This is the eighth package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000; 19 and 20 added none.
 
 All of it was written with AI and read by AI reviewers and by nobody else. "What is known and not done", at the end, is the part to read before relying on any of it.
 
-## What to do if you run release candidate 16, 17, 18 or 19
+## What to do if you run release candidate 16, 17, 18, 19 or 20
 
 1. Stop the program.
 2. Unpack this package over the old one, or beside it and move your folder's files across: the chain file (`cvn_devnet.db`), `genesis_anchor_devnet.txt`, `miner_config.json`, `wallet_key.json` and `pool_mine_at.txt` are read as they are.
 3. Start it as before. Nothing is downloaded again.
 
-A machine of release candidate 16 or 17 on the development network stopped at block 4,000; once it runs this release it takes the blocks it missed. A pool's server on release candidate 18 or 19 needs nothing more than the new programs: run the pool's install script of this release again (`deploy/install_pool.sh`) to put them in place.
+A machine of release candidate 16 or 17 on the development network stopped at block 4,000; once it runs this release it takes the blocks it missed. A pool's server on release candidate 18, 19 or 20 needs nothing more than the new programs: run the pool's install script of this release again (`deploy/install_pool.sh`) to put them in place.
 
 If you ran release candidate 15 or earlier, or the Go program, on the development network, your old chain is not this network's: the notes of release candidate 16 say how to start afresh, and `LaunchMinerDevnet.bat` still offers to set an old chain aside.
 
-## What is new since release candidate 19
+## What is new since release candidate 20
+
+- **A share that finds a block is answered as soon as any other.** Release candidate 20 checked a share quickly (below), but then worked out the proof of a block the share found again, the plain way: on the project's pool, a server of one core, 1.4 seconds more, and every share the miner sent meanwhile came too late. Now the quick answer the share was taken on is kept for the block, and only where it meets the block's difficulty: as with the proofs of a download, such an answer can only let a block in, and a block is refused for its proof by the plain way alone. On release candidate 19 the project's miner, alone at the pool, had 6.4% of its shares come too late, about 2.3 seconds after each block; most of that was the pool checking the share that found it.
+
+## What release candidate 20 brought
 
 - **A pool checks a share about six times sooner.** On the project's pool, a server of one core, a share took about 1.4 seconds to check, and a miner waited about 1.6 seconds for the answer: the time went on the one RandomX hash that checks it, made the plain way. A share is now checked first with the key's programs made into the processor's own code, which the program already used for the proofs of a download: on the project's machine 60 ms a share against 372 ms, with the same hash. A share is taken on that answer where it carries the work. Only the plain way refuses one: a share the quick answer finds short is checked again the plain way. A block, whether a miner of the pool found it or it came from the network, is judged the plain way as before. `CVN_NO_JIT` gives the plain way throughout.
 - **The guides say to keep the private key as well as the 24 words**: they are one key written two ways, and either opens the wallet.
