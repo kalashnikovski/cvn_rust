@@ -18,7 +18,7 @@ Thank you for helping. This page is for someone invited to mine on Covenant Stan
 
 ## 1. Download and check (Windows)
 
-1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc18 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
+1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc19 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
 2. Check that the zip is the file the project published. In PowerShell, in the folder you downloaded to:
 
    ```powershell
@@ -58,7 +58,7 @@ Mining alone, a small computer may wait a long time for a whole block. At the po
 
    When it starts, the fast miner may say `msr to access MSR registers Administrator privileges required` and `FAILED TO APPLY MSR MOD, HASHRATE WILL BE LOW`. That is not a fault: it is a tuning of the processor that only an administrator may apply, and without it the miner mines a little slower. There is no need to run it as administrator.
 
-   Each minute's line begins with your speed and `Accepted Shares`, the work the pool has taken from this machine since it started. In release candidate 18 that count stays at 0 on Windows even while the pool takes every share; the pool's page and the line's figures for your address are right. Release candidate 19 counts them.
+   Each minute's line begins with your speed and `Accepted Shares`, the work the pool has taken from this machine since it started. Release candidate 18 left that count at 0 on Windows even while the pool took every share; this release counts them. If it stays at 0 for more than a few minutes, tell us.
 
 The pool's page shows every miner, every block and every payment: http://173.199.93.189:28081/pool. Your address is listed there once you have sent work.
 
@@ -101,7 +101,7 @@ Close the window. Everything is in the folder you unpacked into: to remove the p
 
 ## If something goes wrong
 
-- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 18. Tell us what it printed.
+- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 19. Tell us what it printed.
 - **"NOT MINING YET"**: no seed answered. It keeps asking; check your internet connection, and tell us if it lasts more than a few minutes.
 - **The pool window says it cannot reach the pool**: tell us the time. The pool may be restarting.
 - Anything else: [Installation_Guide.md](Installation_Guide.md), section 10, then ask.
