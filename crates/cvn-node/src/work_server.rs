@@ -45,7 +45,7 @@ use cvn_core::economics::{REWARD_MAX_OUTPUTS, TX_MAX_PER_BLOCK};
 use cvn_core::hash::{decode_hex, hex_lower};
 use cvn_core::json::{GoList, compacted, quoted, read_request, read_texts_leniently};
 use cvn_core::network::PowAlgorithm;
-use cvn_core::pow::{checked_work_value_at, job_target_hex, pow_blob};
+use cvn_core::pow::{checked_work_value_at, job_target_hex, pow_blob, work_value};
 use cvn_core::wire::{Block, Output, Transaction};
 use cvn_net::listen::{listen_fault, listen_on};
 use cvn_net::room::address_key;
@@ -797,13 +797,30 @@ impl WorkServer {
             return "malformed job";
         };
         let network = keeper.network();
-        let Some(work) = checked_work_value_at(
-            network,
-            job.template.height,
-            &keeper.proofs,
-            &job.key,
-            &blob,
-        ) else {
+        let asked = job.asked_difficulty();
+        // Not in the Go program, which checks every share the plain way: a
+        // share is checked first the quick way, and taken on that answer
+        // where it carries the work. Only the plain way refuses work, as
+        // for a block (`made_items.rs` in `cvn-randomx`), so a share that
+        // the quick way finds short is checked again the plain way.
+        let quick = keeper
+            .proofs
+            .hash_quickly(
+                network.randomx_is_published_at(job.template.height),
+                &job.key,
+                &blob,
+            )
+            .map(|hash| work_value(&hash))
+            .filter(|work| *work <= target_hex(asked));
+        let Some(work) = quick.or_else(|| {
+            checked_work_value_at(
+                network,
+                job.template.height,
+                &keeper.proofs,
+                &job.key,
+                &blob,
+            )
+        }) else {
             // Go: the nonce stays written down, and a miner that sends it
             // again, as mining software does with an answer it was told
             // the pool could not check, is told it is a duplicate and has
@@ -813,7 +830,6 @@ impl WorkServer {
             locked(&of_pool.seen).remove(&nonce);
             return "the pool could not check this share";
         };
-        let asked = job.asked_difficulty();
         if work > target_hex(asked) {
             return BAD_WORK;
         }

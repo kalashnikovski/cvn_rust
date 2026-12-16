@@ -21,7 +21,7 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -64,13 +64,21 @@ fn pick() -> String {
 /// An engine that is no RandomX: what it gives a nonce meets every
 /// difficulty up to the nonce. While `failing` is set it gives nothing at
 /// all, as an engine that could not be made.
+///
+/// It counts the hashes asked for the plain way (`hash`) and the quick way
+/// (`hash_each`, which a real engine works out with the programs made into
+/// the processor's own code). While `quick_is_wrong` is set, the quick way
+/// says no nonce carries any work at all, as code with a fault might.
 #[derive(Default)]
 struct ByNonce {
     failing: Arc<AtomicBool>,
+    plain: Arc<AtomicUsize>,
+    quick: Arc<AtomicUsize>,
+    quick_is_wrong: Arc<AtomicBool>,
 }
 
-impl RandomX for ByNonce {
-    fn hash(&self, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+impl ByNonce {
+    fn worked_out(&self, input: &[u8]) -> Option<[u8; 32]> {
         if self.failing.load(Ordering::SeqCst) {
             return None;
         }
@@ -83,6 +91,21 @@ impl RandomX for ByNonce {
             hash[16..].copy_from_slice(&(u128::MAX / u128::from(nonce)).to_le_bytes());
         }
         Some(hash)
+    }
+}
+
+impl RandomX for ByNonce {
+    fn hash(&self, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        self.plain.fetch_add(1, Ordering::SeqCst);
+        self.worked_out(input)
+    }
+
+    fn hash_each(&self, _published: bool, _key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
+        self.quick.fetch_add(inputs.len(), Ordering::SeqCst);
+        if self.quick_is_wrong.load(Ordering::SeqCst) {
+            return Some(vec![[0xff; 32]; inputs.len()]);
+        }
+        inputs.iter().map(|input| self.worked_out(input)).collect()
     }
 }
 
@@ -137,6 +160,10 @@ struct Pool {
     said: Said,
     address: SocketAddr,
     failing: Arc<AtomicBool>,
+    /// Hashes the engine was asked for the plain way, and the quick way.
+    plain: Arc<AtomicUsize>,
+    quick: Arc<AtomicUsize>,
+    quick_is_wrong: Arc<AtomicBool>,
     _folder: tempfile::TempDir,
 }
 
@@ -156,15 +183,14 @@ impl Pool {
         address: &str,
         network: Network,
     ) -> Pool {
-        let failing = Arc::new(AtomicBool::new(false));
-        let node = start_node_with(
-            network,
-            "cvn_devnet.db",
-            Box::new(ByNonce {
-                failing: Arc::clone(&failing),
-            }),
-            1,
+        let engine = ByNonce::default();
+        let failing = Arc::clone(&engine.failing);
+        let (plain, quick, quick_is_wrong) = (
+            Arc::clone(&engine.plain),
+            Arc::clone(&engine.quick),
+            Arc::clone(&engine.quick_is_wrong),
         );
+        let node = start_node_with(network, "cvn_devnet.db", Box::new(engine), 1);
         let folder = tempfile::tempdir().expect("a folder for the pool's record");
         let record = Arc::new(
             PoolRecord::open(
@@ -200,6 +226,9 @@ impl Pool {
             said,
             address,
             failing,
+            plain,
+            quick,
+            quick_is_wrong,
             _folder: folder,
         }
     }
@@ -470,6 +499,51 @@ fn what_the_pool_could_not_check_may_be_handed_in_again() {
     assert_eq!(pool.record.shares_held(), 0);
     pool.failing.store(false, Ordering::SeqCst);
     assert_eq!(miner.submit(200), None, "the same answer, now checked");
+    assert_eq!(pool.record.shares_held(), 1);
+}
+
+// Not in the Go program, which checks every share the plain way: a share
+// is checked the quick way, with the key's programs made into the
+// processor's own code, and taken on that answer when it carries the work.
+// On the project's pool a share took 1.4 seconds of its one core to check
+// the plain way (17 December 2026).
+#[test]
+fn a_share_with_the_work_is_taken_on_the_quick_answer_alone() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    let (plain, quick) = (
+        pool.plain.load(Ordering::SeqCst),
+        pool.quick.load(Ordering::SeqCst),
+    );
+    assert_eq!(miner.submit(150), None);
+    assert_eq!(pool.record.shares_held(), 1);
+    assert_eq!(
+        pool.quick.load(Ordering::SeqCst),
+        quick + 1,
+        "checked the quick way"
+    );
+    assert_eq!(
+        pool.plain.load(Ordering::SeqCst),
+        plain,
+        "and not the plain way"
+    );
+}
+
+// Only the plain way refuses work, as for a block (`made_items.rs` in
+// `cvn-randomx`): a share the quick way finds short is checked again the
+// plain way before it is refused, and taken if that finds the work.
+#[test]
+fn a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refused() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    pool.quick_is_wrong.store(true, Ordering::SeqCst);
+    let plain = pool.plain.load(Ordering::SeqCst);
+    assert_eq!(miner.submit(150), None, "the plain way finds the work");
+    assert_eq!(pool.record.shares_held(), 1);
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 1);
+    // An answer without the work is still refused, by the plain way.
+    assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 2);
     assert_eq!(pool.record.shares_held(), 1);
 }
 

@@ -8051,6 +8051,28 @@ In the order they are meant to be done.
     Mended the same day with a test seen to fail first: the line is left
     out when the machine is to mine at a pool. `PARITY.md` number 192.
 
+63. **The project's pool took about 1.5 seconds to answer a share.**
+    Measured on 17 December 2026 from the project's machine: a request
+    that needs no work was answered in about 215 ms (the way there and
+    back), and a share without the work, refused before anything is
+    recorded, in about 1,600 ms. So about 1.38 seconds a share went on the
+    one RandomX hash that checks it. The pool's server has one core (AMD
+    EPYC-Milan) and 3.4 GB. The engine's own `speed` example, on the
+    project's machine: 357 ms a hash, 364 ms of it the 16,384 items of the
+    dataset made from the key's memory. The key's programs made into the
+    processor's own code (`made_items.rs` in `cvn-randomx`) were used only
+    for proofs worked out ahead in a download, so a share, asked for
+    alone, never had them. Mended the same day, with a test seen to fail
+    first (`a_share_with_the_work_is_taken_on_the_quick_answer_alone`):
+    a share is checked first with the code, and taken on that answer
+    where it carries the work; one that it finds short is checked again
+    the plain way before it is refused
+    (`a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refused`).
+    One share on the project's machine: 60 ms so, against 372 ms, the
+    same hash. Not yet measured on the pool's server. A block one of the
+    pool's miners finds is still judged by the chain the plain way, as is
+    every block that comes from the network. `PARITY.md` number 193.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
