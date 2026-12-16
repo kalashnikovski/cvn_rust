@@ -810,7 +810,17 @@ fn a_caller_without_a_place_is_given_no_thread() {
         || pool.server.limits.held("127.0.0.1").1 == CONNECTIONS_PER_HOST,
         Duration::from_secs(5)
     ));
-    assert_eq!(pool.server.threads_begun(), CONNECTIONS_PER_HOST);
+    // A place is taken before its thread is started and counted, so the
+    // count may come a moment after the last place (seen on GitHub's
+    // Windows runner, 31 of 32).
+    assert!(
+        until(
+            || pool.server.threads_begun() == CONNECTIONS_PER_HOST,
+            Duration::from_secs(5)
+        ),
+        "{} threads begun",
+        pool.server.threads_begun()
+    );
     for _ in 0..5 {
         let mut one_more = TcpStream::connect_timeout(&pool.address, Duration::from_secs(3))
             .expect("the port is open");
