@@ -590,6 +590,67 @@ mod tests {
         }
     }
 
+    // Found by the fourth round of outside review, part R15, E-1: no test
+    // held the edges of these ranges, and narrowing fe80::/10 to fe80::/16,
+    // or 224.0.0.0/4 to 224.0.0.0/8, went unseen.
+    #[test]
+    fn an_address_on_this_machines_own_link_is_told_apart() {
+        for link in [
+            "169.254.0.0",
+            "169.254.169.254",
+            "169.254.255.255",
+            "::ffff:169.254.1.1",
+            "fe80::1",
+            "febf::1",
+            "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        ] {
+            assert!(is_link_local(parse_ip(link).unwrap()), "{link}");
+        }
+        for other in [
+            "169.253.255.255",
+            "169.255.0.0",
+            "192.168.1.5",
+            "fe7f:ffff::1",
+            "fec0::1",
+            "fd00::1",
+            "::1",
+        ] {
+            assert!(!is_link_local(parse_ip(other).unwrap()), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_address_that_means_none_is_told_apart() {
+        for none in ["0.0.0.0", "::", "::ffff:0.0.0.0"] {
+            assert!(is_unspecified(parse_ip(none).unwrap()), "{none}");
+        }
+        for other in ["0.0.0.1", "::1", "127.0.0.1", "1.0.0.0"] {
+            assert!(!is_unspecified(parse_ip(other).unwrap()), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_address_many_machines_listen_on_together_is_told_apart() {
+        for many in [
+            "224.0.0.1",
+            "239.255.255.250",
+            "::ffff:239.1.2.3",
+            "ff02::1",
+            "ff05::1:3",
+        ] {
+            assert!(is_multicast(parse_ip(many).unwrap()), "{many}");
+        }
+        for other in [
+            "223.255.255.255",
+            "240.0.0.1",
+            "255.255.255.255",
+            "fe80::1",
+            "2001:db8::1",
+        ] {
+            assert!(!is_multicast(parse_ip(other).unwrap()), "{other}");
+        }
+    }
+
     #[test]
     fn an_address_of_ones_own_network_is_told_apart() {
         for own in [

@@ -30,11 +30,13 @@ use cvn_core::wallet::sign_transfer;
 use cvn_core::wire::{Input, Output, decode_transfer_from_peer};
 use cvn_pool::PoolRecord;
 use cvn_pool::local::{
-    NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_PROVED, NOT_THIS_MACHINE, PAY_KEY_FILE, PREPARE_AT_MOST,
-    PROOF_HEADER, Prepared, RELEASE_AT_MOST, SIGNED_AT_MOST, called_by_its_address, error_reply,
-    from_this_machine, is_nonce, password_file_too_open, pay_host, pay_port, pay_port_names,
-    proof_holds, read_release_request, read_signed_reply, read_signed_request, release_reply,
-    release_request, reply_proof, request_proof, shown_plainly, signed_reply, signed_request,
+    ANSWERED_BEFORE, NONCE_HEADER, NOT_BY_ITS_ADDRESS, NOT_NOW, NOT_PROVED, NOT_THIS_MACHINE,
+    NonceRefused, NoncesTaken, PAY_KEY_FILE, PREPARE_AT_MOST, PROOF_HEADER, Prepared,
+    RELEASE_AT_MOST, SIGNED_AT_MOST, TIME_HEADER, TOO_MANY, called_by_its_address, error_reply,
+    from_this_machine, is_nonce, is_proof, password_file_too_open, pay_host, pay_port,
+    pay_port_names, pay_time, proof_holds, read_release_request, read_signed_reply,
+    read_signed_request, release_reply, release_request, reply_proof, request_proof, sent_lately,
+    shown_plainly, signed_reply, signed_request,
 };
 use cvn_pool::pay::{Paying, Settings, Told, no_coin_in_two_payments, payment_looks_right};
 use cvn_pool::payments::Payment;
@@ -130,6 +132,11 @@ fn key_from_text(text: &[u8]) -> Option<PayKey> {
 /// writes them as Linux does. A link is not followed, and the file that is
 /// read is the one that was looked at by its name.
 pub fn read_key_file(path: &Path) -> Result<(PayKey, Option<u32>), KeyFileRefused> {
+    read_key_file_as_it_is(path).map(|(key, opened)| (key, permissions_of(&opened)))
+}
+
+/// The same: the key, and what the machine says of the file that was read.
+fn read_key_file_as_it_is(path: &Path) -> Result<(PayKey, std::fs::Metadata), KeyFileRefused> {
     use std::io::Read;
     let named = std::fs::symlink_metadata(path).map_err(KeyFileRefused::Fault)?;
     if named.file_type().is_symlink() {
@@ -153,22 +160,51 @@ pub fn read_key_file(path: &Path) -> Result<(PayKey, Option<u32>), KeyFileRefuse
         return Err(KeyFileRefused::NotAKey);
     }
     let key = key_from_text(&raw).ok_or(KeyFileRefused::NotAKey)?;
-    Ok((key, permissions_of(&opened)))
+    Ok((key, opened))
+}
+
+/// Why the node does not use a key file that is there, as the machine
+/// says who owns it and who may read and write it: nothing if it is the
+/// node's user's alone. Where the machine does not write that as Linux
+/// does, nothing is said; the node made its own file its owner's alone
+/// ([`make_key_file`]).
+///
+/// The node used whatever file was there, and only the paying command
+/// looked at who may read it (the fourth round of outside review, part
+/// R14-2).
+#[cfg(unix)]
+fn key_file_not_its_own(shown: &str, facts: &std::fs::Metadata) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let mode = facts.mode() & 0o777;
+    if password_file_too_open(mode) {
+        return Some(format!(
+            "{shown} may be read or written by users of this machine other than its owner (its permissions are {mode:04o}). Whoever may read it can answer as this node, and whoever may write it can put a key of their own in it. Make it its owner's alone:  chmod 600 {shown}"
+        ));
+    }
+    // SAFETY: `geteuid` reads no memory of this program's and cannot fail.
+    let user = unsafe { libc::geteuid() };
+    let owner = facts.uid();
+    if owner != user {
+        return Some(format!(
+            "{shown} belongs to another user of this machine (number {owner}), not to the one this node runs as (number {user}). Whoever owns it can put a key of their own in it. Make it this node's user's:  chown {user} {shown}"
+        ));
+    }
+    None
+}
+
+#[cfg(not(unix))]
+fn key_file_not_its_own(_: &str, _: &std::fs::Metadata) -> Option<String> {
+    None
 }
 
 /// Makes the key file new: never through a link or over a file that is
-/// there, and readable by its owner alone where the machine writes who may
-/// read a file as Linux does.
+/// there, and its owner's alone. On Windows it takes nothing from its
+/// folder, and its owner alone may open it; it took what the folder handed
+/// down, which outside a user's own folders lets every user of the machine
+/// read and change it (the fourth round of outside review, part R14-2).
 fn make_key_file(path: &Path, key: &PayKey) -> std::io::Result<()> {
     use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
+    let mut file = cvn_wallet::record::new_private_file(path)?;
     // Written straight into memory that is wiped, and of its full length
     // from the first, so that no copy of the key is left behind.
     let mut text = Zeroizing::new(Vec::with_capacity(65));
@@ -206,23 +242,33 @@ pub fn pay_key_beside(
         ),
         KeyFileRefused::Fault(error) => format!("{shown} could not be read: {error}"),
     };
-    match read_key_file(&path) {
-        Ok((key, _)) => return Ok((key, false)),
+    let taken = |read: Result<(PayKey, std::fs::Metadata), KeyFileRefused>| {
+        let (key, facts) = read.map_err(refused)?;
+        match key_file_not_its_own(&shown.to_string(), &facts) {
+            Some(why) => Err(why),
+            None => Ok((key, false)),
+        }
+    };
+    match read_key_file_as_it_is(&path) {
         Err(KeyFileRefused::Fault(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(why) => return Err(refused(why)),
+        read => return taken(read),
     }
-    let Some(drawn) = random_bytes() else {
+    // Drawn into memory that is wiped, and copied from there into the key
+    // (the fourth round of outside review, part R14-5).
+    let drawn = Zeroizing::new(random_bytes());
+    let Some(drawn) = drawn.as_ref() else {
         return Err(format!(
             "no key for the paying command could be made at {shown}: this machine gave no random numbers"
         ));
     };
-    let key = Zeroizing::new(drawn);
+    let mut key: PayKey = Zeroizing::new([0; 32]);
+    key.copy_from_slice(drawn);
     match make_key_file(&path, &key) {
         Ok(()) => Ok((key, true)),
         // Made by another in the moment between: that one is read.
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => read_key_file(&path)
-            .map(|(key, _)| (key, false))
-            .map_err(refused),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            taken(read_key_file_as_it_is(&path))
+        }
         Err(error) => Err(format!(
             "no key for the paying command could be made at {shown}: {error}"
         )),
@@ -248,6 +294,10 @@ pub struct PayPages {
     /// The key the paying command proves its messages with, and this port
     /// its answers ([`pay_key_beside`]).
     pub key: PayKey,
+    /// The numbers used once of the requests taken in the last minute or
+    /// so: a request is taken once (the fourth round of outside review,
+    /// part R14-1).
+    pub taken: Mutex<NoncesTaken>,
 }
 
 fn json(status: u16, text: String) -> Response {
@@ -322,6 +372,18 @@ impl PayPages {
         {
             return json(415, String::new());
         }
+        // Nothing the request holds is read for a request that does not
+        // carry a number used once, a time and a proof as the paying
+        // command writes them: the node read up to 512 KiB from any
+        // program on the machine before it looked (the fourth round of
+        // outside review, part R14-3).
+        let nonce = header_named(request, NONCE_HEADER);
+        let given = header_named(request, PROOF_HEADER);
+        let Some(sent) = pay_time(header_named(request, TIME_HEADER))
+            .filter(|_| is_nonce(nonce) && is_proof(given))
+        else {
+            return json(403, error_reply(NOT_PROVED));
+        };
         let at_most = match path {
             b"/prepare" => PREPARE_AT_MOST,
             b"/signed" => SIGNED_AT_MOST,
@@ -338,25 +400,37 @@ impl PayPages {
         // of this pool may now: it proves each request with the key kept
         // beside the pool's record, and nothing is prepared, taken or given
         // back for a request without that proof (the third round of
-        // outside review, part R11, P-01).
+        // outside review, part R11, P-01). The proof covers the time the
+        // request was sent, and a request is taken within a minute of it
+        // and once: the first proof covered no time, and a copy of a
+        // request was good for ever (the fourth round, part R14-1).
         let (record, paying, node) = (&self.record, &self.paying, &self.node);
         let network = &node.keeper.network().name;
-        let nonce = header_named(request, NONCE_HEADER);
-        let proved = is_nonce(nonce)
-            && proof_holds(
-                &request_proof(
-                    &self.key[..],
-                    network,
-                    &String::from_utf8_lossy(path),
-                    nonce,
-                    &body,
-                ),
-                header_named(request, PROOF_HEADER),
-            );
-        if !proved {
+        let made = request_proof(
+            &self.key[..],
+            network,
+            &String::from_utf8_lossy(path),
+            nonce,
+            sent,
+            &body,
+        );
+        if !proof_holds(&made, given) {
             return json(403, error_reply(NOT_PROVED));
         }
         let now = self.clock.unix();
+        if !sent_lately(sent, now) {
+            return json(403, error_reply(NOT_NOW));
+        }
+        let taken = self
+            .taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take(nonce, sent, now);
+        match taken {
+            Ok(()) => {}
+            Err(NonceRefused::TakenBefore) => return json(403, error_reply(ANSWERED_BEFORE)),
+            Err(NonceRefused::TooMany) => return json(503, error_reply(TOO_MANY)),
+        }
         match path {
             b"/prepare" => {
                 let settings = &paying.settings;
@@ -433,6 +507,7 @@ pub fn start_pay_listener(
         tell: Box::new(move |told| telling.tell(told)),
         names: OnceLock::new(),
         key,
+        taken: Mutex::new(NoncesTaken::default()),
     });
     let serving = serve(
         &address,
@@ -505,10 +580,13 @@ fn handed_folder(talk: &PayCommand) -> Option<Handed> {
     }
     let folder = PathBuf::from(&named);
     if folder.is_dir() {
+        // Looked at first, and then read from as looked at: the files are
+        // read through the path judged, not through the name (the fourth
+        // round of outside review, part R16, F-5).
+        let looked_at = looked_at(&folder);
         talk.voice.print(&format!(
             " Files not named on the command line are read from {named}, the folder systemd hands this command ({CREDENTIALS_FOLDER_SETTING})."
         ));
-        let looked_at = looked_at(&folder);
         Some(Handed {
             named: folder,
             looked_at,
@@ -589,6 +667,17 @@ struct Handed {
 }
 
 impl Handed {
+    /// The folder the files are read from: the path that was judged, every
+    /// link in it followed, where the machine gave one; else the folder as
+    /// named. A name that came to stand for another folder after the
+    /// judging is not read through (the fourth round of outside review,
+    /// part R16, F-5). What the command says names the folder as given.
+    fn read_from(&self) -> &Path {
+        self.looked_at
+            .as_ref()
+            .map_or(self.named.as_path(), |(followed, _)| followed.as_path())
+    }
+
     /// Why a file the command takes from here by default, with these
     /// permissions, is not used. A folder whose path and permissions could
     /// not be had is not taken for systemd's.
@@ -754,7 +843,8 @@ impl PayCommand<'_> {
         let nonce = (self.random_bytes)()
             .map(|drawn| cvn_core::hash::hex_lower(&drawn))
             .ok_or(CallFault::NoRandomNumbers)?;
-        let proof = request_proof(&key[..], network, path, &nonce, message.as_bytes());
+        let sent = self.clock.unix();
+        let proof = request_proof(&key[..], network, path, &nonce, sent, message.as_bytes());
         // One byte more than the limit is asked for, so that a longer
         // answer shows (the third round of outside review, part R11, M-02;
         // Go: an answer cut off on its way is said to be too long, and one
@@ -764,7 +854,11 @@ impl PayCommand<'_> {
             .post_json_with_headers(
                 &format!("http://{}{path}", self.at),
                 message.as_bytes(),
-                &[(NONCE_HEADER, &nonce), (PROOF_HEADER, &proof)],
+                &[
+                    (NONCE_HEADER, &nonce),
+                    (TIME_HEADER, &sent.to_string()),
+                    (PROOF_HEADER, &proof),
+                ],
                 ANSWER_WITHIN,
                 COIN_LIST_LIMIT_BYTES + 1,
             )
@@ -923,6 +1017,19 @@ fn taken(status: u16, answer: &[u8], id: &str) -> Result<String, String> {
     }
 }
 
+/// Whether nothing listens at "host:port": a call there is refused. A
+/// call that is taken, or that is neither taken nor refused in ten seconds,
+/// is something that listens.
+fn nothing_listens_at(at: &str) -> bool {
+    let Ok(address) = at.parse::<std::net::SocketAddr>() else {
+        return true;
+    };
+    match std::net::TcpStream::connect_timeout(&address, Duration::from_secs(10)) {
+        Ok(_) => false,
+        Err(error) => error.kind() == std::io::ErrorKind::ConnectionRefused,
+    }
+}
+
 /// The paying command, with what it needs handed in.
 pub fn pay_out(talk: &PayCommand) -> i32 {
     let (voice, network) = (talk.voice, talk.network);
@@ -930,13 +1037,11 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
 
     // The folder systemd hands the paying service its files in, if it is
     // given one: the saved key, its password and the key the pool's node
-    // keeps are read from there, where no flag names another file. A
-    // password read from there is a run by a timer, as one read from the
-    // file --password-file names is.
+    // keeps are read from there, where no flag names another file, through
+    // the path that was judged. A password read from there is a run by a
+    // timer, as one read from the file --password-file names is.
     let handed = handed_folder(talk);
-    let folder = handed
-        .as_ref()
-        .map_or(talk.folder, |handed| handed.named.as_path());
+    let folder = handed.as_ref().map_or(talk.folder, Handed::read_from);
     let named_password = password_file_requested(talk.args);
     // A password file taken from the folder systemd hands the command is held
     // as that folder allows; one named by a flag, its owner's alone.
@@ -944,12 +1049,16 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     let password_path = if named_password.is_empty() {
         handed
             .as_ref()
-            .map(|handed| handed.named.join(HANDED_PASSWORD_FILE))
+            .map(|handed| handed.read_from().join(HANDED_PASSWORD_FILE))
     } else {
         Some(PathBuf::from(&named_password))
     };
-    let password_file = match &password_path {
-        Some(path) if named_password.is_empty() => path.display().to_string(),
+    let password_file = match &handed {
+        Some(handed) if named_password.is_empty() => handed
+            .named
+            .join(HANDED_PASSWORD_FILE)
+            .display()
+            .to_string(),
         _ => named_password,
     };
 
@@ -1045,10 +1154,10 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
     // Taken from the folder systemd hands the command, the key file is held
     // as that folder allows; any other, its owner's alone.
     let key_handed = handed.as_ref().filter(|_| named.is_empty());
-    let key_shown = if named.is_empty() {
-        key_file.display().to_string()
-    } else {
-        named
+    let key_shown = match &handed {
+        Some(handed) if named.is_empty() => handed.named.join(PAY_KEY_FILE).display().to_string(),
+        _ if named.is_empty() => key_file.display().to_string(),
+        _ => named,
     };
     let read = read_key_file(&key_file);
     if let (Ok((_, Some(mode))), Some(handed)) = (&read, key_handed)
@@ -1135,10 +1244,24 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
             // Run by a timer, this is not a fault to be reported as one:
             // the pool has not started yet, or is being restarted. Nothing
             // was prepared, nothing is lost, and the next run tries again.
-            if !by_hand {
+            // But only where nothing listens on the port: something that
+            // takes the call and gives no answer, a program that holds the
+            // port or every place on it, would keep the pool from paying
+            // without a word out of the ordinary (the fourth round of
+            // outside review, part R14-3).
+            if !by_hand && nothing_listens_at(&talk.at) {
                 voice.print(" The pool on this machine is not running yet, so there is nothing to pay from. Nothing was signed.");
                 voice.print(" The next run will try again.");
                 return 0;
+            }
+            if !by_hand {
+                voice.print(&format!(
+                    "❌ Something holds {}, the pool's port, and gave no answer that could be read ({}).",
+                    talk.at,
+                    shown_plainly(&error, 500)
+                ));
+                voice.print("   Either the pool's node is stuck, or another program holds its port. A pool that is not running leaves the port free. Nothing was signed.");
+                return 1;
             }
             voice.print(&format!(
                 "❌ The pool's node on this machine did not answer ({error})."
@@ -1302,7 +1425,27 @@ pub fn pay_out(talk: &PayCommand) -> i32 {
                 Err(CallFault::NoRandomNumbers) => {
                     Err("this machine gave no random numbers".to_string())
                 }
-                Err(CallFault::Unanswered(error)) => Err(error),
+                // No answer that could be read whole: whatever holds the
+                // port is not shown to be the pool's node, and is handed
+                // nothing more. The rest wait out their ten minutes. It
+                // was counted one payment not sent, and the next signed
+                // transfer went to the same program (the fourth round of
+                // outside review, part R14-4).
+                Err(CallFault::Unanswered(error)) => {
+                    voice.print(&format!(
+                        " ❌ Payment {} was not sent: {}",
+                        payment.serial,
+                        shown_plainly(&error, 500)
+                    ));
+                    voice.print(&format!(
+                        "   What holds {} gave no answer to it that could be read, so it is not known to be this pool's node. Nothing more was signed.",
+                        talk.at
+                    ));
+                    voice.print(
+                        " The payments not sent are owed again, or will be within ten minutes.",
+                    );
+                    return 1;
+                }
                 Ok((status, answer)) => taken(status, &answer, &signed.id),
             },
         };

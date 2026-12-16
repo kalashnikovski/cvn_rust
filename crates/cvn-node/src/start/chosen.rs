@@ -769,18 +769,25 @@ fn pool_address_named(target: &str, asked_by: &str) -> String {
 /// Whether a machine can mine at the pool `target`, as
 /// [`pool_mine_target`] gives it, or what the owner is told if not: an
 /// address on this machine's own link (169.254.0.0/16, fe80::/10, where
-/// many clouds answer questions about the machine itself), no address at
-/// all, an address many machines listen on together, or the one for every
-/// machine on the local network. No pool can be at any of them, and the
-/// miner would open its connection, and ask for the pool's page, there.
+/// many clouds answer questions about the machine itself, at
+/// 169.254.169.254 and on fe80::), no address at all, an address many
+/// machines listen on together, or the one for every machine on the local
+/// network. No pool can be at any of them, and the miner would open its
+/// connection, and ask for the pool's page, there.
 ///
 /// A pool on this computer or on the owner's own network is mined at, and
 /// the owner is told in one line where it is, in case that was not meant:
 /// that line is given. A pool anywhere else is mined at with nothing said.
+/// Two clouds answer questions about the machine at addresses outside its
+/// own link, 100.100.100.200 and fd00:ec2::254, but they lie in ranges real
+/// pools use (100.64.0.0/10, fc00::/7), which are not refused whole for
+/// them: those are mined at, with the line (part R15, L-2).
 ///
 /// A name is looked up once, with `look_up`, and judged by every number it
-/// stands for. One that cannot be looked up is taken as it always was: the
-/// fast miner looks it up itself, and it is not looked at again.
+/// stands for, save an IPv6 link-local one (fe80::/10) when it stands for
+/// another a pool can be at (the fourth round of outside review, part R15,
+/// L-1). One that cannot be looked up is taken as it always was: the fast
+/// miner looks it up itself, and it is not looked at again.
 ///
 /// Go: any address is taken, and nothing is said of it (the third round of
 /// outside review, part R13, N-19).
@@ -800,7 +807,16 @@ pub fn pool_mine_place(
         return Ok(pool_place_said(ip, target));
     }
     let numbers = look_up(host);
+    // A machine on the owner's own network, given by its name, may answer
+    // for it with its IPv6 link-local address beside another (LLMNR,
+    // mDNS). Such an answer is left out when the name has an address a pool
+    // can be at; any other refused address still refuses the name.
+    let has_a_place = numbers.iter().any(|&ip| no_pool_can_be_at(ip).is_none());
     for &ip in &numbers {
+        let v6_link_local = matches!(unmapped(ip), IpAddr::V6(_)) && is_link_local(ip);
+        if has_a_place && v6_link_local {
+            continue;
+        }
         if let Some(why) = no_pool_can_be_at(ip) {
             return Err(format!(
                 "{}: {host} stands for {}, which is {why}, where no pool can be. Nothing was started.",

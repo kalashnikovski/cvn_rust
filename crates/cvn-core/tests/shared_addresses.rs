@@ -102,11 +102,27 @@ fn with_the_rule_from(height: i64) -> Network {
 }
 
 #[test]
-fn the_test_network_takes_shared_addresses_from_its_first_block_and_the_development_network_names_no_height()
+fn the_test_network_takes_shared_addresses_from_its_first_block_and_the_development_network_from_block_4000()
  {
-    for network in [Network::devnet(), Network::devnet_as_go()] {
+    // Nikola's decision of 16 December 2026: the development network,
+    // which runs at block 3,815 without the rule, takes it from block
+    // 4,000, so it is rehearsed there before the CVN Testnet, with no
+    // restart.
+    let devnet = Network::devnet();
+    assert_eq!(devnet.shared_addresses_from, Some(4000));
+    for height in [0, 1, 3815, 3999] {
+        assert!(!devnet.shared_addresses_at(height), "{height}");
+    }
+    for height in [4000, 4001, 1_000_000, i64::MAX] {
+        assert!(devnet.shared_addresses_at(height), "{height}");
+    }
+    // The Go program has no shared addresses on any network.
+    for network in [
+        Network::devnet_as_go(),
+        Network::named_as_go("devnet").expect("the development network"),
+    ] {
         assert_eq!(network.shared_addresses_from, None, "{}", network.name);
-        for height in [0, 1, 2, 1_000_000, i64::MAX] {
+        for height in [0, 1, 4000, i64::MAX] {
             assert!(!network.shared_addresses_at(height));
         }
     }
@@ -164,7 +180,7 @@ fn a_transfer_signed_by_any_two_of_the_three_keys_is_sound_in_itself() {
 #[test]
 fn a_network_that_names_no_height_does_not_know_the_version() {
     let keys = three_keys();
-    for network in [Network::devnet_as_go(), Network::devnet()] {
+    for network in [Network::devnet_as_go(), Network::cvn_testnet_as_go()] {
         let tx = unsigned(&network, &keys, "TX_some_coin", cvn("50"));
         let signed = signed_by(tx, &keys, &[0, 1]);
         assert_eq!(
@@ -527,6 +543,16 @@ fn a_transfer_that_waits_is_asked_about_the_block_it_would_go_in() {
         10,
         &ordinary
     ));
+    // The development network as released: not in a block below 4,000,
+    // and from it on.
+    let devnet = Network::devnet();
+    let on_devnet = signed_by(
+        unsigned(&devnet, &keys, "TX_some_coin", cvn("50")),
+        &keys,
+        &[0, 1],
+    );
+    assert!(version_is_refused_at(&devnet, 3999, &on_devnet));
+    assert!(!version_is_refused_at(&devnet, 4000, &on_devnet));
 }
 
 #[test]
@@ -722,7 +748,7 @@ mod the_wallet {
         let keys = three_keys();
         let with_rule = with_the_rule_from(1);
         let tx = started(&with_rule, &keys);
-        for network in [Network::devnet_as_go(), Network::devnet()] {
+        for network in [Network::devnet_as_go(), Network::cvn_testnet_as_go()] {
             assert_eq!(
                 build_shared_transfer(
                     &network,

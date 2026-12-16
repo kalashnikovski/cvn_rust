@@ -12,9 +12,23 @@ cvn-wallet = { path = "../cvn-wallet" }
 num-bigint = "0.5.1"
 zeroize = "1.9.2"
 
+# Which user this program runs as, to tell whether the pool's key for its
+# paying command is that user's (Rust's own library does not say).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 cvn-randomx = { path = "../cvn-randomx" }
 # Figures in the answer files are read exactly: the Go program's mining
 # speeds are compared to the last bit.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 tempfile = "3"
+
+# Who may open the pool's key for its paying command, as Windows writes it
+# down (a test).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+] }

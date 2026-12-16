@@ -7648,7 +7648,17 @@ In the order they are meant to be done.
     approved"). It is a rule of the chain that the Go program does not
     have and will not get, the Go program being about to be frozen. It
     is on the branch `two-of-three`, cut from `eee8b84`, and is in no
-    release: release candidate 18 is to be cut without it.
+    release: release candidate 18 is to be cut without it. *Since then:*
+    it is on `main` and goes into release candidate 18 after all, and on
+    16 December 2026 Nikola chose that the development network take it
+    from block 4,000 ("Yes, at 4,000"), the network then standing at block
+    3,815 with no block for some thirty hours. A node built from
+    `round4-mends` was first run against that network from its Bitcoin
+    block, 979,721, and took all 3,815 blocks and ended on the seeds'
+    newest, so nothing else in the release changes which of its blocks
+    are valid. Every machine on it must run release candidate 18 before
+    block 4,000: one of an earlier release refuses the first block that
+    holds such a transfer, and is left behind from there.
 
     *What it is.* Only two of three; no other numbers. The address
     (`address.rs`): `CVN_`, the first 20 bytes of the SHA-256 hash of
@@ -7955,7 +7965,7 @@ In the order they are meant to be done.
     | C-01 (Critical). Past 600 connections a caller was hung up on in silence, so its 5-second look at the others' chains stayed off and a miner's own blocks could stay unsent | Mended: a node that no other pushes blocks to, after a call it made failed or was hung up on, looks for newer blocks every 5 seconds whether or not it was told anything. A word to the caller before the hang-up (`RELAY_PLACE:none`) was tried and taken out again: measured, it reached about 85 callers in 100 and changed nothing the look does not. `a_node_a_full_seed_hangs_up_on_has_lost_a_call_whether_or_not_it_was_told` |
     | C-02 (High). The 256 places for nodes pushed blocks were first come, first served for ever | Mended: a node with a good record that asks when all are taken is given the place of one without, which is told `RELAY_PLACE:none` |
     | W-01 to W-05. The work server: an error from accept ended it; an answer to easier earlier work counted as a share; jobs kept a list of the waiting transfers each; a thread was started before a caller's place was asked; the table of answers without work had no limit; and each share was written to the record at once, under its lock | Mended. Shares that come in the same second are written together, without the record held, and are refused while 20,000 wait to be written; payments and their settling are still written at once. The table of bad work is held to its room; a refusal still in force is never pruned (left) |
-    | P-01. The paying command signed what it did not show | Mended: every transfer, its coins and every address it pays are shown before the YES. What was not done at first is done now (15 December 2026, on Nikola's word): the pool's node makes a key beside its record (`pay_port.key`, its user's alone) and keeps it; the command reads it (`--pay-key-file`, or the folder it is run in, refusing a link, no file, or one open to others), and every request and every answer on the pay port carries a proof made with it. The node answers no request without it, and the command signs nothing, and nothing more, on an answer without it, so a stand-in on the port while the node is stopped is given nothing signed. The pool's install script passes the key to the paying service, checks the file before it changes anything, and starts the paying timer again only once the key is there |
+    | P-01. The paying command signed what it did not show | Mended: every transfer, its coins and every address it pays are shown before the YES. What was not done at first is done now (15 December 2026, on Nikola's word): the pool's node makes a key beside its record (`pay_port.key`, its user's alone) and keeps it; the command reads it (`--pay-key-file`, or the folder it is run in, refusing a link, no file, or one open to others), and every request and every answer on the pay port carries a proof made with it. The node answers no request without it. Since the fourth round of outside review, part R14 (`PARITY.md` number 188): a request's proof covers the time it was sent, and the node takes it only within 60 seconds of its own clock and only once, keeping in mind the numbers used once it took in that time, at most 4,096 (R14-1: a copy of a proved request was good for ever); it refuses a request without the proof's headers before it reads what it holds (R14-3); it makes the key file its owner's alone on Windows too, and on Linux and macOS uses none that is another user's or open to others (R14-2); and the states of SHA-256 with the key wipe themselves (R14-5). The command signs nothing, and nothing more, on an answer without the node's proof, nor once a signed transfer gets no answer it can read (R14-4), so a stand-in on the port while the node is stopped is given nothing signed; run by the timer, it ends with 0 for a pool that is not running only where nothing listens on the port (R14-3). The pool's install script passes the key to the paying service, checks the file before it changes anything, and starts the paying timer again only once the key is there |
     | P-02 to P-06. The pay port took any host name and any request a web server in front had passed on; a password file was opened twice and read whole; what was typed was not wiped; and the paying command signed change below nought or too small to be a coin, a run that spent one coin twice, and took a transfer as sent whatever the answer | Mended. The password file's mode is checked, not its owner, and on Windows the command says it could not check who may read it |
     | M-01, M-02. A line of the fast miner was matched anywhere in it, so a pool could put words in it; an answer cut off on its way was taken for the whole; "unknown or expired job" was not counted as late; what a miner remembers having said had no limit | Mended |
     | G-01, G-02. `/pool.json?address=` read the record afresh on every request; the page for a person was written for each request, said that the addresses it cannot list are in `pool.json`, and counted every connection as a miner | Mended: answered from the 5-second reading; written once for each reading; the sentence says where they truly are; only connections that have had a share taken count |
@@ -7995,6 +8005,27 @@ In the order they are meant to be done.
     the Go program for one command). Not run here: anything built for
     Linux (the code that only Linux builds is read, not compiled), Miri
     and the sanitizers, and anything on a live network.
+
+60. **The fourth round of outside review, parts R14 to R16: what changed
+    on 15 December 2026.** Read by three AI reviewers in conversations of
+    their own on 15 and 16 December 2026, each finding checked against the
+    code by a second reader, and mended on Nikola's word "Yes, build them",
+    each mend in a commit of its own with a test seen to fail first, except
+    where the table says none can. 19 findings: three Medium, the rest Low
+    or words only, and one more (X-1) found while checking. None lets coins
+    be taken, and no rule of the chain was changed. The findings are in
+    `audit/out/` (not in this repository).
+
+    | What | Done |
+    |---|---|
+    | R14-1 to R14-6. The pay port's proofs: a proved request was good for ever; the key file was open to all on Windows and not looked at once made; a full port was taken for a pool not running; the command signed on after a transfer got no answer; the key's states were not wiped; no test tried a request twice or an answer proved for another | Mended (follow-up 59, P-01; `PARITY.md` number 188). The request's proof is now `CVN pay request v2` and covers its time, so the node and the command must come from one release. **Left:** a request caught by a program holding the port can be given to the node once within its 60 seconds; a key file made on Windows by an earlier release keeps the rights it took from its folder. The `zeroize` feature of `sha2` wipes every SHA-256 state the program drops, the block hashes of mining included: about a hundred bytes written for each, not measured |
+    | R15 L-1 to E-1. A name that a machine on the owner's own network answers for with an IPv6 link-local number beside another was refused; the comments gave cloud addresses as the reason for a rule that does not refuse them all; `PARITY.md` said more of the IPv6 form than the code does; three helpers had no tests | Mended (`PARITY.md` number 189): such a number is passed over when the name stands for another a pool can be at. 100.100.100.200 and fd00:ec2::254 are kept as mined at, since real pools use their ranges, and a test says so |
+    | R16 F-1 to F-9, X-1. The pool's install script: an upgrade from the root form started the paying timer again on a service never run; the closing lines said the timer was on when the run had left it off, and took a `static` timer for an enabled one; a kept timer's schedule was read from any section; the paying service had no time limit, so a FIFO at `pay_port.key` held it for ever; the version was the program's, not the running systemd's; the password file was not looked at; a missing key's 243 was not said; the seed script looked for a Go seed once, before the download; the command read handed files by the name given, not the folder it judged; a test did not see a folder others may write but not enter | Mended. The upgrade leaves the timer stopped and says in capitals to run the paying service once by hand; the closing lines say the timer is on only when it is enabled, running and not left stopped; `TimeoutStartSec=30min`; `systemctl show --property=Version`; the seed script looks again just before it writes the service, counting a seed starting or stopping as on (`PARITY.md` number 190). Tried with the scripts cut apart and a made-up `systemctl`, and by trial runs; none on a server |
+
+    **How it was checked:** each part on its own branch with its crates'
+    tests, format and lint; then the whole gate on the joined branch
+    `round4-mends`. Not run here: anything built for Linux, systemd itself,
+    and anything on a live network.
 
 ### After the change-over, and not before
 

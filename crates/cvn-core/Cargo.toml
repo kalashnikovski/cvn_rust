@@ -8,7 +8,10 @@ aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "al
 num-bigint = "0.5.1"
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "sha256"] }
 pbkdf2 = "0.13.0"
-sha2 = "0.11.3"
+# Its zeroize feature wipes a hash's state when it is dropped: the states
+# of SHA-256 with a key, after the key's block, stand in for the key (the
+# fourth round of outside review, part R14-5).
+sha2 = { version = "0.11.3", features = ["zeroize"] }
 thiserror = "2.0.21"
 zeroize = "1.9.2"
 

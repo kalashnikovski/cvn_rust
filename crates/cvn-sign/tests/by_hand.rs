@@ -543,12 +543,11 @@ const THIRD_KEY: &str = "0000000000000000000000000000000000000000000000000000000
 /// shared addresses from its first block, and refused on the development
 /// network, which names no height for them.
 #[test]
-fn a_public_key_is_shown_and_a_shared_address_made_and_the_development_network_has_none() {
+fn a_public_key_is_shown_and_a_shared_address_made_on_both_networks() {
     use cvn_core::address::{address_of_shared_keys, looks_like_address};
     use cvn_core::signature::public_key_of;
 
-    let (folder, key, coins) = folder_with(COIN);
-    let second = write(folder.path(), "second.txt", SECOND_KEY);
+    let (_folder, key, coins) = folder_with(COIN);
     let public: Vec<String> = [test_key().as_str(), SECOND_KEY, THIRD_KEY]
         .iter()
         .map(|key| public_key_of(key).unwrap())
@@ -607,48 +606,24 @@ fn a_public_key_is_shown_and_a_shared_address_made_and_the_development_network_h
         on_testnet.out
     );
 
-    // The development network names no height for them.
-    {
-        let network = "devnet";
-        let begun = ask(&[
-            "build-shared",
-            "--network",
-            network,
-            "--keys",
-            keys_line,
-            "--key",
-            &key,
-            "--coins",
-            &coins,
-            "--pay",
-            &pay,
-        ]);
-        assert_eq!(begun.ended, 2, "{network}");
-        assert_eq!(begun.out, "", "{network}");
-        assert_eq!(
-            begun.said, "Not done: this network has no shared addresses\n",
-            "{network}"
-        );
-        let renewal = ask(&[
-            "renew-shared",
-            "--network",
-            network,
-            "--keys",
-            keys_line,
-            "--key",
-            &key,
-            "--coins",
-            &coins,
-        ]);
-        assert_eq!(
-            (renewal.ended, renewal.out.as_str(), renewal.said.as_str()),
-            (2, "", "Not done: this network has no shared addresses\n"),
-            "{network}"
-        );
-        let file = write(folder.path(), "begun.json", "{}");
-        let signed = ask(&["sign-shared", "--network", network, "--key", &second, &file]);
-        assert_eq!((signed.ended, signed.out.as_str()), (2, ""), "{network}");
-    }
+    // The development network has them from block 4,000 (16 December
+    // 2026): there a transfer from one is begun too, and a node keeps it
+    // waiting once the network is at that height.
+    let on_devnet = ask(&[
+        "build-shared",
+        "--network",
+        "devnet",
+        "--keys",
+        keys_line,
+        "--key",
+        &key,
+        "--coins",
+        &coins,
+        "--pay",
+        &pay,
+    ]);
+    assert_eq!(on_devnet.ended, 0, "{}", on_devnet.said);
+    assert!(on_devnet.out.contains("\"version\":2"), "{}", on_devnet.out);
 }
 
 /// On a network given shared addresses: one holder builds and signs, a
@@ -765,9 +740,10 @@ fn one_holder_builds_a_shared_transfer_and_a_second_makes_it_sound() {
     );
     let finished = transaction_to_json(&signed);
     assert_eq!(what_is_wrong_with(&network, finished.as_bytes()), None);
-    // And on a network without shared addresses it is of no known version.
+    // And on a network without shared addresses, as the Go program has
+    // each, it is of no known version.
     assert_eq!(
-        what_is_wrong_with(&Network::named("devnet").unwrap(), finished.as_bytes()).as_deref(),
+        what_is_wrong_with(&Network::devnet_as_go(), finished.as_bytes()).as_deref(),
         Some("transfer version 2 is not known")
     );
 }

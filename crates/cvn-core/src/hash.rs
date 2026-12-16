@@ -36,6 +36,11 @@ pub fn sha256_hex_of_reader(mut reader: impl std::io::Read) -> std::io::Result<S
 /// right. The pool's node and its paying command prove their messages to
 /// each other with it (the third round of outside review, part R11, P-01).
 /// Written out here on SHA-256 itself, so that it needs nothing more.
+///
+/// The key's block and the two blocks made of it are wiped once used, and
+/// the two hashes, whose states after those blocks would let anyone make
+/// every proof, wipe themselves when they are dropped (sha2's `zeroize`
+/// feature; the fourth round of outside review, part R14-5).
 pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     const BLOCK: usize = 64;
     // A key longer than a block is hashed first; a shorter one is filled
