@@ -56,6 +56,10 @@ Mining alone, a small computer may wait a long time for a whole block. At the po
    It keeps both, and asks nothing the next time. It mines to the address of the wallet you made in section 2.
 3. Leave it running, day and night if you can, for three days or more. Each minute the window says what the pool has recorded for your address.
 
+   When it starts, the fast miner may say `msr to access MSR registers Administrator privileges required` and `FAILED TO APPLY MSR MOD, HASHRATE WILL BE LOW`. That is not a fault: it is a tuning of the processor that only an administrator may apply, and without it the miner mines a little slower. There is no need to run it as administrator.
+
+   Each minute's line begins with your speed and `Accepted Shares`, the work the pool has taken from this machine since it started. In release candidate 18 that count stays at 0 on Windows even while the pool takes every share; the pool's page and the line's figures for your address are right. Release candidate 19 counts them.
+
 The pool's page shows every miner, every block and every payment: http://173.199.93.189:28081/pool. Your address is listed there once you have sent work.
 
 ## 4. Look at what you have

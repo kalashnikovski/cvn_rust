@@ -108,7 +108,7 @@ The built-in miner names its mode "full memory, large pages".
 
 If the fast miner shows `huge pages 0%`, or the built-in miner says "full memory" and no more, the pages were not given. The usual reasons: the machine has run for a long time and its free memory is in small scattered pieces (restart it, set the pages aside again, and start the miner soon after), or less than about 3 GB is free.
 
-The fast miner also tries a tuning of the processor (a line about `msr`). Only root may apply it. Without it the fast miner says so and mines at its ordinary speed; that is not a fault.
+The fast miner also tries a tuning of the processor (a line about `msr`). Only root may apply it on Linux, and only an administrator on Windows. Without it the fast miner says so, on Windows in capitals (`FAILED TO APPLY MSR MOD, HASHRATE WILL BE LOW`), and mines at its ordinary speed; that is not a fault, and there is no need to run the miner as root or as administrator.
 
 This is the set-up the Go program's guide gives, and the fast miner's line above is as that guide shows it. The project has not run the fast miner from this program on a Linux machine.
 
