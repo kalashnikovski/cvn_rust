@@ -782,3 +782,41 @@ fn stands_in_for_a_fast_miner_that_runs_on() {
     println!("{USE_POOL}");
     std::thread::sleep(Duration::from_secs(60));
 }
+
+// Not in the Go program, whose patterns are looked for anywhere in a line.
+// On Windows the fast miner ends each line it writes into a pipe with
+// "\r\r\n", not "\r\n" (seen on Melbourne, 16 December 2026): its shares were
+// read as nothing, and the line printed now and then said "Accepted Shares 0"
+// for hours while the pool took them all.
+#[test]
+fn a_share_on_a_line_ended_with_two_carriage_returns_is_counted() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (around, said) = around(&stop);
+    let (path, arguments) = stand_in("stands_in_for_a_fast_miner_on_windows");
+    assert_eq!(run_pool_miner_once(&path, &arguments, &around), Ok(()));
+    let read = around.state.figures(Instant::now());
+    assert_eq!(
+        (read.connected, read.taken, read.refused),
+        (true, 2, 0),
+        "{:?}",
+        said.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore = "run by the test above, as a stand-in for the fast miner"]
+fn stands_in_for_a_fast_miner_on_windows() {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    // The test program writes the name of the test before this, on the
+    // same line: the fast miner's lines begin on lines of their own.
+    write!(out, "\r\r\n").unwrap();
+    write!(out, "{USE_POOL}\r\r\n").unwrap();
+    write!(out, "{TAKEN}\r\r\n").unwrap();
+    write!(
+        out,
+        "[2026-12-16 19:34:05.261]  cpu      accepted (2/0) diff 50000 (1573 ms)\r\r\n"
+    )
+    .unwrap();
+    out.flush().unwrap();
+}

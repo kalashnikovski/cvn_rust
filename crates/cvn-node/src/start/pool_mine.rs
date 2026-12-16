@@ -709,7 +709,10 @@ impl AtThePool {
             } else if line.len() > LINE_LIMIT {
                 break;
             }
-            if line.last() == Some(&b'\r') {
+            // On Windows the fast miner ends a line it writes into a pipe
+            // with "\r\r\n": every carriage return at the end is taken
+            // off, or the last word of a share's line is not "ms)".
+            while line.last() == Some(&b'\r') {
                 line.pop();
             }
             if let Some(message) = self

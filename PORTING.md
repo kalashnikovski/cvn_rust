@@ -8028,6 +8028,22 @@ In the order they are meant to be done.
     `round4-mends`. Not run here: anything built for Linux, systemd itself,
     and anything on a live network.
 
+61. **A machine mining at a pool on Windows said "Accepted Shares 0" for
+    hours while the pool took its shares.** Seen on Melbourne on
+    16 December 2026: the pool's page credited the address with every
+    block's work, and the line printed now and then never counted one. On
+    Windows the fast miner ends each line it writes into a pipe with
+    "\r\r\n" (seen byte by byte with the release's own `xmrig.exe`). The
+    program took off the "\n" and one "\r", so a share's line ended in
+    "ms)\r" and was read as no share. The speed line, read more loosely,
+    was counted, which is why the speed showed. Mended on 16 December 2026:
+    every carriage return at the end of a line is taken off, in the pool
+    miner's reader and in the fast miner's (`pool_mine.rs` and
+    `fast_miner.rs` in `start`), with a test seen to fail first
+    (`a_share_on_a_line_ended_with_two_carriage_returns_is_counted`).
+    `PARITY.md` number 191. Only what is shown was wrong: the pool's own
+    record of shares, and so its payments, never depended on it.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The
