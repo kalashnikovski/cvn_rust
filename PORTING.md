@@ -8120,6 +8120,22 @@ In the order they are meant to be done.
     workspace to plain text: no control byte but tab and line ends.
     No `PARITY.md` row: nothing the program does changed.
 
+67. **A pool placed a block on the quick answer alone.** Found by the
+    fifth round of outside review on 17 December 2026 (part R17, F-2), in
+    what follow-up 64 had added to release candidate 21: a quick answer
+    that met the block's difficulty was kept as the block's proof. Had the
+    code made of a key's programs ever given a wrong answer, the pool
+    would have placed a block without the work, been refused by every
+    other node, mined on, and paid out of it. No wrong answer has been
+    seen. Mended the same day, with tests seen to fail first
+    (`a_block_the_quick_way_alone_believes_in_is_not_placed`,
+    `a_share_that_finds_a_block_is_answered_before_the_block_is_checked_the_plain_way`):
+    `keep_for_a_block` is gone, and the block is checked the plain way on
+    a thread of its own. The miner is answered meanwhile and its next
+    shares do not wait, so the late shares of follow-up 64 do not come
+    back. The price is that the block goes out later by one plain check,
+    about 1.4 seconds on the project's pool. `PARITY.md` number 196.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

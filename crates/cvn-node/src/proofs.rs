@@ -459,20 +459,6 @@ impl Proofs {
         self.engine.hash_each(published, key, &[input])?.pop()
     }
 
-    /// Keeps an answer [`Proofs::hash_quickly`] gave, for a share that
-    /// also carries a block's work, so that the block is judged by it and
-    /// not worked out again the plain way. Whoever asks keeps an answer
-    /// only where it meets what the block asks for: as with the answers
-    /// worked out ahead for a download, such an answer can only let a block
-    /// in, and a block is refused for its proof by the plain way alone.
-    pub fn keep_for_a_block(&self, published: bool, key: &[u8], input: &[u8], hash: [u8; 32]) {
-        let mut kept = self.kept();
-        if kept.results.len() > RESULTS_KEPT {
-            kept.results.clear();
-        }
-        kept.results.insert(name_as(published, key, input), hash);
-    }
-
     /// Gives back what a download used: the answers kept for its last
     /// group of blocks.
     pub fn release(&self) {

@@ -410,6 +410,18 @@ impl Job {
     }
 }
 
+/// A share that also carries a block's work, as far as the check it was
+/// taken on goes. The block is checked the plain way and placed on a thread
+/// of its own, while the miner is answered.
+#[derive(Clone)]
+struct BlockShare {
+    job: Arc<Job>,
+    finder: String,
+    nonce: u32,
+    /// When the share was taken, in seconds since 1970.
+    at: i64,
+}
+
 /// The work server: what its connections share.
 pub struct WorkServer {
     pub keeper: Arc<Keeper>,
@@ -702,9 +714,6 @@ impl WorkServer {
     /// Checks a nonce a miner found and, if it makes a valid block, adds
     /// that block to the chain. An empty answer is success (Go: `submit`).
     fn submit(&self, client: &Client, job_id: &str, nonce_hex: &str) -> &'static str {
-        if let Some(pool) = &self.pool {
-            return self.submit_share(pool, client, job_id, nonce_hex);
-        }
         // While the node is replacing or extending its chain from another
         // node, the newest block is not settled.
         if self.keeper.is_changing() {
@@ -747,12 +756,16 @@ impl WorkServer {
     /// meets the miner's own difficulty is recorded as a share; one that
     /// also meets the network's becomes a block. An empty answer is a share
     /// that was counted (Go: `submitShare`).
+    ///
+    /// Go: the block is placed before the miner is answered. Here it is
+    /// left in `found` for the caller, who does not wait for it.
     fn submit_share(
         &self,
         pool: &PoolSide,
         client: &Client,
         job_id: &str,
         nonce_hex: &str,
+        found: &mut Option<BlockShare>,
     ) -> &'static str {
         let keeper = &self.keeper;
         if keeper.is_changing() {
@@ -807,21 +820,8 @@ impl WorkServer {
         let quick = keeper
             .proofs
             .hash_quickly(published, &job.key, &blob)
-            .map(|hash| (hash, work_value(&hash)))
-            .filter(|(_, work)| *work <= target_hex(asked))
-            .map(|(hash, work)| {
-                // An answer that carries a block's work is kept, so that the
-                // block is placed on it and not worked out again the plain
-                // way (release candidate 20 did, and a share that found a
-                // block took 1.4 seconds longer on the project's pool). It
-                // can only let the block in.
-                if work <= target_hex(job.template.difficulty) {
-                    keeper
-                        .proofs
-                        .keep_for_a_block(published, &job.key, &blob, hash);
-                }
-                work
-            });
+            .map(|hash| work_value(&hash))
+            .filter(|work| *work <= target_hex(asked));
         let Some(work) = quick.or_else(|| {
             checked_work_value_at(
                 network,
@@ -875,29 +875,55 @@ impl WorkServer {
             job.template.difficulty,
         );
         if work <= target_hex(job.template.difficulty) {
-            self.pool_block_found(pool, &address, &job, of_pool, nonce, now);
+            *found = Some(BlockShare {
+                job: Arc::clone(&job),
+                finder: address,
+                nonce,
+                at: now,
+            });
         }
         ""
+    }
+
+    /// Has a block placed on a thread of its own, or on this one where the
+    /// machine will not start another.
+    fn place_beside(self: &Arc<Self>, share: BlockShare) {
+        let (server, placed) = (Arc::clone(self), share.clone());
+        let started = std::thread::Builder::new().spawn(move || server.pool_block_found(&placed));
+        if started.is_err() {
+            self.pool_block_found(&share);
+        }
     }
 
     /// Places a block one of the pool's miners found and records it with
     /// the division of its reward. The share that found it is already
     /// recorded, and stays recorded whatever becomes of the block (Go:
     /// `poolBlockFound`).
-    fn pool_block_found(
-        &self,
-        pool: &PoolSide,
-        finder: &str,
-        job: &Job,
-        of_pool: &PoolJob,
-        nonce: u32,
-        now: i64,
-    ) {
+    ///
+    /// The block's proof is worked out the plain way here, unless the share
+    /// was taken on that already. A share may be taken on the quick answer
+    /// alone, and a block may not: one without the work would be refused by
+    /// every other node, and the pool would mine on it and pay out of it
+    /// (the fifth round of outside review, part R17, F-2).
+    fn pool_block_found(&self, share: &BlockShare) {
         let keeper = &self.keeper;
+        let BlockShare {
+            job,
+            finder,
+            nonce,
+            at,
+        } = share;
+        let (Some(pool), Some(of_pool)) = (&self.pool, job.pool.as_ref()) else {
+            return;
+        };
         let mut block = job.block();
-        block.nonce = i64::from(nonce);
+        block.nonce = i64::from(*nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
         if !keeper.with_chain(|chain| chain.candidate_block_proof_valid(&block, &keeper.proofs)) {
+            (self.say)(WorkSaid::Announced(format!(
+                "{WARNING}{AS_PICTURE} [POOL] Block #{} was not placed: a miner's share was taken for it, but its proof could not be confirmed. If this is said again, start the node with CVN_NO_JIT=1 and report it.",
+                block.height
+            )));
             return;
         }
         let reward_units = block.transactions.first().map_or(0, |reward| {
@@ -914,8 +940,8 @@ impl WorkServer {
         let found = match pool.record.add_block(Found {
             height: block.height,
             hash: block.hash.clone(),
-            at: now,
-            finder: finder.to_string(),
+            at: *at,
+            finder: finder.clone(),
             difficulty: block.difficulty,
             reward_units,
             window_work: of_pool.window_work,
@@ -1230,7 +1256,13 @@ impl WorkServer {
                     }
                     let params = request.params.as_deref().unwrap_or(b"");
                     let given = read_texts_leniently(params, &["job_id", "nonce"]);
-                    let refused = self.submit(client, &given[0], &given[1]);
+                    let mut found = None;
+                    let refused = match &self.pool {
+                        Some(pool) => {
+                            self.submit_share(pool, client, &given[0], &given[1], &mut found)
+                        }
+                        None => self.submit(client, &given[0], &given[1]),
+                    };
                     if refused.is_empty()
                         && self.pool.is_some()
                         && !client.worked.swap(true, Ordering::SeqCst)
@@ -1238,6 +1270,13 @@ impl WorkServer {
                         self.working.fetch_add(1, Ordering::SeqCst);
                     }
                     if refused.is_empty() {
+                        // The block is placed whether or not the miner that
+                        // found it is still there to be answered, and the
+                        // shares the miner sends meanwhile do not wait for
+                        // it: waiting, they came too late.
+                        if let Some(share) = found {
+                            self.place_beside(share);
+                        }
                         if !client.reply(id, r#"{"status":"OK"}"#) {
                             return logged_in;
                         }

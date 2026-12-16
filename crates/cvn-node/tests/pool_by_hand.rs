@@ -67,23 +67,28 @@ fn pick() -> String {
 ///
 /// It counts the hashes asked for the plain way (`hash`) and the quick way
 /// (`hash_each`, which a real engine works out with the programs made into
-/// the processor's own code). While `quick_is_wrong` is set, the quick way
-/// says no nonce carries any work at all, as code with a fault might.
+/// the processor's own code). While `quick_says` holds a number, the quick
+/// way gives every nonce the hash of that one, as code with a fault might.
+/// The plain way waits for as long as a test holds `plain_waits`.
 #[derive(Default)]
 struct ByNonce {
     failing: Arc<AtomicBool>,
     plain: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
-    quick_is_wrong: Arc<AtomicBool>,
+    quick_says: Arc<Mutex<Option<u32>>>,
+    plain_waits: Arc<Mutex<()>>,
 }
 
 impl ByNonce {
     fn worked_out(&self, input: &[u8]) -> Option<[u8; 32]> {
+        let tail = input.len().checked_sub(4)?;
+        self.hash_of(u32::from_le_bytes(input[tail..].try_into().ok()?))
+    }
+
+    fn hash_of(&self, nonce: u32) -> Option<[u8; 32]> {
         if self.failing.load(Ordering::SeqCst) {
             return None;
         }
-        let tail = input.len().checked_sub(4)?;
-        let nonce = u32::from_le_bytes(input[tail..].try_into().ok()?);
         let mut hash = [0u8; 32];
         if nonce > 0 {
             // The hash is a number with its lowest byte first: the largest
@@ -96,14 +101,15 @@ impl ByNonce {
 
 impl RandomX for ByNonce {
     fn hash(&self, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+        drop(self.plain_waits.lock().unwrap());
         self.plain.fetch_add(1, Ordering::SeqCst);
         self.worked_out(input)
     }
 
     fn hash_each(&self, _published: bool, _key: &[u8], inputs: &[&[u8]]) -> Option<Vec<[u8; 32]>> {
         self.quick.fetch_add(inputs.len(), Ordering::SeqCst);
-        if self.quick_is_wrong.load(Ordering::SeqCst) {
-            return Some(vec![[0xff; 32]; inputs.len()]);
+        if let Some(nonce) = *self.quick_says.lock().unwrap() {
+            return inputs.iter().map(|_| self.hash_of(nonce)).collect();
         }
         inputs.iter().map(|input| self.worked_out(input)).collect()
     }
@@ -163,7 +169,8 @@ struct Pool {
     /// Hashes the engine was asked for the plain way, and the quick way.
     plain: Arc<AtomicUsize>,
     quick: Arc<AtomicUsize>,
-    quick_is_wrong: Arc<AtomicBool>,
+    quick_says: Arc<Mutex<Option<u32>>>,
+    plain_waits: Arc<Mutex<()>>,
     _folder: tempfile::TempDir,
 }
 
@@ -185,10 +192,10 @@ impl Pool {
     ) -> Pool {
         let engine = ByNonce::default();
         let failing = Arc::clone(&engine.failing);
-        let (plain, quick, quick_is_wrong) = (
-            Arc::clone(&engine.plain),
-            Arc::clone(&engine.quick),
-            Arc::clone(&engine.quick_is_wrong),
+        let (plain, quick) = (Arc::clone(&engine.plain), Arc::clone(&engine.quick));
+        let (quick_says, plain_waits) = (
+            Arc::clone(&engine.quick_says),
+            Arc::clone(&engine.plain_waits),
         );
         let node = start_node_with(network, "cvn_devnet.db", Box::new(engine), 1);
         let folder = tempfile::tempdir().expect("a folder for the pool's record");
@@ -228,7 +235,8 @@ impl Pool {
             failing,
             plain,
             quick,
-            quick_is_wrong,
+            quick_says,
+            plain_waits,
             _folder: folder,
         }
     }
@@ -529,23 +537,53 @@ fn a_share_with_the_work_is_taken_on_the_quick_answer_alone() {
     );
 }
 
-// A share that also finds a block is placed on the quick answer it was
-// taken on: the block's proof is not worked out again the plain way. In
-// release candidate 20 it was, and a share that found a block took longer
-// to answer than before (1.4 seconds more on the project's pool, of one
-// core), and every share the miner sent meanwhile came too late.
+// A block is placed on the plain way's word alone, and the miner is
+// answered before that is asked, and so are the shares it sends next.
+// Release candidate 20 worked the block's
+// proof out first and answered 1.4 seconds later on the project's pool, of
+// one core; release candidate 21 placed the block on the quick answer.
 #[test]
-fn a_block_found_on_a_quick_answer_is_placed_without_working_it_out_again() {
+fn a_share_that_finds_a_block_is_answered_before_the_block_is_checked_the_plain_way() {
     let pool = Pool::serving();
     let mut miner = Miner::logged_in(&pool, &address_of("anna"));
     let plain = pool.plain.load(Ordering::SeqCst);
-    assert_eq!(miner.submit(1_000), None);
+    let waits = pool.plain_waits.lock().unwrap();
+    assert_eq!(miner.submit(1_000), None, "answered while the check waits");
+    assert_eq!(pool.height(), 0, "nothing is placed unchecked");
+    assert_eq!(miner.submit(150), None, "nor does the next share wait");
+    assert_eq!(pool.record.shares_held(), 2);
+    drop(waits);
     assert!(until(|| pool.height() == 1, Duration::from_secs(5)));
     assert_eq!(
         pool.plain.load(Ordering::SeqCst),
-        plain,
-        "no hash worked out the plain way"
+        plain + 1,
+        "worked out the plain way once, and kept for the placing"
     );
+}
+
+// The fifth round of outside review, part R17, F-2: a quick answer that
+// wrongly carried a block's work was kept as the block's proof, so a block
+// without the work was placed, sent to other nodes and paid out of. The
+// plain way says what a block is.
+#[test]
+fn a_block_the_quick_way_alone_believes_in_is_not_placed() {
+    let pool = Pool::serving();
+    let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+    *pool.quick_says.lock().unwrap() = Some(1_000);
+    let plain = pool.plain.load(Ordering::SeqCst);
+    assert_eq!(miner.submit(150), None);
+    assert!(
+        until(
+            || pool.has_said("Block #1 was not placed"),
+            Duration::from_secs(5)
+        ),
+        "{:?}",
+        pool.lines()
+    );
+    assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 1);
+    assert_eq!(pool.height(), 0);
+    assert!(pool.record.waiting_blocks().is_empty());
+    assert_eq!(pool.record.shares_held(), 1, "the share stays a share");
 }
 
 // Only the plain way refuses work, as for a block (`made_items.rs` in
@@ -555,7 +593,7 @@ fn a_block_found_on_a_quick_answer_is_placed_without_working_it_out_again() {
 fn a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refused() {
     let pool = Pool::serving();
     let mut miner = Miner::logged_in(&pool, &address_of("anna"));
-    pool.quick_is_wrong.store(true, Ordering::SeqCst);
+    *pool.quick_says.lock().unwrap() = Some(1);
     let plain = pool.plain.load(Ordering::SeqCst);
     assert_eq!(miner.submit(150), None, "the plain way finds the work");
     assert_eq!(pool.record.shares_held(), 1);
