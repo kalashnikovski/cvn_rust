@@ -278,6 +278,14 @@ fn main() {
     std::process::exit(run(Arc::new(program)));
 }
 
+/// The node the tests of `cvn-node` start, here for a pool.
+#[cfg(test)]
+#[path = "../../cvn-node/tests/support/mod.rs"]
+mod support;
+
+#[cfg(test)]
+mod pool_tests;
+
 #[cfg(test)]
 mod tests {
     /// A terminal that takes codes is cleared by codes, with no program

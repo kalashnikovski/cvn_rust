@@ -71,7 +71,8 @@ fn pick() -> String {
 /// way gives every nonce the hash of that one, as code with a fault might.
 /// While `no_quick_way` is set it has only the plain one, as with
 /// `CVN_NO_JIT` or on a processor no code is made for.
-/// The plain way waits for as long as a test holds `plain_waits`.
+/// The plain way waits for as long as a test holds `plain_waits`, and the
+/// quick way for as long as it holds `quick_waits`.
 #[derive(Default)]
 struct ByNonce {
     failing: Arc<AtomicBool>,
@@ -81,7 +82,10 @@ struct ByNonce {
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
     no_quick_way: Arc<AtomicBool>,
+    /// Whether the quick way was last asked for the published hash.
+    quick_published: Arc<Mutex<Option<bool>>>,
     plain_waits: Arc<Mutex<()>>,
+    quick_waits: Arc<Mutex<()>>,
 }
 
 impl ByNonce {
@@ -112,11 +116,13 @@ impl RandomX for ByNonce {
         self.worked_out(input)
     }
 
-    fn hash_quick(&self, _published: bool, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
+    fn hash_quick(&self, published: bool, _key: &[u8], input: &[u8]) -> Option<[u8; 32]> {
         if self.no_quick_way.load(Ordering::SeqCst) {
             return None;
         }
         self.quick.fetch_add(1, Ordering::SeqCst);
+        drop(self.quick_waits.lock().unwrap());
+        *self.quick_published.lock().unwrap() = Some(published);
         match *self.quick_says.lock().unwrap() {
             Some(nonce) => self.hash_of(nonce),
             None => self.worked_out(input),
@@ -181,7 +187,9 @@ struct Pool {
     quick: Arc<AtomicUsize>,
     quick_says: Arc<Mutex<Option<u32>>>,
     no_quick_way: Arc<AtomicBool>,
+    quick_published: Arc<Mutex<Option<bool>>>,
     plain_waits: Arc<Mutex<()>>,
+    quick_waits: Arc<Mutex<()>>,
     _folder: tempfile::TempDir,
 }
 
@@ -208,11 +216,13 @@ impl Pool {
             Arc::clone(&engine.plain_begun),
             Arc::clone(&engine.quick),
         );
-        let (quick_says, no_quick_way, plain_waits) = (
+        let (quick_says, quick_published, no_quick_way, plain_waits) = (
             Arc::clone(&engine.quick_says),
+            Arc::clone(&engine.quick_published),
             Arc::clone(&engine.no_quick_way),
             Arc::clone(&engine.plain_waits),
         );
+        let quick_waits = Arc::clone(&engine.quick_waits);
         let node = start_node_with(network, "cvn_devnet.db", Box::new(engine), 1);
         let folder = tempfile::tempdir().expect("a folder for the pool's record");
         let record = Arc::new(
@@ -254,7 +264,9 @@ impl Pool {
             quick,
             quick_says,
             no_quick_way,
+            quick_published,
             plain_waits,
+            quick_waits,
             _folder: folder,
         }
     }
@@ -626,6 +638,25 @@ fn a_share_the_quick_way_finds_short_is_checked_the_plain_way_before_it_is_refus
     assert_eq!(miner.submit(99).as_deref(), Some("low difficulty share"));
     assert_eq!(pool.plain.load(Ordering::SeqCst), plain + 2);
     assert_eq!(pool.record.shares_held(), 1);
+}
+
+// The quick way is asked for the hash the block's height calls for: the
+// published one from the height the network names, and the Go program's
+// before it.
+#[test]
+fn the_quick_way_is_asked_for_the_hash_of_the_blocks_height() {
+    for (from, published) in [(Some(1), true), (Some(2), false), (None, false)] {
+        let mut network = pool_network();
+        network.published_randomx_from = from;
+        let pool = Pool::serving_as(share_settings(), work_settings(), &pools_address(), network);
+        let mut miner = Miner::logged_in(&pool, &address_of("anna"));
+        assert_eq!(miner.submit(150), None);
+        assert_eq!(
+            *pool.quick_published.lock().unwrap(),
+            Some(published),
+            "{from:?}"
+        );
+    }
 }
 
 // The fifth round of outside review, part R17, F-4: where the engine has
@@ -1108,6 +1139,56 @@ fn no_more_shares_are_checked_at_once_than_the_node_may_use_cores() {
             said == "low difficulty share" || said == "stale job: the chain has moved on",
             "{said}"
         );
+    }
+}
+
+// While a share waits for its turn the chain may move on, or its address be
+// refused. Either is seen when the turn comes, and the share not checked.
+#[test]
+fn a_share_is_looked_at_again_when_its_turn_comes() {
+    // A block another node found, on the same first block.
+    let elsewhere = Pool::serving();
+    let mut finder = Miner::logged_in(&elsewhere, &address_of("bert"));
+    assert_eq!(finder.submit(1_000), None);
+    assert!(until(|| elsewhere.height() == 1, Duration::from_secs(5)));
+    let next = elsewhere.node.keeper.block_at(1).expect("the block");
+    for refused in [false, true] {
+        let pool = Pool::serving();
+        let mut first = Miner::logged_in(&pool, &address_of("anna"));
+        let mut second = Miner::logged_in(&pool, &address_of("anna"));
+        // The first has the one turn there is, and the second waits.
+        let waits = pool.quick_waits.lock().unwrap();
+        let begun = pool.quick.load(Ordering::SeqCst);
+        let first = std::thread::spawn(move || first.submit(99));
+        assert!(until(
+            || pool.quick.load(Ordering::SeqCst) == begun + 1,
+            Duration::from_secs(5)
+        ));
+        let second = std::thread::spawn(move || second.submit(150));
+        assert!(until(
+            || pool.server.checks_waiting() == 1,
+            Duration::from_secs(5)
+        ));
+        let said = if refused {
+            let now = pool.node.keeper.clock.instant();
+            let at_once = WorkSettings {
+                strikes_allowed: 1,
+                ..work_settings()
+            };
+            assert!(pool.server.limits.note_bad_work("127.0.0.1", now, &at_once));
+            "refused for a while: too many answers without the work"
+        } else {
+            pool.node.hold(&next);
+            "stale job: the chain has moved on"
+        };
+        drop(waits);
+        assert_eq!(
+            first.join().expect("an answer").as_deref(),
+            Some("low difficulty share")
+        );
+        assert_eq!(second.join().expect("an answer").as_deref(), Some(said));
+        assert_eq!(pool.quick.load(Ordering::SeqCst), begun + 1, "not checked");
+        assert_eq!(pool.record.shares_held(), 0);
     }
 }
 

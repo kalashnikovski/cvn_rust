@@ -552,6 +552,11 @@ impl WorkServer {
         Arc::clone(&self.working)
     }
 
+    /// On a pool: how many shares wait for their turn to be checked.
+    pub fn checks_waiting(&self) -> usize {
+        self.checks.waiting()
+    }
+
     /// How many callers have been given a thread of their own since the
     /// server began.
     pub fn threads_begun(&self) -> usize {

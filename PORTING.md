@@ -8191,6 +8191,20 @@ In the order they are meant to be done.
     `no_more_shares_are_checked_at_once_than_the_node_may_use_cores`).
     `PARITY.md` numbers 199 and 200.
 
+71. **What the tests of the quick share check did not hold.** The fifth
+    round of outside review (17 December 2026, part R17, F-6) put faults
+    into the check that no test saw, and no test ran it with the real
+    engine. Two of the four faults were in code that follow-ups 67 and 69
+    took out. Now held: the quick way is asked for the published hash or
+    the Go program's as the height calls for
+    (`the_quick_way_is_asked_for_the_hash_of_the_blocks_height`); a share
+    is looked at again when its turn comes
+    (`a_share_is_looked_at_again_when_its_turn_comes`); and a pool with
+    the program's own engine, code and all, agrees about every nonce with
+    a miner that works its hashes out for itself, up to a block placed
+    (`pool_tests.rs` in `cvn-miner`). Each was seen to fail with the fault
+    it is for put in. No `PARITY.md` row: the program is unchanged.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

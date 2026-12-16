@@ -16,6 +16,14 @@ cvn-randomx = { path = "../cvn-randomx" }
 getrandom = "0.3"
 zeroize = "1.9.2"
 
+# A pool served with the program's own engine (a test in `src/main.rs`).
+[dev-dependencies]
+cvn-pool = { path = "../cvn-pool" }
+cvn-store = { path = "../cvn-store" }
+num-bigint = "0.5.1"
+serde_json = "1.0.154"
+tempfile = "3"
+
 # What Rust's own library does not ask the system: see `src/machine.rs`.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
