@@ -8044,6 +8044,13 @@ In the order they are meant to be done.
     `PARITY.md` number 191. Only what is shown was wrong: the pool's own
     record of shares, and so its payments, never depended on it.
 
+62. **A machine mining at a pool was told the network has no seeds and to
+    start every machine with `--seeds`.** Seen on Melbourne on
+    16 December 2026 with `--pool-mine` on the development network: no
+    node is started there, so the advice could only mislead a tester.
+    Mended the same day with a test seen to fail first: the line is left
+    out when the machine is to mine at a pool. `PARITY.md` number 192.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

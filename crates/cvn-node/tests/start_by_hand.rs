@@ -4943,6 +4943,10 @@ fn a_machine_told_to_mine_at_a_pool_starts_no_node_and_runs_the_fast_miner_there
         !screen.contains("The built-in miner cannot work for a pool"),
         "{screen}"
     );
+    // No node is started, so nothing is said of seeds to join other nodes
+    // by (not in the Go program, which says it here too; seen on Melbourne
+    // on 16 December 2026).
+    assert!(!screen.contains("This network has no seeds"), "{screen}");
     // Started three times, and said twice that it is started again.
     assert_eq!(
         stage

@@ -283,7 +283,14 @@ pub fn decide(program: &Program) -> Decided {
     if let Some(line) = seeds_not_used {
         voice.print(&line);
     }
-    if chosen.net.seed_hosts.is_empty() {
+    // A machine that mines at a pool starts no node and joins no other, so
+    // seeds are nothing to it (not in the Go program, which says this to it
+    // too). A settings file that cannot be read is refused further down.
+    let mines_at_pool = || {
+        let raw = program.settings_raw().ok().flatten();
+        pool_mine_requested(args, &read_settings(raw.as_deref())).is_some()
+    };
+    if chosen.net.seed_hosts.is_empty() && !mines_at_pool() {
         voice.print("🌐 This network has no seeds. To join other machines, start every one with --seeds HOST,HOST,...");
     }
 

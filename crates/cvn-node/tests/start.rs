@@ -667,6 +667,7 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
     assert!(cases.len() >= 40, "{} cases", cases.len());
     let mut mended = 0;
     let mut refused_addresses = 0;
+    let mut seeds_unsaid = 0;
     for case in cases {
         let note = text(&case["note"]);
         let folder = tempfile::tempdir().expect("a folder for the case");
@@ -715,6 +716,19 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
             }
             _ => {}
         }
+        // A machine asked to mine at a pool starts no node, and the Rust
+        // program says nothing to it of seeds (number 192 in `PARITY.md`).
+        const NO_SEEDS: &str = "🌐 This network has no seeds. To join other machines, start every one with --seeds HOST,HOST,...\n";
+        let mine_at_pool = case["args"].as_array().is_some_and(|args| {
+            args.iter().any(|arg| {
+                arg.as_str()
+                    .is_some_and(|arg| arg.starts_with("--pool-mine"))
+            })
+        }) || text(&case["settings_hex"]).contains(&hex_of("mine_at_pool"));
+        if mine_at_pool && screen_expected.contains(NO_SEEDS) {
+            screen_expected = screen_expected.replacen(NO_SEEDS, "", 1);
+            seeds_unsaid += 1;
+        }
         assert_eq!(mask(screen.text()), screen_expected, "{note}: the screen");
         assert_eq!(log.text(), text(&case["log"]), "{note}: the log");
         // The Go program answers 1 for every refusal. For a pool's address
@@ -762,6 +776,10 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
         }
     }
     assert_eq!(mended, 2);
+    assert!(
+        seeds_unsaid >= 1,
+        "no case mines at a pool on a network without seeds"
+    );
     assert!(
         refused_addresses >= 1,
         "no case gives what is no pool's address"
@@ -1114,4 +1132,9 @@ fn the_window_is_drawn_as_the_go_program_draws_it() {
             "{note}: the line for the list"
         );
     }
+}
+
+/// A text written as the hex of its bytes, in small letters.
+fn hex_of(text: &str) -> String {
+    text.bytes().map(|byte| format!("{byte:02x}")).collect()
 }
