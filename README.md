@@ -49,6 +49,7 @@ checks do not show. Read those two before relying on anything here.
 
 | Page | What it is for |
 |---|---|
+| [TESTERS.md](TESTERS.md) | For someone invited to mine on the development network for a few days: the steps, and what to report |
 | [Installation_Guide.md](Installation_Guide.md) | Getting the program, from a package or from source, and starting a node, the text wallet and the wallet window |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What the newest release holds, and what is known and not done |
 | [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program: the built-in miner, the fast miner, and the work server |
