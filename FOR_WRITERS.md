@@ -39,11 +39,11 @@ These are the steps on Windows for a public network. They will work as written o
 
 1. **Download.** From https://github.com/kalashnikovski/cvn_rust/releases take `cvn_rust_windows.zip` from the newest release, and unpack it. Nothing is installed anywhere else on the computer.
 2. **Start.** In the unpacked folder, double-click `LaunchMiner.bat`. The first time, it offers to create a wallet.
-3. **Write down the 24 words.** The wallet shows 24 recovery words once and saves them nowhere. Write them on paper, in order. Then press a key, and the machine is mining.
+3. **Write down the 24 words and the private key.** The wallet shows 24 recovery words and the private key, 64 characters, once and saves them nowhere. Write both on paper, the words in order: they are the same key written two ways, and either one opens the wallet. Then press a key, and the machine is mining.
 
 Things worth telling your audience:
 
-- **The 24 words are the wallet.** Whoever has them has the coins, and without them nobody does, the owner included. Nobody from the project will ever ask for them.
+- **The 24 words and the private key are the wallet**, one key written two ways. Whoever has either has the coins, and without them nobody does, the owner included. Nobody from the project will ever ask for them.
 - **Windows may say "Windows protected your PC"** the first time, because the programs are not signed by a company. "More info", then "Run anyway".
 - **Antivirus programs often flag mining software.** Download only from the project's page.
 - **If the miner shows a mining address that is not yours, choose "Create a new wallet".** Otherwise everything mined is paid to someone else.
@@ -83,7 +83,7 @@ Change it as you like. It says only what is true once the CVN Testnet runs.
 >
 > Step two. Open the folder and double-click LaunchMiner. It offers to make a wallet. Say yes.
 >
-> Step three. It now shows 24 words. This is the only time you will see them. Write them on paper, in order. Whoever has these words has your coins. I am not showing mine, and you should never show yours.
+> Step three. It now shows 24 words and a private key. This is the only time you will see them. Write both on paper, the words in order. Whoever has either has your coins. I am not showing mine, and you should never show yours.
 >
 > Press a key. It downloads the chain, and then it starts mining. This number is my speed. This is the network's height. When my machine finds a block, the whole block is paid to my address.
 >

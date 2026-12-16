@@ -21,7 +21,7 @@ This joins the development network and mines on it, with nothing built and nothi
 3. **Make a folder for it**, for example `C:\cvn`, and **tell Windows Defender to leave that one folder alone** before you unpack anything into it ("Windows Defender and the fast miner", just below, says why and what you give up). Open **Windows Security**, then **Virus & threat protection**, **Manage settings**, **Add or remove exclusions**, **Add an exclusion**, **Folder**, and choose the folder you made.
 4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files, the guides and the fast miner (the folder `xmrig-cvn`).
 5. **Double-click `LaunchMinerDevnet.bat`.** It holds the Bitcoin block height the development network started from (979721, since the network was begun afresh in December 2026), so it asks for nothing. If the folder holds a chain from before, it offers to set that aside. To see first whether anything on this computer is in the way, double-click `Check.bat`: it only looks and reports, and changes nothing (section 5).
-6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
+6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
 7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
 
 To see your coins, double-click `LaunchWalletDevnet.bat`: it opens the wallet in a window on the development network. (`LaunchWallet.bat` opens it on the CVN Testnet, which has not started.) In a package made before that file was added, open a terminal in the folder and type `LaunchWallet.bat --network devnet`. The text wallet is `.\cvn_miner.exe --network devnet --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
@@ -98,7 +98,7 @@ This joins the development network and mines on it with the fast miner, from a r
    ./cvn_miner --generate-wallet
    ```
 
-   It prints your address, your private key and the 24 recovery words, and saves the address as this machine's mining address. **Write the 24 words down on paper.** They are shown once and saved nowhere, and they are the only way to spend what you mine.
+   It prints your address, your private key and the 24 recovery words, and saves the address as this machine's mining address. **Write the 24 words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
 5. **Start the node on the development network.** The number is the Bitcoin block the network started from, and the six addresses are its seeds.
 
    ```sh
@@ -118,7 +118,7 @@ A line in the window about `msr` is not a fault: the fast miner tries a tuning o
 - Rust, through `rustup`. The file `rust-toolchain.toml` names the one compiler the project builds with (1.100.1), and `rustup` fetches it by itself the first time cargo is run in the folder.
 - A few gigabytes of free disk space for the build, and about 1 GB for a chain. A running node held about 550 MB of memory in the project's one real run ([PORTING.md](PORTING.md), "A real run on the development network").
 - An internet connection, for the build (it fetches the libraries named in `Cargo.lock`) and for the node.
-- **Your private key is your wallet.** It is shown once, when the wallet is created, and saved nowhere. Anyone who has it can spend your coins, and without it nobody can, including you. It is shown as 64 characters and as **24 recovery words**, which are the same key written another way. Write the 24 words down on paper, in order.
+- **Your private key is your wallet.** It is shown once, when the wallet is created, and saved nowhere. Anyone who has it can spend your coins, and without it nobody can, including you. It is shown as 64 characters and as **24 recovery words**, which are the same key written another way. Write the 24 words down on paper, in order, and the 64 characters with them: either opens the wallet, and two copies are harder to lose than one.
 
 ---
 
@@ -221,7 +221,7 @@ Linux:
 ./cvn_miner --generate-wallet
 ```
 
-It prints your address, your public key, your private key and the 24 recovery words, and saves the address in `miner_config.json` in the folder you are in, as this machine's mining address. **Write the 24 words down on paper.** They are shown this once and saved nowhere. If `miner_config.json` already holds a mistake, the program keeps a copy of it beside the new one, with the date in its name, and tells you where.
+It prints your address, your public key, your private key and the 24 recovery words, and saves the address in `miner_config.json` in the folder you are in, as this machine's mining address. **Write the 24 words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown this once and saved nowhere. If `miner_config.json` already holds a mistake, the program keeps a copy of it beside the new one, with the date in its name, and tells you where.
 
 To use a wallet you already have, give its address when you start the node (section 5) instead.
 

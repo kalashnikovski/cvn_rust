@@ -44,7 +44,7 @@ How these were chosen, and what was considered and set aside, is in the Go repos
 
 - **A server that is always on,** with Linux on an Intel, AMD or ARM processor and systemd (version 247 or newer, so that the paying run is a user of its own; an older one runs it as root, and the script says so), a fixed internet address and its ports open to the world. Nothing is built: the script fetches a release's package. A pool takes no more disk than any node. How many miners one server carries has not been measured yet: checking a share costs the server a few hundredths of a second of one processor core, and each miner sends about two a minute. Two cores and 2 GB of memory is a sensible start.
 - **A name for it** (optional), such as `pool.example.org`, pointing at the server. Miners can use the server's number instead.
-- **A wallet for the pool,** made on a computer of your own and not on the server. Use it for nothing else. Write its 24 recovery words on paper.
+- **A wallet for the pool,** made on a computer of your own and not on the server. Use it for nothing else. Write its 24 recovery words and its private key on paper.
 - **Time.** A pool that stops paying, or goes offline for a day, costs its miners money. Do not start one you will not look after.
 
 **Make the pool's wallet first,** on your own computer:
@@ -54,7 +54,7 @@ cvn_miner.exe --network cvn_testnet --wallet          (Windows)
 ./cvn_miner --network cvn_testnet --wallet            (Linux)
 ```
 
-Choose 5, "Create a new wallet". Answer **n** when it asks whether to use the address for mining on that machine. Write the 24 words down. The address it shows, beginning `CVN_`, is the pool's address: it is public, and it is what you give the server.
+Choose 5, "Create a new wallet". Answer **n** when it asks whether to use the address for mining on that machine. Write the 24 words down, and the private key with them: they are the same key written two ways, and either one opens the wallet. The address it shows, beginning `CVN_`, is the pool's address: it is public, and it is what you give the server.
 
 ## 3. Setting the server up
 

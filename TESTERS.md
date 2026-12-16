@@ -39,7 +39,7 @@ On Linux, follow "The quick way, on Linux" in [Installation_Guide.md](Installati
 
 1. Double-click **`Check.bat`**. It changes nothing: it looks at the computer and says whether the miner can start there and reach the network, marking each line `[OK]`, `[NOTE]` or `[PROBLEM]`. Keep what it prints.
 2. Double-click **`LaunchMinerDevnet.bat`**. The first time it offers to make a wallet: say yes.
-3. **Write down the 24 words it shows, on paper.** They are shown once. Test coins are worthless, but treat them as you would real ones: it is the habit the test is for.
+3. **Write down the 24 words it shows, on paper, and the private key with them**: the 64 characters shown beside the words. They are the same key written two ways, and either one opens the wallet. They are shown once. Test coins are worthless, but treat them as you would real ones: it is the habit the test is for.
 4. The window downloads the chain from the project's seeds (about 4,100 blocks, a few minutes) and then mines by itself. It shows the height it has reached. Leave it until the height matches the one on the explorer, http://207.148.67.11:28081/, then let it mine for a while.
 
 Note how long the download took, and the speed the window shows once mining (hashes a second).
@@ -97,7 +97,7 @@ You mine privately: your router is asked to open nothing, and your computer is t
 
 ## 7. Stopping
 
-Close the window. Everything is in the folder you unpacked into: to remove the program, delete that folder. Keep the 24 words if you may test again: the same wallet can be opened on the CVN Testnet's day, though its coins will be different ones.
+Close the window. Everything is in the folder you unpacked into: to remove the program, delete that folder. Keep the 24 words and the private key if you may test again: the same wallet can be opened on the CVN Testnet's day, though its coins will be different ones.
 
 ## If something goes wrong
 

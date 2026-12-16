@@ -102,7 +102,7 @@ The design paper says, in section 13, that RandomX favouring processors is an ob
 
 **15. If I lose my key, can anyone help?**
 
-No. There is no recovery. The 24 words are the key. They are shown once and saved nowhere, and nobody from the project can restore them.
+No. There is no recovery. The 24 words and the private key are the key, written two ways, and either opens the wallet. Both are shown once and saved nowhere, and nobody from the project can restore them.
 
 ## About the design
 
