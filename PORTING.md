@@ -8205,6 +8205,25 @@ In the order they are meant to be done.
     (`pool_tests.rs` in `cvn-miner`). Each was seen to fail with the fault
     it is for put in. No `PARITY.md` row: the program is unchanged.
 
+72. **Release candidate 22 lost about one block in twenty to its own
+    later placing.** Seen on the project's pool on 17 December 2026, in
+    the first hour of release candidate 22 with two miners: 5 blocks were
+    found on work whose place another of the pool's own blocks took
+    before they could be placed, beside 103 that were. On release
+    candidate 21, with the same two miners, it was 2 beside about 1,380.
+    Follow-up 67 has a block checked the plain way before it is placed,
+    1.4 seconds on that server, and the miners work on the old block
+    meanwhile. Where two were found in that time both were checked at
+    once on the one core: of the four that could be timed, each was let go
+    three seconds after the other was found. Nobody was paid wrongly, since
+    the share counts and every block placed pays in full, but the work is
+    lost, and on a network with other miners their blocks would win in
+    that time. Mended in part the same day, with a test seen to fail first
+    (`of_two_blocks_found_on_the_same_work_one_is_checked_and_placed`):
+    one block is checked at a time, and one whose place is taken is let
+    go unchecked. What is left is the 1.4 seconds of the one check. Not
+    yet measured on the pool. `PARITY.md` number 201.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

@@ -453,6 +453,8 @@ pub struct WorkServer {
     /// On a pool: the turns at checking shares, as many at once as the node
     /// may use cores. A block is checked without one.
     checks: Turns,
+    /// On a pool: held while a block a miner found is checked and placed.
+    placing: Mutex<()>,
 }
 
 /// What makes a node's work server a pool's: the record its shares and
@@ -496,6 +498,7 @@ impl WorkServer {
     ) -> Arc<Self> {
         Arc::new(WorkServer {
             checks: Turns::new(keeper.proofs.threads()),
+            placing: Mutex::new(()),
             keeper,
             switches,
             limits: MinerLimits::default(),
@@ -523,6 +526,7 @@ impl WorkServer {
     ) -> Arc<Self> {
         Arc::new(WorkServer {
             checks: Turns::new(keeper.proofs.threads()),
+            placing: Mutex::new(()),
             keeper,
             switches,
             limits: MinerLimits::default(),
@@ -948,6 +952,11 @@ impl WorkServer {
     /// alone, and a block may not: one without the work would be refused by
     /// every other node, and the pool would mine on it and pay out of it
     /// (the fifth round of outside review, part R17, F-2).
+    ///
+    /// One block is checked at a time. Every miner works on the same newest
+    /// block, so of two found while the first is checked only one can be
+    /// placed; checked side by side on one core, both took twice as long,
+    /// and the miners worked on the old block meanwhile.
     fn pool_block_found(&self, share: &BlockShare) {
         let keeper = &self.keeper;
         let BlockShare {
@@ -962,6 +971,17 @@ impl WorkServer {
         let mut block = job.block();
         block.nonce = i64::from(*nonce);
         block.hash = block_hash_with_digest(&block, &job.tx_digest);
+        let too_late = || {
+            (self.say)(WorkSaid::Noted(format!(
+                "{PICK}{AS_PICTURE} [POOL] A miner found block #{}, but the chain had moved on before it could be placed.",
+                block.height
+            )));
+        };
+        let _placing = locked(&self.placing);
+        if keeper.tip_while_still().hash != job.tip_hash {
+            too_late();
+            return;
+        }
         if !keeper.with_chain(|chain| chain.candidate_block_proof_valid(&block, &keeper.proofs)) {
             (self.say)(WorkSaid::Announced(format!(
                 "{WARNING}{AS_PICTURE} [POOL] Block #{} was not placed: a miner's share was taken for it, but its proof could not be confirmed. If this is said again, start the node with CVN_NO_JIT=1 and report it.",
@@ -1005,10 +1025,7 @@ impl WorkServer {
         // block is.
         if !keeper.place_on_tip(&block) {
             pool.record.drop_block(block.height, &block.hash);
-            (self.say)(WorkSaid::Noted(format!(
-                "{PICK}{AS_PICTURE} [POOL] A miner found block #{}, but the chain had moved on before it could be placed.",
-                block.height
-            )));
+            too_late();
             return;
         }
         (self.say)(WorkSaid::PoolFound {

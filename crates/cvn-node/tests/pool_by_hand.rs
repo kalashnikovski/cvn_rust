@@ -597,6 +597,43 @@ fn a_share_that_finds_a_block_is_answered_before_the_block_is_checked_the_plain_
     );
 }
 
+// Two blocks found on the same work are not checked side by side: on one
+// core each then takes twice as long, and only one can be placed. On the
+// project's pool the first was placed three seconds after it was found and
+// not 1.4 (release candidate 22, 17 December 2026). The second waits, and
+// is let go unchecked once the first has its place.
+#[test]
+fn of_two_blocks_found_on_the_same_work_one_is_checked_and_placed() {
+    let pool = Pool::serving();
+    let mut first = Miner::logged_in(&pool, &address_of("anna"));
+    let mut second = Miner::logged_in(&pool, &address_of("anna"));
+    let plain = pool.plain.load(Ordering::SeqCst);
+    let begun = pool.plain_begun.load(Ordering::SeqCst);
+    let waits = pool.plain_waits.lock().unwrap();
+    assert_eq!(first.submit(1_000), None);
+    assert!(until(
+        || pool.plain_begun.load(Ordering::SeqCst) == begun + 1,
+        Duration::from_secs(5)
+    ));
+    assert_eq!(second.submit(1_001), None, "its share counts all the same");
+    std::thread::sleep(Duration::from_millis(300));
+    let side_by_side = pool.plain_begun.load(Ordering::SeqCst) - begun;
+    drop(waits);
+    assert_eq!(side_by_side, 1, "one is checked at a time");
+    assert!(until(
+        || pool.has_said("the chain had moved on before it could be placed"),
+        Duration::from_secs(5)
+    ));
+    assert_eq!(pool.height(), 1);
+    assert_eq!(pool.record.waiting_blocks().len(), 1);
+    assert_eq!(pool.record.shares_held(), 2);
+    assert_eq!(
+        pool.plain.load(Ordering::SeqCst),
+        plain + 1,
+        "the second cost no check"
+    );
+}
+
 // The fifth round of outside review, part R17, F-2: a quick answer that
 // wrongly carried a block's work was kept as the block's proof, so a block
 // without the work was placed, sent to other nodes and paid out of. The
