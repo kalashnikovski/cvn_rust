@@ -8224,6 +8224,23 @@ In the order they are meant to be done.
     go unchecked. What is left is the 1.4 seconds of the one check. Not
     yet measured on the pool. `PARITY.md` number 201.
 
+73. **The plain check of one proof takes a little over half the time it
+    did.** It is what a found block waits for (follow-up 72), and nearly
+    all of it is working out the 16,384 items of the dataset a hash reads.
+    Two things are changed, and neither makes code while it runs, so the
+    plain way stays the one that rests on nothing but this program's own
+    source. Which item a run of the program reads next is settled before
+    it reads this one, so the two are worked out together (`run_program`
+    in `vm.rs`). And the steps an item is made of are looked at two at a
+    time, in a table of every kind after every kind (`TwoSteps` in
+    `superscalar.rs`). On the project's Windows machine, old and new run in
+    turn four times: one hash 350 ms before and about 200 after; four side by
+    side 161 and 149 each; eight side by side 140 and 131 each. The
+    twenty hashes timed are the same before and after. A new test holds
+    each of the hundred pairs to the two steps done one at a time; the
+    tests there were hold the items and the hashes. Not yet measured on
+    the pool's server. No `PARITY.md` row: every answer is unchanged.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

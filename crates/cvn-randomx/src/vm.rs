@@ -29,6 +29,8 @@ pub const SCRATCHPAD_SIZE: usize = 2_097_152;
 pub const PROGRAM_SIZE: usize = 256;
 /// How many times a program is run.
 pub const PROGRAM_ITERATIONS: usize = 2048;
+// `Vm::run_program` works out the items of two runs at a time.
+const _: () = assert!(PROGRAM_ITERATIONS.is_multiple_of(2));
 /// How many programs a hash runs.
 pub const PROGRAM_COUNT: usize = 8;
 /// The bytes a program is made from: 128 of settings, 8 for an instruction.
@@ -388,6 +390,14 @@ struct Running {
     sp_addr1: u64,
 }
 
+impl Running {
+    /// The number of the item a run reads that looks at this place of the
+    /// dataset (`ma`, or for the next run `mx`).
+    fn number_at(&self, place: u32) -> u64 {
+        (self.dataset_offset + u64::from(place)) / 64
+    }
+}
+
 /// Works out the hashes of several inputs under one key side by side, and
 /// adds them to `hashes` in the inputs' order. Each is what
 /// [`Vm::hash`] gives for it alone.
@@ -572,13 +582,27 @@ impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
     pub fn run_program(&mut self) {
         let mut running = self.start_program();
         if !self.run_made(&running) {
+            // The item of the next run, where it was worked out with this
+            // one's.
+            let mut ahead: Option<[u64; 8]> = None;
             for _ in 0..PROGRAM_ITERATIONS {
                 let number = self.run_to_the_item(&mut running);
                 match self.items {
                     Items::WorkedOut(cache) => {
                         let item = match &self.item_code {
                             Some(code) => cache.dataset_item_made(code, number),
-                            None => cache.dataset_item(number),
+                            // Which item the next run reads is settled
+                            // before this one's is read, so the two are
+                            // worked out together, in far less time than
+                            // one after the other. A program has an even
+                            // number of runs: none is worked out in vain.
+                            None => ahead.take().unwrap_or_else(|| {
+                                let next = running.number_at(running.mx);
+                                let mut items = [[0u64; 8]; 2];
+                                cache.dataset_items(&[number, next], &mut items);
+                                ahead = Some(items[1]);
+                                items[0]
+                            }),
                         };
                         self.run_on_from_the_item(&mut running, &item);
                     }
@@ -744,9 +768,9 @@ impl<'a, S: DerefMut<Target = [u8]>> Vm<'a, S> {
         running.mx &= DATASET_ALIGN_MASK as u32;
         // The run after this one reads its item from where `mx` now says.
         if let Items::Kept(dataset) = self.items {
-            dataset.fetch_ahead((running.dataset_offset + u64::from(running.mx)) / 64);
+            dataset.fetch_ahead(running.number_at(running.mx));
         }
-        (running.dataset_offset + u64::from(running.ma)) / 64
+        running.number_at(running.ma)
     }
 
     /// The rest of the run: the item is worked into the registers, and the

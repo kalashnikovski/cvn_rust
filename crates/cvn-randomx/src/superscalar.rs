@@ -613,6 +613,90 @@ impl Step {
             Deed::MulConstant => dst.wrapping_mul(self.value),
         }
     }
+
+    /// Does the step on eight registers.
+    #[inline(always)]
+    fn do_on(&self, r: &mut [u64; 8]) {
+        let (dst, src) = (usize::from(self.dst & 7), usize::from(self.src & 7));
+        r[dst] = self.done_on(r[dst], r[src]);
+    }
+}
+
+/// How many kinds of step there are.
+const DEEDS: usize = 10;
+
+/// Every kind, in the order of their numbers.
+const ALL_DEEDS: [Deed; DEEDS] = [
+    Deed::Sub,
+    Deed::Xor,
+    Deed::AddShifted,
+    Deed::Mul,
+    Deed::RotateRight,
+    Deed::AddConstant,
+    Deed::XorConstant,
+    Deed::MulHigh,
+    Deed::MulHighSigned,
+    Deed::MulConstant,
+];
+
+/// Does two steps, one after the other, on each of `N` sets of registers.
+type DoTwo<const N: usize> = fn(&Step, &Step, &mut [[u64; 8]; N]);
+
+/// For each kind of step and each kind after it, what does the two.
+struct TwoSteps<const N: usize>;
+
+impl<const N: usize> TwoSteps<N> {
+    const ALL: [[DoTwo<N>; DEEDS]; DEEDS] = {
+        macro_rules! after {
+            ($first:literal) => {
+                [
+                    do_two::<$first, 0, N>,
+                    do_two::<$first, 1, N>,
+                    do_two::<$first, 2, N>,
+                    do_two::<$first, 3, N>,
+                    do_two::<$first, 4, N>,
+                    do_two::<$first, 5, N>,
+                    do_two::<$first, 6, N>,
+                    do_two::<$first, 7, N>,
+                    do_two::<$first, 8, N>,
+                    do_two::<$first, 9, N>,
+                ]
+            };
+        }
+        [
+            after!(0),
+            after!(1),
+            after!(2),
+            after!(3),
+            after!(4),
+            after!(5),
+            after!(6),
+            after!(7),
+            after!(8),
+            after!(9),
+        ]
+    };
+}
+
+/// Two steps whose kinds are known when the program is built, by their
+/// numbers: nothing is left to look at while they are done.
+fn do_two<const FIRST: usize, const SECOND: usize, const N: usize>(
+    first: &Step,
+    second: &Step,
+    sets: &mut [[u64; 8]; N],
+) {
+    let first = Step {
+        deed: const { ALL_DEEDS[FIRST] },
+        ..*first
+    };
+    let second = Step {
+        deed: const { ALL_DEEDS[SECOND] },
+        ..*second
+    };
+    for r in sets.iter_mut() {
+        first.do_on(r);
+        second.do_on(r);
+    }
 }
 
 /// One SuperscalarHash program.
@@ -816,50 +900,103 @@ impl Program {
     /// Runs the program on eight registers.
     pub fn execute(&self, r: &mut [u64; 8]) {
         for step in &self.steps {
-            let (dst, src) = (usize::from(step.dst), usize::from(step.src));
-            r[dst & 7] = step.done_on(r[dst & 7], r[src & 7]);
+            step.do_on(r);
         }
     }
 
     /// Runs the program on several sets of eight registers, each as
     /// [`Program::execute`] would run it alone.
     ///
-    /// Each step is done on every set before the next step is looked at.
-    /// Looking at a step is the slow part of running a program this way,
-    /// and one set's sums do not wait for another's, so a processor does
-    /// several sets' in the time it would do one set's.
+    /// Looking at what kind a step is costs more than the step: there is no
+    /// telling which kind comes next, and a processor that guessed wrong
+    /// begins again. So two steps are looked at together, in one look
+    /// ([`TwoSteps`]), and done on every set before the next two are
+    /// looked at: one set's sums do not wait for another's.
     pub fn execute_each(&self, sets: &mut [[u64; 8]]) {
-        for step in &self.steps {
-            let (dst, src) = (usize::from(step.dst & 7), usize::from(step.src & 7));
-            // The kind of step is looked at once, outside the loop over
-            // the sets, and each kind has a loop of its own.
-            macro_rules! on_each {
-                (|$d:ident, $s:ident| $done:expr) => {
-                    for r in sets.iter_mut() {
-                        let ($d, $s) = (r[dst], r[src]);
-                        r[dst] = $done;
-                    }
-                };
-            }
-            let value = step.value;
-            match step.deed {
-                Deed::Sub => on_each!(|d, s| d.wrapping_sub(s)),
-                Deed::Xor => on_each!(|d, s| d ^ s),
-                Deed::AddShifted => {
-                    on_each!(|d, s| d.wrapping_add(s.wrapping_shl(value as u32)))
-                }
-                Deed::Mul => on_each!(|d, s| d.wrapping_mul(s)),
-                Deed::RotateRight => on_each!(|d, _s| d.rotate_right(value as u32)),
-                Deed::AddConstant => on_each!(|d, _s| d.wrapping_add(value)),
-                Deed::XorConstant => on_each!(|d, _s| d ^ value),
-                Deed::MulHigh => {
-                    on_each!(|d, s| ((u128::from(d) * u128::from(s)) >> 64) as u64)
-                }
-                Deed::MulHighSigned => on_each!(|d, s| {
-                    ((i128::from(d as i64) * i128::from(s as i64)) >> 64) as u64
-                }),
-                Deed::MulConstant => on_each!(|d, _s| d.wrapping_mul(value)),
+        // How many sets there are is known where the steps are done.
+        let mut rest = sets;
+        while !rest.is_empty() {
+            rest = match rest.len() {
+                8.. => self.execute_the_first::<8>(rest),
+                4.. => self.execute_the_first::<4>(rest),
+                2.. => self.execute_the_first::<2>(rest),
+                _ => self.execute_the_first::<1>(rest),
+            };
+        }
+    }
+
+    /// Runs the program on the first `N` sets, and gives those that are
+    /// left.
+    fn execute_the_first<'a, const N: usize>(
+        &self,
+        sets: &'a mut [[u64; 8]],
+    ) -> &'a mut [[u64; 8]] {
+        let (first, left) = sets.split_first_chunk_mut::<N>().expect("as many sets");
+        let (two_at_a_time, last) = self.steps.as_chunks::<2>();
+        for [one, next] in two_at_a_time {
+            TwoSteps::<N>::ALL[one.deed as usize][next.deed as usize](one, next, first);
+        }
+        for step in last {
+            for r in first.iter_mut() {
+                step.do_on(r);
             }
         }
+        left
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs programs of two steps, one for each kind after each kind, on
+    /// `N` sets, and holds them to the steps done one at a time.
+    fn every_two_steps_on<const N: usize>() {
+        for (first, one) in ALL_DEEDS.into_iter().enumerate() {
+            assert_eq!(one as usize, first, "the kinds are in their order");
+            for (second, two) in ALL_DEEDS.into_iter().enumerate() {
+                // The second step reads what the first wrote, and a step
+                // may have one register for both.
+                for (dst, src) in [(5, 2), (2, 5), (2, 2)] {
+                    let steps = [
+                        Step {
+                            deed: one,
+                            dst: 2,
+                            src: 7,
+                            value: 3,
+                        },
+                        Step {
+                            deed: two,
+                            dst,
+                            src,
+                            value: 0x2d,
+                        },
+                    ];
+                    let mut sets = [[0u64; 8]; N];
+                    let mut number = 0x9e37_79b9_7f4a_7c15_u64;
+                    for register in sets.iter_mut().flatten() {
+                        number = number.wrapping_mul(0xd134_2543_de82_ef95).wrapping_add(1);
+                        *register = number;
+                    }
+                    let mut singly = sets;
+                    for r in singly.iter_mut() {
+                        for step in &steps {
+                            let (dst, src) = (usize::from(step.dst), usize::from(step.src));
+                            r[dst] = step.done_on(r[dst], r[src]);
+                        }
+                    }
+                    TwoSteps::<N>::ALL[first][second](&steps[0], &steps[1], &mut sets);
+                    assert_eq!(sets, singly, "{one:?} and then {two:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_kind_of_step_after_each_kind_does_what_the_two_do_one_at_a_time() {
+        every_two_steps_on::<1>();
+        every_two_steps_on::<2>();
+        every_two_steps_on::<4>();
+        every_two_steps_on::<8>();
     }
 }
