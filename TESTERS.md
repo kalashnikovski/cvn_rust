@@ -4,7 +4,7 @@ Thank you for helping. This page is for someone invited to mine on Covenant Stan
 
 **The coins are worth nothing, and always will be.** The development network is a test. Its coins carry over to nothing, are never sold, and the network may be begun afresh at any time. Nothing here is an investment.
 
-**What is being tested.** The project's own machines have run this program for days, but nobody else has. With you and one or two others mining at the project's pool, three things can be seen for the first time:
+**What is being tested.** The project's own machines have run this program for days, and since 16 December 2026 one tester from outside has mined at the project's pool beside them. With you and others there, three things are tried that were new or still are:
 
 1. a block's reward divided among two miners or more, paid to each of you in the block itself;
 2. the pool paying out small amounts that a block could not, every five hours;
@@ -18,7 +18,7 @@ Thank you for helping. This page is for someone invited to mine on Covenant Stan
 
 ## 1. Download and check (Windows)
 
-1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc22 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
+1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc23 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
 2. Check that the zip is the file the project published. In PowerShell, in the folder you downloaded to:
 
    ```powershell
@@ -101,7 +101,7 @@ Close the window. Everything is in the folder you unpacked into: to remove the p
 
 ## If something goes wrong
 
-- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 21 or 22. Tell us what it printed.
+- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 21, 22 or 23. Tell us what it printed.
 - **"NOT MINING YET"**: no seed answered. It keeps asking; check your internet connection, and tell us if it lasts more than a few minutes.
 - **The pool window says it cannot reach the pool**: tell us the time. The pool may be restarting.
 - Anything else: [Installation_Guide.md](Installation_Guide.md), section 10, then ask.
