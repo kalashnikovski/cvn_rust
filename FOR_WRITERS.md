@@ -29,7 +29,7 @@ Covenant Standard (CVN) is a coin with its own chain, written from scratch, that
 | Programs | Windows and Linux. One program is the node, the miner and a wallet. On Windows a desktop wallet comes with it |
 | Source code | Open, MIT licence, written in Rust: https://github.com/kalashnikovski/cvn_rust. The first program, written in Go, is kept as it stood at https://github.com/kalashnikovski/cvn_node |
 | Site | https://covenantstandard.online |
-| The project's accounts | [@CVNStandard on X](https://x.com/CVNStandard) and its [Discord server](https://discord.gg/7YZwyjnAvF). There are no others |
+| The project's accounts | [@CVNStandard on X](https://x.com/CVNStandard), its [Discord server](https://discord.gg/7YZwyjnAvF) and its [Telegram group](https://t.me/+l8vOa5OJzi43ZjRl). There are no others |
 
 Every rule is in the [design paper](WHITEPAPER.md), stated plainly. What is built, what is tested and what is missing is in the [roadmap](ROADMAP.md).
 

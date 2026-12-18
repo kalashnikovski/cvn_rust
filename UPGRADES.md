@@ -39,7 +39,8 @@ All of these, on the same day:
 - the release itself, at https://github.com/kalashnikovski/cvn_rust/releases. A release that changes a rule says so in the first lines of its notes;
 - the site, https://covenantstandard.online;
 - [@CVNStandard on X](https://x.com/CVNStandard);
-- the project's [Discord server](https://discord.gg/7YZwyjnAvF).
+- the project's [Discord server](https://discord.gg/7YZwyjnAvF);
+- the project's [Telegram group](https://t.me/+l8vOa5OJzi43ZjRl).
 
 Pools, exchanges and seed hosts that have asked to be told are also told directly, where they said to reach them. The project sends no email.
 
