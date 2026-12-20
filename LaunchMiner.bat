@@ -1,10 +1,14 @@
 @echo off
-rem Starts the CVN miner. Anything you add after the file name is passed on to
-rem the miner, for example:   LaunchMiner.bat --threads 8
+rem Starts the CVN miner on the CVN Testnet. Anything you add after the file
+rem name is passed on to the miner, for example:   LaunchMiner.bat --threads 8
 rem
-rem To mine at a useful speed, unpack the CVN edition of XMRig into a folder
-rem xmrig-cvn beside cvn_miner.exe: the miner then starts it by itself
-rem (MINING_GUIDE.md, "Choosing a miner").
+rem Before the network has started, at Bitcoin block 982,000, the miner says
+rem it is waiting for that block, and starts by itself when it is mined.
+rem
+rem With the fast miner, the CVN edition of XMRig, in a folder xmrig-cvn
+rem beside cvn_miner.exe, the miner starts it by itself; the package with
+rem the fast miner holds it there. Without it the miner built into the
+rem program is used, a little slower (MINING_GUIDE.md, "Choosing a miner").
 title Covenant Standard (CVN) Miner
 cd /d "%~dp0"
 

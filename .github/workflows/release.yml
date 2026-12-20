@@ -20,8 +20,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: '0'
-  # The fast miner, the CVN edition of XMRig, is put in the Windows package
-  # and in the Linux package for Intel and AMD, as it was published: this
+  # The fast miner, the CVN edition of XMRig, is put in one of the two
+  # Windows packages and in the Linux package for Intel and AMD, as it was
+  # published: this
   # release of it, and no file but one with this SHA-256. It is another
   # program under another licence (GPL-3.0), which travels in its folder,
   # and its source is at the address below. There is no ARM build of it.
@@ -82,9 +83,17 @@ jobs:
 
       - name: Package
         run: |
+          # Two packages of the same programs: one with the fast miner in
+          # it, which antivirus programs object to, and one without, which
+          # mines with the miner built into the program. A package is for
+          # the CVN Testnet: it holds no file of the development network.
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerDevnet.bat, LaunchMinerPool.bat, LaunchWallet.bat, LaunchWalletDevnet.bat, Check.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, TESTERS.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerPool.bat, LaunchWallet.bat, Check.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, TESTERS.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
           Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe -Destination .
+          # The package without the fast miner is the same folder, copied
+          # before the fast miner is put in.
+          New-Item -ItemType Directory -Force -Path package_no_fast_miner | Out-Null
+          Copy-Item -Recurse package/cvn_rust -Destination package_no_fast_miner/cvn_rust
           # The fast miner: fetched, held to its SHA-256, and unpacked as
           # the folder xmrig-cvn beside the program, where the program
           # looks for it.
@@ -93,36 +102,43 @@ jobs:
           if ($sum -ne $env:XMRIG_WINDOWS_SHA256) { throw "the fast miner's file is not the one expected: $sum" }
           Expand-Archive -Path xmrig-cvn-windows-x64.zip -DestinationPath package/cvn_rust
           if (-not (Test-Path package/cvn_rust/xmrig-cvn/xmrig.exe)) { throw "the fast miner is not where the program looks for it" }
+          if (Test-Path package_no_fast_miner/cvn_rust/xmrig-cvn) { throw "the package without the fast miner holds it" }
 
       # Packed the same way each time, so that the package is the same file
       # whenever it is packed from the same files: in the order of their
       # names, each dated with the date of the commit and not with when it
       # was copied. Compress-Archive wrote the time of the copy (the third
       # round of outside review, part R13, N-20).
-      - name: Pack the package
+      - name: Pack the packages
         shell: python
         run: |
           import os, subprocess, time, zipfile
           stamp = int(subprocess.run(["git", "log", "-1", "--format=%ct"], check=True, capture_output=True, text=True).stdout)
           # A zip file holds no date before 1980.
           dated = time.gmtime(max(stamp, 315532800))[:6]
-          inside = {}
-          for folder, _, names in os.walk("package/cvn_rust"):
-              for name in names:
-                  path = os.path.join(folder, name)
-                  inside[os.path.relpath(path, "package").replace(os.sep, "/")] = path
-          with zipfile.ZipFile("cvn_rust_windows.zip", "w") as package:
-              for name in sorted(inside):
-                  entry = zipfile.ZipInfo(name, dated)
-                  entry.compress_type = zipfile.ZIP_DEFLATED
-                  with open(inside[name], "rb") as file:
-                      package.writestr(entry, file.read(), compresslevel=9)
+          # Each unpacks as the folder cvn_rust.
+          for top, packed_as in (
+              ("package", "cvn_rust_windows.zip"),
+              ("package_no_fast_miner", "cvn_rust_windows_no_fast_miner.zip"),
+          ):
+              inside = {}
+              for folder, _, names in os.walk(os.path.join(top, "cvn_rust")):
+                  for name in names:
+                      path = os.path.join(folder, name)
+                      inside[os.path.relpath(path, top).replace(os.sep, "/")] = path
+              with zipfile.ZipFile(packed_as, "w") as package:
+                  for name in sorted(inside):
+                      entry = zipfile.ZipInfo(name, dated)
+                      entry.compress_type = zipfile.ZIP_DEFLATED
+                      with open(inside[name], "rb") as file:
+                          package.writestr(entry, file.read(), compresslevel=9)
 
       - name: The sums
         run: |
-          # The SHA-256 of the package and of each program in it, so that
-          # anyone can check a download against it.
-          Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_miner.exe, cvn_sign.exe, cvn_wallet.exe |
+          # The SHA-256 of each package and of each program in them (the
+          # programs are the same files in both), so that anyone can check
+          # a download against it.
+          Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_rust_windows_no_fast_miner.zip, cvn_miner.exe, cvn_sign.exe, cvn_wallet.exe |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content -Encoding ascii SHA256SUMS_windows.txt
 
@@ -135,6 +151,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           files: |
             cvn_rust_windows.zip
+            cvn_rust_windows_no_fast_miner.zip
             SHA256SUMS_windows.txt
 
       # After publishing, so that a fault in signing never holds a release
@@ -144,6 +161,7 @@ jobs:
         with:
           subject-path: |
             cvn_rust_windows.zip
+            cvn_rust_windows_no_fast_miner.zip
             cvn_miner.exe
             cvn_sign.exe
             cvn_wallet.exe

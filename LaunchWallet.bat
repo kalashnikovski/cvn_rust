@@ -1,7 +1,6 @@
 @echo off
 rem Opens the CVN wallet in a window on the CVN Testnet. Anything you add
-rem after the file name is passed on to the wallet. For another network:
-rem     LaunchWallet.bat --network devnet
+rem after the file name is passed on to the wallet.
 title Covenant Standard (CVN) Wallet
 cd /d "%~dp0"
 

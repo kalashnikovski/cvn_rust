@@ -1,6 +1,6 @@
 @echo off
 rem Looks at this computer and this folder, and says whether the CVN miner
-rem can start here and reach the development network.
+rem can start here and reach the CVN Testnet.
 rem
 rem It only looks and reports. It installs nothing, downloads nothing and
 rem changes no setting of Windows, of an antivirus program or of this folder.
@@ -9,8 +9,10 @@ rem it yourself. It writes one small file to see that this folder can be
 rem written in, and removes it again.
 rem
 rem What it reads from outside this computer: it opens a connection to each
-rem of the development network's seeds (the addresses LaunchMinerDevnet.bat
-rem holds) and closes it again, and it asks time.windows.com for the time.
+rem of the CVN Testnet's six seeds (the addresses below, which are the
+rem program's own) and closes it again, and it asks time.windows.com for
+rem the time. Before the network has started, at Bitcoin block 982,000, the
+rem seeds do not answer yet, and it says so.
 rem
 rem What it cannot see: whether a pool you mean to mine at answers, and
 rem whether an antivirus program will remove a file later.
@@ -73,15 +75,15 @@ goto FILES_DONE
 
 :MINER_IS_HERE
 call :OK "cvn_miner.exe is here."
-for %%f in (LaunchMiner.bat LaunchMinerDevnet.bat LaunchMinerPool.bat) do if not exist "%~dp0%%f" call :PROBLEM "%%f is not in this folder. Unpack the whole release package again."
-if exist "%~dp0LaunchMiner.bat" if exist "%~dp0LaunchMinerDevnet.bat" if exist "%~dp0LaunchMinerPool.bat" call :OK "The three files that start the miner are here."
+for %%f in (LaunchMiner.bat LaunchMinerPool.bat) do if not exist "%~dp0%%f" call :PROBLEM "%%f is not in this folder. Unpack the whole release package again."
+if exist "%~dp0LaunchMiner.bat" if exist "%~dp0LaunchMinerPool.bat" call :OK "The two files that start the miner are here."
 if not exist "%~dp0cvn_wallet.exe" call :NOTE "cvn_wallet.exe is not here. The miner does not need it. The wallet in a window does."
 
 set "FAST="
 if exist "%~dp0xmrig.exe" set "FAST=%~dp0xmrig.exe"
 if exist "%~dp0xmrig-cvn\xmrig-cvn\xmrig.exe" set "FAST=%~dp0xmrig-cvn\xmrig-cvn\xmrig.exe"
 if exist "%~dp0xmrig-cvn\xmrig.exe" set "FAST=%~dp0xmrig-cvn\xmrig.exe"
-if not defined FAST call :NOTE "The fast miner, xmrig-cvn\xmrig.exe, is not here. The miner built into the program is used, a little slower, and mining at a pool is not possible. If the package held it, an antivirus program may have removed it: Installation_Guide.md, 'Windows Defender and the fast miner'."
+if not defined FAST call :NOTE "The fast miner, xmrig-cvn\xmrig.exe, is not here. The miner built into the program is used, a little slower, and mining at a pool is not possible. That is as it should be in the package without the fast miner. If your package held it, an antivirus program may have removed it: Installation_Guide.md, 'Windows Defender and the fast miner'."
 if not defined FAST goto FILES_DONE
 call :OK "The fast miner is here."
 for %%f in ("%FAST%") do if not exist "%%~dpfWinRing0x64.sys" call :NOTE "WinRing0x64.sys is not beside the fast miner. It mines without that file, a little slower."
@@ -123,7 +125,7 @@ goto FAST_STARTS
 rem Two different networks are named, which the program refuses before it
 rem opens a file or a connection: it says so and answers 1. Anything else
 rem means that it did not start.
-"%MINER%" --network devnet --network testnet >nul 2>nul
+"%MINER%" --network cvn_testnet --network another >nul 2>nul
 set "ANSWER=%errorlevel%"
 if "%ANSWER%"=="1" call :OK "cvn_miner.exe starts."
 if "%ANSWER%"=="1" goto FAST_STARTS
@@ -153,24 +155,25 @@ if not defined LITTLE call :OK "%FREE_MEMORY% MB of memory free, enough to mine 
 :MEMORY_DONE
 
 rem A node that is running already holds the ports a second one would need.
-netstat -an | findstr /r /c:":28080 .*LISTENING" >nul 2>nul
-if not errorlevel 1 call :NOTE "A program on this computer is already listening where a development network node listens, port 28080. If that is your miner, it is running. A second one cannot start beside it."
+netstat -an | findstr /r /c:":18080 .*LISTENING" >nul 2>nul
+if not errorlevel 1 call :NOTE "A program on this computer is already listening where a CVN Testnet node listens, port 18080. If that is your miner, it is running. A second one cannot start beside it."
 
 rem --------------------------------------------------------------------
 echo.
 echo  THE NETWORK
 rem --------------------------------------------------------------------
-set "SEEDS="
-if exist "%~dp0LaunchMinerDevnet.bat" for /f "tokens=2 delims==" %%s in ('findstr /r /c:"^set .SEEDS=" "%~dp0LaunchMinerDevnet.bat"') do set "SEEDS=%%s"
-if defined SEEDS set "SEEDS=%SEEDS:"=%"
-rem What goes on a command line holds digits, letters, dots, commas, colons
-rem and hyphens only.
-if defined SEEDS for /f "delims=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.,:-" %%a in ("%SEEDS%") do set "SEEDS="
-if not defined SEEDS goto NO_SEEDS
+rem The six seeds of the CVN Testnet, as the program holds them (a test of
+rem the program holds this line to its list).
+set "SEEDS=207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25"
 set "TOTAL=0"
 for %%h in (%SEEDS%) do set /a TOTAL+=1
-echo    Asking the %TOTAL% seeds of the development network, a few seconds...
-powershell -NoProfile -Command "$all = @(); foreach ($h in '%SEEDS%'.Split(',')) { $c = New-Object Net.Sockets.TcpClient; $all += ,@($c, $c.ConnectAsync($h, 28080)) }; try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($all | ForEach-Object { $_[1] }), 6000) } catch {}; $n = 0; foreach ($p in $all) { if ($p[1].Status -eq 'RanToCompletion' -and $p[0].Connected) { $n++ }; $p[0].Close() }; exit (100 + $n)" >nul 2>nul
+rem The network starts when Bitcoin block 982,000 is mined, looked for on
+rem 28 December 2026. Before that day no seed answers, and that is no fault.
+set "BEFORE_THE_START="
+powershell -NoProfile -Command "if ((Get-Date).ToUniversalTime() -lt [datetime]::new(2026, 12, 28, 0, 0, 0, [DateTimeKind]::Utc)) { exit 7 }; exit 0" >nul 2>nul
+if "%errorlevel%"=="7" set "BEFORE_THE_START=yes"
+echo    Asking the %TOTAL% seeds of the CVN Testnet, a few seconds...
+powershell -NoProfile -Command "$all = @(); foreach ($h in '%SEEDS%'.Split(',')) { $c = New-Object Net.Sockets.TcpClient; $all += ,@($c, $c.ConnectAsync($h, 18080)) }; try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($all | ForEach-Object { $_[1] }), 6000) } catch {}; $n = 0; foreach ($p in $all) { if ($p[1].Status -eq 'RanToCompletion' -and $p[0].Connected) { $n++ }; $p[0].Close() }; exit (100 + $n)" >nul 2>nul
 rem 100 and the number that answered, so that an answer of PowerShell's own
 rem when it could not run is not read as a number of seeds.
 set /a REACHED=%errorlevel%-100
@@ -181,11 +184,10 @@ if not defined ASKED call :NOTE "The seeds could not be asked: PowerShell did no
 if not defined ASKED goto SEEDS_DONE
 if "%REACHED%"=="%TOTAL%" call :OK "All %TOTAL% seeds answer."
 if "%REACHED%"=="%TOTAL%" goto SEEDS_DONE
-if "%REACHED%"=="0" call :PROBLEM "None of the %TOTAL% seeds answers. This computer may have no connection to the internet, or a firewall or an antivirus program stops connections going out to port 28080. The miner cannot join the network until one answers."
 if not "%REACHED%"=="0" call :NOTE "%REACHED% of the %TOTAL% seeds answer. One is enough to join."
-goto SEEDS_DONE
-:NO_SEEDS
-call :NOTE "The seeds' addresses could not be read from LaunchMinerDevnet.bat, so the network was not asked."
+if not "%REACHED%"=="0" goto SEEDS_DONE
+if defined BEFORE_THE_START call :NOTE "None of the %TOTAL% seeds answers, which is as it should be today: the CVN Testnet starts when Bitcoin block 982,000 is mined, looked for on 28 December 2026, and its seeds answer from then. Whether this computer can reach them cannot be seen before. A miner started now waits for that block by itself."
+if not defined BEFORE_THE_START call :PROBLEM "None of the %TOTAL% seeds answers. The CVN Testnet may not have started yet: it starts when Bitcoin block 982,000 is mined, and the miner's window says whether it is still waiting for that block. If it has started, this computer may have no connection to the internet, or a firewall or an antivirus program stops connections going out to port 18080. The miner cannot join the network until one answers."
 :SEEDS_DONE
 
 rem A block dated more than two minutes ahead of a node's clock is refused
@@ -200,7 +202,7 @@ if not "%CLOCK%"=="0" if not "%CLOCK%"=="1" call :NOTE "The clock could not be c
 rem --------------------------------------------------------------------
 echo.
 echo ====================================================================
-if "%PROBLEMS%"=="0" echo  Nothing is in the way. Start the miner with LaunchMinerDevnet.bat.
+if "%PROBLEMS%"=="0" echo  Nothing is in the way. Start the miner with LaunchMiner.bat.
 if not "%PROBLEMS%"=="0" echo  In the way: %PROBLEMS%. Each is marked [PROBLEM] above, with what to do.
 if not "%NOTES%"=="0" echo  Worth knowing: %NOTES%, marked [NOTE] above. None of them stops the miner.
 echo ====================================================================

@@ -8269,6 +8269,29 @@ In the order they are meant to be done.
     is what the rehearsal on the development network is for. `PARITY.md`
     number 202.
 
+75. **A Windows package is for the CVN Testnet, and there are two of
+    them.** On Nikola's word, 20 December 2026, after release candidate
+    24 unpacked into an ordinary folder brought Windows Defender's
+    warning about the fast miner. `LaunchMinerDevnet.bat` and
+    `LaunchWalletDevnet.bat` are gone; `LaunchMinerPool.bat` asks for no
+    network (the CVN Testnet, unless one is given or was kept by an
+    earlier release); `Check.bat` holds the six seeds itself and asks
+    them on port 18080, and before 28 December 2026 counts none
+    answering as a note and no problem. The release workflow packs
+    `cvn_rust_windows.zip` as before and
+    `cvn_rust_windows_no_fast_miner.zip`, the same folder without
+    `xmrig-cvn`, and sums, publishes and signs both. A test written
+    first and seen to fail holds these (`windows_launchers.rs` in
+    `cvn-net`): the seeds in `Check.bat` are the program's, no launcher
+    names the development network, and the workflow names both
+    packages. `Check.bat` was run once on the project's machine, in a
+    folder without the fast miner, eight days before the start: every
+    line as meant, answer 0. **Not tried:** the workflow's new steps
+    (they run on a tag alone), `Check.bat` against seeds that answer,
+    `LaunchMinerPool.bat` without its question, and whether Defender
+    is silent about the package without the fast miner on a machine
+    not the project's. No `PARITY.md` row: no program is changed.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

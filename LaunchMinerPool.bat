@@ -1,21 +1,22 @@
 @echo off
-rem Starts the CVN miner at a pool.
+rem Starts the CVN miner at a pool on the CVN Testnet.
 rem
 rem Mining at a pool starts no node: this computer does the work the pool
 rem hands out, and the pool's blocks pay the address you mine to. It needs
-rem the fast miner, in the folder xmrig-cvn beside cvn_miner.exe; a release
-rem package holds it already (MINING_GUIDE.md).
+rem the fast miner, in the folder xmrig-cvn beside cvn_miner.exe; the
+rem package with the fast miner holds it already, and the package without
+rem it cannot mine at a pool (MINING_GUIDE.md).
 rem
-rem The first time, this file asks for the pool's address and which network
-rem the pool is on. Both are kept in pool_mine_at.txt in this folder, and
-rem from then on it asks for nothing. To mine at another pool, delete that
+rem The first time, this file asks for the pool's address. It is kept in
+rem pool_mine_at.txt in this folder, and from then on it asks for nothing.
+rem A network kept there by an earlier release is still used. To mine at another pool, delete that
 rem file and start this one again. An address the program refuses is not
 rem kept: it is asked for again.
 rem
 rem Anything you add after the file name is passed on to the miner:
 rem     LaunchMinerPool.bat --threads 8
 rem With --pool-mine among it, nothing is asked and nothing is kept:
-rem     LaunchMinerPool.bat --network devnet --pool-mine pool.example.org
+rem     LaunchMinerPool.bat --pool-mine pool.example.org
 title Covenant Standard (CVN) Miner - at a pool
 cd /d "%~dp0"
 setlocal
@@ -71,7 +72,7 @@ echo.
 echo  Type the pool's address as its page or its owner gives it: the
 echo  machine's name or number, with or without a port. For example
 echo      pool.example.org
-echo      203.0.113.5:28083
+echo      203.0.113.5:18083
 echo.
 set /p "POOL= The pool's address: "
 call :LOOK_AT POOL
@@ -85,22 +86,7 @@ exit /b 1
 
 :HAVE_POOL
 if defined NETWORK_GIVEN goto KEEP
-if defined NETWORK goto KEEP
-echo.
-echo  Which network is the pool on? The pool's page says, at the top.
-echo.
-echo  [1] The development network (devnet)
-echo  [2] The CVN Testnet (cvn_testnet)
-echo  [3] Exit
-echo.
-choice /c 123 /n /m " Choose 1, 2 or 3: "
-if errorlevel 3 exit /b 0
-if errorlevel 2 goto ON_THE_TESTNET
-set "NETWORK=devnet"
-goto KEEP
-
-:ON_THE_TESTNET
-set "NETWORK=cvn_testnet"
+if not defined NETWORK set "NETWORK=cvn_testnet"
 
 :KEEP
 >"%KEPT_IN%" echo %POOL%
