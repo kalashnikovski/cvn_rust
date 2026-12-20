@@ -90,6 +90,8 @@ Nobody has to use it: mining by yourself works the same. The pool takes no fee. 
 
 Not by a person or a firm. It has been reviewed in many rounds by several AI models, with the findings published: the Go program's in the [audit folder of its repository](https://github.com/kalashnikovski/cvn_node/tree/main/audit), this program's in [PORTING.md](PORTING.md). The design paper lists "Not audited" among its limits, in section 13.
 
+That is a decision and not an oversight. An audit by a security firm costs thousands of dollars, often tens of thousands, and the project has no funds. The maintainer put what he could into access to the strongest AI models available and had the whole of the code read by them, round after round. He believes that read more of the code, more times, than an audit he could have paid for; that is his belief, not a proven thing, since AI reviewers may share a blind spot and none answers for its work as a firm does. An audit led by people is intended after the launch, once CVN can be turned into something an auditor takes: once it is listed on an exchange, or once there is a peer-to-peer exchange for CVN against BTC, XMR or USDT. He may sell part of what he has mined himself to pay for it (question 4). No auditor is chosen and no date is set ([ROADMAP.md](ROADMAP.md), Phase 5).
+
 **13. Can a small proof-of-work chain be attacked?**
 
 Yes. Anyone with more mining power than everyone else together can rewrite recent blocks. A node will not replace more than 100 of its own blocks, which limits the damage and does not remove the risk. The risk shrinks as honest mining grows. An exchange is advised to wait 100 blocks, about 75 minutes, before crediting a deposit ([EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md)).
