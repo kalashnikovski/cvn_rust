@@ -8,8 +8,8 @@ program does, part by part, and every part of that
 program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
 says what stands before it takes the Go program's place.
 
-**Release candidate 24 is its newest package**, of 20 December 2026, a test release and its
-eleventh: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
+**Release candidate 25 is its newest package**, of 20 December 2026, a test release and its
+twelfth: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
 December 2026 the development network is run by this program alone: it
 was begun afresh that day, and its six seeds run release candidate 21
 and its pool release candidate 23. One tester from outside the project
@@ -23,13 +23,18 @@ tests that hold it to the Go program. It starts the fast miner (the CVN
 edition of XMRig) by itself when that is unpacked beside it. It runs a
 pool (`--pool`, paid out with `--pool-pay`) and mines at one
 (`--pool-mine HOST`), and a pool shows its figures on `/pool`,
-`/pool.json` and `/pool/stats.json`. On Windows six launcher files start it by double-clicking:
-`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat` (the
-development network), `LaunchMinerPool.bat` (mining at a pool),
-`LaunchWallet.bat` and `LaunchWalletDevnet.bat`.
+`/pool.json` and `/pool/stats.json`. On Windows four launcher files start it by double-clicking,
+all on the CVN Testnet:
+`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerPool.bat` (mining
+at a pool) and `LaunchWallet.bat`.
 `Check.bat` starts nothing: it looks at a Windows machine and says whether
-the miner can start on it and reach the development network, and changes
+the miner can start on it and reach the CVN Testnet, and changes
 nothing ([Installation_Guide.md](Installation_Guide.md), section 5).
+There are two Windows packages: `cvn_rust_windows.zip` holds the fast
+miner, is the faster, and is the one that can mine at a pool, and its
+folder is excluded from Windows Defender before it is unpacked;
+`cvn_rust_windows_no_fast_miner.zip` holds none of what an antivirus
+program objects to, and mines a little slower with the built-in miner.
 
 ## Why it can be trusted to match
 
@@ -51,7 +56,7 @@ checks do not show. Read those two before relying on anything here.
 
 | Page | What it is for |
 |---|---|
-| [TESTERS.md](TESTERS.md) | For someone invited to mine on the development network for a few days: the steps, and what to report |
+| [TESTERS.md](TESTERS.md) | For someone who wants to mine on the CVN Testnet: which package to take, the steps, and what to report |
 | [Installation_Guide.md](Installation_Guide.md) | Getting the program, from a package or from source, and starting a node, the text wallet and the wallet window |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What the newest release holds, and what is known and not done |
 | [MINING_GUIDE.md](MINING_GUIDE.md) | Mining alone with this program: the built-in miner, the fast miner, and the work server |

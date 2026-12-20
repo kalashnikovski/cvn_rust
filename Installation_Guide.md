@@ -2,45 +2,58 @@
 
 How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
 
-> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 24, of 20 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 25, of 20 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
 Coins on a test network have no value and carry over to nothing.
 
 ## The quick way, on Windows (recommended)
 
-This joins the development network and mines on it, with nothing built and nothing typed but one number. Most of the time it takes is waiting for the chain to download.
+This joins the CVN Testnet and mines on it, with nothing built and nothing typed. The CVN Testnet starts when Bitcoin block 982,000 is mined, expected on 28 December 2026: started before then, the miner waits for that block and starts by itself.
 
-1. **Download** `cvn_rust_windows.zip` from https://github.com/kalashnikovski/cvn_rust/releases (the newest release, at the top; open "Assets").
-2. **Check the download**, so that you know it is the file the project published. In PowerShell, in the folder you downloaded to:
+**First choose a package.** There are two for Windows since release candidate 25:
+
+| Package | Take it when | What it costs |
+|---|---|---|
+| `cvn_rust_windows.zip`, **with the fast miner** | you want the most speed, or you want to mine at a pool, which only the fast miner can | Windows Defender and other antivirus programs object to the fast miner, as they do to all mining software. You tell Defender to leave one folder alone **before** you unpack into it |
+| `cvn_rust_windows_no_fast_miner.zip`, **without it** | you would rather not tell your antivirus to leave anything alone | The miner built into the program is used, a little slower (about 15,400 hashes a second on the project's machine, where the fast miner made about 18,000), and it **cannot mine at a pool** |
+
+Everything else is the same in both: the same `cvn_miner.exe`, wallet and launcher files, with the same sums.
+
+1. **Download** the package you chose from https://github.com/kalashnikovski/cvn_rust/releases (the newest release, at the top; open "Assets").
+2. **Check the download**, so that you know it is the file the project published. In PowerShell, in the folder you downloaded to (with the name of the package you took):
 
    ```powershell
    Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip
    ```
 
-   The long number it prints must be the one beside `cvn_rust_windows.zip` in `SHA256SUMS_windows.txt`, on the same page. If it is not, delete the file and do not go on.
-3. **Make a folder for it**, for example `C:\cvn`, and **tell Windows Defender to leave that one folder alone** before you unpack anything into it ("Windows Defender and the fast miner", just below, says why and what you give up). Open **Windows Security**, then **Virus & threat protection**, **Manage settings**, **Add or remove exclusions**, **Add an exclusion**, **Folder**, and choose the folder you made.
-4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files, the guides and the fast miner (the folder `xmrig-cvn`).
-5. **Double-click `LaunchMinerDevnet.bat`.** It holds the Bitcoin block height the development network started from (979721, since the network was begun afresh in December 2026), so it asks for nothing. If the folder holds a chain from before, it offers to set that aside. To see first whether anything on this computer is in the way, double-click `Check.bat`: it only looks and reports, and changes nothing (section 5).
-6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
-7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
+   The long number it prints must be the one beside that package's name in `SHA256SUMS_windows.txt`, on the same page. If it is not, delete the file and do not go on.
+3. **Make a folder for it**, for example `C:\cvn`.
+   - **With the fast miner: tell Windows Defender to leave that one folder alone now, before you unpack anything into it.** Open **Windows Security**, then **Virus & threat protection**, **Manage settings**, **Add or remove exclusions**, **Add an exclusion**, **Folder**, and choose the folder you made. Unpacked first, Defender warns about the fast miner's files and may remove them. "Windows Defender and the fast miner", just below, says why and what you give up.
+   - **Without the fast miner:** nothing to do here.
+4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files and the guides, and in the package with the fast miner the folder `xmrig-cvn`.
+5. **Double-click `Check.bat`** if you want to see first whether anything on this computer is in the way: it only looks and reports, and changes nothing (section 5).
+6. **Double-click `LaunchMiner.bat`**, and **make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
+7. **Leave the window open.** Before the network has started it says it is waiting for Bitcoin block 982,000. After, the node downloads the chain from the network's six seeds, which the program names by itself, and when it is level with them it mines: with the fast miner if the package held it, and the window then shows its speed.
 
-To see your coins, double-click `LaunchWalletDevnet.bat`: it opens the wallet in a window on the development network. (`LaunchWallet.bat` opens it on the CVN Testnet, which starts from Bitcoin block 982,000, expected on 28 December 2026.) In a package made before that file was added, open a terminal in the folder and type `LaunchWallet.bat --network devnet`. The text wallet is `.\cvn_miner.exe --network devnet --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+To mine at a pool, double-click `LaunchMinerPool.bat` in place of step 6 (the package with the fast miner only). To see your coins, double-click `LaunchWallet.bat`: it opens the wallet in a window on the CVN Testnet. The text wallet is `.\cvn_miner.exe --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+
+The development network has no launcher files since release candidate 25; "Joining the development network", in section 5, gives the commands to type.
 
 ### Windows Defender and the fast miner
 
-Windows Defender, and most antivirus programs, object to mining software wherever they meet it, because malware abuses the same software. With this package it happens at two moments if the folder is not excluded:
+Windows Defender, and most antivirus programs, object to mining software wherever they meet it, because malware abuses the same software. With the package that holds the fast miner it happens at two moments if the folder is not excluded:
 
 - **When you unpack the zip.** Defender may remove `xmrig.exe` or `WinRing0x64.sys` from the folder `xmrig-cvn`, or ask you about them.
 - **When the node has caught up and starts the fast miner.** The fast miner loads `WinRing0x64.sys`, a driver it uses to change a few processor settings that make RandomX faster. Defender may stop that. The window then says the fast miner could not apply its tuning (a line about `msr`), and it mines more slowly.
 
-If you were asked and chose **Allow on device** only after one of these, close the window and start `LaunchMinerDevnet.bat` again: the fast miner applies its tuning when it starts, and says so in the window under `[FAST MINER]`. The tuning also needs the launcher to be run as an administrator (right-click, **Run as administrator**); without that the fast miner still mines, a little slower.
+If you were asked and chose **Allow on device** only after one of these, close the window and start `LaunchMiner.bat` again: the fast miner applies its tuning when it starts, and says so in the window under `[FAST MINER]`. The tuning also needs the launcher to be run as an administrator (right-click, **Run as administrator**); without that the fast miner still mines, a little slower.
 
 **What excluding the folder means.** Defender no longer looks at anything in that one folder. So exclude only a folder you made for this, put nothing else in it, and unpack into it only a download whose SHA-256 you checked in step 2. `WinRing0x64.sys` is an old driver that lets a program with administrator rights reach the processor directly; that is what the tuning needs, and it is also why Defender distrusts it.
 
-**If you would rather not exclude anything**, you have two other ways, both slower:
+**If you would rather not exclude anything**, take the package without the fast miner, `cvn_rust_windows_no_fast_miner.zip`: it holds none of the files Defender objects to. With the other package already unpacked, you have two ways, both slower:
 
 - Delete `WinRing0x64.sys` from `xmrig-cvn`. The fast miner runs without its processor tuning. Defender may still object to `xmrig.exe`.
-- Delete the whole folder `xmrig-cvn`, or start with `LaunchMinerDevnet.bat --miner builtin`. The miner built into the program is used. Defender has not objected to it on the project's machine, and it is a little slower (about 15,400 hashes a second there, where the fast miner made about 18,000).
+- Delete the whole folder `xmrig-cvn`, or start with `LaunchMiner.bat --miner builtin`. The miner built into the program is used, as in the package without the fast miner. Defender has not objected to it on the project's machine, and it is a little slower (about 15,400 hashes a second there, where the fast miner made about 18,000). It cannot mine at a pool.
 
 ---
 
@@ -52,20 +65,20 @@ If you were asked and chose **Allow on device** only after one of these, close t
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 
-**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 1, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows six launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
+**The pool is in this program** since 12 December 2026: it runs one (`--pool`, paid out with `--pool-pay`) and mines at one (`--pool-mine HOST`). [MINING_GUIDE.md](MINING_GUIDE.md), section 1, says how to mine at one, and [PORTING.md](PORTING.md) says how one is run and where it differs from the Go program's, whose record of shares it cannot read. The fuller guides are still the Go program's: the [Go MINING_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/MINING_GUIDE.md) and the [Go POOL_GUIDE.md](https://github.com/kalashnikovski/cvn_node/blob/main/POOL_GUIDE.md). On Windows four launcher files start the programs by double-clicking (section 5); everywhere else you type the commands below.
 
 ---
 
 ## The quick way, on Linux
 
-This joins the development network and mines on it with the fast miner, from a release package, with nothing built. It is for a machine with an Intel or AMD processor (x86-64). The package for ARM, `cvn_rust_linux_arm64.tar.gz`, holds no fast miner: there the built-in miner runs, about ten times slower, and steps 2 and 3 fall away.
+This joins the CVN Testnet and mines on it with the fast miner, from a release package, with nothing built. The CVN Testnet starts when Bitcoin block 982,000 is mined, expected on 28 December 2026: started before then, the node waits for that block and starts by itself. It is for a machine with an Intel or AMD processor (x86-64). The package for ARM, `cvn_rust_linux_arm64.tar.gz`, holds no fast miner: there the built-in miner runs, about ten times slower, and steps 2 and 3 fall away.
 
-1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 24's; for a newer release, put its tag in place of `v5.0.0-rc24`.
+1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 25's; for a newer release, put its tag in place of `v5.0.0-rc25`.
 
    ```sh
    mkdir -p ~/cvn && cd ~/cvn
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc24/cvn_rust_linux_amd64.tar.gz
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc24/SHA256SUMS_linux_amd64.txt
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc25/cvn_rust_linux_amd64.tar.gz
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc25/SHA256SUMS_linux_amd64.txt
    sha256sum -c --ignore-missing SHA256SUMS_linux_amd64.txt
    ```
 
@@ -99,18 +112,18 @@ This joins the development network and mines on it with the fast miner, from a r
    ```
 
    It prints your address, your private key and the 24 recovery words, and saves the address as this machine's mining address. **Write the 24 words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
-5. **Start the node on the development network.** The number is the Bitcoin block the network started from, and the six addresses are its seeds.
+5. **Start the node.** With no network named it is on the CVN Testnet, whose six seeds the program names by itself.
 
    ```sh
-   CVN_DEVNET_ANCHOR_HEIGHT=979721 ./cvn_miner --network devnet --seeds 207.148.67.11,64.177.44.185,149.28.69.173,149.248.54.9,95.179.179.191,65.20.67.25
+   ./cvn_miner
    ```
 
-   It downloads the chain, and when it is level with the seeds it says "Starting the fast miner:" and the window shows the fast miner's speed. Leave it running; `Ctrl+C` stops it.
+   Before the network has started it says it is waiting for Bitcoin block 982,000. After, it downloads the chain, and when it is level with the seeds it says "Starting the fast miner:" and the window shows the fast miner's speed. Leave it running; `Ctrl+C` stops it.
 6. **Always start it from this folder.** The chain and the mining address are kept in the folder the program is started in.
 
 A line in the window about `msr` is not a fault: the fast miner tries a tuning of the processor that only root may apply, and mines at its ordinary speed without it. To use fewer processor threads, add `--threads 8` (or another number) to the command in step 5. To mine at a pool, add `--pool-mine HOST` ([MINING_GUIDE.md](MINING_GUIDE.md), section 1, says what mining at a pool there is).
 
-**Tried once, by a tester:** the fast miner started by this program on a Linux machine. Since 20 December 2026 one tester mines at the project's pool that way, with the commands of this section; whether large pages were given there is not known. The project's own seeds and pool run this package on Linux with mining switched off, and the project has run the fast miner on Windows alone. The large-page set-up is the Go program's guide's, where a tester ran it with the Go program.
+**Tried once, by a tester, on the development network:** the fast miner started by this program on a Linux machine. Since 20 December 2026 one tester mines at the project's pool there that way, with the commands this section then gave; whether large pages were given there is not known. The project's own seeds and pool run this package on Linux with mining switched off, and the project has run the fast miner on Windows alone. The large-page set-up is the Go program's guide's, where a tester ran it with the Go program.
 
 ## 1. Before you start
 
@@ -173,7 +186,7 @@ To run the project's tests as well, `cargo test` in the source folder. They take
 Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same programs byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
 
 ```
-git clone --branch v5.0.0-rc24 https://github.com/kalashnikovski/cvn_rust
+git clone --branch v5.0.0-rc25 https://github.com/kalashnikovski/cvn_rust
 cd cvn_rust
 python tools/build_release.py
 ```
@@ -184,7 +197,7 @@ On Windows give `git -c core.autocrlf=false clone ...`, as the release is built:
 
 **What this shows and what it does not.** That two folders on one machine give the same programs is shown on every build. That two machines do was tried once, on 12 December 2026, with release candidate 15's `cvn_miner.exe`: the project's Windows machine gave another file than GitHub's, by 446 bytes, none of them code, and the whole of it came from the Windows SDK the linker took, which was a newer one. Linked with the same SDK it gave GitHub's file, sum for sum. So the script now pins that too, as `WINDOWS_SDK` at its top (10.0.26100.0), and stops if it is not installed; Visual Studio's installer offers it by that number, and `--any-sdk` links with the machine's own instead. Since 13 December 2026 the Visual C++ runtime is linked into the Windows programs, so that they start on a machine that has no `vcruntime140.dll`; that code comes from the Visual C++ build tools of the machine that builds, and no second machine has been tried since. What is still not pinned: the version of Visual Studio's linker and build tools on Windows, and the distribution's linker and libraries on Linux, where no second machine has been tried. A sum that differs is therefore a reason to look, not proof of tampering. GitHub's signed statement (`gh attestation verify FILE --repo kalashnikovski/cvn_rust`) says independently that a file was built by the project's workflow at the tag.
 
-**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the six launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerDevnet.bat`, `LaunchMinerPool.bat`, `LaunchWallet.bat`, `LaunchWalletDevnet.bat`), if you want to start by double-clicking, and `Check.bat` if you want it.
+**Give the program a folder of its own.** The program keeps its files in the folder you start it in (see section 7). Make a folder, for example `cvn_run`, and copy the program into it. On Windows copy the four launcher files too (`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerPool.bat`, `LaunchWallet.bat`), if you want to start by double-clicking, and `Check.bat` if you want it.
 
 PowerShell, on Windows, from inside the source folder:
 
@@ -255,16 +268,14 @@ With no options it starts a **private** node on the **CVN Testnet** and mines to
 
 ### On Windows, by double-clicking
 
-Six files in the source folder start the programs with nothing typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
+Four files in the source folder start the programs with nothing typed, all on the CVN Testnet. Until release candidate 24 there were two more, for the development network; "Joining the development network", below, gives what they typed. Each looks for the program beside itself first, and then where a build from the source leaves it, so they work both in the source folder and in a folder you copied them and the program into. Whatever you add after a launcher's name is passed on to the program, for example `LaunchMiner.bat --threads 8`.
 
-- `LaunchMiner.bat` starts a private node that mines. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours.
+- `LaunchMiner.bat` starts a private node that mines, on the CVN Testnet. The first time it offers to make a wallet, and it asks before mining to a saved address it has not been told is yours. Before the network has started, the node waits for Bitcoin block 982,000.
 - `LaunchMinerPublic.bat` does the same for a public node ("Private or public", below).
-- `LaunchMinerDevnet.bat` joins the development network. It holds the Bitcoin block the network started from (979721) and the six seeds' addresses, and asks for nothing. It keeps the height a folder last started from in `devnet_height.txt`; where that is another height, or a chain is there and no height is kept, it offers to set the old chain aside under another name, which is what to choose after the network has been begun afresh. For a development network of your own, set `CVN_DEVNET_ANCHOR_HEIGHT` before starting it: that height is then used as it is. It starts `LaunchMiner.bat`, so that file must be in the same folder.
-- `LaunchMinerPool.bat` mines at a pool, and starts no node. The first time it asks for the pool's address and which network the pool is on, and keeps both in `pool_mine_at.txt`; from then on it asks for nothing. Give the address without a port unless the pool's page names one: the port in the address of the pool's page (28081 on the development network) is not the port for mining (28083), and from the release after candidate 17 the program refuses it and says so. To mine at another pool, delete that file and start the launcher again. It needs the fast miner (the folder `xmrig-cvn`), and it starts `LaunchMiner.bat`, so that file must be in the same folder.
+- `LaunchMinerPool.bat` mines at a pool on the CVN Testnet, and starts no node. The first time it asks for the pool's address and keeps it in `pool_mine_at.txt`; from then on it asks for nothing. (Until release candidate 24 it asked for the network too; a network an earlier release kept in that file is still used.) Give the address without a port unless the pool's page names one: the port in the address of the pool's page (18081 on the CVN Testnet) is not the port for mining (18083), and the program refuses it and says so. To mine at another pool, delete that file and start the launcher again. It needs the fast miner (the folder `xmrig-cvn`), so it is of use in the package with the fast miner only, and it starts `LaunchMiner.bat`, so that file must be in the same folder.
 - `LaunchWallet.bat` opens the wallet in a window, on the CVN Testnet.
-- `LaunchWalletDevnet.bat` opens the wallet in a window on the development network. It names the six seeds itself, so the wallet works with no node running on this machine. It starts `LaunchWallet.bat`, so that file must be in the same folder.
 
-A seventh file, `Check.bat`, starts nothing. It looks at the computer and the folder and says whether the miner can start there and reach the development network, marking each thing `[OK]`, `[NOTE]` or `[PROBLEM]`, with what to do about a problem. It looks at: that Windows is 64-bit and Windows 10 or later; that `cvn_miner.exe`, the three files that start the miner and the fast miner are in the folder; that the folder can be written in and the drive has room; that `cvn_miner.exe` and the fast miner start (a `cvn_miner.exe` of release candidate 17 or earlier needs `vcruntime140.dll`, which Windows does not have by itself, and it says so where that file is missing); that about 2.3 GB of memory is free; that no node is listening already; that the seeds named in `LaunchMinerDevnet.bat` answer on port 28080; and that the clock is within 100 seconds of time.windows.com. It installs nothing, downloads nothing and changes no setting: the one file it writes, to see that the folder can be written in, it removes again. It does not look at a pool, and it cannot tell whether an antivirus program will remove a file later. `Check.bat --no-pause` does not wait for a key at the end, and it answers 0 when nothing is in the way and 1 when something is. It was tried on 13 December 2026 on the project's machine only, in a whole package and in folders with one thing wrong each; **it has not been run on a machine fresh from Windows' installer, nor on Windows 10.**
+A fifth file, `Check.bat`, starts nothing. It looks at the computer and the folder and says whether the miner can start there and reach the CVN Testnet, marking each thing `[OK]`, `[NOTE]` or `[PROBLEM]`, with what to do about a problem. It looks at: that Windows is 64-bit and Windows 10 or later; that `cvn_miner.exe` and the two files that start the miner are in the folder, and whether the fast miner is (its absence is a note, and no fault in the package without it); that the folder can be written in and the drive has room; that `cvn_miner.exe` and the fast miner start; that about 2.3 GB of memory is free; that no node is listening already; that the six seeds of the CVN Testnet, whose addresses it holds, answer on port 18080; and that the clock is within 100 seconds of time.windows.com. **Before 28 December 2026 no seed answers, the network not having started, and it says so in a note and counts it as no problem**; from that day on, no seed answering is a problem, and it says the network may not have started yet. It installs nothing, downloads nothing and changes no setting: the one file it writes, to see that the folder can be written in, it removes again. It does not look at a pool, and it cannot tell whether an antivirus program will remove a file later. `Check.bat --no-pause` does not wait for a key at the end, and it answers 0 when nothing is in the way and 1 when something is. As it is since release candidate 25 it was tried on 20 December 2026 on the project's machine only, in a folder without the fast miner; **it has not been run on a machine fresh from Windows' installer, nor on Windows 10, nor against seeds that answer on the CVN Testnet.**
 
 The node keeps its files in the folder the launcher is in ("Where the program keeps its files"). To use the fast miner with a launcher, put the folder `xmrig-cvn` beside `cvn_miner.exe`, wherever that is.
 
@@ -286,7 +297,7 @@ The development network is run by invitation. Whoever runs it gives you two thin
 - **the Bitcoin block it started from**, a number of six digits. Below it is written `HEIGHT`. Since the network was begun afresh in December 2026 it is 979721;
 - **the addresses of its seeds**, the machines a new node asks for the chain. Below they are written `SEEDS`. Give them as numbers and dots with commas between them and nothing else: no spaces, no port numbers, no `http://`. For example `203.0.113.5,203.0.113.9`.
 
-**On Windows the short way is `LaunchMinerDevnet.bat`.** Double-click it and it does the rest: it holds the height and the six seeds' addresses already.
+**On Windows there is no launcher file for it since release candidate 25.** Until release candidate 24 `LaunchMinerDevnet.bat` held the height and the six seeds' addresses; now the commands below are typed.
 
 To type it yourself, with the six seeds of the development network as they stood on 10 December 2026 (put the height in place of `HEIGHT`: 979721):
 
@@ -421,7 +432,7 @@ The program is then `target\release\cvn_wallet.exe` (Windows), beside `cvn_miner
 .\cvn_wallet.exe --network devnet
 ```
 
-or double-click `LaunchWallet.bat`, or `LaunchWalletDevnet.bat` for the development network. Without `--network` it opens on the CVN Testnet.
+or double-click `LaunchWallet.bat`, which opens it on the CVN Testnet, as the program does without `--network`.
 
 It takes the same `--network` and `--seeds` as the node, and reads `miner_config.json`, `wallet_key.json` and `wallet_renewals.json` from the folder you start it in. If it cannot open (a network it does not know, a settings file with a mistake in it), a small window says why.
 

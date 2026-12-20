@@ -37,7 +37,7 @@ Every rule is in the [design paper](WHITEPAPER.md), stated plainly. What is buil
 
 These are the steps on Windows for a public network. They will work as written once the CVN Testnet has started. Before that, a double-click waits for a network that has not begun.
 
-1. **Download.** From https://github.com/kalashnikovski/cvn_rust/releases take `cvn_rust_windows.zip` from the newest release, and unpack it. Nothing is installed anywhere else on the computer.
+1. **Download.** From https://github.com/kalashnikovski/cvn_rust/releases take a Windows package from the newest release. There are two: `cvn_rust_windows.zip` holds the fast miner, mines faster and can mine at a pool, and antivirus programs object to it, so its folder is excluded from Windows Defender before it is unpacked ([Installation_Guide.md](Installation_Guide.md) gives the steps); `cvn_rust_windows_no_fast_miner.zip` holds nothing an antivirus program objects to, and mines a little slower. Unpack it. Nothing is installed anywhere else on the computer.
 2. **Start.** In the unpacked folder, double-click `LaunchMiner.bat`. The first time, it offers to create a wallet.
 3. **Write down the 24 words and the private key.** The wallet shows 24 recovery words and the private key, 64 characters, once and saves them nowhere. Write both on paper, the words in order: they are the same key written two ways, and either one opens the wallet. Then press a key, and the machine is mining.
 
