@@ -125,7 +125,7 @@ Until they are built, the places in section 3 are the only way to learn of a cha
 
 While the Go program and the Rust program both run on a network, a rule changes in both at the same height or in neither. If one took a block that the other refused, the network would part in two. So nothing in this repository switches a rule on by itself.
 
-Since 11 December 2026 no network has both. The development network is run by the Rust program alone (section 10), and the CVN Testnet has not started.
+Since 11 December 2026 no network has both. The development network is run by the Rust program alone (section 10), and the CVN Testnet, which starts from Bitcoin block 982,000, will be run by the Rust program alone.
 
 ## 10. Where a height is written
 
@@ -144,7 +144,7 @@ On the development network (`devnet`) all three are height 1 since release candi
 1. **Every node of that network has the rule.** Either the Go program is given the same rule from the same height, or the height is named only once Rust nodes alone run the network.
 2. **The rule has been read from outside.** A new rule gets a review round of its own before it is switched on anywhere.
 3. **It is announced** as sections 2 to 4 say: in a published release, in plain words, with the height, and with the warning section 2 promises for the network (30 days on a main network, 7 on the CVN Testnet, none promised on the development network).
-4. **Or the network starts with it.** A network that has not started can name height 1, and then every block it ever has follows the rule. The CVN Testnet has not started.
+4. **Or the network starts with it.** A network that has not started can name height 1, and then every block it ever has follows the rule. The CVN Testnet does so for all four: it starts from Bitcoin block 982,000, expected on 28 December 2026.
 
 Once a public network runs, the only way a rule changes is at a height written into a release, announced ahead. Nobody can change a rule on a running node from outside, in this program as in the Go one.
 

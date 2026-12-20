@@ -125,12 +125,14 @@ window.setInterval(readSeeds, 30000);
 
 // Set targetDate only after the project publishes an official launch date/time.
 // The CVN Testnet start is announced as a future Bitcoin block height.
-// Keep targetDate null until an exact official date/time is also published.
+// It is Bitcoin block 982,000, named on 20 December 2026. A block's hour
+// cannot be known beforehand, so targetDate stays null: a countdown to the
+// second would promise what nobody can.
 // For a later Mainnet tracker, change milestone to "MAINNET" and set its official date.
 const LAUNCH_CONFIG = {
   milestone: 'TESTNET',
   targetDate: null,
-  bitcoinAnchorHeight: null
+  bitcoinAnchorHeight: 982000
 };
 
 const countdownElements = {

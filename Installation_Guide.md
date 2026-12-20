@@ -2,7 +2,7 @@
 
 How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
 
-> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 23, of 18 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
+> **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 24, of 20 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
 Coins on a test network have no value and carry over to nothing.
 
@@ -24,7 +24,7 @@ This joins the development network and mines on it, with nothing built and nothi
 6. **Make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
 7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the launcher names by itself, and when it is level with them the fast miner starts by itself. The window then shows its speed.
 
-To see your coins, double-click `LaunchWalletDevnet.bat`: it opens the wallet in a window on the development network. (`LaunchWallet.bat` opens it on the CVN Testnet, which has not started.) In a package made before that file was added, open a terminal in the folder and type `LaunchWallet.bat --network devnet`. The text wallet is `.\cvn_miner.exe --network devnet --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+To see your coins, double-click `LaunchWalletDevnet.bat`: it opens the wallet in a window on the development network. (`LaunchWallet.bat` opens it on the CVN Testnet, which starts from Bitcoin block 982,000, expected on 28 December 2026.) In a package made before that file was added, open a terminal in the folder and type `LaunchWallet.bat --network devnet`. The text wallet is `.\cvn_miner.exe --network devnet --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
 
 ### Windows Defender and the fast miner
 
@@ -60,12 +60,12 @@ If you were asked and chose **Allow on device** only after one of these, close t
 
 This joins the development network and mines on it with the fast miner, from a release package, with nothing built. It is for a machine with an Intel or AMD processor (x86-64). The package for ARM, `cvn_rust_linux_arm64.tar.gz`, holds no fast miner: there the built-in miner runs, about ten times slower, and steps 2 and 3 fall away.
 
-1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 23's; for a newer release, put its tag in place of `v5.0.0-rc23`.
+1. **Download the package and check it**, so that you know it is the file the project published. The address below is release candidate 24's; for a newer release, put its tag in place of `v5.0.0-rc24`.
 
    ```sh
    mkdir -p ~/cvn && cd ~/cvn
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc23/cvn_rust_linux_amd64.tar.gz
-   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc23/SHA256SUMS_linux_amd64.txt
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc24/cvn_rust_linux_amd64.tar.gz
+   curl -fLO https://github.com/kalashnikovski/cvn_rust/releases/download/v5.0.0-rc24/SHA256SUMS_linux_amd64.txt
    sha256sum -c --ignore-missing SHA256SUMS_linux_amd64.txt
    ```
 
@@ -110,11 +110,11 @@ This joins the development network and mines on it with the fast miner, from a r
 
 A line in the window about `msr` is not a fault: the fast miner tries a tuning of the processor that only root may apply, and mines at its ordinary speed without it. To use fewer processor threads, add `--threads 8` (or another number) to the command in step 5. To mine at a pool, add `--pool-mine HOST` ([MINING_GUIDE.md](MINING_GUIDE.md), section 1, says what mining at a pool there is).
 
-**Not tried by the project:** the fast miner started by this program on a Linux machine, and large pages there. The project's seeds run this package on Linux with mining switched off, and the fast miner has been run by this program on Windows. The large-page set-up is the Go program's guide's, where a tester ran it with the Go program.
+**Tried once, by a tester:** the fast miner started by this program on a Linux machine. Since 20 December 2026 one tester mines at the project's pool that way, with the commands of this section; whether large pages were given there is not known. The project's own seeds and pool run this package on Linux with mining switched off, and the project has run the fast miner on Windows alone. The large-page set-up is the Go program's guide's, where a tester ran it with the Go program.
 
 ## 1. Before you start
 
-- A 64-bit computer running Windows 10 or 11, or Linux. The project has started a node on Windows only. On Linux the tests are run and the program is built on every change, on GitHub's machines, but nobody on the project has run a node there ([PORTING.md](PORTING.md) says so), so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
+- A 64-bit computer running Windows 10 or 11, or Linux. The project's own miner runs on Windows; its six seeds and its pool run on Linux servers, and one tester mines on Linux at the pool. On Linux the tests are run and the program is built on every change, on GitHub's machines. A node that mines by itself on Linux has still been run by nobody the project knows of, so on Linux expect to meet a fault the project has not seen, and tell the project if you do.
 - Rust, through `rustup`. The file `rust-toolchain.toml` names the one compiler the project builds with (1.100.1), and `rustup` fetches it by itself the first time cargo is run in the folder.
 - A few gigabytes of free disk space for the build, and about 1 GB for a chain. A running node held about 550 MB of memory in the project's one real run ([PORTING.md](PORTING.md), "A real run on the development network").
 - An internet connection, for the build (it fetches the libraries named in `Cargo.lock`) and for the node.
@@ -173,7 +173,7 @@ To run the project's tests as well, `cargo test` in the source folder. They take
 Since release candidate 15 the programs of a release are built by one script, `tools/build_release.py`, and by nothing else. With the same sources, the same compiler (`rust-toolchain.toml`) and the same libraries (`Cargo.lock`) it is meant to make the same programs byte for byte, whatever folder the sources are in. To check a download, get the source at the release's tag and run it (it needs Python 3):
 
 ```
-git clone --branch v5.0.0-rc23 https://github.com/kalashnikovski/cvn_rust
+git clone --branch v5.0.0-rc24 https://github.com/kalashnikovski/cvn_rust
 cd cvn_rust
 python tools/build_release.py
 ```
@@ -277,7 +277,7 @@ The node keeps its files in the folder the launcher is in ("Where the program ke
 
 The program refuses a network name it does not know, and it refuses a command that names two different networks. There is no network called `mainnet` or `testnet`. Each network keeps its own chain file and uses its own ports, and each has its own wallet file, so give `--network` every time, including when you make a wallet.
 
-**The CVN Testnet had not started when this was written** (the Go guide says its start will be announced as a Bitcoin block height). A node on it then does one of two things, and says which. If the start has been announced but the Bitcoin block has not been mined, it waits and starts by itself when that block is known. If no start has been announced, it stops with "the cvn_testnet network has not been scheduled yet".
+**The CVN Testnet starts from Bitcoin block 982,000**, named in release candidate 24 on 20 December 2026. Bitcoin's blocks come about ten minutes apart and not to the minute, so the hour cannot be known beforehand: on the day the height was named, that block was expected on 28 December 2026, most likely between 00:00 and 05:00 UTC, and some hours either side would be no surprise. A node started on the CVN Testnet before that block is mined says so, waits, and starts by itself when the block is known; it follows Bitcoin's own headers to that height and takes nobody's word for which block stands there. A node of release candidate 23 or earlier stops with "the cvn_testnet network has not been scheduled yet": it needs this release. The development network's ports are 28080, 28081 and 28083 and the CVN Testnet's 18080, 18081 and 18083, so the two do not meet.
 
 ### Joining the development network
 
@@ -432,7 +432,7 @@ It takes the same `--network` and `--seeds` as the node, and reads `miner_config
 
 ### A shared address: three keys, any two sign
 
-**On the CVN Testnet from its first block, and not on the development network.** A network has the rule only from a block height it names. The CVN Testnet names its first block (decided 14 December 2026), so it will have shared addresses for as long as it runs; it has not started. The development network has them from block 4,000 (decided 16 December 2026, so that the rule is tried there before the CVN Testnet): the wallets show shared addresses and `cvn_sign` builds such a transfer, and a node puts one in no block below 4,000. Every machine on the development network needs release candidate 18 or later before block 4,000: an earlier release refuses the first block that holds such a transfer. The rule is first in release candidate 18. It was tried on 14 December 2026 on a private development network that named a height: an address was made and paid, and transfers from it were begun, signed by a second key, sent and mined, with `cvn_sign` and with the text wallet. The wallet in a window was not part of that trial, and no public network has run it.
+**On the CVN Testnet from its first block, and not on the development network.** A network has the rule only from a block height it names. The CVN Testnet names its first block (decided 14 December 2026), so it will have shared addresses for as long as it runs; it starts from Bitcoin block 982,000. The development network has them from block 4,000 (decided 16 December 2026, so that the rule is tried there before the CVN Testnet): the wallets show shared addresses and `cvn_sign` builds such a transfer, and a node puts one in no block below 4,000. Every machine on the development network needs release candidate 18 or later before block 4,000: an earlier release refuses the first block that holds such a transfer. The rule is first in release candidate 18. It was tried on 14 December 2026 on a private development network that named a height: an address was made and paid, and transfers from it were begun, signed by a second key, sent and mined, with `cvn_sign` and with the text wallet. The wallet in a window was not part of that trial, and no public network has run it.
 
 A shared address belongs to three keys. Any two of them together can spend its coins. No one of them can alone, so one stolen key takes nothing; and losing one key loses nothing, because the other two still spend. It is for coins that should not hang on one key: a church's or a family's funds held by three people, or your own savings with one key at home, one elsewhere and one with someone you trust.
 

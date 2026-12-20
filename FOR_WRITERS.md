@@ -4,7 +4,7 @@ This page is for anyone making a guide, an article or a video about Covenant Sta
 
 Nobody has to ask before writing about the project, and the project asks to see nothing before you publish.
 
-**Status. Please say this plainly in whatever you make.** CVN has not launched. Its rules run today on a development network. Since 11 December 2026 that network is run by the Rust writing of CVN (https://github.com/kalashnikovski/cvn_rust), a second program made to do what the first, written in Go, does, and which has taken its place; a node of the Go program cannot join it, and the Go program's repository is archived. A public test, the CVN Testnet, comes next and has not been scheduled; its coins will have no value and carry over to nothing. The main network starts later, from zero for everyone. Until then nobody can mine a CVN coin that is worth anything, and there is no price.
+**Status. Please say this plainly in whatever you make.** CVN has not launched. Its rules run today on a development network. Since 11 December 2026 that network is run by the Rust writing of CVN (https://github.com/kalashnikovski/cvn_rust), a second program made to do what the first, written in Go, does, and which has taken its place; a node of the Go program cannot join it, and the Go program's repository is archived. A public test, the CVN Testnet, comes next: it starts from Bitcoin block 982,000, expected on 28 December 2026. Its coins will have no value and carry over to nothing. The main network starts later, from zero for everyone. Until then nobody can mine a CVN coin that is worth anything, and there is no price.
 
 ## 1. In one paragraph
 

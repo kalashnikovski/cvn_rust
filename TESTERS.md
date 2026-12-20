@@ -10,6 +10,17 @@ Thank you for helping. This page is for someone invited to mine on Covenant Stan
 2. the pool paying out small amounts that a block could not, every five hours;
 3. the program on a computer that is not the developer's: the download, the warnings, the first catch-up, the speed.
 
+## The CVN Testnet starts on 28 December 2026
+
+The public test network, the CVN Testnet, starts from **Bitcoin block 982,000**. Nobody can know that block beforehand, so nobody can mine before anyone else. Bitcoin's blocks come about ten minutes apart and not to the minute: on 20 December 2026, when the height was named, the block was expected on 28 December, most likely between 00:00 and 05:00 UTC, and some hours either side would be no surprise.
+
+- **Until then this page is as it was**: the development network runs, and everything below is about it.
+- **To be there at the start**, start the program on the CVN Testnet at any time before: on Windows double-click `LaunchMiner.bat` (with no network named, the program is on the CVN Testnet), on Linux `./cvn_miner`. It says it is waiting for Bitcoin block 982,000, and starts by itself when that block is mined. It needs release candidate 24 or later: an earlier release says the network has not been scheduled.
+- **The development network will be stopped on the project's machines when the CVN Testnet starts.** Its coins stay behind, as they were always going to.
+- **The project's pool moves to the CVN Testnet at the start**, at the same address, 173.199.93.189. It takes no miners before the block is mined. After it, `LaunchMinerPool.bat` with that address and network `2`, or `--pool-mine 173.199.93.189` with no network named; its page will be http://173.199.93.189:18081/pool.
+
+Testnet coins are worth nothing either, and carry over to nothing.
+
 ## What you need
 
 - A computer with Windows 10 or 11 (64-bit), or Linux on an Intel or AMD processor. An ARM processor works, about ten times slower.
@@ -18,7 +29,7 @@ Thank you for helping. This page is for someone invited to mine on Covenant Stan
 
 ## 1. Download and check (Windows)
 
-1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc23 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
+1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc24 download `cvn_rust_windows.zip` and `SHA256SUMS_windows.txt`.
 2. Check that the zip is the file the project published. In PowerShell, in the folder you downloaded to:
 
    ```powershell
@@ -40,7 +51,7 @@ On Linux, follow "The quick way, on Linux" in [Installation_Guide.md](Installati
 1. Double-click **`Check.bat`**. It changes nothing: it looks at the computer and says whether the miner can start there and reach the network, marking each line `[OK]`, `[NOTE]` or `[PROBLEM]`. Keep what it prints.
 2. Double-click **`LaunchMinerDevnet.bat`**. The first time it offers to make a wallet: say yes.
 3. **Write down the 24 words it shows, on paper, and the private key with them**: the 64 characters shown beside the words. They are the same key written two ways, and either one opens the wallet. They are shown once. Test coins are worthless, but treat them as you would real ones: it is the habit the test is for.
-4. The window downloads the chain from the project's seeds (about 4,100 blocks, a few minutes) and then mines by itself. It shows the height it has reached. Leave it until the height matches the one on the explorer, http://207.148.67.11:28081/, then let it mine for a while.
+4. The window downloads the chain from the project's seeds (about 13,000 blocks on 20 December 2026, some minutes) and then mines by itself. It shows the height it has reached. Leave it until the height matches the one on the explorer, http://207.148.67.11:28081/, then let it mine for a while.
 
 Note how long the download took, and the speed the window shows once mining (hashes a second).
 
@@ -101,7 +112,7 @@ Close the window. Everything is in the folder you unpacked into: to remove the p
 
 ## If something goes wrong
 
-- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 21, 22 or 23. Tell us what it printed.
+- **"DIFFERENT CHAIN"** when the devnet miner starts: you are on another chain than the seeds. Check that you started `LaunchMinerDevnet.bat` (not `LaunchMiner.bat`) and that you run release candidate 21 to 24. Tell us what it printed.
 - **"NOT MINING YET"**: no seed answered. It keeps asking; check your internet connection, and tell us if it lasts more than a few minutes.
 - **The pool window says it cannot reach the pool**: tell us the time. The pool may be restarting.
 - Anything else: [Installation_Guide.md](Installation_Guide.md), section 10, then ask.

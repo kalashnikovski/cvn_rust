@@ -8,14 +8,15 @@ program does, part by part, and every part of that
 program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
 says what stands before it takes the Go program's place.
 
-**Release candidate 23 is its newest package**, of 18 December 2026, a test release and its
-tenth: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
+**Release candidate 24 is its newest package**, of 20 December 2026, a test release and its
+eleventh: https://github.com/kalashnikovski/cvn_rust/releases. Since 11
 December 2026 the development network is run by this program alone: it
 was begun afresh that day, and its six seeds run release candidate 21
-and its pool release candidate 22. One tester from outside the project
+and its pool release candidate 23. One tester from outside the project
 mines at that pool.
-The CVN Testnet has not started. What is here builds and runs on
-the development network: a node that mines
+The CVN Testnet starts from Bitcoin block 982,000, expected on 28
+December 2026; a node started on it before then waits for that block.
+What is here builds and runs on the development network: a node that mines
 (`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
 window, which is a program of its own (`wallet-window`). Each part has the
 tests that hold it to the Go program. It starts the fast miner (the CVN
@@ -157,8 +158,8 @@ piece of a wallet that keeps no chain, and the fourth lets three keys share an
 address that any two of them spend. The development network names
 height 1 for the first three since it was begun afresh in December 2026 with
 this program alone, so no Go node can follow it, and block 4,000 for the
-fourth. The CVN Testnet, which has not started, names its first block for
-all four. Where no height is named this program gives
+fourth. The CVN Testnet, which starts from Bitcoin block 982,000, names its
+first block for all four. Where no height is named this program gives
 every block the verdict and the identifier the Go program gives it.
 `UPGRADES.md` says what must happen before one is switched on.
 

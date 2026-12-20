@@ -4,7 +4,7 @@ These are the questions a sceptic would ask about Covenant Standard, each with a
 
 The maintainer does not hold live sessions. Questions are answered in writing, here and on the project's [Discord server](https://discord.gg/7YZwyjnAvF), where an answer stays for everyone to read. A question that belongs on this page and is not here can be asked there.
 
-**Status.** CVN has not launched. Its rules run today on a development network. Since 11 December 2026 that network is run by this program, the Rust writing of CVN, which took the place of the first program, written in Go (archived at https://github.com/kalashnikovski/cvn_node). It has four rules the Go program does not have, each from a block height the network names ([UPGRADES.md](UPGRADES.md)): three since its first block, and from block 4,000 an address three keys share, spent by any two of them. None of the four changes what a coin, a reward or a fee is. A Go node cannot join it. The CVN Testnet, a public test whose coins will have no value, has not been scheduled.
+**Status.** CVN has not launched. Its rules run today on a development network. Since 11 December 2026 that network is run by this program, the Rust writing of CVN, which took the place of the first program, written in Go (archived at https://github.com/kalashnikovski/cvn_node). It has four rules the Go program does not have, each from a block height the network names ([UPGRADES.md](UPGRADES.md)): three since its first block, and from block 4,000 an address three keys share, spent by any two of them. None of the four changes what a coin, a reward or a fee is. A Go node cannot join it. The CVN Testnet, a public test whose coins will have no value, starts from Bitcoin block 982,000, expected on 28 December 2026.
 
 ## About the start
 
@@ -122,4 +122,4 @@ No. CVN is a coin with a chain of its own and has no contract address on any oth
 
 **19. When does the main network start?**
 
-After the CVN Testnet, which has not been scheduled. The start will be announced in advance as a Bitcoin block height, in a tagged release.
+After the CVN Testnet, which starts from Bitcoin block 982,000, expected on 28 December 2026. The main network has no date. Its start will be announced in advance as a Bitcoin block height, in a tagged release, as the CVN Testnet's was.
