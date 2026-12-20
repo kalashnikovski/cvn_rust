@@ -44,7 +44,8 @@ jobs:
             exit 1
           fi
       # The pages also say what they may load: their own style sheet and
-      # script, and answers from the seeds; nothing written into the page
+      # script, answers from the seeds and, on the first page, Bitcoin's
+      # newest block from mempool.space; nothing written into the page
       # itself (Lockpick findings LP-4SJ838 and LP-WFHY62). A script or a
       # style written into a page would be refused by the browser, so a page
       # that has one, or lacks the policy, is not published.

@@ -123,16 +123,25 @@ function readSeeds() {
 readSeeds();
 window.setInterval(readSeeds, 30000);
 
-// Set targetDate only after the project publishes an official launch date/time.
-// The CVN Testnet start is announced as a future Bitcoin block height.
-// It is Bitcoin block 982,000, named on 20 December 2026. A block's hour
-// cannot be known beforehand, so targetDate stays null: a countdown to the
-// second would promise what nobody can.
-// For a later Mainnet tracker, change milestone to "MAINNET" and set its official date.
+// The CVN Testnet starts when Bitcoin block 982,000 is mined, named on
+// 20 December 2026. Nobody can know that block's hour beforehand, so what
+// is counted down to here is an estimate and is called one: the blocks
+// still to come from a height Bitcoin was seen at, at the pace given.
+// Bitcoin's newest block is asked of mempool.space, a public Bitcoin block
+// explorer, from this browser, once a minute: the one thing this page asks
+// of anyone but the project's own seeds (the page's content policy names
+// it). Where it does not answer, the height in `bitcoinSeen`, set by hand,
+// is counted from.
+// For a network with a set hour, such as a later Mainnet tracker, give
+// targetDate instead and it is counted down to as it is.
 const LAUNCH_CONFIG = {
   milestone: 'TESTNET',
   targetDate: null,
-  bitcoinAnchorHeight: 982000
+  bitcoinAnchorHeight: 982000,
+  // Bitcoin block 980,902, dated 20 December 2026, 08:19:59 UTC.
+  bitcoinSeen: { height: 980902, at: '2026-12-20T08:19:59Z' },
+  // Between Bitcoin's ten minutes and its 619 seconds of the days before.
+  secondsPerBitcoinBlock: 610
 };
 
 const countdownElements = {
@@ -148,20 +157,62 @@ document.getElementById('countdown-title').textContent = `${milestone} LAUNCH CO
 document.getElementById('terminal-phase').textContent = milestone;
 document.getElementById('terminal-command-phase').textContent = milestone.toLowerCase();
 
-const target = LAUNCH_CONFIG.targetDate ? new Date(LAUNCH_CONFIG.targetDate) : null;
-const validTarget = target && !Number.isNaN(target.getTime());
+// The moment counted down to, whether it is an estimate, and for an
+// estimate the Bitcoin blocks still to come and whether Bitcoin's height
+// was read just now (`live`) or set by hand.
+function countdownTarget(seen, live) {
+  const set = LAUNCH_CONFIG.targetDate ? new Date(LAUNCH_CONFIG.targetDate) : null;
+  if (set && !Number.isNaN(set.getTime())) return { at: set, estimated: false };
+  const seenAt = seen ? new Date(seen.at) : null;
+  const toGo = seen ? LAUNCH_CONFIG.bitcoinAnchorHeight - seen.height : NaN;
+  const pace = LAUNCH_CONFIG.secondsPerBitcoinBlock;
+  if (!seenAt || Number.isNaN(seenAt.getTime()) || !Number.isFinite(toGo) || !(pace > 0)) return null;
+  if (toGo <= 0) return live ? { at: seenAt, estimated: true, toGo: 0, live, mined: true } : null;
+  return { at: new Date(seenAt.getTime() + toGo * pace * 1000), estimated: true, toGo, live };
+}
+let countdown = countdownTarget(LAUNCH_CONFIG.bitcoinSeen, false);
+
+// Bitcoin's newest block, of mempool.space: its height and its own date.
+// An answer that is not a block near the heights this page knows is passed
+// over, and the countdown goes on from what it had.
+function readBitcoin() {
+  if (LAUNCH_CONFIG.targetDate || !LAUNCH_CONFIG.bitcoinAnchorHeight) return;
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), 8000);
+  fetch('https://mempool.space/api/v1/blocks', { signal: stop.signal, cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit' })
+    .then((reply) => reply.json())
+    .then((blocks) => {
+      const newest = Array.isArray(blocks) ? blocks[0] : null;
+      if (!newest || !Number.isInteger(newest.height) || !Number.isInteger(newest.timestamp)) return;
+      if (newest.height < LAUNCH_CONFIG.bitcoinSeen.height || newest.height > LAUNCH_CONFIG.bitcoinAnchorHeight + 1000000) return;
+      // A block's own date may run ahead of the true time by up to two
+      // hours: it is never taken for later than now.
+      const at = new Date(Math.min(newest.timestamp * 1000, Date.now()));
+      const read = countdownTarget({ height: newest.height, at: at.toISOString() }, true);
+      if (read) { countdown = read; updateCountdown(); }
+    })
+    .catch(() => {})
+    .finally(() => window.clearTimeout(timer));
+}
+const anchorText = LAUNCH_CONFIG.bitcoinAnchorHeight
+  ? `BITCOIN ANCHOR: Height #${Number(LAUNCH_CONFIG.bitcoinAnchorHeight).toLocaleString('en-US')}.`
+  : 'BITCOIN ANCHOR: Height not announced yet.';
 
 function updateCountdown() {
-  if (!validTarget) {
+  if (countdown && countdown.mined) {
+    Object.values(countdownElements).forEach((element) => { element.textContent = '00'; });
+    countdownStatus.textContent = 'BLOCK MINED';
+    countdownDate.textContent = `${anchorText} Bitcoin has mined it: the CVN Testnet starts from that block.`;
+    return;
+  }
+  if (!countdown) {
     Object.values(countdownElements).forEach((element) => { element.textContent = 'TBA'; });
     countdownStatus.textContent = LAUNCH_CONFIG.bitcoinAnchorHeight ? 'ANCHOR PUBLISHED' : 'ANCHOR PENDING';
-    countdownDate.textContent = LAUNCH_CONFIG.bitcoinAnchorHeight
-      ? `BITCOIN ANCHOR: Height #${Number(LAUNCH_CONFIG.bitcoinAnchorHeight).toLocaleString()}.`
-      : 'BITCOIN ANCHOR: Height not announced yet.';
+    countdownDate.textContent = anchorText;
     return;
   }
 
-  const remaining = Math.max(0, target.getTime() - Date.now());
+  const remaining = Math.max(0, countdown.at.getTime() - Date.now());
   const totalSeconds = Math.floor(remaining / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
@@ -171,15 +222,30 @@ function updateCountdown() {
   countdownElements.hours.textContent = String(hours).padStart(2, '0');
   countdownElements.minutes.textContent = String(minutes).padStart(2, '0');
   countdownElements.seconds.textContent = String(seconds).padStart(2, '0');
-  countdownStatus.textContent = remaining > 0 ? 'COUNTING DOWN' : 'MILESTONE REACHED';
+  // A style for the whole date cannot be given with a time zone's name:
+  // the parts are named one by one.
   const formattedDate = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium', timeStyle: 'short', timeZoneName: 'short'
-  }).format(target);
-  countdownDate.textContent = `SCHEDULED TIME: ${formattedDate}`;
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  }).format(countdown.at);
+  if (!countdown.estimated) {
+    countdownStatus.textContent = remaining > 0 ? 'COUNTING DOWN' : 'MILESTONE REACHED';
+    countdownDate.textContent = `SCHEDULED TIME: ${formattedDate}`;
+    return;
+  }
+  // An estimate that has run out says nothing of whether the block is
+  // mined: it may be hours early or late.
+  const blocks = `${countdown.toGo.toLocaleString('en-US')} Bitcoin block${countdown.toGo === 1 ? '' : 's'} to go`;
+  const source = countdown.live ? 'Bitcoin\'s height read from mempool.space.' : 'Bitcoin\'s height could not be read just now.';
+  countdownStatus.textContent = remaining > 0 ? (countdown.live ? 'LIVE ESTIMATE' : 'ESTIMATE') : 'DUE ANY HOUR';
+  countdownDate.textContent = remaining > 0
+    ? `${anchorText} ${blocks}: estimated ${formattedDate}, hours either side. ${source}`
+    : `${anchorText} ${blocks}. The estimate has run out: the network starts when that block is mined, and a waiting miner starts by itself.`;
 }
 
 updateCountdown();
-if (validTarget) window.setInterval(updateCountdown, 1000);
+window.setInterval(updateCountdown, 1000);
+readBitcoin();
+window.setInterval(readBitcoin, 60000);
 
 
 // Cursor aura, pointer spotlights, subtle terminal tilt and reading progress.
