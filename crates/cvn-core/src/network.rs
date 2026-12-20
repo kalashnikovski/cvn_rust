@@ -70,6 +70,12 @@ pub struct PowEra {
     pub start_difficulty: i64,
 }
 
+/// The Bitcoin block the CVN Testnet's first block is tied to.
+pub const CVN_TESTNET_BITCOIN_HEIGHT: i64 = 982_000;
+/// The earliest date that block may carry: 20 December 2026, 00:00 UTC,
+/// the day its height was written into this program.
+pub const CVN_TESTNET_NOT_BEFORE: i64 = 1_797_724_800;
+
 /// How a network's first block is tied to a moment in time.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Anchor {
@@ -215,14 +221,22 @@ impl Network {
         }
     }
 
-    /// The CVN Testnet: the public test of the launch rules. Until its start
-    /// is announced as a Bitcoin height it cannot be started.
+    /// The CVN Testnet: the public test of the launch rules. Its first
+    /// block is tied to Bitcoin block 982,000, which a node waits for.
     pub fn cvn_testnet() -> Self {
         Network {
             name: "cvn_testnet".to_string(),
             genesis_timestamp: 0,
+            // Named on 20 December 2026, when Bitcoin stood at block
+            // 980,867: block 982,000 was then looked for on 28 December.
+            // The earliest date is the day the height was named and not
+            // the day the block is looked for: a block that carries an
+            // earlier date is refused for good, so a date near the start
+            // would leave the network with no start at all if Bitcoin ran
+            // ahead of it.
             anchor: Anchor {
-                unscheduled: true,
+                bitcoin_height: CVN_TESTNET_BITCOIN_HEIGHT,
+                not_before: CVN_TESTNET_NOT_BEFORE,
                 ..Anchor::default()
             },
             initial_difficulty: 2_500_000,
@@ -260,6 +274,11 @@ impl Network {
             published_randomx_from: None,
             transactions_root_from: None,
             shared_addresses_from: None,
+            // The Go program never named this network's start.
+            anchor: Anchor {
+                unscheduled: true,
+                ..Anchor::default()
+            },
             ..Network::cvn_testnet()
         }
     }

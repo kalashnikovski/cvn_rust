@@ -8241,6 +8241,34 @@ In the order they are meant to be done.
     tests there were hold the items and the hashes. Not yet measured on
     the pool's server. No `PARITY.md` row: every answer is unchanged.
 
+74. **The CVN Testnet has a start: Bitcoin block 982,000.** Named on
+    20 December 2026 on Nikola's word, with Bitcoin at block 980,867 and
+    that block looked for on 28 December, most likely between 00:00 and
+    05:00 UTC. The earliest date its header may carry is 20 December
+    2026, 00:00 UTC, the day the height was named, and on purpose not the
+    day it is looked for: a header that carries an earlier date is
+    refused for good (`use_anchor_header` in `genesis.rs`), so a date
+    near the start would leave the network with no start at all had
+    Bitcoin run ahead. Tests written first and seen to fail
+    (`testnet_start.rs` in `cvn-core`): the height and the date under
+    every name of the network, a real Bitcoin header of the evening before
+    refused and one of the day taken, the first block dated two hours
+    before it, and the network as the Go program has it still without a
+    start. Five tests of the start (`start.rs` and `start_by_hand.rs`
+    in `cvn-node`) held the Rust program to the Go program's answer
+    there, "has not been scheduled yet", and failed: the Go program's
+    answers in `vectors/start.json` are left as they are, the two tests
+    held to them count the cases of the CVN Testnet and say what
+    differs, and a new test holds what the Rust program does in each
+    (a node that does not mine is started and waits; `--show-genesis`
+    says which block is waited for). A backup command refused with the
+    start is now tried with a Bitcoin header that is none. The headers a node follows still begin at block 975,744, and
+    the starting difficulty is still 2,500,000: both were left as they
+    are on 17 December. **Not seen anywhere but in tests:** a node
+    waiting for a Bitcoin block and starting by itself on a server, which
+    is what the rehearsal on the development network is for. `PARITY.md`
+    number 202.
+
 ### After the change-over, and not before
 
 None of these is a rule of the chain, and none is done while porting. The

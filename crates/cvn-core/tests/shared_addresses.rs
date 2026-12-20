@@ -1198,8 +1198,12 @@ fn the_test_network_wants_sizes_written_plainly_too_and_its_go_form_has_none_of_
     assert_eq!(as_go.plain_sizes_from, None);
     assert_eq!(as_go.published_randomx_from, None);
     assert_eq!(as_go.transactions_root_from, None);
+    // Nor did the Go program ever name the network's start (20 December
+    // 2026). Those four rules and the start are all that differs.
+    assert!(as_go.anchor.unscheduled);
     assert_eq!(
         Network {
+            anchor: testnet.anchor.clone(),
             shared_addresses_from: Some(1),
             plain_sizes_from: Some(1),
             published_randomx_from: Some(1),

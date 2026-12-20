@@ -2899,7 +2899,7 @@ fn a_network_named_twice_with_different_networks_ends_the_program() {
         same.screen.text()
     );
     let same = stage(
-        &["--network=", "--network", "cvn-testnet", "--no-mining"],
+        &["--network=", "--network", "cvn-testnet", "--show-genesis"],
         false,
     );
     assert_eq!(ends(&same), 1);
@@ -2938,7 +2938,9 @@ fn a_network_named_twice_with_different_networks_ends_the_program() {
 #[test]
 fn seeds_given_on_a_network_with_seeds_of_its_own_are_said_not_to_be_used() {
     const NOT_USED: &str = "🌐 The seeds given with --seeds (or in CVN_SEEDS) are not used: the cvn_testnet network has seeds of its own. --seeds is for a network that has none.";
-    const NOT_SCHEDULED: &str = "🚨 the cvn_testnet network has not been scheduled yet.";
+    // Asked to show its start, the program ends once the network is named:
+    // the Bitcoin block it starts from is not mined yet.
+    const NOT_KNOWN: &str = "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 982000, and this software was released before that block was mined.";
     let screen_of = |stage: &Stage| {
         assert_eq!(ends(stage), 1);
         let screen = stage.screen.text();
@@ -2948,10 +2950,10 @@ fn seeds_given_on_a_network_with_seeds_of_its_own_are_said_not_to_be_used() {
     // could not be read on a network that reads them: one line, after the
     // line that names the network, and the program goes on as it did.
     let given = [
-        stage(&["--seeds", "203.0.113.5", "--no-mining"], false),
-        stage(&["--no-mining", "--seeds=a b,http://x"], false),
+        stage(&["--seeds", "203.0.113.5", "--show-genesis"], false),
+        stage(&["--show-genesis", "--seeds=a b,http://x"], false),
         stage_changed(
-            &["--no-mining"],
+            &["--show-genesis"],
             false,
             with_one_set("CVN_SEEDS", "203.0.113.5,203.0.113.9"),
         ),
@@ -2963,15 +2965,15 @@ fn seeds_given_on_a_network_with_seeds_of_its_own_are_said_not_to_be_used() {
             "{lines:?}"
         );
         assert_eq!(lines[1], NOT_USED, "{lines:?}");
-        assert_eq!(lines[2], NOT_SCHEDULED, "{lines:?}");
+        assert_eq!(lines[2], NOT_KNOWN, "{lines:?}");
     }
     // With none given, and with blank space given, nothing is said.
     for stage in [
-        stage(&["--no-mining"], false),
-        stage(&["--no-mining", "--seeds", "  "], false),
+        stage(&["--show-genesis"], false),
+        stage(&["--show-genesis", "--seeds", "  "], false),
     ] {
         let lines = screen_of(&stage);
-        assert_eq!(lines[1], NOT_SCHEDULED, "{lines:?}");
+        assert_eq!(lines[1], NOT_KNOWN, "{lines:?}");
     }
     // A network with no seeds of its own uses the seeds given, and says
     // nothing of them.
@@ -4466,25 +4468,23 @@ fn check_backup_on_a_network_awaiting_its_anchor_compares_no_first_block() {
 }
 
 // Go: `if !anchorRefused && runBackupCommand(...)` in `main`. A network whose
-// start is refused outright (the CVN Testnet, not scheduled yet) takes no
-// backup command: the program says what it says for the refused start, and
-// ends with 1, though the command's own end would have been another.
+// start is refused outright (here the CVN Testnet, handed a Bitcoin header
+// that is none) takes no backup command: the program says what it says for
+// the refused start, and ends with 1, though the command's own end would
+// have been another.
 #[test]
 fn a_network_whose_start_is_refused_takes_no_backup_command() {
     let first = stage(&["--network", "devnet"], false);
     let (path, _) = a_backup_in(&first, 2);
     let file = path.to_str().expect("a name");
     for option in ["--check-backup", "--check-backup-fully", "--restore-backup"] {
-        let stage = stage(&[option, file], false);
+        let stage = stage(&[option, file, "--genesis-anchor", "00"], false);
         assert_eq!(ends(&stage), 1, "{option}");
         let lines = said(&stage);
-        assert_eq!(
-            &lines[lines.len() - 2..],
-            [
-                "🚨 the cvn_testnet network has not been scheduled yet.",
-                "   Its start will be announced as a Bitcoin block height, in a new version of this software",
-            ],
-            "{option}"
+        assert!(
+            lines[lines.len() - 1]
+                .starts_with("🚨 the anchor for Bitcoin block 982000 was not accepted: "),
+            "{option}: {lines:?}"
         );
         assert!(
             !lines
@@ -4493,6 +4493,54 @@ fn a_network_whose_start_is_refused_takes_no_backup_command() {
             "{option}: the command was taken: {lines:?}"
         );
     }
+}
+
+// The Go program never named the CVN Testnet's start, and ends wherever a
+// node is asked for there: "has not been scheduled yet". The Rust program
+// names Bitcoin block 982,000 (number 202 in `PARITY.md`). These are the
+// three starts the Go program's answers in `vectors/start.json` end so.
+#[test]
+fn the_cvn_testnet_waits_for_its_bitcoin_block_where_it_used_to_be_refused() {
+    // A node that does not mine is started, and waits for the block.
+    let seed = stage(&["--no-mining"], false);
+    match decide(&seed.program) {
+        Decided::Node(plan) => {
+            assert!(plan.anchor_awaited);
+            assert!(plan.seed_only);
+            assert_eq!(plan.chosen.network.name, "cvn_testnet");
+            assert_eq!(plan.chosen.network.anchor.bitcoin_height, 982_000);
+        }
+        Decided::Ends(answer) => panic!("ended with {answer}:\n{}", seed.screen.text()),
+    }
+    let screen = seed.screen.text();
+    assert!(screen.starts_with("🌐 NETWORK: cvn_testnet "), "{screen}");
+    assert!(!screen.contains("scheduled"), "{screen}");
+
+    // Asked to show its start before the block is mined, it says which
+    // block that is and how its header is handed over.
+    let shown = stage(&["--show-genesis"], false);
+    assert_eq!(ends(&shown), 1);
+    let lines = said(&shown);
+    assert_eq!(
+        lines[1],
+        "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 982000, and this software was released before that block was mined."
+    );
+    assert_eq!(
+        lines[lines.len() - 1],
+        "   or put the header in a file named genesis_anchor_cvn_testnet.txt"
+    );
+
+    // With no address to mine to it ends as on any network, and says
+    // nothing of a start.
+    let no_address = stage(&[], false);
+    assert_eq!(ends(&no_address), 1);
+    let screen = no_address.screen.text();
+    assert!(screen.starts_with("🌐 NETWORK: cvn_testnet "), "{screen}");
+    assert!(!screen.contains("scheduled"), "{screen}");
+    let devnet = stage(&["--network", "devnet"], false);
+    assert_eq!(ends(&devnet), 1);
+    let last = |stage: &Stage| said(stage).last().cloned().unwrap_or_default();
+    assert_eq!(last(&no_address), last(&devnet));
 }
 
 // ---------------------------------------------------------------------------

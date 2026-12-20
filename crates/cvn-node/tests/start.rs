@@ -443,6 +443,7 @@ fn a_network_is_chosen_as_the_go_program_chooses_it() {
     let answers = answers();
     let cases = answers["networks"].as_array().unwrap();
     assert!(cases.len() >= 17, "{} cases", cases.len());
+    let mut started = 0;
     for case in cases {
         let asked = text(&case["asked"]);
         let env = environment(&case["env"]);
@@ -526,12 +527,23 @@ fn a_network_is_chosen_as_the_go_program_chooses_it() {
             "{note}"
         );
         let anchor = &chosen.network.anchor;
-        assert_eq!(anchor.bitcoin_height, number("anchor_height"), "{note}");
-        assert_eq!(
-            anchor.unscheduled,
-            case["unscheduled"].as_bool().unwrap(),
-            "{note}"
-        );
+        if chosen.network.name == "cvn_testnet" {
+            // The Go program never named the CVN Testnet's start, and its
+            // answer here is a network that is unscheduled for good. The
+            // Rust program names it (number 202 in `PARITY.md`).
+            assert_eq!(number("anchor_height"), 0, "{note}");
+            assert!(case["unscheduled"].as_bool().unwrap(), "{note}");
+            assert_eq!(anchor.bitcoin_height, 982_000, "{note}");
+            assert!(!anchor.unscheduled, "{note}");
+            started += 1;
+        } else {
+            assert_eq!(anchor.bitcoin_height, number("anchor_height"), "{note}");
+            assert_eq!(
+                anchor.unscheduled,
+                case["unscheduled"].as_bool().unwrap(),
+                "{note}"
+            );
+        }
         assert_eq!(anchor.placeholder, text(&case["placeholder"]), "{note}");
         assert_eq!(
             chosen.network.genesis_timestamp,
@@ -539,6 +551,7 @@ fn a_network_is_chosen_as_the_go_program_chooses_it() {
             "{note}"
         );
     }
+    assert!(started >= 6, "{started} cases of the CVN Testnet");
 }
 
 // ---------------------------------------------------------------------------
@@ -668,8 +681,21 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
     let mut mended = 0;
     let mut refused_addresses = 0;
     let mut seeds_unsaid = 0;
+    let mut not_scheduled = 0;
     for case in cases {
         let note = text(&case["note"]);
+        // The Go program never named the CVN Testnet's start: it ends here
+        // and says the network has not been scheduled. The Rust program
+        // names the start (number 202 in `PARITY.md`) and goes on to wait
+        // for it; what it does in each of these cases is held in
+        // `the_cvn_testnet_waits_for_its_bitcoin_block_where_it_used_to_be_refused`
+        // of `start_by_hand.rs`.
+        if text(&case["screen"]).contains("🚨 the cvn_testnet network has not been scheduled yet.")
+        {
+            assert_eq!(case["answer"].as_i64(), Some(1), "{note}");
+            not_scheduled += 1;
+            continue;
+        }
         let folder = tempfile::tempdir().expect("a folder for the case");
         let settings_path = folder.path().join("miner_config.json");
         if let Some(raw) = from_hex(text(&case["settings_hex"])) {
@@ -776,6 +802,7 @@ fn the_program_ends_where_the_go_program_ends_and_says_the_same() {
         }
     }
     assert_eq!(mended, 2);
+    assert_eq!(not_scheduled, 3);
     assert!(
         seeds_unsaid >= 1,
         "no case mines at a pool on a network without seeds"
