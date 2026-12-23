@@ -2940,7 +2940,7 @@ fn seeds_given_on_a_network_with_seeds_of_its_own_are_said_not_to_be_used() {
     const NOT_USED: &str = "🌐 The seeds given with --seeds (or in CVN_SEEDS) are not used: the cvn_testnet network has seeds of its own. --seeds is for a network that has none.";
     // Asked to show its start, the program ends once the network is named:
     // the Bitcoin block it starts from is not mined yet.
-    const NOT_KNOWN: &str = "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 982000, and this software was released before that block was mined.";
+    const NOT_KNOWN: &str = "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 981390, and this software was released before that block was mined.";
     let screen_of = |stage: &Stage| {
         assert_eq!(ends(stage), 1);
         let screen = stage.screen.text();
@@ -4483,7 +4483,7 @@ fn a_network_whose_start_is_refused_takes_no_backup_command() {
         let lines = said(&stage);
         assert!(
             lines[lines.len() - 1]
-                .starts_with("🚨 the anchor for Bitcoin block 982000 was not accepted: "),
+                .starts_with("🚨 the anchor for Bitcoin block 981390 was not accepted: "),
             "{option}: {lines:?}"
         );
         assert!(
@@ -4508,7 +4508,7 @@ fn the_cvn_testnet_waits_for_its_bitcoin_block_where_it_used_to_be_refused() {
             assert!(plan.anchor_awaited);
             assert!(plan.seed_only);
             assert_eq!(plan.chosen.network.name, "cvn_testnet");
-            assert_eq!(plan.chosen.network.anchor.bitcoin_height, 982_000);
+            assert_eq!(plan.chosen.network.anchor.bitcoin_height, 981_390);
         }
         Decided::Ends(answer) => panic!("ended with {answer}:\n{}", seed.screen.text()),
     }
@@ -4523,7 +4523,7 @@ fn the_cvn_testnet_waits_for_its_bitcoin_block_where_it_used_to_be_refused() {
     let lines = said(&shown);
     assert_eq!(
         lines[1],
-        "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 982000, and this software was released before that block was mined."
+        "🚨 the anchor is not known yet: the cvn_testnet network starts from Bitcoin block 981390, and this software was released before that block was mined."
     );
     assert_eq!(
         lines[lines.len() - 1],

@@ -13,7 +13,7 @@ use cvn_core::genesis::AnchorError;
 use cvn_core::network::{Anchor, Network};
 
 /// The Bitcoin block the CVN Testnet starts from.
-const START: i64 = 982_000;
+const START: i64 = 981_390;
 /// 20 December 2026, 00:00 UTC, in seconds since 1970.
 const EARLIEST: i64 = 1_797_724_800;
 
@@ -84,7 +84,7 @@ fn a_bitcoin_block_of_the_day_the_height_was_named_dates_the_first_block_two_hou
     assert_eq!(network.genesis_timestamp, DATE_OF_THE_DAY - 7_200);
     assert_eq!(
         network.genesis_statement(),
-        "CVN genesis | network cvn_testnet | Bitcoin block 982000 | 000000000000000000020b8aedf8b9ccd2de146a35c16041ded4895e474305e8"
+        "CVN genesis | network cvn_testnet | Bitcoin block 981390 | 000000000000000000020b8aedf8b9ccd2de146a35c16041ded4895e474305e8"
     );
 }
 

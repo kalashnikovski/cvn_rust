@@ -533,7 +533,7 @@ fn a_network_is_chosen_as_the_go_program_chooses_it() {
             // Rust program names it (number 202 in `PARITY.md`).
             assert_eq!(number("anchor_height"), 0, "{note}");
             assert!(case["unscheduled"].as_bool().unwrap(), "{note}");
-            assert_eq!(anchor.bitcoin_height, 982_000, "{note}");
+            assert_eq!(anchor.bitcoin_height, 981_390, "{note}");
             assert!(!anchor.unscheduled, "{note}");
             started += 1;
         } else {

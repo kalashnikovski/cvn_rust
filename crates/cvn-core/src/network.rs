@@ -71,7 +71,7 @@ pub struct PowEra {
 }
 
 /// The Bitcoin block the CVN Testnet's first block is tied to.
-pub const CVN_TESTNET_BITCOIN_HEIGHT: i64 = 982_000;
+pub const CVN_TESTNET_BITCOIN_HEIGHT: i64 = 981_390;
 /// The earliest date that block may carry: 20 December 2026, 00:00 UTC,
 /// the day its height was written into this program.
 pub const CVN_TESTNET_NOT_BEFORE: i64 = 1_797_724_800;

@@ -294,8 +294,11 @@ fn an_answer_cut_off_at_the_limit_is_not_taken_for_the_whole_list() {
 // name to the tag in the same way.
 #[test]
 fn the_program_knows_itself_by_the_release_its_notes_are_for() {
-    let own = release(THIS_RELEASE);
-    assert_eq!(own.to_string(), THIS_RELEASE);
+    // The rehearsal build: its name is no release's name, so that no
+    // program takes it for a release newer than its own, and it never asks
+    // whether a newer one is out.
+    assert_eq!(THIS_RELEASE, "v5.0.0-rc25a");
+    assert_eq!(Release::parse(THIS_RELEASE), None);
     let notes = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../RELEASE_NOTES.md"
