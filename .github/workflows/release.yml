@@ -72,6 +72,10 @@ jobs:
         run: cargo clippy -p cvn-wallet-window --all-targets --locked -- -D warnings
       - name: Test the wallet window
         run: cargo test -p cvn-wallet-window --locked
+      - name: The miner window's lints
+        run: cargo clippy -p cvn-miner-window --all-targets --locked -- -D warnings
+      - name: Test the miner window
+        run: cargo test -p cvn-miner-window --locked
       # The programs are built by the script anyone can run to build them
       # again, and each is built a second time in another folder: a release
       # is published only if both builds of each are the same file. The
@@ -88,8 +92,8 @@ jobs:
           # mines with the miner built into the program. A package is for
           # the CVN Testnet: it holds no file of the development network.
           New-Item -ItemType Directory -Force -Path package/cvn_rust | Out-Null
-          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerPool.bat, LaunchWallet.bat, Check.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, TESTERS.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
-          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe -Destination .
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, target/release/cvn_miner_window.exe, LaunchMiner.bat, LaunchMinerPublic.bat, LaunchMinerPool.bat, LaunchWallet.bat, Check.bat, README.md, RELEASE_NOTES.md, Installation_Guide.md, MINING_GUIDE.md, TESTERS.md, EXCHANGE_GUIDE.md, WHITEPAPER.md, LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_LICENSES.md, explorer.html -Destination package/cvn_rust
+          Copy-Item target/release/cvn_miner.exe, target/release/cvn_sign.exe, target/release/cvn_wallet.exe, target/release/cvn_miner_window.exe -Destination .
           # The package without the fast miner is the same folder, copied
           # before the fast miner is put in.
           New-Item -ItemType Directory -Force -Path package_no_fast_miner | Out-Null
@@ -138,7 +142,7 @@ jobs:
           # The SHA-256 of each package and of each program in them (the
           # programs are the same files in both), so that anyone can check
           # a download against it.
-          Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_rust_windows_no_fast_miner.zip, cvn_miner.exe, cvn_sign.exe, cvn_wallet.exe |
+          Get-FileHash -Algorithm SHA256 cvn_rust_windows.zip, cvn_rust_windows_no_fast_miner.zip, cvn_miner.exe, cvn_sign.exe, cvn_wallet.exe, cvn_miner_window.exe |
             ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content -Encoding ascii SHA256SUMS_windows.txt
 
@@ -165,6 +169,7 @@ jobs:
             cvn_miner.exe
             cvn_sign.exe
             cvn_wallet.exe
+            cvn_miner_window.exe
 
   # The node, miner and text wallet and the signing program for Linux, built on a machine of each
   # kind. The wallet window is not built for Linux yet: the project has run

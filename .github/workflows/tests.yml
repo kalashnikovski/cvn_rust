@@ -51,6 +51,12 @@ jobs:
       - name: Test the wallet window
         if: runner.os == 'Windows'
         run: cargo test -p cvn-wallet-window --locked
+      - name: The miner window's lints
+        if: runner.os == 'Windows'
+        run: cargo clippy -p cvn-miner-window --all-targets --locked -- -D warnings
+      - name: Test the miner window
+        if: runner.os == 'Windows'
+        run: cargo test -p cvn-miner-window --locked
       # As a release is built, and twice, in two folders: the two must be
       # the same file, so that anyone can build a release again and
       # compare (tools/build_release.py).

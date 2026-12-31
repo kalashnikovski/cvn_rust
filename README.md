@@ -16,16 +16,21 @@ and the project's pool on release candidate 25. Its coins have no value
 and carry over to nothing. From 11 December 2026 until then the
 development network was run by this program alone.
 What is here builds and runs on the CVN Testnet: a node that mines
-(`cvn_miner`), the text wallet inside it (`--wallet`), and the wallet in a
-window, which is a program of its own (`wallet-window`). Each part has the
+(`cvn_miner`), the text wallet inside it (`--wallet`), the wallet in a
+window (`wallet-window`, `cvn_wallet.exe`), and the standalone mining app
+in a window (`miner-window`, `cvn_miner_window.exe`). Each part has the
 tests that hold it to the Go program. It starts the fast miner (the CVN
 edition of XMRig) by itself when that is unpacked beside it. It runs a
-pool (`--pool`, paid out with `--pool-pay`) and mines at one
-(`--pool-mine HOST`), and a pool shows its figures on `/pool`,
-`/pool.json` and `/pool/stats.json`. On Windows four launcher files start it by double-clicking,
-all on the CVN Testnet:
-`LaunchMiner.bat`, `LaunchMinerPublic.bat`, `LaunchMinerPool.bat` (mining
-at a pool) and `LaunchWallet.bat`.
+pool (`--pool`, optional `--pool-fee N`, paid out with `--pool-pay`),
+mines at a pool (`--pool-mine HOST`), mines alone through a trusted public
+node (`--node-mine HOST`), and opens a work server without running the
+built-in miner (`--work-server`). A pool shows its figures on `/pool`,
+`/pool.json` and `/pool/stats.json`. On Windows, `cvn_miner_window.exe`
+lets you mine alone, mine at a pool, mine through or follow a trusted
+public node, or run a pool from one desktop window, and four launcher
+files start the terminal programs and wallet by double-clicking, all on
+the CVN Testnet: `LaunchMiner.bat`, `LaunchMinerPublic.bat`,
+`LaunchMinerPool.bat` (mining at a pool) and `LaunchWallet.bat`.
 `Check.bat` starts nothing: it looks at a Windows machine and says whether
 the miner can start on it and reach the CVN Testnet, and changes
 nothing ([Installation_Guide.md](Installation_Guide.md), section 5).
@@ -98,6 +103,7 @@ said of them.
 | `crates/cvn-sign` | A program of its own, `cvn_sign`: builds and signs transfers with no connection, for an exchange or anyone who pays out from a program of their own ([EXCHANGE_GUIDE.md](EXCHANGE_GUIDE.md), section 4) |
 | `crates/cvn-wallet` | The wallet: what it asks of nodes, sending, giving, combining and renewing, the saved key, the text menu, and what a window asks of it |
 | `wallet-window` | The wallet in a window, built with Tauri. It is a member of the same workspace, with one lock file for both, and is built only when it is named |
+| `miner-window` | The standalone mining app in a window (`cvn_miner_window`), built with Tauri: solo mining, pool mining, trusted public node following and mining, and pool operator tools (pool fee %, port reachability test, server install command) |
 | `vectors/` | The Go program's answers, 9,231 blocks of the development network, and the Go program's recorded answers for its pages |
 | `tools/` | The script that copied those blocks from a node, the one that worked out the answers for the root of a block's transactions, the one that writes the notices, and the one that builds a release (`build_release.py`) |
 
@@ -110,12 +116,15 @@ With the compiler `rust-toolchain.toml` names (Rust 1.100.1, which `rustup` fetc
 Two tests work out thousands of RandomX hashes and one reads the machine's
 own network settings; they run only when asked for, with `-- --ignored`.
 
-The wallet window is a member of the same workspace and is left out of a
-command that names no package, because Tauri, which draws it, is not
-built on Linux here. Name it to test or build it, on Windows:
+The wallet and miner windows are members of the same workspace and are
+left out of a command that names no package, because Tauri, which draws
+them, is not built on Linux here. Name them to test or build them, on
+Windows:
 
     cargo test -p cvn-wallet-window
     cargo build --release -p cvn-wallet-window
+    cargo test -p cvn-miner-window
+    cargo build --release -p cvn-miner-window
 
 Its screen is kept built in `wallet-window/dist`, so cargo alone builds the
 program. After a change to the screen (`wallet-window/src`), build it again

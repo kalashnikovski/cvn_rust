@@ -11,8 +11,10 @@ Read all of this guide before you start. A pool's blocks pay the miners themselv
 ## 1. What a pool does
 
 ```
-./cvn_miner --network cvn_testnet --pool CVN_POOL_ADDRESS
+./cvn_miner --network cvn_testnet --pool CVN_POOL_ADDRESS [--pool-fee N]
 ```
+
+On Windows, you can also start and test a pool from the standalone mining app (**`cvn_miner_window.exe`** → **Where to mine: Run a pool**): set your pool address and optional **Pool fee (%)**, test whether port 18083 is reachable from outside, or copy the Linux server `install_pool.sh` command. The app never logs in to servers and never asks for your private key (`--pool-pay` stays separate).
 
 Started like this, the node:
 
@@ -30,7 +32,7 @@ The rules are part of the program and the same for every pool run with it:
 | How a block is divided | By the most recent shares, counted back until they add up to twice the work of one block. The division is fixed when a miner's work is made, and miners are sent fresh work at least every 15 seconds |
 | What the block pays itself | Every part of 0.01 CVN or more, to up to 50 addresses (49 and the pool's own output, if there are more) |
 | What the pool holds and owes | The parts under 0.01 CVN, and the parts of miners beyond those the block has room for |
-| The pool's fee | None. There is no setting for one |
+| The pool's fee | 0% by default. Optional `--pool-fee N` (whole percent 0 to 100), kept in the pool's output of each block, published on `/pool`, `/pool.json` (`fee_percent`) and `/pool/stats.json` (`fee`), and shown once to every miner who joins (`--pool-mine`) |
 | When a block counts | When 100 more blocks stand on it, about 75 minutes. A block replaced before then counts for nothing, and its payments go with it |
 | Payment of what is owed | Every run pays each address owed 1 CVN or more. An address owed less is paid whatever it is owed once it has gone 12 hours without a payment, if that is 0.002 CVN or more. So a run reaches every such address within a day of its last payment |
 | Fee on a payment | 0.001 CVN for each transfer, shared equally among the addresses it pays |

@@ -1714,6 +1714,7 @@ pub fn warm_next_key(program: &Program, running: &Running) -> bool {
 /// their own CVN address, and no mining dataset is allocated on this node.
 fn start_work_server_only(program: &Arc<Program>, running: &Arc<Running>) {
     let voice = Arc::clone(&program.voice);
+    let on_screen = program.on_screen;
     let node = &running.node;
     let plan = &running.plan;
     let say = {
@@ -1722,7 +1723,12 @@ fn start_work_server_only(program: &Arc<Program>, running: &Arc<Running>) {
             WorkSaid::Announced(line) => voice.announce(line),
             WorkSaid::Noted(line) => voice.log(line),
             WorkSaid::Solved { .. } | WorkSaid::PoolFound { .. } => {
-                voice.list(said.printed(&voice.time_of_day()));
+                let line = said.printed(&voice.time_of_day());
+                if on_screen {
+                    voice.list(line);
+                } else {
+                    voice.print(&line);
+                }
             }
         })
     };
@@ -1744,6 +1750,7 @@ fn start_work_server_only(program: &Arc<Program>, running: &Arc<Running>) {
 /// `StartChosenMiner` and `startBuiltInMiner`).
 fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
     let voice = Arc::clone(&program.voice);
+    let on_screen = program.on_screen;
     let node = &running.node;
     let plan = &running.plan;
     let say = {
@@ -1752,7 +1759,12 @@ fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
             WorkSaid::Announced(line) => voice.announce(line),
             WorkSaid::Noted(line) => voice.log(line),
             WorkSaid::Solved { .. } | WorkSaid::PoolFound { .. } => {
-                voice.list(said.printed(&voice.time_of_day()));
+                let line = said.printed(&voice.time_of_day());
+                if on_screen {
+                    voice.list(line);
+                } else {
+                    voice.print(&line);
+                }
             }
         })
     };
@@ -1844,10 +1856,15 @@ fn start_mining(program: &Arc<Program>, running: &Arc<Running>) {
                     MinerSaid::Mined { .. } => voice.print(&said.printed("", "")),
                     MinerSaid::Stored { .. } => {
                         let speed = f64::from_bits(running.speed_now.load(Ordering::SeqCst));
-                        voice.list(said.printed(
+                        let line = said.printed(
                             &voice.time_of_day(),
                             &window::format_hashrate(speed, next_is_randomx()),
-                        ));
+                        );
+                        if program.on_screen {
+                            voice.list(line);
+                        } else {
+                            voice.print(&line);
+                        }
                     }
                 },
             );

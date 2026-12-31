@@ -283,13 +283,19 @@ pub fn start_pool(program: &Arc<Program>, running: &Arc<Running>) -> Result<Arc<
         Err(error) => return Err(refuse(error.to_string())),
     };
     let pools_address = plan.miner_address.trim().to_string();
+    let on_screen = program.on_screen;
     let say = {
         let voice = Arc::clone(&voice);
         Box::new(move |said: WorkSaid| match &said {
             WorkSaid::Announced(line) => voice.announce(line),
             WorkSaid::Noted(line) => voice.log(line),
             WorkSaid::Solved { .. } | WorkSaid::PoolFound { .. } => {
-                voice.list(said.printed(&voice.time_of_day()));
+                let line = said.printed(&voice.time_of_day());
+                if on_screen {
+                    voice.list(line);
+                } else {
+                    voice.print(&line);
+                }
             }
         })
     };

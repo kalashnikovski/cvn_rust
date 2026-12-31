@@ -3,7 +3,8 @@
 
     python tools/build_release.py            the node, miner and text wallet,
                                              and the signing program
-    python tools/build_release.py --window   the wallet in a window as well
+    python tools/build_release.py --window   the wallet and miner windows
+                                             as well
     python tools/build_release.py --check    build, then build a second time
                                              from a copy of the sources in
                                              another folder, and compare
@@ -192,6 +193,7 @@ def build(sources, window):
     packages = [("cvn-miner", f"cvn_miner{EXE}"), ("cvn-sign", f"cvn_sign{EXE}")]
     if window:
         packages.append(("cvn-wallet-window", f"cvn_wallet{EXE}"))
+        packages.append(("cvn-miner-window", f"cvn_miner_window{EXE}"))
     made = {}
     for package, program in packages:
         subprocess.run(

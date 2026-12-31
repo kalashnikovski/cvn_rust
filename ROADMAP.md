@@ -20,7 +20,8 @@ A box is ticked when the part is written and has the tests that hold it to the G
 - [x] **The built-in miner, and the work server** that a miner of another make connects to.
 - [x] **The fast miner.** The program starts the CVN edition of XMRig by itself when it is unpacked beside the program, as the Go program does (since 7 December 2026).
 - [x] **The text wallet**, inside the node's program (`--wallet`).
-- [x] **The wallet in a window**, a program of its own built with Tauri (`wallet-window`).
+- [x] **The wallet in a window**, a program of its own built with Tauri (`wallet-window`, `cvn_wallet`).
+- [x] **The mining app in a window**, a program of its own built with Tauri (`miner-window`, `cvn_miner_window`): solo mining, pool mining, trusted public node following and mining (`--node-mine`, `--work-server`), and pool operator tools (optional `--pool-fee`, port reachability check, and Linux server install command).
 - [x] **The pool**, and the command that pays what a block could not (`--pool`, `--pool-pay`, `crates/cvn-pool`), since 12 December 2026. A pool's record of shares is a file of this program's own kind; a Go pool's record is not read.
 - [x] **Mining at a pool** (`--pool-mine`), since 12 December 2026.
 - [x] **The speed test.** `--randomx-bench` measures the engine built into the program.

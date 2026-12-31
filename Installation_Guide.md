@@ -1,6 +1,6 @@
 # Installation guide
 
-How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the text wallet inside it, and the wallet in a window.
+How to get and run the Rust writing of Covenant Standard (CVN), from a release package or from its source, on Windows and Linux: the node that mines (`cvn_miner`), the standalone mining app in a window (`cvn_miner_window`), the text wallet inside `cvn_miner`, and the wallet in a window (`cvn_wallet`).
 
 > **This is a test release.** The packages of this program are at https://github.com/kalashnikovski/cvn_rust/releases; release candidate 14 was the first, since release candidate 15 it runs a pool and mines at one, since release candidate 16 the development network is run by this program alone, and release candidate 25, of 20 December 2026, is the newest. It is a second writing of the Go program, made to do what the Go program does. The Go program's guide is [Installation_Guide.md in the Go repository](https://github.com/kalashnikovski/cvn_node/blob/main/Installation_Guide.md), and its releases are at https://github.com/kalashnikovski/cvn_node/releases. There are no installers: a package is unpacked, and that is all. Two scripts for setting up a seed or a pool on a Linux server are in [deploy](deploy/README.md). [README.md](README.md) says what is here, and [PORTING.md](PORTING.md) says what has been ported, what has not, and how each part was checked.
 
@@ -17,7 +17,7 @@ This joins the CVN Testnet and mines on it, with nothing built and nothing typed
 | `cvn_rust_windows.zip`, **with the fast miner** | you want the most speed, or you want to mine at a pool, which only the fast miner can | Windows Defender and other antivirus programs object to the fast miner, as they do to all mining software. You tell Defender to leave one folder alone **before** you unpack into it |
 | `cvn_rust_windows_no_fast_miner.zip`, **without it** | you would rather not tell your antivirus to leave anything alone | The miner built into the program is used, a little slower (about 15,400 hashes a second on the project's machine, where the fast miner made about 18,000), and it **cannot mine at a pool** |
 
-Everything else is the same in both: the same `cvn_miner.exe`, wallet and launcher files, with the same sums.
+Everything else is the same in both: the same `cvn_miner.exe`, `cvn_miner_window.exe`, wallet and launcher files, with the same sums.
 
 1. **Download** the package you chose from https://github.com/kalashnikovski/cvn_rust/releases (the newest release, at the top; open "Assets").
 2. **Check the download**, so that you know it is the file the project published. In PowerShell, in the folder you downloaded to (with the name of the package you took):
@@ -32,10 +32,12 @@ Everything else is the same in both: the same `cvn_miner.exe`, wallet and launch
    - **Without the fast miner:** nothing to do here.
 4. **Unpack the zip into that folder.** You get a folder `cvn_rust` inside it, with the programs, the launcher files and the guides, and in the package with the fast miner the folder `xmrig-cvn`.
 5. **Double-click `Check.bat`** if you want to see first whether anything on this computer is in the way: it only looks and reports, and changes nothing (section 5).
-6. **Double-click `LaunchMiner.bat`**, and **make a wallet when it offers to**, the first time. **Write the 24 recovery words down on paper, and the private key with them.** Copy the private key too, the 64 characters shown with them, and keep it with the words: they are the same key written two ways, and either one opens the wallet, so a mistake in one can be made good from the other. They are shown once and saved nowhere, and they are the only way to spend what you mine.
-7. **Leave the window open.** Before the network has started it says it is waiting for Bitcoin block 982,000. After, the node downloads the chain from the network's six seeds, which the program names by itself, and when it is level with them it mines: with the fast miner if the package held it, and the window then shows its speed.
+6. **Make a wallet (first time) and start mining:**
+   - **Using the mining app (`cvn_miner_window.exe`, easiest):** First open `LaunchWallet.bat` (or run `.\cvn_miner.exe --generate-wallet`) to create a wallet, **write down the 24 recovery words and the 64-character private key on paper**, and copy your public `CVN_...` address. Then double-click **`cvn_miner_window.exe`**, paste your `CVN_...` address, choose **Alone**, **Through a trusted node**, **At a pool**, or **Run a pool**, and click **Start mining**. The mining app never asks for your private key.
+   - **Using the terminal launchers:** Double-click **`LaunchMiner.bat`** and make a wallet when it offers to, the first time (writing down the 24 recovery words and the 64-character private key on paper). To mine at a pool from a terminal, double-click `LaunchMinerPool.bat` (package with the fast miner only).
+7. **Leave the window open.** The node downloads the chain from the network's six seeds, which the program names by itself, and when it is level with them it mines: with the fast miner if the package held it, and the window then shows its speed and each block it solves.
 
-To mine at a pool, double-click `LaunchMinerPool.bat` in place of step 6 (the package with the fast miner only). To see your coins, double-click `LaunchWallet.bat`: it opens the wallet in a window on the CVN Testnet. The text wallet is `.\cvn_miner.exe --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
+To see your coins or send CVN, double-click `LaunchWallet.bat`: it opens the wallet in a window on the CVN Testnet. The text wallet is `.\cvn_miner.exe --wallet`. The rest of this guide explains each piece, the other launchers, Linux, and building from the source.
 
 The development network has no launcher files since release candidate 25; "Joining the development network", in section 5, gives the commands to type.
 
@@ -61,7 +63,8 @@ If you were asked and chose **Allow on device** only after one of these, close t
 
 | What | How you get it |
 |---|---|
-| A node that keeps the chain, checks every block and passes blocks on. It can also mine, but see "Mining" below before you count on it | `cvn_miner` |
+| A node that keeps the chain, checks every block and passes blocks on. It can also mine, run a pool, or serve work | `cvn_miner` |
+| The standalone mining app in a window (Windows only so far): solo, pool, trusted public node, and pool operator tools | `cvn_miner_window`, a program of its own |
 | The text wallet | `cvn_miner --wallet` |
 | The wallet in a window (Windows only so far) | `cvn_wallet`, a program of its own |
 

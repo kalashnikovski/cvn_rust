@@ -55,10 +55,12 @@ On Linux, follow "The quick way, on Linux" in [Installation_Guide.md](Installati
 
 ## 2. Start, and make a wallet (Windows)
 
-1. Double-click **`Check.bat`**. It changes nothing: it looks at the computer and says whether the miner can start there and reach the network, marking each line `[OK]`, `[NOTE]` or `[PROBLEM]`. Before the network has started it notes that no seed answers yet, which is as it should be. Keep what it prints.
-2. Double-click **`LaunchMiner.bat`**. The first time it offers to make a wallet: say yes.
+1. Double-click **`Check.bat`**. It changes nothing: it looks at the computer and says whether the miner can start there and reach the network, marking each line `[OK]`, `[NOTE]` or `[PROBLEM]`. Keep what it prints.
+2. **Make a wallet (first time):** Double-click **`LaunchWallet.bat`** (or **`LaunchMiner.bat`**, which offers to make one the first time).
 3. **Write down the 24 words it shows, on paper, and the private key with them**: the 64 characters shown beside the words. They are the same key written two ways, and either one opens the wallet. They are shown once. Test coins are worthless, but treat them as you would real ones: it is the habit the test is for.
-4. **Before the start** the window says it is waiting for Bitcoin block 982,000. Leave it open: it starts by itself. **After the start** it downloads the chain from the project's seeds and then mines by itself. It shows the height it has reached; the explorer is at http://207.148.67.11:18081/ once the network runs.
+4. **Start mining:**
+   - **With the mining app (easiest):** Double-click **`cvn_miner_window.exe`**, paste your public `CVN_...` address, choose **Alone** (or **At a pool** / **Through a trusted node**), and click **Start mining**. It shows your live hashrate, height, difficulty, balance, and every block you solve.
+   - **With the terminal launcher:** Double-click **`LaunchMiner.bat`**. It downloads the chain from the project's seeds and then mines by itself. The explorer is at http://207.148.67.11:18081/.
 
 Note whether it started by itself at the block, how long a download took, and the speed the window shows once mining (hashes a second).
 
@@ -66,8 +68,8 @@ Note whether it started by itself at the block, how long a download took, and th
 
 Mining alone, a small computer may wait a long time for a whole block. At the pool, every block pays everyone who did the work, in the block itself. It needs the package with the fast miner, and the pool takes miners only once the network has started.
 
-1. Close the miner's window (Ctrl+C, or close it).
-2. Double-click **`LaunchMinerPool.bat`**. The first time it asks for the pool's address: type `173.199.93.189`. It keeps it, and asks nothing the next time. It mines to the address of the wallet you made in section 2.
+1. **With the mining app (`cvn_miner_window.exe`):** Stop mining if it is running, choose **Where to mine: At a pool**, type `173.199.93.189` as the pool's address, and click **Start mining**. (You can also set a trusted public node to follow for live height, difficulty, and your balance.)
+2. **Or with the terminal launcher:** Close the miner's window (Ctrl+C, or close it) and double-click **`LaunchMinerPool.bat`**. The first time it asks for the pool's address: type `173.199.93.189`. It keeps it, and asks nothing the next time. It mines to the address of the wallet you made in section 2.
 3. Leave it running, day and night if you can, for three days or more. Each minute the window says what the pool has recorded for your address.
 
    When it starts, the fast miner may say `msr to access MSR registers Administrator privileges required` and `FAILED TO APPLY MSR MOD, HASHRATE WILL BE LOW`. That is not a fault: it is a tuning of the processor that only an administrator may apply, and without it the miner mines a little slower. There is no need to run it as administrator.
