@@ -1,26 +1,30 @@
-Release candidate 25. A test release: the CVN Testnet starts from Bitcoin block 982,000, expected on 28 December 2026, and coins on any CVN test network have no value and carry over to nothing.
+Release candidate 26. A test release: the CVN Testnet has run since 28 December 2026 from Bitcoin block 982,000, and coins on any CVN test network have no value and carry over to nothing.
 
-**This release changes the Windows packages and nothing in the programs' rules.** There are now two Windows packages, one with the fast miner and one without, and the launcher files are for the CVN Testnet alone. **Nobody who runs release candidate 24 must take it.** Everyone who means to be on the CVN Testnet needs release candidate 24 or this one: release candidate 23 and earlier say there that the network has not been scheduled, and stop. On the development network a machine on release candidate 18 to 24 may stay there, and a node of this release agrees with it on every block; **on Windows this package has no launcher file for the development network** (below). Release candidate 17 and earlier are left behind at block 4,000, which the development network passed on 16 December 2026.
+**This release adds the standalone Windows mining app (`cvn_miner_window.exe`), optional pool fees (`--pool-fee`), trusted-node solo mining (`--node-mine`), and a work-server-only node mode (`--work-server`), with no change to the chain's rules.** **Nobody who runs release candidate 24 or 25 must take it**: a node of this release agrees with them on every block of the CVN Testnet.
 
-**A pool's server should skip release candidate 20.** It checked an ordinary share sooner, but worked out the proof of a block it found twice, so a share that found a block was answered later than in release candidate 19. Every other machine may run either.
-
-**This is the twelfth package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000; 19 to 23 added none; 24 named the CVN Testnet's start; this one adds none.
+**This is the thirteenth package of the Rust program.** Release candidates 2 to 13 were the Go program, in [its own repository](https://github.com/kalashnikovski/cvn_node/releases); 14 and 15 were this one, on the chain the Go program began; 16 began the development network afresh, and it is run by this program alone; 17 added no rule; 18 added shared addresses from block 4,000; 19 to 23 added none; 24 named the CVN Testnet's start; 25 split the Windows packages; this one adds no rule.
 
 All of it was written with AI and read by AI reviewers and by nobody else. "What is known and not done", at the end, is the part to read before relying on any of it.
 
-## What to do if you run release candidate 16 to 24
+## What to do if you run release candidate 24 or 25
 
 1. Stop the program.
-2. Unpack this package over the old one, or beside it and move your folder's files across: the chain file (`cvn_devnet.db`), `genesis_anchor_devnet.txt`, `miner_config.json`, `wallet_key.json` and `pool_mine_at.txt` are read as they are.
-3. Start it as before. Nothing is downloaded again.
+2. Unpack this package over the old one, or beside it and move your folder's files across: the chain file (`cvn_testnet.db`), `genesis_anchor_cvn_testnet.txt`, `miner_config.json`, `wallet_key.json` and `pool_mine_at.txt` are read as they are.
+3. Start it as before — or on Windows, double-click **`cvn_miner_window.exe`** to mine, follow a trusted node, or run a pool from one window. Nothing is downloaded again.
 
-A machine of release candidate 16 or 17 on the development network stopped at block 4,000; once it runs this release it takes the blocks it missed. A pool's server on release candidate 18 to 24 needs nothing more than the new programs: run the pool's install script of this release again (`deploy/install_pool.sh`) to put them in place.
+## What is new since release candidate 25
 
-**On Windows, if you mine on the development network:** this package has no `LaunchMinerDevnet.bat` and no `LaunchWalletDevnet.bat`. Unpacked over an older folder, the old files stay and go on working. In a new folder, type the commands of `Installation_Guide.md`, "Joining the development network", or stay on release candidate 24 until the CVN Testnet starts. `LaunchMinerPool.bat` goes on mining at the pool and network it has kept in `pool_mine_at.txt`.
+- **The standalone mining app in a window (`cvn_miner_window.exe`),** included in both Windows packages (`cvn_rust_windows.zip` and `cvn_rust_windows_no_fast_miner.zip`). It drives `cvn_miner.exe` underneath, holds no chain rules and never asks for a private key:
+  - **Mine alone** with your own node, choosing between the built-in miner and the fast miner (`xmrig-cvn`), with live hashrate from `/mining` and every solved block printed in the log.
+  - **Mine at a pool** (`--pool-mine`, fast miner required).
+  - **Follow a trusted public node** for block height, network difficulty, network speed, and your balance when no node runs on your machine.
+  - **Mine alone through a trusted public node** (`--node-mine HOST`), keeping no local chain while every block you find pays your address directly.
+  - **Run a pool** with an optional **Pool fee (%)** setting, a TCP reachability test for port 18083, and a copyable Linux server `install_pool.sh` command builder (the app never logs in to servers; `--pool-pay` stays separate).
+- **Optional pool fee (`--pool-fee N`, default `0%`).** Whole percent `0` to `100`, kept in the pool's single output of each block (combined with any small miner shares so consensus rules are always respected), published on `/pool`, `/pool.json` (`fee_percent`), and `/pool/stats.json` (`fee`), and printed once to miners when they join via `--pool-mine`.
+- **Work-server-only node mode (`--work-server`).** Opens the Stratum work server without starting the built-in miner, allocating the ~2.5 GB RandomX dataset, or requiring `--miner-address`. Useful both for external pool software on the same machine (`127.0.0.1:18083`) and for trusted public nodes offering solo work (`--mining-listen 0.0.0.0`).
+- **Solved blocks printed when output is piped.** When `cvn_miner` runs without a terminal (such as inside `cvn_miner_window.exe` or as a service), solved-block lines are printed directly to stdout instead of being discarded from the terminal dashboard list.
 
-If you ran release candidate 15 or earlier, or the Go program, on the development network, your old chain is not this network's: the notes of release candidate 16 say how to start afresh.
-
-## What is new since release candidate 24
+## What release candidate 25 brought
 
 - **Two Windows packages, to choose between.** The fast miner is mining software, and Windows Defender and other antivirus programs object to it wherever they meet it: unpacking release candidate 24 into an ordinary folder brought Defender's warning about it. The programs are the same files in both packages.
   - **`cvn_rust_windows.zip`, with the fast miner.** The faster of the two (about 18,000 hashes a second on the project's machine against about 15,400), and the only one that can mine at a pool. **Tell Windows Defender to leave its folder alone before you unpack into it**: `Installation_Guide.md`, "The quick way, on Windows", gives the steps, and says what excluding a folder gives up.

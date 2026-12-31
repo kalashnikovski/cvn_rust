@@ -1,11 +1,11 @@
 {
   "dist/assets/index-CVyeg0os.css": "642c901066d7b6ee646076e8405aefc06e07c70e29b6fc8da6ec831c71a9f1e9",
-  "dist/assets/index-xPtbrbmV.js": "435f9e121fdfd231eb3b82c6be053b18bfdf13085a6dadc2b76a219546f4a916",
-  "dist/index.html": "57bb9c3a94af9a7c45a740c4f0da3e926b3ffc64dce4062d5aa9cfd91675967b",
+  "dist/assets/index-CiemcKMq.js": "e7472a413a17dc7bd501bcd8e235608c9be54033aafb36d03803edb1da309514",
+  "dist/index.html": "4904a201bff31fcab63dc3aca6a130d48e77fd8848b4e069fd41b9a96f75d0f7",
   "index.html": "84a76f957c491d99c5cf047193c117a1f2bea208baf6d8819009ee8549aec7c1",
   "package-lock.json": "d39028c94f9c1658e33fc6e41403108a43c9d681d1d746b8f3637c47acee7115",
   "package.json": "b727e81cf5770092c89b1212715bf86dcf9c0d6fc3a63d3ad53fde54c3655d9c",
-  "src/App.svelte": "42fe475729a619f28aca207d34c4b2e7316be45c2fc8ea5370400ba813892012",
+  "src/App.svelte": "832b233b68826159992fe4d86461dc99696bc5838aec8ec1bb55bbed3497be6c",
   "src/calls.js": "6852e8e700a390c4b966c5db521b4abd9cc3b6751078cdbcbb3e897c51957ec2",
   "src/main.js": "766d4dbb568a3ecb67f96cf29081b469b6da41935ce55b24dc99c50dca3000bb",
   "vite.config.js": "81846e17e06fcdc495363145903212063e2e630b154bae71abe267296a65d252"

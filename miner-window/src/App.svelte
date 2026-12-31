@@ -21,7 +21,7 @@
 	let checkHost = $state('');
 	let checkBusy = $state(false);
 	let checkResult = $state(null);
-	let serverTag = $state('v5.0.0-rc25');
+	let serverTag = $state('v5.0.0-rc26');
 	let serverPayHours = $state(5);
 	let copiedCmd = $state(false);
 	// A node elsewhere that is trusted, followed for the network's figures.
@@ -98,7 +98,7 @@
 	let minerAsked = $derived(remote && miner === 'builtin' ? '' : miner);
 	let serverCommand = $derived.by(() => {
 		const netName = settings ? settings.network : 'cvn_testnet';
-		const tag = serverTag.trim() || 'v5.0.0-rc25';
+		const tag = serverTag.trim() || 'v5.0.0-rc26';
 		const addr = address.trim() || 'CVN_YOUR_POOL_ADDRESS';
 		const hours = Math.min(24, Math.max(1, Number(serverPayHours) || 5));
 		const envPrefix = hours !== 5 ? `CVN_POOL_PAY_HOURS=${hours} ` : '';
@@ -338,7 +338,7 @@
 			<label for="server-tag" class="spaced">Install command for a Linux server (this app never logs in to servers)</label>
 			<div class="row" style="margin-top: 0">
 				<input id="server-tag" type="text" spellcheck="false" autocomplete="off"
-					placeholder="Release tag (e.g. v5.0.0-rc25)" bind:value={serverTag} />
+					placeholder="Release tag (e.g. v5.0.0-rc26)" bind:value={serverTag} />
 				<label for="pay-hours" style="white-space: nowrap">Pay every (h)</label>
 				<input id="pay-hours" type="number" min="1" max="24" step="1" style="width: 78px"
 					bind:value={serverPayHours} />

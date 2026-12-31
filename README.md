@@ -8,8 +8,8 @@ program does, part by part, and every part of that
 program is now written here. It is not finished: [ROADMAP.md](ROADMAP.md)
 says what stands before it takes the Go program's place.
 
-**Release candidate 25 is its newest package**, of 20 December 2026, a test release and its
-twelfth: https://github.com/kalashnikovski/cvn_rust/releases. **Since 28
+**Release candidate 26 is its newest package**, of 1 January 2027, a test release and its
+thirteenth: https://github.com/kalashnikovski/cvn_rust/releases. **Since 28
 December 2026 the CVN Testnet runs**, the public test of the launch
 rules: it started that day from Bitcoin block 982,000, with the six seeds
 and the project's pool on release candidate 25. Its coins have no value

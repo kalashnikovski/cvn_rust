@@ -34,7 +34,7 @@ It started from **Bitcoin block 982,000** on 28 December 2026: that block is dat
 | `cvn_rust_windows.zip`, **with the fast miner** | you want the most speed, or you want to mine at the pool, which only the fast miner can | Windows Defender and other antivirus programs object to the fast miner, as they do to all mining software. You tell Defender to leave one folder alone **before** you unpack into it |
 | `cvn_rust_windows_no_fast_miner.zip`, **without it** | you would rather not tell your antivirus to leave anything alone | The miner built into the program is used, a little slower, and it **cannot mine at the pool** |
 
-1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc25 download the package you chose and `SHA256SUMS_windows.txt`.
+1. From https://github.com/kalashnikovski/cvn_rust/releases/tag/v5.0.0-rc26 download the package you chose and `SHA256SUMS_windows.txt`.
 2. Check that the zip is the file the project published. In PowerShell, in the folder you downloaded to (with the name of the package you took, twice):
 
    ```powershell
