@@ -267,11 +267,38 @@ struct Started {
     job: job::Job,
 }
 
+/// Parses the hashrate (in hashes a second) from a `[POOL]` or `[NODE]`
+/// report line printed by `cvn_miner`, such as:
+/// `2027/01/02 09:31:26 ⛏️ [POOL] 16.85 kH/s · Accepted Shares 21`.
+pub fn parse_reported_speed(line: &str) -> Option<f64> {
+    let rest = line
+        .split_once("[POOL] ")
+        .or_else(|| line.split_once("[NODE] "))?
+        .1
+        .trim_start();
+    let mut parts = rest.split_whitespace();
+    let value: f64 = parts.next()?.parse().ok()?;
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    let scale = match parts.next()? {
+        "H/s" => 1.0,
+        "kH/s" => 1e3,
+        "MH/s" => 1e6,
+        "GH/s" => 1e9,
+        _ => return None,
+    };
+    Some(value * scale)
+}
+
 /// The one miner this window runs.
 #[derive(Default)]
 pub struct Runner {
     started: Mutex<Option<Started>>,
     lines: Arc<Mutex<Lines>>,
+    /// The latest hashrate read from `[POOL]` / `[NODE]` report lines while
+    /// mining without a local node.
+    reported_speed: Arc<Mutex<Option<f64>>>,
 }
 
 impl Runner {
@@ -303,6 +330,7 @@ impl Runner {
         let mut child = command
             .spawn()
             .map_err(|why| format!("{} could not be started: {why}", program.display()))?;
+        *locked(&self.reported_speed) = None;
         let job = job::Job::holding(&child);
         for said in [
             child
@@ -318,11 +346,17 @@ impl Runner {
         .flatten()
         {
             let lines = Arc::clone(&self.lines);
+            let speed = Arc::clone(&self.reported_speed);
             std::thread::spawn(move || {
                 // A line that is not UTF-8 is shown as far as it can be.
                 for line in BufReader::new(said).split(b'\n').map_while(Result::ok) {
                     let line = plain(&String::from_utf8_lossy(&line));
                     if !line.trim().is_empty() {
+                        if let Some(hashes) = parse_reported_speed(&line) {
+                            *locked(&speed) = Some(hashes);
+                        } else if line.contains("Not connected to the ") {
+                            *locked(&speed) = None;
+                        }
                         locked(&lines).push(line);
                     }
                 }
@@ -347,6 +381,7 @@ impl Runner {
                     _ => "it could not be asked how".to_string(),
                 };
                 *started = None;
+                *locked(&self.reported_speed) = None;
                 drop(started);
                 self.say(&format!("The miner ended by itself ({how})."));
                 false
@@ -371,8 +406,14 @@ impl Runner {
         running.job.end();
         let _ = running.child.kill();
         let _ = running.child.wait();
+        *locked(&self.reported_speed) = None;
         self.say("The miner was stopped.");
         true
+    }
+
+    /// The latest hashrate reported by `[POOL]` or `[NODE]` lines, if any.
+    pub fn reported_speed(&self) -> Option<f64> {
+        *locked(&self.reported_speed)
     }
 
     /// The miner's lines numbered `after` and later, and the number to ask
@@ -730,6 +771,27 @@ mod tests {
         assert_eq!(plain("no codes"), "no codes");
         // A code that never ends takes the rest of the line with it.
         assert_eq!(plain("kept\u{1b}[38;5"), "kept");
+    }
+
+    #[test]
+    fn reported_speed_is_parsed_from_pool_and_node_lines() {
+        assert_eq!(
+            parse_reported_speed("2027/01/02 09:31:26 ⛏️ [POOL] 16.85 kH/s · Accepted Shares 21"),
+            Some(16_850.0)
+        );
+        assert_eq!(
+            parse_reported_speed("2027/01/02 09:31:26 ⛏️ [NODE] 1234 H/s · Accepted 1"),
+            Some(1_234.0)
+        );
+        assert_eq!(
+            parse_reported_speed("[POOL] 1.50 MH/s · Accepted Shares 3"),
+            Some(1_500_000.0)
+        );
+        assert_eq!(
+            parse_reported_speed("2027/01/02 09:28:02 ⛏️ [POOL] Connected to the pool."),
+            None
+        );
+        assert_eq!(parse_reported_speed("unrelated line"), None);
     }
 
     #[test]

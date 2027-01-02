@@ -26,6 +26,21 @@
 	let copiedCmd = $state(false);
 	// A node elsewhere that is trusted, followed for the network's figures.
 	let follow = $state('');
+	let seedPick = $state('');
+	const TESTNET_SEEDS = [
+		['Singapore', 'singapore.covenantstandard.online'],
+		['Atlanta', 'atlanta.covenantstandard.online'],
+		['Los Angeles', 'losangeles.covenantstandard.online'],
+		['Toronto', 'toronto.covenantstandard.online'],
+		['Amsterdam', 'amsterdam.covenantstandard.online'],
+		['Mumbai', 'mumbai.covenantstandard.online'],
+	];
+	function pickSeed() {
+		if (seedPick) {
+			follow = seedPick;
+			seedPick = '';
+		}
+	}
 	let now = $state(null);
 	let lines = $state([]);
 	let refusal = $state('');
@@ -353,8 +368,18 @@
 
 	<section class="card">
 		<label for="follow">A node to follow, if you trust one</label>
-		<input id="follow" type="text" spellcheck="false" autocomplete="off" placeholder="Empty: no node elsewhere is asked"
-			bind:value={follow} />
+		<div class="row" style="margin-top: 0">
+			<input id="follow" type="text" spellcheck="false" autocomplete="off" placeholder="Empty: no node elsewhere is asked"
+				bind:value={follow} />
+			{#if settings && settings.network === 'cvn_testnet'}
+				<select aria-label="Pick a CVN seed" bind:value={seedPick} onchange={pickSeed}>
+					<option value="">Pick a CVN seed…</option>
+					{#each TESTNET_SEEDS as [label, host]}
+						<option value={host}>{label}</option>
+					{/each}
+				</select>
+			{/if}
+		</div>
 		<p class="quiet">The name of a public node's machine. While no node runs on this machine, the height, the difficulty, the network's speed and your balance are shown as that node says them: its word, not this machine's own checking. It is asked four times a minute, and it sees which address you ask about.</p>
 		{#if now && now.followed && now.followed.problem}
 			<p class="notice bad" role="alert">{now.followed.problem}</p>
@@ -373,7 +398,7 @@
 		</div>
 		<div class="tile">
 			<small>This machine's speed</small>
-			<strong>{now && now.node && now.tells_speed ? speed(now.speed) : '—'}</strong>
+			<strong>{now && now.tells_speed && now.speed !== null && now.speed !== undefined ? speed(now.speed) : '—'}</strong>
 			{#if now && now.node && !now.tells_speed}<span class="quiet">Not told by this release of the miner</span>{/if}
 		</div>
 		<div class="tile">

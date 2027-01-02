@@ -438,6 +438,13 @@ impl Machine {
         now["trusted_node"] = json!(trusted_node);
         now["running_pool"] = json!(running_pool.is_some());
         now["pool_fee_percent"] = json!(running_pool.unwrap_or(0));
+        if now["node"] != true
+            && running
+            && let Some(hashes) = self.runner.reported_speed()
+        {
+            now["tells_speed"] = json!(true);
+            now["speed"] = json!(hashes);
+        }
         now["followed"] = self.followed_now(follow);
         now["next"] = json!(next);
         now["lines"] = json!(lines);
